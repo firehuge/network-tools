@@ -326,6 +326,7 @@ def _rule_verdict_html(row: dict) -> str:
             f"<code>{e(v.get('src') or '')} &rarr; {e(v.get('dst') or '')} {e(svc)}</code>: {e(text)}"
             + (" <span class='muted'>Source is any from an internet-facing zone, so a public probe address is used.</span>" if v.get("kind") == "internet" else "")
             + (" <span class='muted'>The rule matches on App-ID, so the representative port is a guess.</span>" if v.get("appDep") else "")
+            + (" <b>Traced with every firewall:</b> the rule lives on a firewall outside the current scope." if v.get("allSites") else "")
             + "</div>")
 
 

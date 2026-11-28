@@ -54,6 +54,10 @@ def test_engine_public_space_and_rules():
     assert isinstance(v["pass"], bool) and v["category"]
     with pytest.raises(fm.FlowMapperError):
         fm.run_trace(_cf(CIRC), "", rule={"scope": "vsys1", "name": "no-such-rule"})
+    # a rule on a firewall the scope hides (a Lab site, say) is traced with every firewall, and says so
+    hidden = fm.run_trace(_cf(CIRC), "", rule={"scope": "vsys1", "name": "in-web-b"}, scope="sites=no-such-site")["rows"][0]["ruleTrace"]
+    assert hidden["allSites"] is True and hidden["places"] == ["fw-edge-2isp"]
+    assert v["allSites"] is False
 
 
 @pytest.fixture

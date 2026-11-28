@@ -277,8 +277,8 @@ function run(job, FM, R) {
   // Scope: which firewalls take part (Production only leaves DR / Lab / Test out). Roles are for firewalls only; Panorama's own HA is never used.
   const hasScope = typeof FM.scopeDevices === "function" && typeof FM.normalizeProfile === "function";
   const profile = hasScope ? FM.normalizeProfile(Object.assign({}, job.roles || {}, job.scope ? { scope: job.scope } : {})) : null;
-  const sc = hasScope ? FM.scopeDevices(allDevices, profile) : null;
-  const devices = sc ? sc.devices : allDevices;
+  let sc = hasScope ? FM.scopeDevices(allDevices, profile) : null;
+  let devices = sc ? sc.devices : allDevices;
   const parsed = job.rule && job.rule.name ? { rows: [], errors: [] } : FM.parseFcr(job.fcr || "");
   const rows = [];
   const pathSegs = [];
@@ -296,9 +296,14 @@ function run(job, FM, R) {
   const circuits = plainCircuits(job.circuits, findDev);
   if (circuits.length) traceOpts.circuits = circuits;
   // "Trace this rule": the representative flow of one existing security rule replaces the FCR rows
-  let ruleCaseInfo = null;
+  let ruleCaseInfo = null, ruleScopeNote = false;
   if (job.rule && job.rule.name) {
-    const x = FM.ruleCase(devices, String(job.rule.name), String(job.rule.scope || ""), links);
+    let x = FM.ruleCase(devices, String(job.rule.name), String(job.rule.scope || ""), links);
+    if (!x.case && x.skip === "rule not found" && devices !== allDevices) {
+      // the rule lives on a firewall the current scope hides (for example a Lab site): trace it with every firewall
+      const y = FM.ruleCase(allDevices, String(job.rule.name), String(job.rule.scope || ""), links);
+      if (y.case || y.skip !== "rule not found") { x = y; devices = allDevices; sc = null; ruleScopeNote = true; }
+    }
     if (!x.case) throw new Error("Cannot trace rule " + job.rule.name + ": " + x.skip + " (it needs concrete source and destination addresses, or source any from an internet-facing zone)");
     ruleCaseInfo = x.case;
     parsed.rows = [{ src: x.case.src, dst: x.case.dst, proto: x.case.proto || "tcp", port: x.case.port == null ? null : x.case.port, raw: "rule " + job.rule.name }];
@@ -319,7 +324,7 @@ function run(job, FM, R) {
     if (tr.segments) pathSegs.push(...tr.segments);
     const row = plainRow(rec, tr, job.diagrams === false ? null : R, DL);
     row.pins = { choices: o.choices || {}, dstDevice: o.dstDevice || null, srcDevice: o.srcDevice || null, pathIndex: o.pathIndex || 0 };
-    if (ruleCaseInfo) row.ruleTrace = plainRuleVerdict(FM, devices, ruleCaseInfo, links);
+    if (ruleCaseInfo) { row.ruleTrace = plainRuleVerdict(FM, devices, ruleCaseInfo, links); row.ruleTrace.allSites = ruleScopeNote; }
     rows.push(row);
   });
   const result = {
@@ -354,7 +359,7 @@ function plainRuleVerdict(FM, devices, c, links) {
   return {
     rule: c.rule, scope: c.scope, from: c.from || [], to: c.to || [], kind: c.kind || null, appDep: !!c.appDep,
     src: c.src, dst: c.dst, proto: c.proto || null, port: c.port == null ? null : c.port,
-    places: (c.instances || []).map((i) => lab(i.device) + (i.vsys && i.vsys !== "vsys1" ? " " + i.vsys : "")),
+    places: [...new Set((c.instances || []).map((i) => lab(i.device) + (i.vsys && i.vsys !== "vsys1" ? " " + i.vsys : "")))],
     pass: /^pass/.test(v.cat || ""), category: v.cat || null, how: v.how || null, detail: relabel(v.detail) || null
   };
 }
