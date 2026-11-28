@@ -256,7 +256,7 @@ class UrlDevice(Protocol):
     def revert(self) -> None: ...
     def commit(self, description: str) -> dict: ...
     def commit_all(self, cmd: str) -> dict: ...
-    def pushed_policy(self) -> ET.Element | None: ...             # firewall: show config pushed-shared-policy
+    def pushed_policy(self, vsys: str | None = None) -> ET.Element | None: ...  # firewall: show config pushed-shared-policy
 
 
 class XapiUrlDevice:
@@ -321,7 +321,15 @@ class XapiUrlDevice:
             time.sleep(POLL_SECONDS)
         return {"jobid": int(jid), "success": False, "messages": [f"job {jid} still running after {timeout}s; check Panorama > Tasks"]}
 
-    def pushed_policy(self) -> ET.Element | None:
+    def pushed_policy(self, vsys: str | None = None) -> ET.Element | None:
+        """What Panorama last pushed to this firewall. A multi-vsys firewall keeps one view per vsys, so ask for the
+        vsys that receives the device group; a firewall that rejects the argument is asked without it."""
+        if vsys:
+            try:
+                self.x.op(cmd=f"<show><config><pushed-shared-policy><vsys>{_x(vsys)}</vsys></pushed-shared-policy></config></show>")
+                return self.x.element_result
+            except Exception:  # noqa: BLE001
+                pass
         self.x.op(cmd="<show><config><pushed-shared-policy></pushed-shared-policy></config></show>")
         return self.x.element_result
 
@@ -826,6 +834,14 @@ def _state_from_pushed(root: ET.Element | None, cfg: Config, cats: list[str]) ->
             "custom_actions": {k: acts.get(n) for k, n in (("allow", cfg.allow_category), ("block", cfg.block_category))}}
 
 
+def _pushed_view(fw: UrlDevice, cfg: Config) -> ET.Element | None:
+    """The firewall's view of the pushed policy, for the vsys that receives the device group (``url_filter.vsys``)."""
+    try:
+        return fw.pushed_policy(vsys=cfg.vsys)  # type: ignore[call-arg]
+    except TypeError:  # a device whose pushed_policy takes no vsys
+        return fw.pushed_policy()
+
+
 def _run(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, ops: list[dict], want: dict, *, actor: str, label: str,
          verify_devs: dict[str, UrlDevice] | None, relock=None) -> tuple[bool, str, list[dict]]:
     if dev.pending_changes():
@@ -868,7 +884,7 @@ def _run(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, ops: list[dic
             return False, "committed on Panorama, but the device-group push failed: " + "; ".join(pj.get("messages") or ["unknown"]), checks
         for name, fw in (verify_devs or {}).items():
             try:
-                st = _state_from_pushed(fw.pushed_policy(), cfg, after["categories"])
+                st = _state_from_pushed(_pushed_view(fw, cfg), cfg, after["categories"])
                 bad = _matches(st, want, cfg)
             except Exception as exc:  # noqa: BLE001
                 bad = [f"could not read: {str(exc)[:200]}"]

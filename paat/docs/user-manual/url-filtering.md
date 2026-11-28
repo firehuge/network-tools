@@ -131,6 +131,8 @@ url_filter:
   allow_category: URL-example-ALLOW   # optional
   block_category: URL-example-BLOCK   # optional
   verify_targets: [fw-1]  # firewalls read back after a Panorama push (optional)
+  vsys: vsys1             # optional: the vsys that receives the device group on a multi-vsys firewall (default vsys1);
+                          # the read-back after a Panorama push asks for this vsys's pushed policy
   allow_self_approval: false  # optional
 ```
 
