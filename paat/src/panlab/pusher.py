@@ -741,24 +741,62 @@ def _match_queries_with_targets(cs: dict, target: Target, backend: str = "firewa
     return out
 
 
-def firewall_checks(dev: DeviceAPI, cs: dict, target: Target) -> list[dict]:
+def _rule_groups(cs: dict, target: Target) -> dict[str, str | None]:
+    """Rule name -> device group it is written to (None = shared) for this Panorama target, add-rule and decommission plans."""
+    out: dict[str, str | None] = {}
+    if cs.get("kind") == "decommission":
+        from panlab.decom import iter_actions
+        for g, act in iter_actions(cs):
+            if act.get("op") == "add-deny-rule":
+                out[act["name"]] = None if g.get("shared") else g.get("device_group")
+        return out
+    for g in cs.get("groups") or []:
+        if g.get("target") == target.name and g.get("backend") == "panorama":
+            for r in g.get("rules") or []:
+                out[r["name"]] = g.get("device_group")
+    return out
+
+
+def resolve_firewalls(name: str, serials: list[str], groups: dict[str, str | None], backup) -> tuple[list[str], str]:
+    """(serials to check, device group note). A rule that names its firewalls uses them; one pushed to "all members" of
+    a device group uses that group's members from the Panorama config at ``backup`` (a shared rule: every group's)."""
+    if serials:
+        return list(serials), ""
+    from panlab import changecontrol
+    if name not in groups or backup is None:
+        return [], ""
+    dg = groups[name]
+    return changecontrol.dg_members(backup, [dg] if dg else None), dg or "shared"
+
+
+def _no_members_note(name: str, dg: str, what: str) -> dict:
+    return {"check": f"firewall {what} not run for {name}: no member firewalls found for device group {dg or '?'} in the "
+                     "Panorama config", "ok": True, "detail": "nothing to check; push the group's firewalls by hand if it has any"}
+
+
+def firewall_checks(dev: DeviceAPI, cs: dict, target: Target, backup: Path | str | None = None) -> list[dict]:
     """After a Panorama push: does each target firewall now pick the new rule for its own flow?
 
     Catches a rule that landed below a deny (shadowed) or a hop that was not
     pushed. Skipped when the device handle cannot reach managed firewalls.
     """
     if cs.get("kind") == "decommission":
-        return _decom_firewall_checks(dev, cs, target)
+        return _decom_firewall_checks(dev, cs, target, backup)
     if not hasattr(dev, "policy_match_on"):
         return []
     out = []
+    groups = _rule_groups(cs, target)
     for name, q, serials in _match_queries_with_targets(cs, target, "panorama"):
-        for sn in serials:
+        sns, dg = resolve_firewalls(name, serials, groups, backup)
+        if not sns and not serials:
+            out.append(_no_members_note(name, dg, "policy-match"))
+        for sn in sns:
             try:
                 hit = dev.policy_match_on(sn, q)
             except Exception as exc:  # noqa: BLE001
                 hit = f"error: {exc}"
-            out.append({"check": f"firewall {sn}: test security-policy-match {q['from']}->{q['to']} {q['source']}->"
+            via = f" (member of device group {dg})" if dg else ""
+            out.append({"check": f"firewall {sn}{via}: test security-policy-match {q['from']}->{q['to']} {q['source']}->"
                                  f"{q['destination']} {q['protocol']}/{q['destination-port']} returns {name}",
                         "ok": hit == name, "detail": f"matched {hit}"})
     return out
@@ -1089,18 +1127,23 @@ def snapshot_checks(s: dict, deleted: list[dict], kept: list[str]) -> list[dict]
     return out
 
 
-def firewall_rollback_checks(dev: DeviceAPI, cs: dict, target: Target) -> list[dict]:
+def firewall_rollback_checks(dev: DeviceAPI, cs: dict, target: Target, backup: Path | str | None = None) -> list[dict]:
     """After a Panorama rollback: no target firewall still picks a removed rule for its flow."""
-    if target.type != "panorama" or not hasattr(dev, "policy_match_on"):
+    if target.type != "panorama" or not hasattr(dev, "policy_match_on") or cs.get("kind") == "decommission":
         return []
     out = []
+    groups = _rule_groups(cs, target)
     for name, q, serials in _match_queries_with_targets(cs, target, "panorama"):
-        for sn in serials:
+        sns, dg = resolve_firewalls(name, serials, groups, backup)
+        if not sns and not serials:
+            out.append(_no_members_note(name, dg, "rollback match check"))
+        for sn in sns:
             try:
                 hit = dev.policy_match_on(sn, q)
             except Exception as exc:  # noqa: BLE001
                 hit = f"error: {exc}"
-            out.append({"check": f"firewall {sn}: {q['source']}->{q['destination']} {q['protocol']}/{q['destination-port']} "
+            via = f" (member of device group {dg})" if dg else ""
+            out.append({"check": f"firewall {sn}{via}: {q['source']}->{q['destination']} {q['protocol']}/{q['destination-port']} "
                                  f"no longer matches {name}", "ok": hit != name and not str(hit).startswith("error"),
                         "detail": f"matched {hit}"})
     return out
@@ -1263,7 +1306,7 @@ def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: s
             ok_push, push_msg = _run_commit_all(dev, s, "apply-push")
             if not ok_push:
                 return finish("committed-push-failed", "committed to Panorama, but push to devices failed: " + push_msg)
-            s["firewall_checks"] = firewall_checks(dev, cs, target)
+            s["firewall_checks"] = firewall_checks(dev, cs, target, fresh)
             s["verify"] = list(s["verify"]) + s["firewall_checks"]
             _step(s, "apply: firewall policy-match", passed=sum(v["ok"] for v in s["firewall_checks"]),
                   total=len(s["firewall_checks"]))
@@ -1326,7 +1369,7 @@ def rollback(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target
             s["rollback_verify"] = [{"check": f"{op['kind']} {op['name']} removed in running config",
                                      "ok": not dev.exists_running(op["xpath"])} for op in deleted] if ok else []
             if ok:
-                s["rollback_verify"] += snapshot_checks(s, deleted, kept) + firewall_rollback_checks(dev, cs, target)
+                s["rollback_verify"] += snapshot_checks(s, deleted, kept) + firewall_rollback_checks(dev, cs, target, fresh)
         ok = ok and all(v["ok"] for v in s["rollback_verify"])
         s["status"] = "rolled-back" if ok else "rollback-failed"
         s["result"] = (f"rolled back (job {job.get('jobid')}) and verified" if ok else
@@ -1718,12 +1761,18 @@ def _decom_policy_queries(cs: dict, target: Target) -> list[tuple[str, dict, lis
     return out
 
 
-def _decom_firewall_checks(dev: DeviceAPI, cs: dict, target: Target) -> list[dict]:
+def _decom_firewall_checks(dev: DeviceAPI, cs: dict, target: Target, backup: Path | str | None = None) -> list[dict]:
     """After the push: each firewall on the path must now pick the deny rule for its flow."""
     out = []
+    groups = _rule_groups(cs, target) if target.type == "panorama" else {}
     for name, q, serials in _decom_policy_queries(cs, target):
-        runs = [(sn, (lambda sn=sn: dev.policy_match_on(sn, q))) for sn in serials] if target.type == "panorama" and hasattr(dev, "policy_match_on") \
-            else ([("", lambda: dev.policy_match(q))] if target.type != "panorama" else [])
+        if target.type == "panorama" and hasattr(dev, "policy_match_on"):
+            sns, dg = resolve_firewalls(name, serials, groups, backup)
+            if not sns and not serials:
+                out.append(_no_members_note(name, dg, "policy-match"))
+            runs = [(sn, (lambda sn=sn: dev.policy_match_on(sn, q))) for sn in sns]
+        else:
+            runs = [("", lambda: dev.policy_match(q))] if target.type != "panorama" else []
         for sn, call in runs:
             try:
                 hit = call()

@@ -28,7 +28,6 @@ from typing import Any, Iterator
 
 LOCK_TTL = timedelta(minutes=20)
 PAAT_COMMENT = "panlab:"
-_SERIAL = re.compile(r"<entry name=\"([0-9A-Za-z]{6,})\"")
 
 
 class LockBusy(Exception):
@@ -161,43 +160,53 @@ def device_locks(dev, serials: list[str] | None = None) -> list[dict] | None:
     return out
 
 
-_DG = re.compile(r"<device-group><entry name=\"([^\"]+)\">(.*?)</entry></device-group>", re.S)
-
-
 def push_serials(s: dict) -> list[str]:
     """Firewall serials a Panorama push session will commit-all to.
 
-    A step limited to serials names them. A step that pushes a device group "to all members" names none, so the
-    members are read from the Panorama config backed up at prepare (``device-group/entry/devices/entry``).
+    A step limited to serials names them. A step that pushes a device group "to all members" names none, so the members
+    are read from the Panorama config backed up at prepare (``device-group/entry/devices/entry``).
     """
+    import xml.etree.ElementTree as ET
     seen: list[str] = []
     all_members: list[str] = []
     for p in s.get("push_plan") or []:
-        cmd = p.get("cmd") or ""
-        found = _SERIAL.findall(cmd)
-        for sn in found:
-            if sn not in seen:
-                seen.append(sn)
-        m = _DG.search(cmd)
-        if m and not found:
-            all_members.append(m.group(1))
+        if p.get("api") not in (None, "type=commit&action=all"):
+            continue
+        try:
+            root = ET.fromstring(p.get("cmd") or "")
+        except ET.ParseError:
+            continue
+        for dg in root.iter("entry"):
+            devs = dg.findall("./devices/entry")
+            if devs:
+                seen += [d.get("name") for d in devs if d.get("name") and d.get("name") not in seen]
+            elif dg.get("name") and _is_dg_entry(root, dg):
+                all_members.append(dg.get("name"))
     if all_members and s.get("backup"):
-        for sn in _dg_members(Path(s["backup"]), all_members):
+        for sn in dg_members(Path(s["backup"]), all_members):
             if sn not in seen:
                 seen.append(sn)
     return seen
 
 
-def _dg_members(backup: Path, groups: list[str]) -> list[str]:
+def _is_dg_entry(root, el) -> bool:
+    for dg_parent in root.iter("device-group"):
+        if el in list(dg_parent):
+            return True
+    return False
+
+
+def dg_members(backup, groups: list[str] | None = None) -> list[str]:
+    """Serials of the firewalls in the named device groups (None = every device group), from a Panorama config backup."""
     import xml.etree.ElementTree as ET
-    try:
-        root = ET.parse(str(backup)).getroot()
-    except (OSError, ET.ParseError):
+    root = backup if isinstance(backup, ET.Element) else load_config(backup)
+    if root is None:
         return []
     out: list[str] = []
     for dg in root.findall("./devices/entry/device-group/entry"):
-        if dg.get("name") in groups:
-            out += [d.get("name") for d in dg.findall("./devices/entry") if d.get("name")]
+        if groups is not None and dg.get("name") not in groups:
+            continue
+        out += [d.get("name") for d in dg.findall("./devices/entry") if d.get("name") and d.get("name") not in out]
     return out
 
 

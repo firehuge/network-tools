@@ -84,6 +84,28 @@ def test_panorama_rollback_checks_firewalls_no_longer_match(live_setup):
     assert s["status"] == "rolled-back" and fw and all(v["ok"] and "no longer matches" in v["check"] for v in fw)
 
 
+def test_rollback_check_reads_device_group_members_when_the_plan_names_no_serials(live_setup, tmp_path):
+    prof, cs, dev = live_setup
+    target = next(t for t in prof.targets if t.type == "panorama")
+    named = {sn for _n, _q, sns in pusher._match_queries_with_targets(cs, target, "panorama") for sn in sns}
+    assert named
+    for g in cs["groups"]:
+        for r in g["rules"]:
+            r["target_devices"] = []
+    group = next(g["device_group"] for g in cs["groups"] if g.get("device_group"))
+    backup = tmp_path / "pano.xml"
+    backup.write_text("<config><devices><entry name='localhost.localdomain'><device-group>"
+                      f"<entry name='{group}'><devices>" + "".join(f"<entry name='{sn}'/>" for sn in sorted(named)) +
+                      "</devices></entry></device-group></entry></devices></config>")
+    seen = []
+    dev.policy_match_on = lambda sn, q: seen.append(sn) or "deny-all"
+    out = pusher.firewall_rollback_checks(dev, cs, target, backup)
+    assert out and all(v["ok"] and "member of device group" in v["check"] for v in out) and set(seen) == named
+    # the backup is unreadable and no serials are named: say so, do not pass silently
+    out = pusher.firewall_rollback_checks(dev, cs, target, tmp_path / "missing.xml")
+    assert out and all("not run" in v["check"] for v in out)
+
+
 def test_one_click_rollback_from_history_and_push_page(tmp_path, monkeypatch, fwtest):
     import panlab.web.app as web
     prof, cs, dev = fwtest

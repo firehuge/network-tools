@@ -158,6 +158,23 @@ def test_push_writes_both_rules_moves_them_and_checks_each_on_the_firewall(live)
     assert len(s["firewall_checks"]) == 2 and all(v["ok"] for v in s["firewall_checks"])
 
 
+def test_push_to_all_members_still_checks_each_member_firewall(live):
+    """A plan that names no serials is pushed "to all members" of its device group; the check reads the members."""
+    cs = _cs({"src": "10.66.1.10", "dst": "10.66.2.10", "proto": "udp", "port": "500"}, prof=live)
+    for g in cs["groups"]:
+        for r in g["rules"]:
+            r["target_devices"] = []
+    names = {(r["from"][0], r["to"][0]): r["name"] for g in cs["groups"] for r in g["rules"]}
+    dev = _Pano(FIX.read_text())
+    dev.rule_for = names
+    s = _push(live, cs, dev)
+    assert s["status"] == "committed", s.get("result")
+    pms = [c for c in dev.calls if c[0] == "pm"]
+    assert {c[1] for c in pms} == {"000000000901"} and len(pms) == 2
+    fw = s["firewall_checks"]
+    assert len(fw) == 2 and all(v["ok"] and "member of device group" in v["check"] for v in fw)
+
+
 def test_push_flags_a_firewall_that_does_not_pick_the_new_rule(live):
     cs = _cs({"src": "10.66.1.10", "dst": "10.66.2.10", "proto": "udp", "port": "500"}, prof=live)
     first = next(r for g in cs["groups"] for r in g["rules"])
