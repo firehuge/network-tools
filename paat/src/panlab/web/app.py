@@ -1484,6 +1484,16 @@ def _window_ui(prof, user) -> tuple[str, str]:
             "Apply are blocked. Only a platform admin can override.</p></div>", "")
 
 
+def _window_rollback_note(prof) -> str:
+    """Outside the change window a roll back is still allowed; say so, and that it is recorded."""
+    from panlab import changecontrol
+    st = changecontrol.window_status(prof)
+    if not st["configured"] or st["inside"]:
+        return ""
+    return (f"<p class='note'>Outside the change window ({e(st['summary'])}). Rolling back is always allowed; "
+            "it is recorded in the audit log.</p>")
+
+
 def _window_html(s: dict) -> str:
     rows = []
     for key in ("window", "apply_window", "rollback_window"):

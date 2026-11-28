@@ -50,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--approved", action="store_true"); a.add_argument("--ack-yellow", action="store_true")
     s = sub.add_parser("step"); s.add_argument("customer"); s.add_argument("plan"); s.add_argument("--confirm", required=True)
     s.add_argument("--wait", action="store_true"); s.add_argument("--interval", type=int, default=15)
+    s.add_argument("--window-reason", default=None, metavar="TEXT",
+                   help="Outside the customer's change window: override (block mode) or note (warn mode) with this reason")
     for n in ("poll", "show", "changeplan"):
         x = sub.add_parser(n); x.add_argument("customer"); x.add_argument("plan")
     ap.add_argument("--actor", default="cli")
@@ -74,7 +76,8 @@ def main(argv: list[str] | None = None) -> int:
                               ack_yellow=args.ack_yellow)
             print("armed", plan["id"])
         elif args.cmd == "step":
-            plan = runner.start_step(prof, planner.load_plan(prof, args.plan), actor=args.actor, confirm=args.confirm)
+            plan = runner.start_step(prof, planner.load_plan(prof, args.plan), actor=args.actor, confirm=args.confirm,
+                                     window_reason=args.window_reason or "", window_admin=bool(args.window_reason))
             if args.wait:
                 plan = runner.run_until_idle(prof, args.plan, interval=args.interval)
             _print_state(plan)

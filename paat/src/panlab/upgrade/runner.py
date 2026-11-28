@@ -10,6 +10,11 @@
   (content, download, install, reboot/wait) start a device job and return; the
   page (or CLI) calls ``poll`` until the step is ok or failed.
 * Any failure stops the plan (status ``stopped``); nothing after it can run.
+* Change control (see ``panlab.changecontrol``): install, reboot and HA-state steps are checked against the customer's
+  change window (a platform admin can override with a reason; it is audited). An install also takes the PAAT lock and
+  the device's config and commit locks for the whole job and releases them when the step ends; a reboot or HA suspend
+  refuses while another administrator holds a lock on the device. Downloads and content updates only stage files, so
+  they are neither gated nor locked.
 * Before rebooting a Panorama the runner refuses while Panorama has running
   or queued jobs or uncommitted changes (someone else may be committing).
 
@@ -448,7 +453,8 @@ def _identity_checks(d: dict, live: dict) -> list[dict]:
     return out
 
 
-def start_step(profile: Profile, plan: dict, *, actor: str, confirm: str, factory=None) -> dict:
+def _start_step(profile: Profile, plan: dict, *, actor: str, confirm: str, factory=None, window_reason: str = "",
+                window_admin: bool = False) -> dict:
     if plan.get("mode") != "live":
         raise UpgradeRefused("This plan is a dry run. Arm it (CR + approval) before running steps.")
     if plan.get("status") in ("stopped", "complete"):
@@ -469,6 +475,7 @@ def start_step(profile: Profile, plan: dict, *, actor: str, confirm: str, factor
     snap = load_snapshot(profile, plan["snapshot"])
     d = _dev(plan, s["device"])
     _refuse_direct(profile, snap["devices"][s["device"]])
+    _change_control(profile, plan, snap, s, actor, window_reason, window_admin, factory)
     s.update({"status": "running", "started": _ts(), "by": actor})
     plan["status"] = "running"
     _log(plan, f"start: {s['title']}", by=actor)
@@ -523,6 +530,113 @@ def start_step(profile: Profile, plan: dict, *, actor: str, confirm: str, factor
         return _fail(profile, plan, s, str(exc), actor)
 
 
+# ---------------------------------------------------------------- change control: window and locks
+
+GATED = ("install", "reboot", "ha-suspend", "ha-functional")  # outside the window: refused (or warned), unless overridden
+HOLDS = ("install",)                                          # PAAT + device config/commit locks for the whole job
+CHECKS = ("reboot", "ha-suspend")                             # refuse while another administrator holds a lock
+
+
+def _lock_key(snap: dict, did: str) -> str:
+    """Name of the PAAT lock: the profile target, or Panorama target + serial for a firewall reached through Panorama."""
+    f = snap["devices"][did]
+    if f.get("kind") == "firewall" and paths.mode_of(f) == paths.PANORAMA:
+        pano_t, sn = _via_target(snap, f)
+        return f"{pano_t}:{sn}"
+    return (f.get("connect") or {}).get("target") or did
+
+
+def _lock_dev(profile: Profile, snap: dict, did: str, factory=None):
+    from panlab.changecontrol import OpLocks
+    return OpLocks(reader_for(profile, snap, did, factory))
+
+
+def _change_control(profile: Profile, plan: dict, snap: dict, s: dict, actor: str, reason: str, admin: bool, factory) -> None:
+    """Window gate, then locks, for a step about to run. Raises UpgradeRefused with nothing started."""
+    from panlab import changecontrol as cc
+
+    act = s["action"]
+    if act in GATED:
+        try:
+            s["window"] = cc.window_gate(profile, action=f"upgrade {act}", actor=actor, session=plan["id"], cr=plan.get("cr", ""),
+                                         target=s["device_name"], override_reason=reason, is_admin=admin)
+        except cc.WindowClosed as exc:
+            raise UpgradeRefused(str(exc)) from None
+    if act not in HOLDS + CHECKS:
+        return
+    key = _lock_key(snap, s["device"])
+    sid = f"{plan['id']}-step{s['n']}"
+    try:
+        dev = _lock_dev(profile, snap, s["device"], factory)
+        if act in CHECKS:
+            why = cc.blockers(profile, dev, key, sid)
+            if why:
+                raise cc.LockBusy("another administrator holds a lock: " + "; ".join(why) + ". Nothing was started.")
+            return
+        info = cc.acquire(profile, dev, {"target": key, "id": sid, "cr": plan.get("cr", ""), "target_type": "firewall",
+                                         "lock_serials": []}, actor, f"os-upgrade step {s['n']} {act}",
+                          audit_extra={"area": "os-upgrade", "plan": plan["id"]})
+    except cc.LockBusy as exc:
+        audit(profile, actor=actor, action="upgrade-step", cr=plan.get("cr"), plan=plan["id"], step=s["n"], what=act, **_who(s),
+              result="refused", error=f"lock: {exc}"[:300])
+        raise UpgradeRefused(str(exc)) from None
+    except DeviceError as exc:
+        raise UpgradeRefused(f"could not check or take the device locks ({exc}); nothing was started") from None
+    s["locks"] = {k: info[k] for k in ("target", "session", "actor", "action", "cr", "device", "released", "audit")}
+    _log(plan, f"locks taken: {s['title']}", device=", ".join(info["device"]) or "not supported")
+
+
+def _settle_locks(profile: Profile, plan: dict, factory=None) -> None:
+    """Release the locks of every step that is no longer running (ok, failed, or sent back to pending)."""
+    from panlab import changecontrol as cc
+
+    changed = False
+    for s in plan["steps"]:
+        lk = s.get("locks")
+        if not lk or lk.get("done") or s["status"] == "running":
+            continue
+        info = dict(lk, released=[])
+        try:
+            dev = _lock_dev(profile, load_snapshot(profile, plan["snapshot"]), s["device"], factory)
+        except Exception as exc:  # noqa: BLE001  the device could not be reached; leave its locks to expire / be cleaned up
+            info["device"] = []
+            lk["error"] = str(exc)[:200]
+            dev = None
+        if dev is not None:
+            cc.release(profile, dev, info)
+        else:
+            cc._release_paat(profile, info["target"], info["session"])
+            audit(profile, actor=info.get("actor", ""), action="lock-release-failed", result="failed", plan=plan["id"],
+                  target=info["target"], detail=f"device locks not released: {lk['error']}")
+        lk.update(done=True, released=info["released"])
+        _log(plan, f"locks released: {s['title']}", device=", ".join(info["released"]) or "none held")
+        changed = True
+    if changed:
+        save_plan(profile, plan)
+
+
+def start_step(profile: Profile, plan: dict, *, actor: str, confirm: str, factory=None, window_reason: str = "",
+               window_admin: bool = False) -> dict:
+    try:
+        return _start_step(profile, plan, actor=actor, confirm=confirm, factory=factory, window_reason=window_reason,
+                           window_admin=window_admin)
+    finally:
+        _settle_locks(profile, plan, factory)
+
+
+def poll(profile: Profile, plan: dict, factory=None) -> dict:
+    """Advance a running step by one look at the device. Safe to call repeatedly."""
+    from panlab import changecontrol as cc
+
+    for s in plan["steps"]:  # keep the PAAT lock fresh while a long job runs
+        if s["status"] == "running" and (s.get("locks") or {}).get("session") and not s["locks"].get("done"):
+            cc.touch_paat(profile, s["locks"]["target"], s["locks"]["session"])
+    try:
+        return _poll(profile, plan, factory)
+    finally:
+        _settle_locks(profile, plan, factory)
+
+
 def _already_downloaded(profile, snap, s, factory) -> bool:
     f = snap["devices"][s["device"]]
     if f["kind"] == "firewall" and paths.mode_of(f) == paths.PANORAMA:
@@ -547,7 +661,7 @@ def _advance_phase(profile: Profile, plan: dict, s: dict, drv) -> dict:
     return _ok(profile, plan, s)
 
 
-def poll(profile: Profile, plan: dict, factory=None) -> dict:
+def _poll(profile: Profile, plan: dict, factory=None) -> dict:
     """Advance a running step by one look at the device. Safe to call repeatedly."""
     s = next((x for x in plan["steps"] if x["status"] == "running"), None)
     if s is None:

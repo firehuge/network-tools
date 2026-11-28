@@ -282,15 +282,18 @@ def show(request: Request, customer: str, rid: str, msg: str = "") -> HTMLRespon
                      "<input name='comment' required size='70'><br><button class='secondary'>Reject</button></form>")
         if st == "approved" and not stale_note:
             if req.get("mode") == "live" and uf.live_allowed(prof, cfg):
+                wnote, wfield = w._window_ui(prof, user)
+                body += wnote
                 body += (f"<form method='post' action='{a}/push' class='card' style='border:2px solid #b00020'><h3>Push (live)</h3>"
                          f"<p>Writes the change to <b>{e(cfg.target)}</b>, commits"
                          + (f", pushes device group {e(cfg.device_group)}" if cfg.backend == "panorama" else "")
                          + f" and reads it back. CR {e(req.get('cr', ''))}.</p><label>Type the target name <code>{e(cfg.target)}</code> to confirm</label>"
-                         "<input name='confirm_target' required><br><button class='danger'>Push</button></form>")
+                         "<input name='confirm_target' required>" + wfield + "<br><button class='danger'>Push</button></form>")
             else:
                 body += ("<p class='note'><b>Dry-run only</b> for this customer: implement the change plan below by hand in the CR "
                          "window, then record it in the CR.</p>")
         if st in ("pushed", "failed") and req.get("jobs") and uf.live_allowed(prof, cfg):
+            body += w._window_rollback_note(prof)
             body += (f"<form method='post' action='{a}/rollback' class='card'><h3>Roll back</h3><p>Restores the profile and lists as they "
                      f"were at approval, commits and pushes.</p><label>Type <code>{e(cfg.target)}</code> to confirm</label>"
                      "<input name='confirm_target' required><br><button class='danger'>Roll back</button></form>")
@@ -326,7 +329,8 @@ async def act(request: Request, customer: str, rid: str, action: str):
         else:
             verify = {t: device_factory(prof, t) for t in cfg.verify_targets} if cfg.backend == "panorama" else {}
             fn = uf.push if action == "push" else uf.rollback
-            fn(prof, cfg, req, dev, actor=user[0], confirm_target=str(form.get("confirm_target") or ""), verify_devs=verify)
+            fn(prof, cfg, req, dev, actor=user[0], confirm_target=str(form.get("confirm_target") or ""), verify_devs=verify,
+               window_reason=str(form.get("window_reason") or ""), window_admin=user.can("user_admin"))
             msg = req.get("result") if action == "push" else req.get("rollback_result")
     except uf.UrlFilterError as exc:
         msg = str(exc)

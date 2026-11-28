@@ -1662,7 +1662,38 @@ def reject_object(profile: Profile, rid: str, *, actor: str, comment: str) -> di
     return r
 
 
-def _commit_and_push(r: dict, dev, *, actor: str, label: str) -> tuple[bool, str]:
+def _guarded(profile: Profile, r: dict, dev, *, actor: str, action: str, window_reason: str, window_admin: bool, body):
+    """Change window, then the PAAT lock and the device's config + commit locks, around ``body(info)``.
+
+    Rollback is never blocked by a window (it is recorded). A refusal is audited and nothing has been written.
+    """
+    from panlab import changecontrol
+
+    try:
+        r[f"{action}_window"] = changecontrol.window_gate(
+            profile, action="rollback" if action == "rollback" else "apply", actor=actor, session=r["id"],
+            cr=r.get("cr", ""), target=r["target"], override_reason=window_reason, is_admin=window_admin)
+    except changecontrol.WindowClosed as exc:
+        raise EdlError(str(exc)) from None
+    members: list[str] = []
+    if r["backend"] == "panorama" and r["where"] != "shared" and hasattr(dev, "device_group_members"):
+        try:
+            members = list(dev.device_group_members(r["where"]))
+        except Exception:  # noqa: BLE001  the commit lock check on member firewalls is then skipped
+            members = []
+    s = {"target": r["target"], "id": r["id"], "cr": r.get("cr", ""), "target_type": r["backend"], "lock_serials": members}
+    try:
+        with changecontrol.hold(profile, dev, s, actor, action) as info:
+            _ohist(r, f"{action}: locks taken", actor, device=", ".join(info["device"]) or "not supported")
+            out = body(info)
+    except changecontrol.LockBusy as exc:
+        audit(profile, r["list"], actor, f"object-{action}", "refused", request=r["id"], detail=f"lock: {exc}"[:300])
+        raise EdlError(str(exc)) from None
+    _ohist(r, f"{action}: locks released", actor, device=", ".join(info["released"]) or "none held")
+    return out
+
+
+def _commit_and_push(r: dict, dev, *, actor: str, label: str, relock=None) -> tuple[bool, str]:
     from xml.sax.saxutils import quoteattr
 
     job = dev.commit(f"PAAT {r.get('cr', '')} EDL object {r['name']} {label} by {actor}")
@@ -1678,6 +1709,8 @@ def _commit_and_push(r: dict, dev, *, actor: str, label: str) -> tuple[bool, str
     dgs = [r["where"]] if r["where"] != "shared" else []
     if not dgs:
         return True, "committed on Panorama (shared object: push the device groups that use it)"
+    if relock:  # a commit releases the committer's locks; take them again for the push
+        relock()
     pj = dev.commit_all(f"<commit-all><shared-policy><device-group><entry name={quoteattr(dgs[0])}/></device-group>"
                         "</shared-policy></commit-all>")
     r["jobs"].append({"step": f"{label}-push {dgs[0]}", **pj})
@@ -1702,7 +1735,8 @@ def _backup_before(profile: Profile, r: dict, dev, label: str) -> str:
     return p.name
 
 
-def push_object(profile: Profile, rid: str, dev, *, actor: str, confirm_target: str) -> dict:
+def push_object(profile: Profile, rid: str, dev, *, actor: str, confirm_target: str, window_reason: str = "",
+                window_admin: bool = False) -> dict:
     from panlab.pusher import live_panorama_push_allowed
 
     r = load_object_request(profile, rid)
@@ -1712,25 +1746,30 @@ def push_object(profile: Profile, rid: str, dev, *, actor: str, confirm_target: 
         raise EdlError("live Panorama push is off for this customer: add the object by hand with the set commands shown")
     if (confirm_target or "").strip() != r["target"]:
         raise EdlError("typed target does not match; nothing was changed")
-    if dev.pending_changes():
-        raise EdlError(f"{r['target']} has uncommitted changes from someone else; commit or revert them first")
-    bk = _backup_before(profile, r, dev, "pre-push")
-    _ohist(r, "backup taken", actor, file=bk)
-    r["status"] = "pushing"
-    _save_obj(profile, r)
-    try:
-        dev.edit(r["xpath"], r["element"])
-        ok, msg = _commit_and_push(r, dev, actor=actor, label="push")
-    except Exception as exc:  # noqa: BLE001
+
+    def body(info):
+        if dev.pending_changes():
+            raise EdlError(f"{r['target']} has uncommitted changes from someone else; commit or revert them first")
+        bk = _backup_before(profile, r, dev, "pre-push")
+        _ohist(r, "backup taken", actor, file=bk)
+        r["status"] = "pushing"
+        _save_obj(profile, r)
         try:
-            dev.revert()
-        except Exception:  # noqa: BLE001
-            pass
-        ok, msg = False, f"write failed: {str(exc)[:300]}; candidate reverted"
-    if ok:
-        got = dev.show(r["xpath"])
-        ok = got is not None and (got.findtext(".//url") or "") == r["url"]
-        msg += "; read back " + ("matches" if ok else "DIFFERS")
+            dev.edit(r["xpath"], r["element"])
+            ok, msg = _commit_and_push(r, dev, actor=actor, label="push", relock=info["relock"])
+        except Exception as exc:  # noqa: BLE001
+            try:
+                dev.revert()
+            except Exception:  # noqa: BLE001
+                pass
+            ok, msg = False, f"write failed: {str(exc)[:300]}; candidate reverted"
+        if ok:
+            got = dev.show(r["xpath"])
+            ok = got is not None and (got.findtext(".//url") or "") == r["url"]
+            msg += "; read back " + ("matches" if ok else "DIFFERS")
+        return ok, msg
+    ok, msg = _guarded(profile, r, dev, actor=actor, action="push", window_reason=window_reason, window_admin=window_admin,
+                       body=body)
     r.update(status="pushed" if ok else "failed", pushed_by=actor, pushed_at=ts(), result=msg)
     _ohist(r, f"push finished ({r['status']})", actor, detail=msg)
     _save_obj(profile, r)
@@ -1742,28 +1781,33 @@ def push_object(profile: Profile, rid: str, dev, *, actor: str, confirm_target: 
     return r
 
 
-def rollback_object(profile: Profile, rid: str, dev, *, actor: str, confirm_target: str) -> dict:
+def rollback_object(profile: Profile, rid: str, dev, *, actor: str, confirm_target: str, window_reason: str = "",
+                    window_admin: bool = False) -> dict:
     r = load_object_request(profile, rid)
     if r["status"] not in ("pushed", "failed"):
         raise EdlError(f"request is {r['status']}")
     if (confirm_target or "").strip() != r["target"]:
         raise EdlError("typed target does not match; nothing was changed")
-    if dev.pending_changes():
-        raise EdlError(f"{r['target']} has uncommitted changes from someone else")
-    bk = _backup_before(profile, r, dev, "pre-rollback")
-    _ohist(r, "backup taken", actor, file=bk)
-    try:
-        if r.get("before"):
-            dev.edit(r["xpath"], r["before"])
-        else:
-            dev.delete(r["xpath"])
-        ok, msg = _commit_and_push(r, dev, actor=actor, label="rollback")
-    except Exception as exc:  # noqa: BLE001
+
+    def body(info):
+        if dev.pending_changes():
+            raise EdlError(f"{r['target']} has uncommitted changes from someone else")
+        bk = _backup_before(profile, r, dev, "pre-rollback")
+        _ohist(r, "backup taken", actor, file=bk)
         try:
-            dev.revert()
-        except Exception:  # noqa: BLE001
-            pass
-        ok, msg = False, f"rollback failed: {str(exc)[:300]} (if a rule still uses the object, remove it from the rule first)"
+            if r.get("before"):
+                dev.edit(r["xpath"], r["before"])
+            else:
+                dev.delete(r["xpath"])
+            return _commit_and_push(r, dev, actor=actor, label="rollback", relock=info["relock"])
+        except Exception as exc:  # noqa: BLE001
+            try:
+                dev.revert()
+            except Exception:  # noqa: BLE001
+                pass
+            return False, f"rollback failed: {str(exc)[:300]} (if a rule still uses the object, remove it from the rule first)"
+    ok, msg = _guarded(profile, r, dev, actor=actor, action="rollback", window_reason=window_reason,
+                       window_admin=window_admin, body=body)
     r.update(status="rolled-back" if ok else "failed", rolled_back_by=actor, rollback_result=msg)
     _ohist(r, f"rollback finished ({r['status']})", actor, detail=msg)
     _save_obj(profile, r)

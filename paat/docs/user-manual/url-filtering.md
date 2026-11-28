@@ -96,6 +96,15 @@ customer has `allow_live_panorama_push: true` (today only one explicitly opted-i
 else an approved request is **dry-run only**: there is no Push button and you implement the CR change
 plan by hand (download it as markdown from the request page).
 
+### Locks and change windows
+
+A push (and a rollback) takes the PAAT lock for the target and the device's config and commit locks, and for a Panorama
+push also checks the commit locks on the device group's firewalls. If another administrator holds one, the push is
+refused with their name, the time (America/Chicago) and their comment, and nothing is written; the request stays
+approved. The locks are taken again after the Panorama commit so they cover the push to the firewalls, and released at
+the end. If the customer has change windows, a push outside the window is refused unless a platform admin gives a
+reason in the box on the Push form (audited as `window-override`). A rollback is never blocked and is recorded.
+
 ## Attach the profile to rules (administrators, once per customer)
 
 The profile filters nothing until a security rule uses it. Usually you add it to the customer's
