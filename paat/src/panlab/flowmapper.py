@@ -178,7 +178,9 @@ def run_trace(files: list[ConfigFile], fcr_text: str, *,
               links: list[dict[str, Any]] | None = None,
               pins: dict[str, dict[str, Any]] | None = None,
               roles: dict[str, Any] | None = None, scope: str | dict[str, Any] | None = None,
-              profile_group: str | None = None) -> dict[str, Any]:
+              profile_group: str | None = None,
+              circuits: list[dict[str, Any]] | None = None,
+              rule: dict[str, str] | None = None) -> dict[str, Any]:
     """Load the given XML files in the engine, merge local backups, and annotate each FCR row.
 
     route_tables: actual learned routes per firewall (they win over inference).
@@ -188,6 +190,10 @@ def run_trace(files: list[ConfigFile], fcr_text: str, *,
     With neither, the engine default applies: Production only (firewalls with no role words are kept).
     profile_group: optional security profile group added to every generated allow rule (blank or None = none).
     Generated allow rules always log at session end.
+    circuits: public-space / circuit map entries ({prefix, circuit, device, iface | zone}), applied to every row.
+    rule: {"scope", "name"} of an existing security rule: trace its representative flow instead of the FCR rows
+    ("Trace this rule"); the row then carries ruleTrace with the verdict.
+    A pin may also carry "pathIndex" (trace another planned path, as FlowMapper's clickable alternates do).
     """
     info = verify_engine()
     if not files:
@@ -199,7 +205,10 @@ def run_trace(files: list[ConfigFile], fcr_text: str, *,
         "routeTables": [{"device": t.device, "text": t.text, "label": t.label} for t in (route_tables or [])],
         "links": list(links or []),
         "pins": dict(pins or {}),
+        "circuits": list(circuits or []),
     }
+    if rule and rule.get("name"):
+        job["rule"] = {"scope": str(rule.get("scope") or ""), "name": str(rule["name"])}
     if roles is not None:
         job["roles"] = roles
     if scope is not None:
@@ -213,8 +222,27 @@ def run_trace(files: list[ConfigFile], fcr_text: str, *,
     return result
 
 
+def run_public_space(files: list[ConfigFile], circuits: list[dict[str, Any]] | None = None, *,
+                     timeout: int | None = None) -> dict[str, Any]:
+    """Public-space map helpers for the given configs: suggestions, conflicts, and what 'accept all' adds."""
+    verify_engine()
+    if not files:
+        raise FlowMapperError("no configuration files were given")
+    return _run_node({"mode": "publicspace", "files": [{"path": str(f.path), "name": f.name} for f in files],
+                      "circuits": list(circuits or [])}, timeout)
+
+
+def run_rules(files: list[ConfigFile], q: str = "", *, limit: int = 500, timeout: int | None = None) -> dict[str, Any]:
+    """Existing security rules in the given configs (unique by scope and name), filtered by q."""
+    verify_engine()
+    if not files:
+        raise FlowMapperError("no configuration files were given")
+    return _run_node({"mode": "rules", "files": [{"path": str(f.path), "name": f.name} for f in files],
+                      "q": q or "", "limit": int(limit)}, timeout)
+
+
 def run_diagram(files: list[ConfigFile], kind: str = "site", *, timeout: int | None = None,
-                roles: dict[str, Any] | None = None) -> dict[str, Any]:
+                roles: dict[str, Any] | None = None, circuits: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Environment ("site") or Panorama ("pano") diagram for the given config files: {svg, drawio, summary}."""
     verify_engine()
     if kind not in ("site", "pano"):
@@ -223,7 +251,8 @@ def run_diagram(files: list[ConfigFile], kind: str = "site", *, timeout: int | N
         raise FlowMapperError("no configuration files were given")
     if not RENDER.is_file():
         raise FlowMapperError("the vendored engine has no diagram renderer; re-run tools/sync-flowmapper.py")
-    job = {"mode": "diagram", "diagram": {"kind": kind}, "files": [{"path": str(f.path), "name": f.name} for f in files]}
+    job = {"mode": "diagram", "diagram": {"kind": kind}, "files": [{"path": str(f.path), "name": f.name} for f in files],
+           "circuits": list(circuits or [])}
     if roles is not None:
         job["roles"] = roles
     return _run_node(job, timeout)
