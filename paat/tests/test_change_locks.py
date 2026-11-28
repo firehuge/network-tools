@@ -206,8 +206,15 @@ class FakeXapi:
     def __init__(self, needs_vsys):
         self.needs_vsys, self.cmds, self.element_result = needs_vsys, [], None
 
+    clock = None  # text for <show><clock/>; None = the device does not answer
+
     def op(self, cmd, extra_qs=None):
         self.cmds.append((cmd, extra_qs))
+        if "<clock>" in cmd:
+            if self.clock is None:
+                raise RuntimeError("no clock")
+            self.element_result = ET.fromstring(f"<result>{self.clock}\n</result>")
+            return
         if self.needs_vsys and "<vsys>" not in cmd and "locks" in cmd:
             raise RuntimeError("Failed to list config locks. vsys not provided")
         kind = "config" if "config-locks" in cmd else "commit"
@@ -255,3 +262,51 @@ def test_gui_shows_lock_warning_refusal_and_lock_history(tmp_path, monkeypatch, 
     r = c.post(f"/push/fwtest/session/{sid}/apply", data={"confirm_target": "fw-1"})
     assert "committed" in r.text and "apply: PAAT lock + device config, commit locks; released commit, config" in r.text
     assert "lock-take" in c.get("/audit/fwtest").text
+
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+
+def test_clock_offset_reads_the_device_clock_and_rounds_to_a_quarter_hour():
+    utc = datetime(2026, 11, 28, 22, 49, 20, tzinfo=timezone.utc)
+    assert changecontrol.clock_offset("Sat Nov 28 14:49:29 PST 2026\n", utc) == (timedelta(hours=-8), "PST")
+    assert changecontrol.clock_offset("Sat Nov 28 16:49:27 CST 2026", utc) == (timedelta(hours=-6), "CST")
+    assert changecontrol.clock_offset("Sat Nov 28 22:49:25 UTC 2026", utc) == (timedelta(0), "UTC")
+    assert changecontrol.clock_offset("Sun Nov 29 04:19:25 IST 2026", utc) == (timedelta(hours=5, minutes=30), "IST")
+    assert changecontrol.clock_offset("garbage", utc) is None
+
+
+def test_lock_time_shown_in_chicago_with_zone_label_for_any_device_zone():
+    # The same instant, 2026-11-28 22:08:13 UTC, as three devices print it.
+    for created, off, label in [("2026/11/28 14:08:13", timedelta(hours=-8), "PST"),
+                                ("2026/11/28 16:08:13", timedelta(hours=-6), "CST"),
+                                ("2026/11/28 22:08:13", timedelta(0), "UTC")]:
+        d = changecontrol.to_chicago(created, off, label)
+        assert d["created_utc"] == "2026-11-28T22:08:13+00:00" and d["created_ct"] == "2026-11-28 16:08:13 CST"
+        assert d["device_zone"] == label and d["created"] == created
+    summer = changecontrol.to_chicago("2026/07/01 12:00:00", timedelta(0), "UTC")
+    assert summer["created_ct"] == "2026-07-01 07:00:00 CDT"  # daylight time gets its own label
+
+
+def test_describe_uses_chicago_time_or_says_the_zone_is_unknown():
+    lk = {"kind": "config", "admin": "alice", "comment": "x", "where": "", **changecontrol.to_chicago(
+        "2026/11/28 14:08:13", timedelta(hours=-8), "PST")}
+    assert changecontrol.describe(lk) == "config lock held by alice since 2026-11-28 16:08:13 CST (x)"
+    bare = {"kind": "commit", "admin": "bob", "created": "2026/11/28 14:08:13", "comment": "", "where": "007"}
+    assert changecontrol.describe(bare) == ("commit lock on firewall 007 held by bob since 2026/11/28 14:08:13 "
+                                            "(device clock, zone unknown)")
+
+
+def test_xapi_locks_carry_chicago_time_from_the_device_clock(monkeypatch):
+    now_utc = datetime.now(timezone.utc)
+    dev_local = (now_utc - timedelta(hours=8)).strftime("%a %b %d %H:%M:%S")
+    fw = _Fw(False)
+    fw.xapi.clock = f"{dev_local} PST {now_utc.year}"
+    d = pusher.XapiDevice(fw)
+    locks = d.locks()
+    assert locks[0]["created"] == "2026/11/28 21:45:26"  # the device's own string is kept
+    assert locks[0]["created_ct"].endswith(("CST", "CDT")) and locks[0]["device_zone"] == "PST"
+    assert d.locks_on("0079")[0]["device_zone"] == "PST"
+    assert ("<show><clock></clock></show>", {"target": "0079"}) in fw.xapi.cmds  # a managed firewall's own clock
+    fw.xapi.clock = None  # clock unreadable: no guess
+    assert "created_ct" not in pusher.XapiDevice(fw).locks()[0]
