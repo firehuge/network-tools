@@ -272,6 +272,22 @@ def test_push_commits_pushes_dg_verifies_and_rolls_back(env):
     assert {"urlfilter_request", "urlfilter_approve", "urlfilter_push", "urlfilter_rollback"} <= set(acts)
 
 
+def test_verify_on_a_firewall_asks_for_the_vsys_that_receives_the_device_group(env):
+    prof, cfg = _ctx()
+    pano, fw = FakeUrlDevice(), FakeUrlDevice(kind="firewall")
+    asked = []
+
+    def pushed(vsys=None):  # a multi-vsys firewall keeps one pushed-policy view per vsys
+        asked.append(vsys)
+        return copy.deepcopy(pano.run)
+    fw.pushed_policy = pushed
+    r = _first_push(prof, cfg, pano, fw)
+    assert r["status"] == "pushed" and asked == [cfg.vsys] == ["vsys1"]
+    legacy = FakeUrlDevice(kind="firewall")
+    legacy.pushed_policy = lambda: copy.deepcopy(pano.run)  # a device that takes no vsys still works
+    assert uf._pushed_view(legacy, cfg) is not None
+
+
 def test_push_refuses_pending_changes_and_reverts_failed_commit(env):
     prof, cfg = _ctx()
     pano = FakeUrlDevice()
