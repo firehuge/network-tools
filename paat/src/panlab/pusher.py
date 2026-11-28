@@ -886,7 +886,7 @@ def session_cs(cs: dict, s: dict) -> dict:
 
 def prepare(profile: Profile, cs: dict, stem: str, *, actor: str, cr: str, dev: DeviceAPI,
             target_name: str | None = None, changeset_path: str | None = None,
-            selected: list[str] | None = None) -> dict:
+            selected: list[str] | None = None, window_reason: str = "", window_admin: bool = False) -> dict:
 
     from panlab.uploads import refuse_push
     refuse_push(cs)  # no device contact for a plan built from a backup file
@@ -897,6 +897,7 @@ def prepare(profile: Profile, cs: dict, stem: str, *, actor: str, cr: str, dev: 
     cs = filter_changeset(cs, selected)
     target = _target(profile, target_name, allow_panorama=True)
     pano = target.type == "panorama"
+    window = _window(profile, "prepare", actor, cr=cr, target=target.name, reason=window_reason, admin=window_admin)
     t0 = now().isoformat(timespec="seconds")
     backup = _backup(profile, dev, target, "pre-push")
     errors, warnings, skip = revalidate(cs, backup, target, site_codes=profile.site_codes)
@@ -925,7 +926,7 @@ def prepare(profile: Profile, cs: dict, stem: str, *, actor: str, cr: str, dev: 
          "status": "blocked" if errors else ("dry-run" if pano and not live_panorama_push_allowed(profile) else "prepared"),
          "jobs": [], "verify": [], "log": [],
          "target_type": target.type, "push_plan": push_plan(cs, target) if pano and not errors else [],
-         "live_panorama": bool(pano and live_panorama_push_allowed(profile))}
+         "live_panorama": bool(pano and live_panorama_push_allowed(profile)), "window": window}
     s["log"] = [{"ts": t0, "step": "prepare: backup running config", "by": actor, "file": backup.name},
                 {"ts": now().isoformat(timespec="seconds"), "step": "prepare: re-validate against live config",
                  "errors": len(errors), "warnings": len(warnings), "reused_existing": len(skip)},
@@ -1051,6 +1052,17 @@ def _run_commit_all(dev: DeviceAPI, s: dict, label: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _window(profile: Profile, action: str, actor: str, *, session: str = "", cr: str = "", target: str = "",
+            reason: str = "", admin: bool = False) -> dict:
+    """Change-window gate (see panlab.changecontrol). Refusal is a PushError; nothing has been written yet."""
+    from panlab import changecontrol
+    try:
+        return changecontrol.window_gate(profile, action=action, actor=actor, session=session, cr=cr, target=target,
+                                         override_reason=reason, is_admin=admin)
+    except changecontrol.WindowClosed as exc:
+        raise PushError(str(exc)) from None
+
+
 def _locked(profile: Profile, dev: DeviceAPI, s: dict, actor: str, action: str, body) -> dict:
     """Run apply / rollback inside the PAAT lock and the device's config + commit locks (see panlab.changecontrol)."""
     from panlab import changecontrol
@@ -1068,7 +1080,8 @@ def _locked(profile: Profile, dev: DeviceAPI, s: dict, actor: str, action: str, 
     return out
 
 
-def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: str, dev: DeviceAPI) -> dict:
+def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: str, dev: DeviceAPI,
+          window_reason: str = "", window_admin: bool = False) -> dict:
     from panlab.uploads import refuse_push
     refuse_push(cs)
     s = load_session(profile, sid)
@@ -1081,6 +1094,8 @@ def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: s
         raise PushError("prepared more than 30 minutes ago; prepare again")
     if cs_hash(cs) != s["changeset_hash"]:
         raise PushError("change set file changed since prepare; prepare again")
+    s["apply_window"] = _window(profile, "apply", actor, session=sid, cr=s["cr"], target=s["target"],
+                                reason=window_reason, admin=window_admin)
     cs = session_cs(cs, s)
     target = _target(profile, s["target"], allow_panorama=True)
     rec = dict(actor=actor, cr=s["cr"], target=s["target"], changeset=s["changeset"], session=sid)
@@ -1159,6 +1174,8 @@ def rollback(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target
     cs = session_cs(cs, s)
     target = _target(profile, s["target"], allow_panorama=True)
     rec = dict(actor=actor, cr=s["cr"], target=s["target"], changeset=s["changeset"], session=sid)
+    s["rollback_window"] = _window(profile, "rollback", actor, session=sid, cr=s["cr"], target=s["target"])
+
     def body(lk: dict) -> dict:
         if dev.pending_changes():
             audit(profile, action="rollback", result="refused", detail="uncommitted changes on the firewall", **rec)

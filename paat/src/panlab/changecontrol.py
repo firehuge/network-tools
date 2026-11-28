@@ -237,3 +237,123 @@ def hold(profile, dev, s: dict, actor: str, action: str) -> Iterator[dict]:
         _release_paat(profile, target, sid)
         _audit(profile, action="lock-release", result="ok", target=target, session=sid, actor=actor, cr=s.get("cr"),
                detail=f"{action}: PAAT lock" + (f" + device {', '.join(info['released'])} locks" if info["released"] else ""))
+
+
+# ---------------------------------------------------------------- change windows
+#
+# Optional per customer (profile key ``change_windows``; a server override file wins):
+#
+#   change_windows:
+#     mode: block            # block (default) or warn
+#     timezone: America/Chicago
+#     windows:
+#       - days: [mon, tue, wed, thu]
+#         start: "22:00"
+#         end: "05:00"       # an end at or before the start runs into the next morning
+#
+# No windows = no restriction (only the "CR approved and I am inside its window" checkbox, as before).
+# Outside a window: ``warn`` lets the push go ahead and records it; ``block`` refuses prepare and apply unless a
+# platform admin overrides with a reason. Rollback is never blocked (backing a change out must always be possible),
+# but a rollback outside the window is recorded too. Every outside-window action writes an audit line.
+
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+_HHMM = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def _minutes(v: str) -> int:
+    m = _HHMM.match(str(v).strip())
+    if not m:
+        raise ValueError(f"change window time {v!r} must be HH:MM (24 h)")
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def parse_windows(raw: Any) -> dict:
+    """Validate the profile block. Returns {mode, timezone, windows:[{days, start, end}]} (windows may be empty)."""
+    if not raw:
+        return {"mode": "block", "timezone": "America/Chicago", "windows": []}
+    if not isinstance(raw, dict):
+        raise ValueError("change_windows must be a mapping with mode / timezone / windows")
+    mode = str(raw.get("mode") or "block").strip().lower()
+    if mode not in ("block", "warn"):
+        raise ValueError("change_windows.mode must be block or warn")
+    tz = str(raw.get("timezone") or "America/Chicago")
+    from zoneinfo import ZoneInfo
+    ZoneInfo(tz)
+    out = []
+    for w in raw.get("windows") or []:
+        days = [str(d).strip().lower()[:3] for d in (w.get("days") or DAYS)]
+        bad = [d for d in days if d not in DAYS]
+        if bad:
+            raise ValueError(f"change window day(s) {bad} not one of {DAYS}")
+        _minutes(w.get("start", "")), _minutes(w.get("end", ""))
+        out.append({"days": days, "start": str(w["start"]).strip(), "end": str(w["end"]).strip()})
+    return {"mode": mode, "timezone": tz, "windows": out}
+
+
+def describe_windows(cfg: dict) -> str:
+    if not cfg.get("windows"):
+        return "no change windows set"
+    tz = "CT" if cfg["timezone"] == "America/Chicago" else cfg["timezone"]
+    return "; ".join(f"{', '.join(d.capitalize() for d in w['days'])} {w['start']}-{w['end']}" for w in cfg["windows"]) + f" ({tz})"
+
+
+def window_status(profile, at: datetime | None = None) -> dict:
+    """{configured, inside, mode, summary, window (the one we are in), next (ISO start of the next window)}."""
+    from zoneinfo import ZoneInfo
+    cfg = getattr(profile, "change_windows", None) or parse_windows(None)
+    if not cfg.get("windows"):
+        return {"configured": False, "inside": True, "mode": cfg.get("mode", "block"), "summary": describe_windows(cfg)}
+    tz = ZoneInfo(cfg["timezone"])
+    t = (at or _now()).astimezone(tz)
+    inside, which, nxt = False, "", None
+    for w in cfg["windows"]:
+        s, e = _minutes(w["start"]), _minutes(w["end"])
+        length = (e - s) % 1440 or 1440
+        for back in (0, 1):  # a window that started yesterday may still be open
+            day = (t - timedelta(days=back)).replace(hour=0, minute=0, second=0, microsecond=0)
+            if DAYS[day.weekday()] not in w["days"]:
+                continue
+            start = day + timedelta(minutes=s)
+            if start <= t < start + timedelta(minutes=length):
+                inside, which = True, f"{DAYS[day.weekday()].capitalize()} {w['start']}-{w['end']}"
+        for ahead in range(0, 8):
+            day = (t + timedelta(days=ahead)).replace(hour=0, minute=0, second=0, microsecond=0)
+            start = day + timedelta(minutes=s)
+            if DAYS[day.weekday()] in w["days"] and start > t and (nxt is None or start < nxt):
+                nxt = start
+    return {"configured": True, "inside": inside, "mode": cfg["mode"], "summary": describe_windows(cfg),
+            "window": which, "next": nxt.isoformat(timespec="minutes") if nxt else "", "checked_at": t.isoformat(timespec="minutes")}
+
+
+class WindowClosed(Exception):
+    """Outside the customer's change window and no valid override."""
+
+
+def window_gate(profile, *, action: str, actor: str, session: str = "", cr: str = "", target: str = "",
+                override_reason: str = "", is_admin: bool = False) -> dict:
+    """Check the window for prepare / apply / rollback. Returns the record to keep on the session; raises WindowClosed."""
+    st = window_status(profile)
+    rec = {"action": action, **st}
+    if not st["configured"] or st["inside"]:
+        return rec
+    reason = (override_reason or "").strip()
+    base = dict(actor=actor, session=session, cr=cr, target=target)
+    where = f"outside the change window ({st['summary']}; next opens {st['next'] or '?'})"
+    if action == "rollback":
+        rec["outside"] = "rollback is always allowed"
+        _audit(profile, action="window-outside", result="allowed", detail=f"rollback {where}", **base)
+        return rec
+    if st["mode"] == "warn":
+        rec["outside"] = "warn"
+        rec["reason"] = reason
+        _audit(profile, action="window-outside", result="warned", detail=f"{action} {where}" + (f"; reason: {reason}" if reason else ""), **base)
+        return rec
+    if not is_admin:
+        _audit(profile, action="window-outside", result="refused", detail=f"{action} {where}", **base)
+        raise WindowClosed(f"{action.capitalize()} refused: {where}. Only a platform admin can override, with a reason.")
+    if len(reason) < 5:
+        _audit(profile, action="window-outside", result="refused", detail=f"{action} {where}; override without a reason", **base)
+        raise WindowClosed(f"{action.capitalize()} refused: {where}. A platform admin override needs a reason.")
+    rec.update(outside="override", override_by=actor, reason=reason)
+    _audit(profile, action="window-override", result="ok", detail=f"{action} {where}; reason: {reason}"[:500], **base)
+    return rec

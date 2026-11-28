@@ -180,7 +180,9 @@ def _push_changeset(args: argparse.Namespace, cs: dict) -> int:
                 missing = wanted - {it.get("name") for it in pusher.selectable_items(cs) if it["kind"] == "rule"}
                 raise pusher.PushError("unknown --only-rule name(s): " + ", ".join(sorted(missing)))
         s = pusher.prepare(prof, cs, Path(args.changeset).stem, actor=actor, cr=args.cr, dev=dev, target_name=args.target,
-                           changeset_path=str(Path(args.changeset).resolve()), selected=selected)
+                           changeset_path=str(Path(args.changeset).resolve()), selected=selected,
+                           window_reason=getattr(args, "window_reason", None) or "",
+                         window_admin=bool(getattr(args, "window_reason", None)))
         print(f"session {s['id']}  backup {s['backup']}")
         print("\n".join(s["diff"]))
         for w in s["warnings"]:
@@ -197,7 +199,9 @@ def _push_changeset(args: argparse.Namespace, cs: dict) -> int:
             print(f"dry-run: {pusher.PANORAMA_DRY_RUN}")
             print(f"report: {s['report']['md']}")
             return 0
-        s = pusher.apply(prof, cs, s["id"], actor=actor, confirm_target=s["target"], dev=dev)
+        s = pusher.apply(prof, cs, s["id"], actor=actor, confirm_target=s["target"], dev=dev,
+                         window_reason=getattr(args, "window_reason", None) or "",
+                         window_admin=bool(getattr(args, "window_reason", None)))
     except pusher.PushError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -810,6 +814,9 @@ def build_parser() -> argparse.ArgumentParser:
     push_p.add_argument("--cr", default=None, help="Approved CR number (required with --apply --commit for a change set)")
     push_p.add_argument("--only-rule", action="append", default=None, metavar="NAME",
                         help="Prepare/apply only this planned rule (repeatable). Default: every planned rule.")
+    push_p.add_argument("--window-reason", default=None, metavar="TEXT",
+                        help="Outside the customer's change window: override (block mode) or note (warn mode) with this "
+                             "reason. Audited. Server shell access counts as platform admin.")
     push_p.set_defaults(func=_cmd_push)
 
     rb_p = sub.add_parser("rollback", help="Roll back a committed change-set push (rules, then objects it created and nothing else uses)")

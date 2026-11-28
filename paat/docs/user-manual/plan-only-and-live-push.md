@@ -91,6 +91,38 @@ A dry-run (no `--apply`) only prints what would be sent.
 - If the flag is off, apply and rollback refuse even if someone
   tampered with a session file.
 
+## Change windows
+
+A customer can have change windows. Without them, the only window control is the checkbox on the Prepare form
+("This CR is approved and I am inside its change window"), as before. With them, PAAT checks the clock itself:
+
+```yaml
+# customers/<name>/profile.yaml, or the server override /etc/panlab/customers/<name>.yaml (wins)
+change_windows:
+  mode: block              # block (default) or warn
+  timezone: America/Chicago
+  windows:
+    - days: [mon, tue, wed, thu]
+      start: "22:00"
+      end: "05:00"         # an end at or before the start runs into the next morning
+```
+
+- **Inside a window**, the push page shows a green note naming the window.
+- **Outside, `mode: block`**: Prepare and Apply refuse and nothing is read from or written to the device. A
+  platform admin (user-admin permission) sees a *Platform admin override* box, must give a reason, and can go ahead.
+  The reason is stored on the session and written to the audit log (`window-override`). From the CLI, add
+  `--window-reason "..."` (shell access on the server counts as platform admin).
+- **Outside, `mode: warn`**: the push goes ahead with a yellow warning and an optional reason, and the audit log gets
+  `window-outside` with result `warned`.
+- Apply checks the window again, so a change prepared at 04:55 cannot be applied at 05:05 without an override. The
+  session stays prepared.
+- **Rollback is never blocked by a window.** Backing a change out must always be possible. A rollback outside the
+  window is recorded (`window-outside`, result `allowed`).
+- The session page has a **Change window** section showing, for prepare, apply and rollback, whether each was inside
+  the window or the override and reason used.
+
+The two-person approval (when the customer has it on) is still checked first; a window override does not replace it.
+
 ## Commit and config locks
 
 Apply and rollback hold locks for as long as they run, so nobody else can change or commit the device in the middle
@@ -131,6 +163,7 @@ device: **Panorama/Device → Config Lock / Commit Lock** in the GUI, or `reques
 | Verification says rules are missing | Look at `show config pushed-shared-policy` on a managed firewall. Local `running` xpaths often do not show Panorama-pushed rules. |
 | Device is upgrading or rebooting | Wait, then retry the same commit or push. Do not invent a new design in the middle of an upgrade. |
 | "another administrator holds a lock" | Someone is editing or committing on the device. Ask them to finish, or clear the lock on the device (see Commit and config locks). Then press Apply again; the session is still prepared. |
+| "Prepare refused: outside the change window" | Wait for the window shown on the page, or ask a platform admin to override with a reason. |
 | "PAAT lock on ... is held by" | Another PAAT push to the same device is running. Wait for it, then retry. |
 | Rollback kept an object | Something else still references it. That is intentional. The report lists kept objects. |
 

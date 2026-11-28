@@ -153,6 +153,8 @@ class Profile:
     # Tokens that name a site in vsys / device-group names (for example dc1, dc2).
     # Empty by default: no city or site name is built in. A server override file wins.
     site_codes: list[str] = field(default_factory=list)
+    # Optional change windows (see panlab.changecontrol). Empty = no restriction. A server override file wins.
+    change_windows: dict[str, Any] = field(default_factory=dict)
 
     @property
     def kinds(self) -> set[str]:
@@ -260,6 +262,22 @@ def _resolve_live_pano_flag(raw: dict[str, Any], name: str, as_bool) -> bool:
     return _resolve_flag(raw, name, as_bool, "allow_live_panorama_push")
 
 
+def _resolve_change_windows(raw: dict[str, Any], name: str) -> dict[str, Any]:
+    """Committed profile first; a server override file replaces the block if it sets change_windows."""
+    from panlab.changecontrol import parse_windows
+    block = raw.get("change_windows")
+    for p in _override_paths(name):
+        if not p.is_file():
+            continue
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        if isinstance(data, dict) and "change_windows" in data:
+            block = data.get("change_windows")
+    try:
+        return parse_windows(block)
+    except ValueError as exc:
+        raise ValueError(f"customer {name!r}: {exc}") from None
+
+
 def _resolve_site_codes(raw: dict[str, Any], name: str) -> list[str]:
     """Committed profile first; a server override or profile.local.yaml replaces the list if it sets site_codes."""
     from panlab.netmodel import normalize_site_codes
@@ -344,4 +362,5 @@ def load_profile(name: str) -> Profile:
                    edl=dict(raw.get("edl") or {}),
                    allow_direct_managed=_resolve_flag(raw, name, _bool, "allow_direct_managed"),
                    two_person_approval=_resolve_flag(raw, name, _bool, "two_person_approval"),
-                   site_codes=_resolve_site_codes(raw, name))
+                   site_codes=_resolve_site_codes(raw, name),
+                   change_windows=_resolve_change_windows(raw, name))
