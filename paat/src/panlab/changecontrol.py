@@ -398,3 +398,129 @@ def load_config(path) -> Any:
         return parse(str(path)).getroot()
     except Exception:  # noqa: BLE001
         return None
+
+
+# ---------------------------------------------------------------- side-by-side preview (running vs candidate)
+
+PREVIEW_MAX_LINES = 160
+
+
+def _pretty(el) -> str:
+    import copy
+    import xml.etree.ElementTree as ET
+    if el is None:
+        return ""
+    c = copy.deepcopy(el)
+    ET.indent(c, space="  ")
+    return ET.tostring(c, encoding="unicode").strip()
+
+
+def _merge(dst, src) -> None:
+    """PAN-OS ``set`` semantics: merge ``src``'s children into ``dst`` (member lists add, named entries merge)."""
+    import copy
+    for k, v in src.attrib.items():
+        dst.set(k, v)
+    if not len(src):
+        if (src.text or "").strip():
+            dst.text = src.text
+        return
+    for c in src:
+        if c.tag == "member":
+            if not any(x.tag == "member" and (x.text or "").strip() == (c.text or "").strip() for x in dst):
+                dst.append(copy.deepcopy(c))
+            continue
+        match = next((x for x in dst if x.tag == c.tag and x.get("name") == c.get("name")), None)
+        if match is None:
+            dst.append(copy.deepcopy(c))
+        else:
+            _merge(match, c)
+
+
+def _where(xpath: str) -> str:
+    m = re.search(r"device-group/entry\[@name='([^']*)'\]", xpath)
+    if m:
+        return f"device group {m.group(1)}"
+    m = re.search(r"vsys/entry\[@name='([^']*)'\]", xpath)
+    if m:
+        return m.group(1)
+    return "shared" if "/shared" in xpath else ""
+
+
+def preview_op(root, op: dict) -> dict:
+    """{title, where, running, candidate} for one planned write, read against the running config backed up at prepare."""
+    import copy
+    import xml.etree.ElementTree as ET
+    xp = op.get("xpath") or ""
+    action = op.get("op") or ("delete" if not op.get("element") else "set")
+    title = f"{op.get('kind', 'item')} {op.get('name', '')}".strip()
+    out = {"title": title, "action": action, "where": _where(xp)}
+    if action == "delete":
+        node = find_node(root, xp)
+        out.update(running=_pretty(node) or "(not in the running config)", candidate="(deleted)")
+        return out
+    if action == "move":
+        parent_xp, _, last = xp.rpartition("/")
+        parent = find_node(root, parent_xp)
+        names = [c.get("name") for c in (parent if parent is not None else [])]
+        nm = (re.search(r"@name='([^']*)'", last) or [None, ""])[1]
+        pos = f"position {names.index(nm) + 1} of {len(names)}" if nm in names else "(new rule)"
+        out.update(running=f"rule {nm}: {pos}", candidate=f"rule {nm}: moved {op.get('where') or 'before'} {op.get('dst') or ''}".strip())
+        return out
+    try:
+        el = ET.fromstring(op["element"])
+    except ET.ParseError:
+        out.update(running="", candidate=op.get("element", ""))
+        return out
+    parent = find_node(root, xp)
+    if el.tag != "member" and el.get("name") is not None:
+        node = None if parent is None else next((c for c in parent if c.tag == el.tag and c.get("name") == el.get("name")), None)
+        cand = copy.deepcopy(node) if node is not None else ET.Element(el.tag, el.attrib)
+        _merge(cand, el)
+        out.update(running=_pretty(node) or "(new: not in the running config)", candidate=_pretty(cand))
+        return out
+    # a member, a description, or another unnamed leaf: show the list / entry it changes
+    tag = re.sub(r"\[.*$", "", xp.rstrip("/").rsplit("/", 1)[-1]) or "node"
+    cand = copy.deepcopy(parent) if parent is not None else ET.Element(tag)
+    wrapper = ET.Element(cand.tag)
+    wrapper.append(el)
+    _merge(cand, wrapper)
+    out.update(running=_pretty(parent) or "(new: not in the running config)", candidate=_pretty(cand))
+    return out
+
+
+def side_by_side(running: str, candidate: str) -> list[tuple[str, str, str]]:
+    """Rows (left, right, kind) with kind in same / del / add / chg, for a two-column view."""
+    import difflib
+    a, b = running.splitlines(), candidate.splitlines()
+    rows: list[tuple[str, str, str]] = []
+    if len(a) == 1 and a[0].startswith("("):  # "(new: ...)": everything on the right is added
+        rows = [(a[0] if i == 0 else "", line, "add") for i, line in enumerate(b)]
+        return rows[:PREVIEW_MAX_LINES]
+    if len(b) == 1 and b[0].startswith("("):  # "(deleted)": everything on the left goes
+        rows = [(line, b[0] if i == 0 else "", "del") for i, line in enumerate(a)]
+        return rows[:PREVIEW_MAX_LINES]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            rows += [(a[i], b[j], "same") for i, j in zip(range(i1, i2), range(j1, j2))]
+        elif tag == "delete":
+            rows += [(a[i], "", "del") for i in range(i1, i2)]
+        elif tag == "insert":
+            rows += [("", b[j], "add") for j in range(j1, j2)]
+        else:
+            n = max(i2 - i1, j2 - j1)
+            for k in range(n):
+                rows.append((a[i1 + k] if i1 + k < i2 else "", b[j1 + k] if j1 + k < j2 else "", "chg"))
+    return rows[:PREVIEW_MAX_LINES]
+
+
+def build_preview(backup_path, ops: list[dict]) -> list[dict]:
+    """Side-by-side preview for every planned write (running at prepare vs the candidate after this change)."""
+    root = load_config(backup_path)
+    if root is None:
+        return []
+    out = []
+    for op in ops:
+        p = preview_op(root, op)
+        p["rows"] = side_by_side(p.pop("running"), p.pop("candidate"))
+        out.append(p)
+    return out

@@ -931,6 +931,12 @@ def prepare(profile: Profile, cs: dict, stem: str, *, actor: str, cr: str, dev: 
                 {"ts": now().isoformat(timespec="seconds"), "step": "prepare: re-validate against live config",
                  "errors": len(errors), "warnings": len(warnings), "reused_existing": len(skip)},
                 {"ts": now().isoformat(timespec="seconds"), "step": "prepare: dry-run diff built", "lines": len(diff)}]
+    if s["status"] in ("prepared", "dry-run") and ops:
+        from panlab import changecontrol
+        try:
+            s["preview"] = changecontrol.build_preview(backup, ops)
+        except Exception as exc:  # noqa: BLE001  the plain diff below is still there
+            s["warnings"].append(f"side-by-side preview not available: {exc}")
     if s["status"] == "prepared":
         _note_locks(profile, dev, s)
     if pano and not s["live_panorama"]:
@@ -1107,6 +1113,34 @@ def list_sessions(profile: Profile, changeset: str | None = None, limit: int = 5
 
 
 ROLLBACK_OK = ("committed", "committed-verify-failed", "committed-push-failed")
+
+
+def offline_preview(profile: Profile, cs: dict) -> list[dict]:
+    """Reviewer's side-by-side preview before anyone prepares: each target's newest PAAT backup, read only.
+
+    [{target, backup, taken, errors, diff, preview}]. A target with no backup yet gets backup "" (the preview appears on the
+    session page after Prepare reads the live config).
+    """
+    from panlab import changecontrol
+    out = []
+    for name in sorted({g["target"] for g in cs.get("groups") or []}):
+        try:
+            target = _target(profile, name, allow_panorama=True)
+        except PushError:
+            continue
+        # A pre-rollback backup still holds the change it was about to remove, so it is not "the device now".
+        files = sorted((p for p in profile.data_dir("backups").glob(f"{name}-*.xml") if "-pre-rollback-" not in p.name),
+                       key=lambda p: p.stat().st_mtime)
+        if not files:
+            out.append({"target": name, "backup": "", "taken": "", "errors": [], "preview": [], "diff": []})
+            continue
+        b = files[-1]
+        errors, _, skip = revalidate(cs, b, target, site_codes=profile.site_codes)
+        ops, _, diff = build_ops(cs, target, skip) if not errors else ([], [], [])
+        taken = datetime.fromtimestamp(b.stat().st_mtime, TZ).isoformat(timespec="minutes")
+        out.append({"target": name, "backup": b.name, "taken": taken, "errors": errors, "diff": diff,
+                    "preview": changecontrol.build_preview(b, ops)})
+    return out
 
 
 def _window(profile: Profile, action: str, actor: str, *, session: str = "", cr: str = "", target: str = "",

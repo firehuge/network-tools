@@ -91,6 +91,22 @@ A dry-run (no `--apply`) only prints what would be sent.
 - If the flag is off, apply and rollback refuse even if someone
   tampered with a session file.
 
+## Side-by-side preview
+
+Two places show, for every planned write, the config **before** (left) and **after** (right), one block per item,
+with red for removed lines, green for added lines and yellow for changed lines:
+
+- **Push session page, after Prepare** (*Preview: running vs candidate*). The left column is the running config Prepare
+  just read from the device (its pre-push backup). The right column is that same node after this change: a new rule
+  or object in full, a member added to an existing rule's list, a description changed on an existing object, an item
+  deleted, or a rule's position before and after a move. Nothing has been written at this point.
+- **Change plan page → Side-by-side preview** (`/changesets/<customer>/<stem>/preview`), for the reviewer or
+  approver before anyone prepares. It reads the newest PAAT backup of each target (read only, no device contact), shows
+  the plain-language plan and the same side-by-side blocks, and the approval card. If a device has no backup yet,
+  the page says so, and the preview appears on the session page after Prepare.
+
+The plain dry-run diff (`+ rule ...`, `= address ... (reused)`) is still shown below the side-by-side view.
+
 ## Rollback point and one-click rollback
 
 Every push that commits records a **rollback point** on the session:
