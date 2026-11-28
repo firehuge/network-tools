@@ -2385,6 +2385,10 @@ async function loadFile(file) {
     $("#prow").hidden = true;
     ST.A = PPU.analyzeTsf(files, XML, { now: now() });
     if (!ST.A.system && !ST.A.config) throw new Error("No tech-support CLI output or running config found in this file.");
+    if (ST.A.system && /^(panorama|m-\d+)/i.test(String(ST.A.system.model || "").trim())) {
+      ST.A = null; $("#out").hidden = true;
+      throw new Error("this is a Panorama tech-support file. The planner sizes and converts firewalls, so load the tech-support file from the firewall you are replacing (for a Panorama-managed firewall, generate it on the firewall itself).");
+    }
     ST.overrides = {}; ST.targetName = null; ST.ha = ST.A.ha.enabled; ST.map = {}; ST.haPortMap = {}; ST.conv = null; ST.customPorts = null;
     window.__planMsg = ""; ST.convMode = "exact"; ST.custom = NEWCUSTOM(); ST.hw = { qty: {}, type: {}, opSpeed: {}, psuPerUnit: null }; ST.lic = { keep: {}, add: {}, qty: {}, supportOn: false, supportTier: "", vsysExtra: null };
     $("#out").hidden = false;

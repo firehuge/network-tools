@@ -48,6 +48,7 @@ references and structure, but encrypted values stay as placeholders and the new 
 Open `pan-physical-upgrade.html` and drop the old firewall's tech-support file on the page
 (`.tgz`, `.tar.gz` or `.zip`). For an HA pair, use the TSF from the **active** unit.
 A `running-config.xml` also works, but then there is no usage data for sizing.
+A Panorama tech-support file is refused with a message: the planner sizes firewalls, so take the file from the firewall itself.
 
 The page is **offline by default** and never contacts the network on its own. The badge in the header shows which model
 catalog is in use: **bundled** (inside the page), **online** (a newer copy, only after you click **Check for newer
