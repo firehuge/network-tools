@@ -988,7 +988,9 @@ def changeplan(request: Request, customer: str, stem: str) -> HTMLResponse:
     lead = ""
     if prof is not None:
         lead = (stepper_html(cs, customer, stem, current="plan", prof=prof, user=user)
-                + multiplace.banner_html(cs) + blast_html(cs) + approval.form_html(cs, customer, stem, prof, user))
+                + multiplace.banner_html(cs) + blast_html(cs) + approval.form_html(cs, customer, stem, prof, user)
+                + f"<p><a href='/changesets/{e(customer)}/{e(stem)}/preview'><b>Side-by-side preview</b></a>: running vs "
+                "candidate for each change, against the newest backup (for the approver).</p>")
     body = (
         f"<h2>Change plan: {st}</h2>"
         + lead
@@ -1351,7 +1353,8 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                       f"copy to {e(r['name'])} ({e(r['type'])}) failed.</b> {e(r['error'])} The local backup is kept.</div>"
                       for r in s.get("offsite") or [])
             + f"<h3>Re-validation errors</h3>{_list(s['errors'])}<h3>Warnings</h3>{_list(s['warnings'])}"
-            "<h3>Dry-run diff</h3><pre style='background:#f6f6f6;padding:8px'>" + e("\n".join(s["diff"]) or "(nothing)") + "</pre>"
+            + _preview_html(s)
+            + "<h3>Dry-run diff</h3><pre style='background:#f6f6f6;padding:8px'>" + e("\n".join(s["diff"]) or "(nothing)") + "</pre>"
             + _window_html(s) + _locks_html(s)
             + (f"<h3>Commit jobs</h3><ul>{jobs}</ul>" if jobs else "") + (f"<h3>Verification</h3><ul>{ver}</ul>" if ver else "")
             + (f"<h3>Rollback</h3><pre>{e(json.dumps(s['rollback_result'], indent=1))}</pre>" if s.get("rollback_result") else "")
@@ -1359,6 +1362,60 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                f"<a href='/push/{c}/session/{sid}/report.json'>report.json</a></p>" if s.get("report") else "")
             + actions + f"<p><a href='/audit/{c}'>Audit log</a></p>")
     return page("push session", body, user, push=True)
+
+
+@app.get("/changesets/{customer}/{stem}/preview", response_class=HTMLResponse)
+def changeset_preview(request: Request, customer: str, stem: str) -> HTMLResponse:
+    """Reviewer / approver view: the plain-language plan and the side-by-side running vs candidate, before Prepare."""
+    user = need(request, "viewer")
+    prof = load_profile(customer)
+    cs = _load_cs(prof, stem)
+    parts = []
+    for p in pusher.offline_preview(prof, cs):
+        if not _target_ok(user, prof, p["target"]):
+            continue
+        head = f"<h3>{e(p['target'])}</h3>"
+        if not p["backup"]:
+            parts.append(head + "<p class='muted'>No backup of this device yet. The side-by-side preview appears on the push "
+                         "session page after Prepare reads the live config.</p>")
+            continue
+        errs = _list(p["errors"]) if p["errors"] else ""
+        parts.append(head + f"<p class='muted'>Against the newest backup <code>{e(p['backup'])}</code> taken {e(p['taken'])}. "
+                     "Prepare re-reads the live config and shows this again before anything is written.</p>"
+                     + (f"<h4>Re-validation errors</h4>{errs}" if errs else "")
+                     + "<h4>Plan (plain language)</h4><pre style='background:#f6f6f6;padding:8px'>"
+                     + e("\n".join(p["diff"]) or "(nothing)") + "</pre>"
+                     + (_preview_html({"preview": p["preview"]}) or "<p>(nothing to change)</p>"))
+    body = (f"<h2>Customer: {e(customer)}</h2><h3>Preview change set {e(stem)}</h3>"
+            + approval.form_html(cs, customer, stem, prof, user) + "".join(parts)
+            + f"<p><a href='/changesets/{e(customer)}/{e(stem)}'>change set</a> · "
+            f"<a href='/changesets/{e(customer)}/{e(stem)}/changeplan'>change plan</a></p>")
+    return page("preview", body, user)
+
+
+_SBS_BG = {"same": "", "del": "background:#ffebe9", "add": "background:#e6ffec", "chg": "background:#fff8c5"}
+
+
+def _preview_html(s: dict) -> str:
+    """Side-by-side: the running config at prepare (left) and the candidate after this change (right), per write."""
+    items = s.get("preview") or []
+    if not items:
+        return ""
+    cell = "font-family:monospace;font-size:12px;white-space:pre;vertical-align:top;padding:0 6px;"
+    blocks = []
+    for it in items:
+        rows = "".join(f"<tr><td style='{cell}{_SBS_BG[k] if k != 'add' else ''}'>{e(left)}</td>"
+                       f"<td style='{cell}{_SBS_BG[k] if k != 'del' else ''}'>{e(right)}</td></tr>"
+                       for left, right, k in it["rows"])
+        changed = sum(1 for _, _, k in it["rows"] if k != "same")
+        blocks.append(f"<details{' open' if len(items) <= 8 else ''}><summary><b>{e(it['action'])}</b> {e(it['title'])}"
+                      f"{(' · ' + e(it['where'])) if it.get('where') else ''} <span class='muted'>({changed} line(s) change)</span>"
+                      "</summary><table style='border-collapse:collapse;width:100%;table-layout:fixed'>"
+                      "<tr><th style='text-align:left'>Running now (backup at prepare)</th>"
+                      f"<th style='text-align:left'>Candidate after this change</th></tr>{rows}</table></details>")
+    return ("<h3>Preview: running vs candidate</h3><p class='muted'>Left: what the device runs now (read at prepare). Right: what it "
+            "will run after Apply. Red = removed, green = added, yellow = changed. Nothing has been written yet.</p>"
+            + "".join(blocks))
 
 
 def _rollback_panel(prof, s: dict, tgt_input: str) -> str:
