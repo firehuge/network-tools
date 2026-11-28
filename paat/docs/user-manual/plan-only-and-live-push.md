@@ -131,7 +131,9 @@ What Roll back does:
 3. Commits. For a Panorama push it then pushes the same device groups to the same firewalls.
 4. Verifies: each item is gone from the running config; **matches the pre-push snapshot** (every removed item was not
    there before the push, so nothing that existed before was taken out); and for a Panorama push, each target firewall
-   no longer matches the removed rule for its flow (`test security-policy-match`, when the plan names firewall serials).
+   no longer matches the removed rule for its flow (`test security-policy-match`). When the plan names no firewall serials
+   (pushed "to all members" of a device group), PAAT reads the group's member firewalls from the Panorama config it backed
+   up and checks each one, after apply as well as after rollback. A group with no members is reported as "not run".
    Any failed check makes the status `rollback-failed` and shows what to look at.
 
 ## Change windows

@@ -190,16 +190,22 @@ def test_panorama_push_checks_commit_locks_on_target_firewalls(live_setup):
 def test_push_to_all_members_reads_device_group_members_from_the_backup(tmp_path):
     backup = tmp_path / "pano.xml"
     backup.write_text("<config><devices><entry name='localhost.localdomain'><device-group>"
-                      "<entry name='DG-A'><devices><entry name='0079000000001'/><entry name='0079000000002'/></devices></entry>"
+                      "<entry name='Branches'><devices><entry name='0079000000001'/><entry name='0079000000002'/></devices></entry>"
                       "<entry name='DG-B'><devices><entry name='0079000000003'/></devices></entry>"
                       "</device-group></entry></devices></config>")
-    cmd = ('<commit-all><shared-policy><device-group><entry name="DG-A"></entry></device-group>'
+    A = "type=commit&action=all"
+    cmd = ('<commit-all><shared-policy><device-group><entry name="Branches"></entry></device-group>'
            "<include-template>no</include-template></shared-policy></commit-all>")
-    s = {"backup": str(backup), "push_plan": [{"step": "commit to Panorama", "cmd": "<commit/>"},
-                                              {"step": "push device group DG-A to all members", "cmd": cmd}]}
-    assert changecontrol.push_serials(s) == ["0079000000001", "0079000000002"]
-    limited = cmd.replace('<entry name="DG-A"></entry>', '<entry name="DG-A"><devices><entry name="0079000000009"/></devices></entry>')
-    assert changecontrol.push_serials({"backup": str(backup), "push_plan": [{"cmd": limited}]}) == ["0079000000009"]
+    selfclosing = cmd.replace('<entry name="Branches"></entry>', '<entry name="Branches"/>')
+    plan = [{"step": "commit to Panorama", "api": "type=commit", "cmd": "<commit/>"}]
+    # "Branches" is a plain word of 8 letters: it must not be mistaken for a serial number
+    for c in (cmd, selfclosing):
+        assert changecontrol.push_serials({"backup": str(backup), "push_plan": plan + [{"api": A, "cmd": c}]}) == [
+            "0079000000001", "0079000000002"]
+    limited = cmd.replace('<entry name="Branches"></entry>', '<entry name="Branches"><devices><entry name="0079000000009"/></devices></entry>')
+    assert changecontrol.push_serials({"backup": str(backup), "push_plan": [{"api": A, "cmd": limited}]}) == ["0079000000009"]
+    assert changecontrol.dg_members(backup) == ["0079000000001", "0079000000002", "0079000000003"]
+    assert changecontrol.dg_members(backup, ["DG-B"]) == ["0079000000003"]
 
 
 class FakeXapi:
