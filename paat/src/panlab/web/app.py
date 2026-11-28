@@ -1258,10 +1258,12 @@ def push_form(request: Request, customer: str, stem: str) -> HTMLResponse:
     lead = stepper_html(cs, customer, stem, current="push", prof=prof, user=user) + multiplace.banner_html(cs) + blast_html(cs)
     gate = approval.check_push_allowed(prof, cs, stem, user[0])
     gate_note = f"<div class='blast red'><p class='verdict'>{e(gate)}</p></div>" if gate else ""
+    win_note, win_field = _window_ui(prof, user)
+    gate_note += win_note
     form = ""
     if not gate:
         form = (
-            f"<form method='post' action='/push/{e(customer)}/{e(stem)}/prepare'>"
+            f"<form method='post' action='/push/{e(customer)}/{e(stem)}/prepare'>" + win_field +
             f"<label>Approved CR number (format {e(prof.tickets['cr'])})</label><input name='cr' required size='20'>"
             "<label><input type='checkbox' name='approved' value='yes' required> This CR is approved and I am inside its change window</label>"
             "<label>Target (profile name · hostname (serial) the device last reported; Prepare reads it again)</label>"
@@ -1308,7 +1310,8 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
         actions = (f"<div class='note'>Step 2 of 3: <b>Apply + commit</b> takes the device's config and commit locks, "
                    "re-checks the live config, "
                    + apply_blurb.format(cr=e(s['cr'])) + " The locks are released at the end.</div>"
-                   f"<form method='post' action='/push/{c}/session/{sid}/apply'>{tgt_input}"
+                   + _window_ui(prof, user)[0]
+                   + f"<form method='post' action='/push/{c}/session/{sid}/apply'>{tgt_input}{_window_ui(prof, user)[1]}"
                    f"<br><button class='danger'>{apply_btn}</button></form>")
     elif s["status"] == "dry-run":
         plan = "".join(f"<li>{e(p['step'])}: <code>{e(p['api'])}</code> <code>{e(p['cmd'])}</code></li>" for p in s.get("push_plan", []))
@@ -1337,13 +1340,50 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                       for r in s.get("offsite") or [])
             + f"<h3>Re-validation errors</h3>{_list(s['errors'])}<h3>Warnings</h3>{_list(s['warnings'])}"
             "<h3>Dry-run diff</h3><pre style='background:#f6f6f6;padding:8px'>" + e("\n".join(s["diff"]) or "(nothing)") + "</pre>"
-            + _locks_html(s)
+            + _window_html(s) + _locks_html(s)
             + (f"<h3>Commit jobs</h3><ul>{jobs}</ul>" if jobs else "") + (f"<h3>Verification</h3><ul>{ver}</ul>" if ver else "")
             + (f"<h3>Rollback</h3><pre>{e(json.dumps(s['rollback_result'], indent=1))}</pre>" if s.get("rollback_result") else "")
             + (f"<h3>Change audit report</h3><p>Download and attach to the CR: <a href='/push/{c}/session/{sid}/report.md'>report.md</a> · "
                f"<a href='/push/{c}/session/{sid}/report.json'>report.json</a></p>" if s.get("report") else "")
             + actions + f"<p><a href='/audit/{c}'>Audit log</a></p>")
     return page("push session", body, user, push=True)
+
+
+def _window_ui(prof, user) -> tuple[str, str]:
+    """Banner for the customer's change window now, and the override / reason field when outside it."""
+    from panlab import changecontrol
+    st = changecontrol.window_status(prof)
+    if not st["configured"]:
+        return "", ""
+    if st["inside"]:
+        return (f"<div class='note'><b>Inside the change window</b> ({e(st['window'])}). Windows: {e(st['summary'])}.</div>", "")
+    nxt = f" Next window opens {e(st['next'])}." if st.get("next") else ""
+    if st["mode"] == "warn":
+        return (f"<div class='blast'><p class='verdict'>Outside the change window ({e(st['summary'])}).{nxt} This customer "
+                "only warns: you can go ahead, and it is recorded in the audit log. Say why below.</p></div>",
+                "<label>Why now, outside the window? (recorded in the audit log)</label>"
+                "<input name='window_reason' size='60'>")
+    if user.can("user_admin"):
+        return (f"<div class='blast red'><p class='verdict'>Outside the change window ({e(st['summary'])}).{nxt} Prepare and "
+                "Apply are blocked. As a platform admin you can override with a reason; it is audited.</p></div>",
+                "<label>Platform admin override: reason for working outside the window (required)</label>"
+                "<input name='window_reason' size='60' required minlength='5'>")
+    return (f"<div class='blast red'><p class='verdict'>Outside the change window ({e(st['summary'])}).{nxt} Prepare and "
+            "Apply are blocked. Only a platform admin can override.</p></div>", "")
+
+
+def _window_html(s: dict) -> str:
+    rows = []
+    for key in ("window", "apply_window", "rollback_window"):
+        w = s.get(key)
+        if not w or not w.get("configured"):
+            continue
+        what = (f"inside ({w.get('window')})" if w.get("inside") else
+                f"outside, overridden by {w.get('override_by')}: {w.get('reason')}" if w.get("outside") == "override" else
+                f"outside (warn mode){': ' + w['reason'] if w.get('reason') else ''}" if w.get("outside") == "warn" else
+                f"outside ({w.get('outside')})")
+        rows.append(f"<li>{e(w.get('action', key))} at {e(w.get('checked_at', ''))}: {e(what)}</li>")
+    return f"<h3>Change window</h3><ul>{''.join(rows)}</ul>" if rows else ""
 
 
 def _locks_html(s: dict) -> str:
@@ -1377,7 +1417,8 @@ def _load_cs(prof, stem: str) -> dict:
 
 @app.post("/push/{customer}/{stem}/prepare", response_class=HTMLResponse)
 def push_prepare(request: Request, customer: str, stem: str, cr: str = Form(...), approved: str = Form(""),
-                 target: str = Form(...), have_selection: str = Form(""), item: list[str] = Form(default=[])) -> HTMLResponse:
+                 target: str = Form(...), have_selection: str = Form(""), item: list[str] = Form(default=[]),
+                 window_reason: str = Form("")) -> HTMLResponse:
     user = need(request, "engineer")
     prof = load_profile(customer)
     cs = _load_cs(prof, stem)
@@ -1396,7 +1437,8 @@ def push_prepare(request: Request, customer: str, stem: str, cr: str = Form(...)
         selected = list(item) if have_selection == "yes" else None
         if have_selection == "yes" and not selected:
             raise pusher.PushError("Tick at least one planned rule or group to prepare.")
-        s = pusher.prepare(prof, cs, stem, actor=user[0], cr=cr, dev=dev, target_name=target, selected=selected)
+        s = pusher.prepare(prof, cs, stem, actor=user[0], cr=cr, dev=dev, target_name=target, selected=selected,
+                           window_reason=window_reason, window_admin=user.can("user_admin"))
     except pusher.PushError as exc:
         raise HTTPException(400, str(exc))
     s["identity"] = _read_identity(prof, s, dev, user[0], "prepare")
@@ -1422,7 +1464,8 @@ def push_session(request: Request, customer: str, sid: str) -> HTMLResponse:
 
 
 @app.post("/push/{customer}/session/{sid}/{action}", response_class=HTMLResponse)
-def push_action(request: Request, customer: str, sid: str, action: str, confirm_target: str = Form(...)) -> HTMLResponse:
+def push_action(request: Request, customer: str, sid: str, action: str, confirm_target: str = Form(...),
+                window_reason: str = Form("")) -> HTMLResponse:
     user = need(request, "engineer")
     prof = load_profile(customer)
     if action not in ("apply", "rollback"):
@@ -1445,7 +1488,8 @@ def push_action(request: Request, customer: str, sid: str, action: str, confirm_
         if was.get("serial") and now_id.get("serial") and was["serial"] != now_id["serial"]:
             raise pusher.PushError(f"a different device answered: prepared on serial {was['serial']} ({was.get('hostname')}), "
                                    f"now serial {now_id['serial']} ({now_id.get('hostname')}). Nothing was written.")
-        s = fn(prof, cs, sid, actor=user[0], confirm_target=s["target"], dev=dev)
+        kw = {"window_reason": window_reason, "window_admin": user.can("user_admin")} if action == "apply" else {}
+        s = fn(prof, cs, sid, actor=user[0], confirm_target=s["target"], dev=dev, **kw)
     except pusher.PushError as exc:
         s = pusher.load_session(prof, sid) if pusher.SESSION_RE.match(sid) else None
         if s is None:
