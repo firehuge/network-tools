@@ -437,6 +437,45 @@ Expired: No
   const privMissing = finding(report, /^Security content is not installed$/i);
   assert(privMissing && privMissing.sev === "warning", "licensed+missing WildFire private cloud raises a content warning");
 
+  // --- compare two files ---------------------------------------------------------------------------------------
+  {
+    console.log("\n== compare two files ==");
+    const cp = await browser.newPage();
+    const cerr = [];
+    cp.on("pageerror", (e) => cerr.push(String(e)));
+    cp.on("console", (m) => { if (m.type() === "error") cerr.push(m.text()); });
+    await cp.goto(`http://127.0.0.1:${PORT}/pan-tsf-triage.html`, { waitUntil: "load" });
+    await cp.setInputFiles("#fi", path.join(ROOT, "samples", "techsupport_fw-issues.tgz"));
+    await cp.waitForFunction(() => window.__TSF && window.__TSF.ready === true, null, { timeout: 120000 });
+    await cp.click('.tabs button[data-tab="compare"]');
+    assert(await cp.isVisible("#tab-compare"), "Compare tab opens");
+    await cp.setInputFiles("#fi2", path.join(ROOT, "samples", "techsupport_fw-clean.tgz"));
+    await cp.waitForFunction(() => window.__TSF.compareReport(), null, { timeout: 120000 });
+    const c = await cp.evaluate(() => window.__TSF.compareReport());
+    const row = (k) => c.rows.find((r) => r.item === k) || {};
+    assert(row("PAN-OS").changed && row("PAN-OS").before === "11.1.4" && row("PAN-OS").after === "11.1.6", "PAN-OS version change shown");
+    assert(row("Session table use").changed && row("Session table use").after === "22%", "session/resource stats compared");
+    assert(row("Security rules").before === "5" && row("Security rules").after === "3", "config rule counts compared");
+    assert(c.licenses.some((l) => l.feature === "PAN-DB URL Filtering" && l.change === "changed" && l.before === "EXPIRED"), "renewed license shown");
+    assert(c.licenses.some((l) => l.change === "removed"), "removed license shown");
+    assert(c.findings.resolved.some((f) => /split brain/i.test(f.title)) && c.findings.added.length === 0, "resolved findings listed, nothing new");
+    assert(c.health.before < c.health.after, "health score before < after (" + c.health.before + " -> " + c.health.after + ")");
+    assert(c.sameDevice === false && /different devices/.test(await cp.innerText("#cmpout")), "different serials are called out");
+    await cp.check("#cmp-changed");
+    const shown = await cp.$$eval("#cmptable tbody tr", (r) => r.length);
+    assert(shown === c.rows.filter((r) => r.changed).length, "Show only what changed hides equal rows");
+    assert(!(await cp.innerText("#cmpout")).includes("000000000001") || await cp.isChecked("#showsens"), "serials stay hidden unless Show sensitive values is on");
+    const [dl] = await Promise.all([cp.waitForEvent("download"), cp.click("#cmp-csv")]);
+    const csv = fs.readFileSync(await dl.path(), "utf8");
+    assert(/^"Area","Item","Before","After","Changed"/.test(csv) && /"Finding",".*split brain.*","critical","","resolved"/i.test(csv), "comparison CSV download");
+    // a new main file clears the comparison
+    await cp.setInputFiles("#fi", path.join(ROOT, "samples", "techsupport_fw-clean.tgz"));
+    await cp.waitForFunction(() => window.__TSF.ready === true && !window.__TSF.compareReport(), null, { timeout: 120000 });
+    assert(true, "loading a new main file clears the comparison");
+    assert(cerr.length === 0, "no errors in compare: " + cerr.slice(0, 1).join("|"));
+    await cp.close();
+  }
+
   // --- offline hygiene: CSP, Help, Dark/Help placement ---------------------------------------------------------------
   {
     console.log("\n== offline hygiene ==");

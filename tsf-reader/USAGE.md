@@ -9,7 +9,8 @@ Drop a `techsupport_*.tgz` onto the page (or click to browse). The tool, running
 3. Browses the logs (`var/log/pan/mp-log`, `dp-log`, and similar).
 4. Lists **findings** with a severity, a plain-English explanation, a recommended action, and clickable evidence (file + line).
 5. Offers **performance suggestions** (logging at session start, overly broad decryption, missing zone protection, unused rules, and so on). Suggestions are labeled as suggestions, not certainties.
-6. Exports a findings report as HTML or CSV. Identity fields (hostname, serial, management IP) are hidden by default. Leave **Show sensitive values** off before you share a report or take a screenshot. Authcodes, passwords, and keys stay redacted even when that box is on.
+6. **Compares two files** from the same device (before and after an upgrade, a content update, or a config change): PAN-OS and content versions, licenses, HA state, session and resource stats, interface and route counts, config size, and which findings are new or resolved.
+7. Exports a findings report as HTML or CSV. Identity fields (hostname, serial, management IP) are hidden by default. Leave **Show sensitive values** off before you share a report or take a screenshot. Authcodes, passwords, and keys stay redacted even when that box is on.
 
 Nothing is uploaded. The page works offline, and a strict Content-Security-Policy in the page blocks all network access. The **Help** button (top right, next to **Dark**) opens a built-in usage guide. You can copy `pan-tsf-triage.html` to a USB stick or a shared folder and double-click it.
 
@@ -56,7 +57,8 @@ You do not need to unpack the `.tgz` first. Drop the file onto the tool as it is
 4. Open **Findings** for the full list. Click a card, or an evidence line, to jump to the matching log lines.
 5. Use **Logs** to search (plain text or regex), filter by file, severity, or time, and walk issue lines with Previous / Next.
 6. **System / Resources**, **Counters**, and **Config overview** show the parsed tables. **Raw files** lists everything in the bundle.
-7. Export HTML or CSV. Leave **Show sensitive values** off if you will attach the report to a ticket or send it out.
+7. **Compare**: load a second tech-support file from the same device. The older file (by device clock) becomes **before**. Tick **Show only what changed** to hide equal rows, and download the comparison as CSV. A banner warns you when the two files come from different devices. Loading a new main file clears the comparison.
+8. Export HTML or CSV. Leave **Show sensitive values** off if you will attach the report to a ticket or send it out.
 
 Red cards are likely to matter now. Yellow cards are worth a look. Blue cards marked “suggestion” are hygiene or performance ideas.
 
