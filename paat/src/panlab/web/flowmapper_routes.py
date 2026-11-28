@@ -114,6 +114,84 @@ def _links_card(customer: str, links: list[dict]) -> str:
             f"{rows}</table></section>")
 
 
+# ---- public-space / circuit map (FlowMapper's map of where public prefixes arrive) ----
+def _circuits_path(profile) -> Path:
+    return _trace_dir(profile) / "circuits.json"
+
+
+def _clean_circuit(x: dict) -> dict | None:
+    """One map entry, validated: {prefix, circuit, device, iface | zone}. None when it is not usable."""
+    import ipaddress
+    if not isinstance(x, dict):
+        return None
+    try:
+        net = ipaddress.ip_network(str(x.get("prefix") or "").strip(), strict=False)
+    except ValueError:
+        return None
+    if net.version != 4:
+        return None
+    device = str(x.get("device") or "").strip()[:128]
+    if not device:
+        return None
+    iface = str(x.get("iface") or "").strip()[:64] or None
+    zone = None if iface else (str(x.get("zone") or "").strip()[:64] or None)
+    return {"prefix": str(net), "circuit": str(x.get("circuit") or "").strip()[:64], "device": device, "iface": iface, "zone": zone}
+
+
+def _load_circuits(profile) -> list[dict]:
+    p = _circuits_path(profile)
+    try:
+        data = json.loads(p.read_text()) if p.is_file() else []
+    except (OSError, json.JSONDecodeError):
+        return []
+    return [c for c in (_clean_circuit(x) for x in data if isinstance(x, dict)) if c]
+
+
+def _save_circuits(profile, entries: list[dict]) -> None:
+    seen, out = set(), []
+    for c in (_clean_circuit(x) for x in entries):
+        if c and (c["prefix"], c["device"]) not in seen:
+            seen.add((c["prefix"], c["device"]))
+            out.append(c)
+    p = _circuits_path(profile)
+    p.write_text(json.dumps(out, indent=2))
+    p.chmod(0o600)
+
+
+def _circuits_card(customer: str, circuits: list[dict]) -> str:
+    if not circuits:
+        return ""
+    rows = "".join(
+        f"<tr><td>{e(c['prefix'])}</td><td>{e(c.get('circuit') or '')}</td><td>{e(c['device'])}</td>"
+        f"<td>{e(c.get('iface') or ('zone ' + c['zone'] if c.get('zone') else ''))}</td>"
+        f"<td><form method='post' action='/flow/{e(customer)}/circuits/delete' style='margin:0'>"
+        f"<input type='hidden' name='prefix' value='{e(c['prefix'])}'><input type='hidden' name='device' value='{e(c['device'])}'>"
+        "<button type='submit' class='secondary sm'>Remove</button></form></td></tr>"
+        for c in circuits)
+    return ("<section class='card' id='flow-circuits'><h3>Public-space map</h3>"
+            "<p class='muted'>Every trace for this customer uses these entries to decide which firewall and interface traffic "
+            "for a public prefix arrives on (routing for public space often lives on provider routers that are not in the export). "
+            "Longest prefix wins. Add entries and accept suggestions from a trace result (Public-space map link).</p>"
+            "<table><tr><th>Prefix</th><th>Circuit</th><th>Firewall</th><th>Lands on</th><th></th></tr>"
+            f"{rows}</table></section>")
+
+
+def _retrace(prof, payload: dict, *, pins: dict | None = None, roles: dict | None = None) -> dict:
+    """Run the same flows again for a saved trace (pins, scope or a map change), with this customer's links and map."""
+    files = [fm.ConfigFile(path=Path(f["path"]), name=f.get("name") or Path(f["path"]).name)
+             for f in payload.get("files") or [] if Path(f.get("path") or "").is_file()]
+    if not files:
+        raise HTTPException(400, "The configuration files of this trace are gone; trace it again.")
+    try:
+        return fm.run_trace(files, payload.get("fcr_text") or "", profile_group=rule_profile_group(prof),
+                            ignore_intrazone=bool(payload.get("ignore_intrazone")), route_tables=_tables(payload),
+                            links=_load_links(prof), pins=(payload.get("pins") or {}) if pins is None else pins,
+                            roles=payload.get("roles") if roles is None else roles,
+                            circuits=_load_circuits(prof), rule=payload.get("rule_trace"))
+    except fm.FlowMapperError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 def _route_tables_from_form(rt_device: str, rt_text: str, files: list[tuple[str, str]]) -> list[dict]:
     """Paste box (with optional '# device: NAME' lines) plus uploaded files for the firewall in rt_device."""
     out = [vars(t) for t in fm.split_route_paste(rt_text, rt_device)] if (rt_text or "").strip() else []
@@ -172,8 +250,83 @@ def _status_html(i: int, row: dict, customer: str, stem: str) -> str:
                    f"<div class='muted'>{e(c.get('reason') or '')}{pinned_by}</div>"
                    "<div class='tablewrap'><table><tr><th>Firewall</th><th>Serial</th><th>Template stack</th><th>Site</th><th>Why it fits</th><th></th></tr>"
                    + "".join(rows) + "</table></div></div>")
+    out.append(_alternates_html(i, ps, customer, stem))
     out.append("</div>")
     return "".join(out)
+
+
+def _alternates_html(i: int, ps: dict, customer: str, stem: str) -> str:
+    """FlowMapper's 'Other possible paths': each one can be traced with one click (a new trace is saved)."""
+    alts = ps.get("alternates") or []
+    if not alts:
+        return ""
+    stronger = ps.get("stronger") or {}
+    items = []
+    for a in alts:
+        kind = a.get("kind") or ""
+        if kind == "path":
+            hidden = f"<input type='hidden' name='kind' value='path'><input type='hidden' name='index' value='{e(str(a.get('index')))}'>"
+        else:
+            hidden = (f"<input type='hidden' name='kind' value='branch'><input type='hidden' name='key' value='{e(a.get('key') or '')}'>"
+                      f"<input type='hidden' name='device' value='{e(a.get('devId') or '')}'>")
+        star = " <span class='badge b-success'>stronger evidence</span>" if stronger and stronger.get("index") == a.get("index") and kind == "path" else ""
+        items.append(
+            f"<li class='alt' data-kind='{e(kind)}'><form method='post' action='/flow/{e(customer)}/{e(stem)}/alt' style='display:inline;margin:0'>"
+            f"<input type='hidden' name='row' value='{i}'>{hidden}"
+            f"<button type='submit' class='sm secondary' title='Trace this path instead (saved as a new trace)'>Trace it</button></form> "
+            f"<b>{e(' > '.join(a.get('devices') or []) or a.get('label') or '')}</b>{star}"
+            f"{(' <span class=muted>' + e(a['confidence']) + ' confidence</span>') if a.get('confidence') else ''}"
+            f"<div class='muted'>{e(a.get('why') or '')}: {e(a.get('offered') or '')}</div>"
+            f"{('<div>How it differs: ' + e(a['differs']) + '</div>') if a.get('differs') else ''}"
+            f"{('<div class=muted>To make it explicit: ' + e(a['toComplete']) + '</div>') if a.get('toComplete') else ''}</li>")
+    more = f"<div class='muted'>{ps['moreAlternates']} more not shown.</div>" if ps.get("moreAlternates") else ""
+    weak = ("<div class='note warn'>The path shown rests on weak evidence; an alternative below has stronger evidence.</div>"
+            if ps.get("weak") and stronger else "")
+    return (f"<div class='alternates' style='margin-top:8px'>{weak}<b>Other possible paths</b> "
+            "<span class='muted'>(click one to trace it; the path above stays the routing choice until you do)</span>"
+            f"<ul class='ps-alts'>{''.join(items)}</ul>{more}</div>")
+
+
+def _back_to_routing_html(i: int, row: dict, customer: str, stem: str) -> str:
+    pins = row.get("pins") or {}
+    if not (pins.get("pathIndex") or 0) > 0:
+        return ""
+    return (f"<form method='post' action='/flow/{e(customer)}/{e(stem)}/alt' style='margin:6px 0'>"
+            f"<input type='hidden' name='row' value='{i}'><input type='hidden' name='kind' value='routing'>"
+            f"<span class='badge b-warning'>Alternative path {int(pins.get('pathIndex'))}</span> "
+            "<button type='submit' class='sm secondary'>Back to the routing path</button></form>")
+
+
+def _circuit_html(row: dict) -> str:
+    c = row.get("circuit") or {}
+    if not c or not c.get("device"):
+        return ""
+    src = "public-space map" if c.get("source") == "map" else "provider static route"
+    where = f"{c.get('device')} {c.get('iface') or ''}".strip()
+    warn = (" The map and the firewall routing disagree; the trace follows the map." if c.get("conflict") else "") + \
+           (" The mapped landing could not be traced, so routing was used." if c.get("unusable") else "")
+    return (f"<div class='note' id='circuit-note' style='border-left-color:var(--{'warning' if warn else 'info'})'>"
+            f"Entered at <b>{e(where)}</b> from the {e(src)}: {e(c.get('prefix') or '')}"
+            f"{(' on circuit ' + e(c['circuit'])) if c.get('circuit') else ''}.{e(warn)}</div>")
+
+
+def _rule_verdict_html(row: dict) -> str:
+    v = row.get("ruleTrace") or {}
+    if not v:
+        return ""
+    tone = "success" if v.get("pass") else "warning"
+    svc = f"{v.get('proto') or 'any'}{('/' + str(v['port'])) if v.get('port') is not None else ''}"
+    text = ("the traced path crosses this rule's firewall and zones (" + (v.get("category") or "") +
+            (", conditional" if v.get("how") == "conditional" else "") + ")." if v.get("pass") else
+            "the traced path does not match it: " + (v.get("category") or "") + (": " + v["detail"] if v.get("detail") else "") +
+            ". Pin the rule's firewall, or add a link or a public-space entry, if the path should go there.")
+    return (f"<div class='note' id='rule-verdict' style='border-left-color:var(--{tone});background:var(--{tone}-soft)'>"
+            f"<b>Rule {e(v.get('rule') or '')}</b> ({e(v.get('scope') or 'local')}, {e(','.join(v.get('from') or []))} &rarr; "
+            f"{e(','.join(v.get('to') or []))}, on {e(', '.join(v.get('places') or []))}). Representative flow "
+            f"<code>{e(v.get('src') or '')} &rarr; {e(v.get('dst') or '')} {e(svc)}</code>: {e(text)}"
+            + (" <span class='muted'>Source is any from an internet-facing zone, so a public probe address is used.</span>" if v.get("kind") == "internet" else "")
+            + (" <span class='muted'>The rule matches on App-ID, so the representative port is a guess.</span>" if v.get("appDep") else "")
+            + "</div>")
 
 
 def _no_network_html(nn: list) -> str:
@@ -519,7 +672,7 @@ def _row_html(i: int, row: dict, customer: str = "", stem: str = "") -> str:
         diagram = _diagram_card(f"flow-diagram-{i}", "Flow diagram", row["diagram"], f"flow-{i}",
                                 svg_href=(f"/flow/{customer}/{stem}/flow-{i}.svg" if customer and stem else ""))
     return (
-        f"<section class='card' id='flow-row-{i}'><h3>Flow {i}: {e(title)}</h3>{status}"
+        f"<section class='card' id='flow-row-{i}'><h3>Flow {i}: {e(title)}</h3>{_rule_verdict_html(row)}{_back_to_routing_html(i, row, customer, stem)}{status}{_circuit_html(row)}"
         f"{('<p>' + e(why) + '</p>') if why else ''}"
         f"{flow_scope.via_hidden_html(row, customer, stem)}{flow_scope.conflict_html(row, customer, stem)}{notes}{diagram}{hop_table}{plan_html}{flow_scope.mirror_html(row)}"
         f"{('<h3>Before you push</h3><ol>' + checklist + '</ol>') if checklist else ''}"
@@ -548,7 +701,7 @@ def flow_form(request: Request, customer: str = "") -> HTMLResponse:
         _pg = rule_profile_group(prof)
         rule_note = ('<p class=\'muted\'>New allow rules always log at session end. Security profile group: '
                      + (f'<b>{e(_pg)}</b>' if _pg else 'none') + ' (set <code>change_plan.rule_profile_group</code> in the customer profile; blank = none).</p>')
-        links_card = _links_card(chosen, _load_links(prof))
+        links_card = _links_card(chosen, _load_links(prof)) + _circuits_card(chosen, _load_circuits(prof))
         boxes = _backup_boxes(prof, set())
         live_card = _live_card(prof, chosen)
         live_ok = liveconfig.can_live_pull(prof)
@@ -693,7 +846,8 @@ async def do_trace(request: Request, customer: str = Form(...), fcr: str = Form(
         saved_roles = siteroles.save(prof, siteroles.apply_form(saved_roles, {"scope_mode": pick}))
     try:
         result = fm.run_trace(files, fcr_text, profile_group=rule_profile_group(prof), ignore_intrazone=(ignore_intrazone == "yes"),
-                              route_tables=[fm.RouteTable(**t) for t in route_tables], links=links, roles=saved_roles)
+                              route_tables=[fm.RouteTable(**t) for t in route_tables], links=links, roles=saved_roles,
+                              circuits=_load_circuits(prof))
     except fm.FlowMapperError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # engine or node failure; no config content in the message we show
@@ -775,6 +929,12 @@ def _result_page(w, user, customer: str, stem: str, payload: dict) -> HTMLRespon
             f"<a href='/flow/{e(customer)}/{e(stem)}/diagram/site'>Environment by site</a> &middot; "
             f"<a href='/flow/{e(customer)}/{e(stem)}/diagram/pano'>Panorama device groups and template stacks</a> "
             f"(each can be exported as SVG, PNG or draw.io).</p>")
+        body.append(
+            f"<p id='flow-tools'><a class='btn secondary' href='/flow/{e(customer)}/{e(stem)}/public-space'>Public-space map</a> "
+            f"<a class='btn secondary' href='/flow/{e(customer)}/{e(stem)}/rules'>Trace an existing rule</a> "
+            f"<form method='post' action='/flow/{e(customer)}/{e(stem)}/retrace' style='display:inline;margin:0'>"
+            "<button type='submit' class='secondary' title='Trace the same flows again with the current links and public-space map'>Re-trace with the current map</button></form> "
+            f"<span class='muted'>{int(result.get('circuits') or 0)} public-space map entr{'y' if result.get('circuits') == 1 else 'ies'} used.</span></p>")
     if not rows:
         body.append("<div class='note'>No flows were parsed.</div>")
     for i, row in enumerate(rows, 1):
@@ -834,15 +994,7 @@ async def set_scope(request: Request, customer: str, stem: str) -> HTMLResponse:
         roles = siteroles.save(prof, siteroles.apply_form(current, flat))
     except siteroles.RolesError as exc:
         raise HTTPException(400, str(exc)) from exc
-    files = [fm.ConfigFile(path=Path(f["path"]), name=f.get("name") or Path(f["path"]).name)
-             for f in payload.get("files") or [] if Path(f.get("path") or "").is_file()]
-    if not files:
-        raise HTTPException(400, "The configuration files of this trace are gone; trace it again.")
-    try:
-        result = fm.run_trace(files, payload["fcr_text"], profile_group=rule_profile_group(prof), ignore_intrazone=bool(payload.get("ignore_intrazone")),
-                              route_tables=_tables(payload), links=_load_links(prof), pins=payload.get("pins") or {}, roles=roles)
-    except fm.FlowMapperError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    result = _retrace(prof, payload, roles=roles)
     new = dict(payload, result=result, roles=roles, created=datetime.now(TZ).isoformat(timespec="seconds"),
                created_by=user[0], scoped_from=stem)
     new.pop("live_check", None)
@@ -904,20 +1056,242 @@ def pin_choice(request: Request, customer: str, stem: str, row: int = Form(...),
         else:
             pin["srcDevice"] = device
         pins[str(row)] = pin
-    files = [fm.ConfigFile(path=Path(f["path"]), name=f.get("name") or Path(f["path"]).name)
-             for f in payload.get("files") or [] if Path(f.get("path") or "").is_file()]
-    if not files:
-        raise HTTPException(400, "The configuration files of this trace are gone; trace it again.")
-    try:
-        result = fm.run_trace(files, payload["fcr_text"], profile_group=rule_profile_group(prof), ignore_intrazone=bool(payload.get("ignore_intrazone")),
-                              route_tables=_tables(payload), links=_load_links(prof), pins=pins,
-                              roles=payload.get("roles"))
-    except fm.FlowMapperError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    result = _retrace(prof, payload, pins=pins)
     new = dict(payload, result=result, pins=pins, created=datetime.now(TZ).isoformat(timespec="seconds"),
                created_by=user[0], pinned_from=stem)
     new.pop("live_check", None)
     new_stem = _save_trace(prof, new)
+    return RedirectResponse(f"/flow/{customer}/{new_stem}", status_code=303)
+
+
+def _flow_ctx(request: Request, customer: str, stem: str):
+    w = _web()
+    user = w.need(request, FLOW_PERMS, customer=customer)
+    try:
+        prof = load_profile(customer)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, "unknown customer")
+    return w, user, prof, _load_trace(prof, stem)
+
+
+def _save_retrace(prof, user, payload: dict, stem: str, result: dict, **extra) -> str:
+    new = dict(payload, result=result, created=datetime.now(TZ).isoformat(timespec="seconds"), created_by=user[0], **extra)
+    new.pop("live_check", None)
+    return _save_trace(prof, new)
+
+
+@router.post("/flow/{customer}/{stem}/alt", response_class=HTMLResponse)
+def trace_alternate(request: Request, customer: str, stem: str, row: int = Form(...), kind: str = Form(...),
+                    index: int = Form(0), key: str = Form(""), device: str = Form("")) -> HTMLResponse:
+    """Trace one of the 'Other possible paths' (or go back to the routing path). A new trace is saved."""
+    w, user, prof, payload = _flow_ctx(request, customer, stem)
+    if "fcr_text" not in payload:
+        raise HTTPException(400, "This trace was made before alternates existed; trace it again.")
+    rows = (payload.get("result") or {}).get("rows") or []
+    if not 1 <= row <= len(rows):
+        raise HTTPException(400, "no such flow")
+    alts = (rows[row - 1].get("pathStatus") or {}).get("alternates") or []
+    pins = dict(payload.get("pins") or {})
+    pin = dict(pins.get(str(row)) or {})
+    if kind == "routing":
+        pin.pop("pathIndex", None)
+        pin.pop("choices", None)
+    elif kind == "path":
+        if not any(a.get("kind") == "path" and a.get("index") == index for a in alts):
+            raise HTTPException(400, "that path is not one of this flow's alternatives")
+        pin["pathIndex"] = int(index)
+        pin.pop("choices", None)
+    elif kind == "branch":
+        if not any(a.get("kind") == "branch" and a.get("key") == key and a.get("devId") == device for a in alts):
+            raise HTTPException(400, "that hop is not one of this flow's alternatives")
+        pin["choices"] = dict(pin.get("choices") or {}, **{key: device})
+        pin.pop("pathIndex", None)
+    else:
+        raise HTTPException(400, "unknown alternative")
+    pins[str(row)] = pin
+    result = _retrace(prof, payload, pins=pins)
+    new_stem = _save_retrace(prof, user, payload, stem, result, pins=pins, pinned_from=stem)
+    return RedirectResponse(f"/flow/{customer}/{new_stem}#flow-row-{row}", status_code=303)
+
+
+def _public_space_page(w, user, customer: str, stem: str, prof, payload: dict, msg: str = "") -> HTMLResponse:
+    circuits = _load_circuits(prof)
+    try:
+        ps = fm.run_public_space(_diagram_files(payload), circuits)
+    except fm.FlowMapperError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    act = f"/flow/{e(customer)}/{e(stem)}/circuits"
+    hidden = lambda d: "".join(f"<input type='hidden' name='{k}' value='{e(str(v or ''))}'>" for k, v in d.items())
+    def lands(x):
+        return e(x.get("iface") or ("zone " + x["zone"] if x.get("zone") else ""))
+    def fw(x):
+        return e(x.get("hostname") or x.get("device") or "") + (f" <span class='muted'>{e(x['device'])}</span>" if x.get("hostname") and x.get("hostname") != x.get("device") else "")
+    body = [f"<h2>Public-space map</h2><p><a href='/flow/{e(customer)}/{e(stem)}'>&larr; Back to the trace</a></p>"]
+    if msg:
+        body.append(f"<div class='note' id='ps-msg'>{e(msg)}</div>")
+    body.append("<div class='note'>Tell the tracer which firewall and interface traffic for a public prefix arrives on. Routing for "
+                "public space often lives on provider routers that are not in the export. Entries are saved for this customer and "
+                "used by every trace, the Environment diagram (as circuit clouds), and re-traces. Longest prefix wins; an entry on "
+                "one HA member covers the pair.</div>")
+    if ps.get("unknownDevices"):
+        body.append("<div class='note warn'>These map entries name firewalls that are not in this trace's configuration: "
+                    + e(", ".join(sorted(set(ps["unknownDevices"])))) + ". They are kept but unused here.</div>")
+    rows = "".join(
+        f"<tr><td>{e(c['prefix'])}</td><td>{e(c.get('circuit') or '')}</td><td>{e(c['device'])}</td><td>{lands(c)}</td>"
+        f"<td><form method='post' action='{act}' style='margin:0'>{hidden({'action': 'delete', 'prefix': c['prefix'], 'device': c['device']})}"
+        "<button type='submit' class='sm secondary'>Remove</button></form></td></tr>" for c in circuits)
+    body.append("<section class='card' id='ps-entries'><h3>Map entries</h3>"
+                + (f"<table><tr><th>Prefix</th><th>Circuit</th><th>Firewall</th><th>Lands on</th><th></th></tr>{rows}</table>" if circuits else "<p class='muted'>No entries yet.</p>")
+                + f"<form method='post' action='{act}' id='ps-add' class='row' style='gap:8px;flex-wrap:wrap;align-items:end'>"
+                "<input type='hidden' name='action' value='add'>"
+                "<label>Prefix <input name='prefix' placeholder='198.51.100.0/24' required></label>"
+                "<label>Circuit <input name='circuit' placeholder='ISP-B'></label>"
+                "<label>Firewall <input name='device' list='ps-devs' required></label>"
+                "<label>Interface <input name='iface' list='ps-ifs' placeholder='ethernet1/4'></label>"
+                "<label>or zone <input name='zone' placeholder='isp-b'></label>"
+                "<button type='submit'>Add entry</button></form>"
+                "<datalist id='ps-devs'>" + "".join(f"<option value='{e(d['name'])}'>{e(d.get('hostname') or '')}</option>" for d in ps.get("devices") or []) + "</datalist>"
+                "<datalist id='ps-ifs'>" + "".join(sorted({f"<option value='{e(i['name'])}'>" for d in ps.get("devices") or [] for i in d.get("interfaces") or []})) + "</datalist>"
+                "</section>")
+    sugg = ps.get("suggestions") or []
+    srows = "".join(
+        f"<tr><td>{e(s['prefix'])}</td><td>{fw(s)}</td><td>{lands(s)}</td><td>{e(s.get('circuit') or '')}</td><td>{e(s.get('source') or '')}</td><td>{e(s.get('why') or '')}</td>"
+        f"<td><form method='post' action='{act}' style='margin:0'>{hidden({'action': 'add', 'prefix': s['prefix'], 'device': s['device'], 'iface': s.get('iface'), 'zone': s.get('zone'), 'circuit': s.get('circuit')})}"
+        "<button type='submit' class='sm'>Accept</button></form></td></tr>" for s in sugg)
+    acc = ps.get("acceptAll") or []
+    body.append("<section class='card' id='ps-suggestions'><h3>Suggestions from the configuration</h3>"
+                "<p class='muted'>Public prefixes the config owns or routes that the map does not cover yet: provider static routes, "
+                "public NAT addresses, public interface subnets.</p>"
+                + (f"<form method='post' action='{act}'>{hidden({'action': 'accept-all'})}<button type='submit' id='ps-accept-all'>"
+                   f"Accept all ({len(acc)})</button> <span class='muted'>Skips prefixes already in the map, folds HA pairs into one entry, "
+                   f"and leaves conflicts for you to pick.</span></form>" if acc else "")
+                + (f"<table><tr><th>Prefix</th><th>Firewall</th><th>Lands on</th><th>Circuit</th><th>From</th><th>Why</th><th></th></tr>{srows}</table>"
+                   if sugg else "<p class='muted'>None: the map covers every public prefix the config shows.</p>")
+                + (f"<p class='muted'>{ps['suggestionCount'] - len(sugg)} more not shown.</p>" if ps.get("suggestionCount", 0) > len(sugg) else "")
+                + "</section>")
+    conf = ps.get("conflicts") or []
+    if conf:
+        items = []
+        for ci, c in enumerate(conf):
+            opts = "".join(
+                f"<tr><td>{fw(x)}{(' <span class=muted>HA peer ' + e(', '.join(x['peers'])) + '</span>') if x.get('peers') else ''}</td>"
+                f"<td>{lands(x)}</td><td>{e(', '.join(x.get('sources') or []))}</td><td>{e(x.get('why') or '')}</td>"
+                f"<td><form method='post' action='{act}' style='margin:0'>{hidden(dict({'action': 'add'}, **{k: v for k, v in (x.get('entry') or {}).items()}))}"
+                "<button type='submit' class='sm'>Use this one</button></form></td></tr>" for x in c.get("candidates") or [])
+            items.append(f"<div class='choice' data-prefix='{e(c['prefix'])}'><b>{e(c['prefix'])}</b> is suggested on several firewalls; pick where it lands."
+                         f"<table><tr><th>Firewall</th><th>Lands on</th><th>From</th><th>Why</th><th></th></tr>{opts}</table></div>")
+        body.append("<section class='card' id='ps-conflicts'><h3>Conflicts to decide</h3>" + "".join(items) + "</section>")
+    return w.page("Public-space map", "".join(body), user)
+
+
+@router.get("/flow/{customer}/{stem}/public-space", response_class=HTMLResponse)
+def public_space(request: Request, customer: str, stem: str, msg: str = "") -> HTMLResponse:
+    w, user, prof, payload = _flow_ctx(request, customer, stem)
+    return _public_space_page(w, user, customer, stem, prof, payload, msg)
+
+
+@router.post("/flow/{customer}/{stem}/circuits", response_class=HTMLResponse)
+async def edit_circuits(request: Request, customer: str, stem: str) -> HTMLResponse:
+    """Add, remove, accept one suggestion or accept all, then come back to the map page."""
+    from urllib.parse import quote
+    w, user, prof, payload = _flow_ctx(request, customer, stem)
+    form = await request.form()
+    f = {k: (v if isinstance(v, str) else "") for k, v in form.items()}
+    action = f.get("action") or ""
+    entries = _load_circuits(prof)
+    if action == "add":
+        c = _clean_circuit(f)
+        if not c:
+            raise HTTPException(400, "Enter an IPv4 prefix and a firewall.")
+        entries = [x for x in entries if not (x["prefix"] == c["prefix"] and x["device"] == c["device"])] + [c]
+        msg = f"Added {c['prefix']} on {c['device']}."
+    elif action == "delete":
+        before = len(entries)
+        entries = [x for x in entries if not (x["prefix"] == f.get("prefix") and x["device"] == f.get("device"))]
+        msg = "Removed 1 entry." if len(entries) < before else "Nothing removed."
+    elif action == "accept-all":
+        try:
+            ps = fm.run_public_space(_diagram_files(payload), entries)
+        except fm.FlowMapperError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        add = [c for c in (_clean_circuit(x) for x in ps.get("acceptAll") or []) if c]
+        entries = entries + add
+        msg = f"Accepted {len(add)} suggestion(s); {len(ps.get('skipped') or [])} skipped (already mapped, HA peer, or a conflict to decide)."
+    else:
+        raise HTTPException(400, "unknown action")
+    _save_circuits(prof, entries)
+    return RedirectResponse(f"/flow/{customer}/{stem}/public-space?msg={quote(msg)}", status_code=303)
+
+
+@router.post("/flow/{customer}/circuits/delete", response_class=HTMLResponse)
+def delete_circuit(request: Request, customer: str, prefix: str = Form(...), device: str = Form(...)) -> HTMLResponse:
+    w = _web()
+    w.need(request, FLOW_PERMS, customer=customer)
+    try:
+        prof = load_profile(customer)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, "unknown customer")
+    _save_circuits(prof, [x for x in _load_circuits(prof) if not (x["prefix"] == prefix and x["device"] == device)])
+    return RedirectResponse(f"/flow?customer={customer}", status_code=303)
+
+
+@router.post("/flow/{customer}/{stem}/retrace", response_class=HTMLResponse)
+def retrace(request: Request, customer: str, stem: str) -> HTMLResponse:
+    """Trace the same flows again with the current links and public-space map."""
+    w, user, prof, payload = _flow_ctx(request, customer, stem)
+    if "fcr_text" not in payload:
+        raise HTTPException(400, "This trace is too old to re-run; trace it again.")
+    new_stem = _save_retrace(prof, user, payload, stem, _retrace(prof, payload), retraced_from=stem)
+    return RedirectResponse(f"/flow/{customer}/{new_stem}", status_code=303)
+
+
+@router.get("/flow/{customer}/{stem}/rules", response_class=HTMLResponse)
+def list_rules(request: Request, customer: str, stem: str, q: str = "", msg: str = "") -> HTMLResponse:
+    """Existing security rules in this trace's configuration, each with 'Trace this rule'."""
+    w, user, prof, payload = _flow_ctx(request, customer, stem)
+    try:
+        r = fm.run_rules(_diagram_files(payload), q.strip()[:200], limit=500)
+    except fm.FlowMapperError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    j = lambda xs: e(", ".join(xs or []))
+    rows = "".join(
+        f"<tr{' class=muted' if u.get('disabled') else ''}><td>{e(u['name'])}{' (disabled)' if u.get('disabled') else ''}</td><td>{e(u.get('scope') or 'local')}</td>"
+        f"<td>{j(u.get('from'))}</td><td>{j(u.get('to'))}</td><td>{j(u.get('source'))}</td><td>{j(u.get('destination'))}</td>"
+        f"<td>{j(u.get('application'))}</td><td>{j(u.get('service'))}</td><td>{e(u.get('action') or '')}</td><td>{j(u.get('places'))}</td>"
+        f"<td><form method='post' action='/flow/{e(customer)}/{e(stem)}/trace-rule' style='margin:0'>"
+        f"<input type='hidden' name='scope' value='{e(u.get('scope') or '')}'><input type='hidden' name='name' value='{e(u['name'])}'>"
+        "<button type='submit' class='sm' title='Trace a representative flow allowed by this rule (first host of its source and destination, first service port)'>Trace this rule</button></form></td></tr>"
+        for u in r.get("rules") or [])
+    body = (f"<h2>Trace an existing rule</h2><p><a href='/flow/{e(customer)}/{e(stem)}'>&larr; Back to the trace</a></p>"
+            "<div class='note'>Pick a security rule. The tool traces a representative flow it allows (first host of its source and "
+            "destination, first service port) and tells you whether the traced path really crosses that rule's firewall and zones. "
+            "Nothing is written to a device.</div>"
+            + (f"<div class='note warn' id='rule-msg'>{e(msg[:600])}</div>" if msg else "")
+            + f"<form method='get' class='row' style='gap:8px'><input name='q' value='{e(q)}' placeholder='Filter by name, zone, address, firewall'>"
+            "<button type='submit' class='secondary'>Filter</button></form>"
+            f"<p class='muted'>{r.get('matched', 0)} of {r.get('total', 0)} rule(s){' (first 500 shown)' if r.get('matched', 0) > 500 else ''}.</p>"
+            "<div class='tablewrap'><table id='rules-table'><tr><th>Name</th><th>Scope</th><th>From</th><th>To</th><th>Source</th><th>Destination</th>"
+            f"<th>Application</th><th>Service</th><th>Action</th><th>On</th><th></th></tr>{rows}</table></div>")
+    return w.page("Trace an existing rule", body, user)
+
+
+@router.post("/flow/{customer}/{stem}/trace-rule", response_class=HTMLResponse)
+def trace_rule(request: Request, customer: str, stem: str, name: str = Form(...), scope: str = Form("")) -> HTMLResponse:
+    w, user, prof, payload = _flow_ctx(request, customer, stem)
+    rule = {"scope": scope[:200], "name": name[:200]}
+    base = dict(payload, rule_trace=rule, pins={}, fcr_text=payload.get("fcr_text") or "")
+    try:
+        result = _retrace(prof, base, pins={})
+    except HTTPException as exc:
+        # a rule with no concrete addresses (FQDN, EDL, any to any) cannot be traced: say why on the list, not on an error page
+        from urllib.parse import quote
+        if exc.status_code != 400:
+            raise
+        return RedirectResponse(f"/flow/{customer}/{stem}/rules?msg={quote(str(exc.detail))}", status_code=303)
+    rows = result.get("rows") or []
+    q = (rows[0].get("query") or {}) if rows else {}
+    fcr = "Source,Destination,Protocol,Port\n" + f"{q.get('src') or ''},{q.get('dst') or ''},{q.get('proto') or 'tcp'},{'' if q.get('port') is None else q.get('port')}"
+    new_stem = _save_retrace(prof, user, dict(base, fcr_text=fcr), stem, result, rule_from=stem)
     return RedirectResponse(f"/flow/{customer}/{new_stem}", status_code=303)
 
 
@@ -1162,26 +1536,26 @@ def _diagram_files(payload: dict) -> list:
     return files
 
 
-def _environment_diagram(payload: dict, kind: str) -> dict:
+def _environment_diagram(payload: dict, kind: str, circuits: list | None = None) -> dict:
     if kind not in ("site", "pano"):
         raise HTTPException(404, "unknown diagram")
     try:
-        return fm.run_diagram(_diagram_files(payload), kind, roles=payload.get("roles"))
+        return fm.run_diagram(_diagram_files(payload), kind, roles=payload.get("roles"), circuits=circuits)
     except fm.FlowMapperError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/flow/{customer}/{stem}/diagram/{kind}.svg")
 def export_environment_svg(request: Request, customer: str, stem: str, kind: str):
-    _, _, payload = _trace_for_export(request, customer, stem)
-    d = _environment_diagram(payload, kind)
+    _, prof, payload = _trace_for_export(request, customer, stem)
+    d = _environment_diagram(payload, kind, _load_circuits(prof))
     return _attachment(_svg_doc(d["svg"]), "image/svg+xml", f"{stem}-{kind}.svg")
 
 
 @router.get("/flow/{customer}/{stem}/diagram/{kind}.drawio")
 def export_environment_drawio(request: Request, customer: str, stem: str, kind: str):
-    _, _, payload = _trace_for_export(request, customer, stem)
-    d = _environment_diagram(payload, kind)
+    _, prof, payload = _trace_for_export(request, customer, stem)
+    d = _environment_diagram(payload, kind, _load_circuits(prof))
     return _attachment(d["drawio"], "application/xml", f"{stem}-{kind}.drawio")
 
 
@@ -1194,7 +1568,7 @@ def show_environment_diagram(request: Request, customer: str, stem: str, kind: s
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "unknown customer")
     payload = _load_trace(prof, stem)
-    d = _environment_diagram(payload, kind)
+    d = _environment_diagram(payload, kind, _load_circuits(prof))
     title = "Panorama: device groups, template stacks and firewalls" if kind == "pano" else "Environment by site"
     other = "site" if kind == "pano" else "pano"
     body = (f"<h2>{e(title)}</h2><p>{e(d.get('summary') or '')}</p>"

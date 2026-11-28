@@ -136,7 +136,21 @@ function plainPathStatus(ps) {
     assumed: ps.assumed || 0, bgpInferred: !!ps.bgpInferred,
     assumptions: (ps.hops || []).flatMap((h) => (h.assumptions || []).map((a) => ({ hop: relabel(h.device) + (h.vsys ? " " + h.vsys : ""), what: relabel(a.what), confirm: relabel(a.confirm) || null, kind: a.kind || null }))),
     stop: ps.stop ? { where: relabel(ps.stop.where) || null, why: relabel(ps.stop.why) || null, fix: relabel(ps.stop.fix) || null, choice: !!ps.stop.choice } : null,
-    choices: (ps.choices || []).map(plainChoice)
+    choices: (ps.choices || []).map(plainChoice),
+    alternates: (ps.alternates || []).map(plainAlternate),
+    moreAlternates: ps.moreAlternates || 0,
+    weak: !!ps.weak,
+    stronger: ps.stronger ? plainAlternate(ps.stronger) : null
+  };
+}
+
+// Other possible paths (FlowMapper's clickable alternates): a planned path by index, or another next firewall at one hop.
+function plainAlternate(a) {
+  return {
+    kind: a.kind, index: a.index != null ? a.index : null, key: a.key || null, devId: a.devId || null,
+    devices: (a.devices || []).map((d) => (LABELS && LABELS.get(d)) || d), label: relabel(a.label) || null,
+    confidence: a.confidence || null, why: relabel(a.why) || null, offered: relabel(a.offered) || null,
+    differs: relabel(a.differs) || null, toComplete: relabel(a.toComplete) || null
   };
 }
 
@@ -157,6 +171,8 @@ function plainRow(rec, tr, R, dl) {
     conflict: tr && tr.conflict ? { routing: relabel(tr.conflict.routing) || null, rules: relabel(tr.conflict.rules) || null, scopeCause: tr.conflict.scopeCause || null, scopeText: tr.conflict.scopeText ? relabel(tr.conflict.scopeText) : null, scopeDevices: tr.conflict.scopeDevices || [] } : null,
     drMirror: tr && tr.drMirror && tr.drMirror.enabled && tr.drMirror.items.length ? plainMirror(tr.drMirror) : null,
     diagram: R && tr && tr.segments && tr.segments.length ? safeSvg(() => R.flowSvg(tr, { DL: dl })) : null,
+    circuit: tr && tr.circuit ? { source: tr.circuit.source || null, prefix: tr.circuit.prefix || null, circuit: tr.circuit.circuit || "", device: (LABELS && LABELS.get(tr.circuit.device)) || tr.circuit.device || null, iface: tr.circuit.iface || null, zone: tr.circuit.zone || null, conflict: !!tr.circuit.conflict, unusable: !!tr.circuit.unusable } : null,
+    pathIndex: tr && tr.plan && typeof tr.plan.chosen === "number" ? tr.plan.chosen : null,
     checklist: fcr.checklist || [],
     filters: fcr.filters || { common: "", hops: [] }
   };
@@ -241,11 +257,11 @@ function runDiagram(job, FM, R) {
     if (!cfg) throw new Error("none of the loaded files is a Panorama export");
     const P = FM.panoramaView(cfg.panorama, E, devices);
     const c = P.counts;
-    layout = FM.panoLayout(P, E, { expanded, match: () => true, q: "", network: false, circuits: [], stackLinks: true, showEmpty: false });
+    layout = FM.panoLayout(P, E, { expanded, match: () => true, q: "", network: false, circuits: plainCircuits(job.circuits), stackLinks: true, showEmpty: false });
     title = "Panorama";
     summary = P.name + ": " + c.firewalls + " firewalls (" + c.ha + " HA groups merged), " + c.dgs + " device groups, " + c.stacks + " template stacks, " + c.templates + " templates.";
   } else {
-    layout = FM.envLayout(E, { expanded, match: () => true, circuits: [] });
+    layout = FM.envLayout(E, { expanded, match: () => true, circuits: plainCircuits(job.circuits) });
     title = "Environment";
     summary = E.units.length + " firewalls (" + E.units.filter((u) => u.members.length > 1).length + " HA groups merged) in " + E.sites.length + " inferred sites." + (sc && sc.hiddenCount ? " " + sc.chip + "." : "");
   }
@@ -263,7 +279,7 @@ function run(job, FM, R) {
   const profile = hasScope ? FM.normalizeProfile(Object.assign({}, job.roles || {}, job.scope ? { scope: job.scope } : {})) : null;
   const sc = hasScope ? FM.scopeDevices(allDevices, profile) : null;
   const devices = sc ? sc.devices : allDevices;
-  const parsed = FM.parseFcr(job.fcr || "");
+  const parsed = job.rule && job.rule.name ? { rows: [], errors: [] } : FM.parseFcr(job.fcr || "");
   const rows = [];
   const pathSegs = [];
   const opts = job.options || {};
@@ -276,12 +292,25 @@ function run(job, FM, R) {
   const findDev = (k) => { const x = String(k || "").toLowerCase(); const d = devices.find((y) => [y.name, y.id, y.serial, y.hostname, y.panorama && y.panorama.hostname].some((v) => v && String(v).toLowerCase() === x)); return d ? d.name : k; };
   const links = (Array.isArray(job.links) ? job.links : []).map((l) => Object.assign({}, l, { from: Object.assign({}, l.from, { device: findDev(l.from && l.from.device) }), to: Object.assign({}, l.to, { device: findDev(l.to && l.to.device) }) }));
   if (links.length) traceOpts.links = links;
+  // public-space / circuit map entries (per customer): where traffic for mapped public space enters
+  const circuits = plainCircuits(job.circuits, findDev);
+  if (circuits.length) traceOpts.circuits = circuits;
+  // "Trace this rule": the representative flow of one existing security rule replaces the FCR rows
+  let ruleCaseInfo = null;
+  if (job.rule && job.rule.name) {
+    const x = FM.ruleCase(devices, String(job.rule.name), String(job.rule.scope || ""), links);
+    if (!x.case) throw new Error("Cannot trace rule " + job.rule.name + ": " + x.skip + " (it needs concrete source and destination addresses, or source any from an internet-facing zone)");
+    ruleCaseInfo = x.case;
+    parsed.rows = [{ src: x.case.src, dst: x.case.dst, proto: x.case.proto || "tcp", port: x.case.port == null ? null : x.case.port, raw: "rule " + job.rule.name }];
+    parsed.errors = [];
+  }
   const pinsFor = (i) => Object.assign({}, job.pins && job.pins["*"], job.pins && job.pins[String(i + 1)]);
   (parsed.rows || []).forEach((rec, i) => {
     const pin = pinsFor(i), o = Object.assign({}, traceOpts);
     if (pin.choices && typeof pin.choices === "object") o.choices = Object.assign({}, pin.choices);
     if (pin.dstDevice) o.dstDevice = pin.dstDevice;
     if (pin.srcDevice) o.srcDevice = pin.srcDevice;
+    if (Number.isInteger(pin.pathIndex) && pin.pathIndex > 0) o.pathIndex = pin.pathIndex;
     const tq = { src: rec.src, dst: rec.dst, proto: rec.proto || "tcp", port: rec.port, app: rec.app || undefined };
     const tr0 = FM.trace(devices, tq, o);
     if (sc) FM.attachScope(tr0, sc, tq, o, true);
@@ -289,7 +318,8 @@ function run(job, FM, R) {
     if (sc && typeof FM.drMirror === "function") tr.drMirror = FM.drMirror(tr, allDevices, profile);
     if (tr.segments) pathSegs.push(...tr.segments);
     const row = plainRow(rec, tr, job.diagrams === false ? null : R, DL);
-    row.pins = { choices: o.choices || {}, dstDevice: o.dstDevice || null, srcDevice: o.srcDevice || null };
+    row.pins = { choices: o.choices || {}, dstDevice: o.dstDevice || null, srcDevice: o.srcDevice || null, pathIndex: o.pathIndex || 0 };
+    if (ruleCaseInfo) row.ruleTrace = plainRuleVerdict(FM, devices, ruleCaseInfo, links);
     rows.push(row);
   });
   const result = {
@@ -305,9 +335,74 @@ function run(job, FM, R) {
     overlap: plainOverlap(FM, devices),
     bgp: typeof FM.bgpSummary === "function" ? devices.flatMap((d) => FM.bgpSummary(d)).map((b) => Object.assign(b, { hostname: (LABELS && LABELS.get(b.device)) || null })) : [],
     noNetwork: (devices || []).filter((d) => d.kind === "panorama" && d.interfaces && !d.interfaces.size && !d.mergedLocal).slice(0, 500).map((d) => ({ device: d.name, hostname: (LABELS && LABELS.get(d.name)) || null, serial: d.serial || null })),
-    links: links.length
+    links: links.length,
+    circuits: circuits.length
   };
   return result;
+}
+
+function plainCircuits(list, findDev) {
+  return (Array.isArray(list) ? list : []).filter((c) => c && c.prefix && c.device).map((c) => ({
+    prefix: String(c.prefix), circuit: String(c.circuit || ""), device: findDev ? findDev(c.device) : String(c.device),
+    iface: c.iface ? String(c.iface) : null, zone: c.iface ? null : (c.zone ? String(c.zone) : null)
+  }));
+}
+
+function plainRuleVerdict(FM, devices, c, links) {
+  const v = FM.replayCase(devices, c, { links });
+  const lab = (d) => (LABELS && LABELS.get(d)) || d;
+  return {
+    rule: c.rule, scope: c.scope, from: c.from || [], to: c.to || [], kind: c.kind || null, appDep: !!c.appDep,
+    src: c.src, dst: c.dst, proto: c.proto || null, port: c.port == null ? null : c.port,
+    places: (c.instances || []).map((i) => lab(i.device) + (i.vsys && i.vsys !== "vsys1" ? " " + i.vsys : "")),
+    pass: /^pass/.test(v.cat || ""), category: v.cat || null, how: v.how || null, detail: relabel(v.detail) || null
+  };
+}
+
+// Public-space map page: suggestions from the config, conflicts to decide, and what "accept all" would add.
+function runPublicSpace(job, FM) {
+  const { devices: allDevices } = loadDevices(FM, job.files || []);
+  setLabels(allDevices);
+  const findDev = (k) => { const x = String(k || "").toLowerCase(); const d = allDevices.find((y) => [y.name, y.id, y.serial, y.hostname, y.panorama && y.panorama.hostname].some((v) => v && String(v).toLowerCase() === x)); return d ? d.name : k; };
+  const circuits = plainCircuits(job.circuits, findDev);
+  const sugg = FM.publicSpaceSuggestions(allDevices, circuits);
+  const bulk = FM.bulkAcceptSuggestions(allDevices, circuits, sugg);
+  const conf = FM.suggestionConflicts(allDevices, circuits, sugg);
+  const lab = (d) => (LABELS && LABELS.get(d)) || null;
+  const card = (s) => ({ prefix: s.prefix, device: s.device, hostname: lab(s.device), iface: s.iface || null, zone: s.zone || null, circuit: s.circuit || "", source: s.source || null, why: relabel(s.why) || "" });
+  const known = (c) => allDevices.some((d) => d.name === c.device);
+  return {
+    ok: true,
+    suggestions: sugg.slice(0, 1000).map(card),
+    suggestionCount: sugg.length,
+    acceptAll: bulk.accepted,
+    skipped: bulk.skipped.slice(0, 500).map((x) => ({ prefix: x.s.prefix, device: x.s.device, hostname: lab(x.s.device), reason: x.reason, merged: !!x.merged })),
+    conflicts: conf.slice(0, 300).map((c) => ({ prefix: c.prefix, candidates: c.candidates.map((x) => Object.assign(card(x), { serial: x.serial || null, stack: x.stack || null, peers: x.peers || [], sources: x.sources || [], entry: FM.conflictEntry(x) })) })),
+    unknownDevices: circuits.filter((c) => !known(c)).map((c) => c.device),
+    devices: allDevices.slice(0, 2000).map((d) => ({ name: d.name, hostname: d.hostname || (d.panorama && d.panorama.hostname) || null,
+      interfaces: [...d.interfaces.values()].filter((i) => i.vr).slice(0, 500).map((i) => ({ name: i.name, zone: i.zone || null })) }))
+  };
+}
+
+// Existing security rules in the loaded configs, for "Trace this rule".
+function runRules(job, FM) {
+  const { devices: allDevices } = loadDevices(FM, job.files || []);
+  setLabels(allDevices);
+  const units = new Map();
+  for (const d of allDevices) for (const v of d.vsys.values()) for (const r of v.security || []) {
+    const scope = r.scope || "", k = scope + "\u0000" + r.name;
+    let u = units.get(k);
+    if (!u) {
+      u = { name: r.name, scope, from: r.from || [], to: r.to || [], source: r.source || [], destination: r.destination || [], application: r.application || [], service: r.service || [], action: r.action || "", disabled: !!r.disabled, places: [] };
+      units.set(k, u);
+    }
+    const pl = ((LABELS && LABELS.get(d.name)) || d.name) + (v.name !== "vsys1" ? " " + v.name : "");
+    if (!u.places.includes(pl) && u.places.length < 20) u.places.push(pl);
+  }
+  const all = [...units.values()];
+  const q = String(job.q || "").toLowerCase();
+  const hit = q ? all.filter((u) => [u.name, u.scope, ...u.from, ...u.to, ...u.source, ...u.destination, ...u.application, ...u.service, ...u.places].some((x) => String(x).toLowerCase().includes(q))) : all;
+  return { ok: true, total: all.length, matched: hit.length, rules: hit.slice(0, Math.max(1, Math.min(Number(job.limit) || 500, 2000))) };
 }
 
 function loadDecom(FM, corePath) {
@@ -352,6 +447,18 @@ function main() {
     fs.writeFileSync(outPath, JSON.stringify(r));
     const c = r.counts || {};
     process.stderr.write("decom files=" + fileCount + " exact=" + (c.exact || 0) + " likely=" + (c.likely || 0) + " possible=" + (c.possible || 0) + " actions=" + (c.actions || 0) + "\n");
+    return;
+  }
+  if (job.mode === "publicspace") {
+    const r = runPublicSpace(job, FM);
+    fs.writeFileSync(outPath, JSON.stringify(r));
+    process.stderr.write("publicspace files=" + fileCount + " suggestions=" + r.suggestionCount + " conflicts=" + r.conflicts.length + "\n");
+    return;
+  }
+  if (job.mode === "rules") {
+    const r = runRules(job, FM);
+    fs.writeFileSync(outPath, JSON.stringify(r));
+    process.stderr.write("rules files=" + fileCount + " total=" + r.total + " matched=" + r.matched + "\n");
     return;
   }
   if (job.mode === "diagram") {

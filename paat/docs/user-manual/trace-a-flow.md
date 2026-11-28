@@ -140,6 +140,42 @@ per planned change, with the rule name, zones, objects, *Place before* and
 The offline page does the same with the same code. See
 FlowMapper and PAAT parity.
 
+## Other possible paths, public-space map, and tracing an existing rule
+
+These three come from the FlowMapper page and use the same engine code.
+
+### Other possible paths
+
+When routing or the security rules fit more than one path, the status box lists **Other possible paths** (up to five), each with
+why it was offered, how it differs from the path shown, and what would make it explicit. Click **Trace it** to trace that path
+instead; a new trace is saved and the flow shows **Alternative path N** with a **Back to the routing path** button. Only the
+alternatives the engine offered can be traced. The change plan, diagram and checks follow the path you picked.
+
+### Public-space map
+
+Routing for public space often lives on provider routers that are not in the export, so the tracer may not know which firewall
+and interface traffic for a public prefix arrives on. On a trace result, click **Public-space map**:
+
+1. **Map entries**: prefix, circuit name, firewall, and interface (or zone). Saved for this customer
+   (`flowtraces/circuits.json`, mode 600) and used by every trace, re-trace and the Environment diagram (circuit clouds).
+   Longest prefix wins; an entry on one HA member covers the pair.
+2. **Suggestions from the configuration**: provider static routes, public NAT addresses and public interface subnets the map does
+   not cover yet. **Accept** adds one; **Accept all** skips prefixes already in the map, folds HA pairs into one entry, and leaves
+   conflicts for you.
+3. **Conflicts to decide**: the same prefix suggested on unrelated firewalls. Pick the landing with **Use this one**.
+
+Then click **Re-trace with the current map** on the result page. A flow that enters through the map says
+"Entered at FIREWALL INTERFACE from the public-space map"; one that enters through a provider static says so too. The trace form
+lists the saved map with **Remove**.
+
+### Trace an existing rule
+
+On a trace result, click **Trace an existing rule**, filter the list (name, zone, address, firewall), and click
+**Trace this rule**. The tool traces a representative flow the rule allows (first host of its source and destination, first
+service port; a public probe address when the source is any from an internet-facing zone) and shows whether the traced path
+really crosses that rule's firewall and zones. A mismatch usually means a missing link, a public-space entry, or a firewall to
+pin. Nothing is written to a device.
+
 ## Path labels (read this first)
 
 Every flow opens with a coloured label. In plain words:
