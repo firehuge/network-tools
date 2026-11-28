@@ -325,6 +325,25 @@ class XapiUrlDevice:
         self.x.op(cmd="<show><config><pushed-shared-policy></pushed-shared-policy></config></show>")
         return self.x.element_result
 
+    # change control: config / commit locks (see panlab.changecontrol)
+    def locks(self) -> list[dict]:
+        return self.dev.locks()
+
+    def locks_on(self, serial: str) -> list[dict]:
+        return self.dev.locks_on(serial)
+
+    def take_lock(self, kind: str, comment: str) -> None:
+        self.dev.take_lock(kind, comment)
+
+    def release_lock(self, kind: str) -> None:
+        self.dev.release_lock(kind)
+
+    def device_group_members(self, device_group: str) -> list[str]:
+        """Serials of the firewalls in a Panorama device group (what a push of that group reaches)."""
+        node = self.show("/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='"
+                         + _q(device_group) + "']/devices")
+        return [e.get("name") for e in (node.findall("entry") if node is not None else []) if e.get("name")]
+
 
 def connect(profile: Profile, target: str) -> XapiUrlDevice:
     from panlab.pusher import connect_target
@@ -808,7 +827,7 @@ def _state_from_pushed(root: ET.Element | None, cfg: Config, cats: list[str]) ->
 
 
 def _run(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, ops: list[dict], want: dict, *, actor: str, label: str,
-         verify_devs: dict[str, UrlDevice] | None) -> tuple[bool, str, list[dict]]:
+         verify_devs: dict[str, UrlDevice] | None, relock=None) -> tuple[bool, str, list[dict]]:
     if dev.pending_changes():
         return False, f"{cfg.target} has uncommitted changes from someone else; commit or revert them first", []
     done = 0
@@ -837,6 +856,8 @@ def _run(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, ops: list[dic
     bad = _matches(after, want, cfg)
     checks.append({"check": f"{cfg.profile} on {cfg.target} matches", "ok": not bad, "detail": "; ".join(bad[:5])})
     if cfg.backend == "panorama":
+        if relock:  # a commit releases the committer's locks; take them again for the push
+            relock()
         try:
             pj = dev.commit_all(commit_all_cmd(cfg))
         except Exception as exc:  # noqa: BLE001
@@ -857,8 +878,42 @@ def _run(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, ops: list[dic
                 else "committed, but verification failed: " + "; ".join(c["check"] for c in checks if not c["ok"])), checks
 
 
+def _guarded(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, *, actor: str, action: str, window_reason: str,
+             window_admin: bool, body):
+    """Change window, then the PAAT lock and the device's config + commit locks, around ``body(info)``.
+
+    A Panorama push also counts commit locks on the firewalls of the device group it pushes to. Rollback is never
+    blocked by a window (it is recorded). Refusals are audited and nothing has been written.
+    """
+    from panlab import changecontrol
+
+    try:
+        req[f"{action}_window"] = changecontrol.window_gate(
+            profile, action="rollback" if action == "rollback" else "apply", actor=actor, session=req["id"],
+            cr=req.get("cr", ""), target=cfg.target, override_reason=window_reason, is_admin=window_admin)
+    except changecontrol.WindowClosed as exc:
+        raise UrlFilterError(str(exc)) from None
+    members: list[str] = []
+    if cfg.backend == "panorama" and hasattr(dev, "device_group_members"):
+        try:
+            members = list(dev.device_group_members(cfg.device_group))
+        except Exception:  # noqa: BLE001  the commit lock check on member firewalls is then skipped
+            members = []
+    s = {"target": cfg.target, "id": req["id"], "cr": req.get("cr", ""), "target_type": cfg.backend, "lock_serials": members}
+    try:
+        with changecontrol.hold(profile, dev, s, actor, action) as info:
+            _hist(req, f"{action}: locks taken", actor, device=", ".join(info["device"]) or "not supported")
+            out = body(info)
+    except changecontrol.LockBusy as exc:
+        _audit(profile, req, actor, action, "refused", detail=f"lock: {exc}"[:300])
+        raise UrlFilterError(str(exc)) from None
+    _hist(req, f"{action}: locks released", actor, device=", ".join(info["released"]) or "none held")
+    save(profile, req)
+    return out
+
+
 def push(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, *, actor: str, confirm_target: str,
-         verify_devs: dict[str, UrlDevice] | None = None) -> dict:
+         verify_devs: dict[str, UrlDevice] | None = None, window_reason: str = "", window_admin: bool = False) -> dict:
     if req["status"] != "approved":
         raise UrlFilterError(f"request is {req['status']}; approve it first")
     if not live_allowed(profile, cfg):
@@ -866,17 +921,26 @@ def push(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, *, actor: str
         raise UrlFilterError("live push is off for this customer (Panorama dry-run only): implement the change plan by hand")
     if (confirm_target or "").strip() != cfg.target:
         raise UrlFilterError("typed target does not match; nothing was changed")
-    state = read_live(dev, cfg)
-    if state_hash(state) != state_hash(req["approved_state"]):
-        req["status"] = "stale"
-        _hist(req, "push refused: the live profile changed after approval", actor)
+
+    def body(info):
+        state = read_live(dev, cfg)
+        if state_hash(state) != state_hash(req["approved_state"]):
+            req["status"] = "stale"
+            _hist(req, "push refused: the live profile changed after approval", actor)
+            save(profile, req)
+            _audit(profile, req, actor, "push", "stale")
+            raise StaleError("the live profile changed after approval; re-review and approve again")
+        want = desired_state(req, req["approved_state"])
+        req["status"] = "pushing"  # a second click (or a rollback) while this runs is refused
         save(profile, req)
-        _audit(profile, req, actor, "push", "stale")
-        raise StaleError("the live profile changed after approval; re-review and approve again")
-    want = desired_state(req, req["approved_state"])
-    req["status"] = "pushing"  # a second click (or a rollback) while this runs is refused
-    save(profile, req)
-    ok, msg, checks = _run(profile, cfg, req, dev, req["ops"], want, actor=actor, label="push", verify_devs=verify_devs)
+        return _run(profile, cfg, req, dev, req["ops"], want, actor=actor, label="push", verify_devs=verify_devs,
+                    relock=info["relock"])
+    return _finish_push(profile, cfg, req, actor, _guarded(profile, cfg, req, dev, actor=actor, action="push",
+                                                           window_reason=window_reason, window_admin=window_admin, body=body))
+
+
+def _finish_push(profile: Profile, cfg: Config, req: dict, actor: str, out) -> dict:
+    ok, msg, checks = out
     req.update(status="pushed" if ok else "failed", pushed_by=actor, pushed_at=now().isoformat(timespec="seconds"),
                result=msg, verify=checks)
     _hist(req, f"push finished ({req['status']})", actor, detail=msg[:300])
@@ -887,7 +951,7 @@ def push(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, *, actor: str
 
 
 def rollback(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, *, actor: str, confirm_target: str,
-             verify_devs: dict[str, UrlDevice] | None = None) -> dict:
+             verify_devs: dict[str, UrlDevice] | None = None, window_reason: str = "", window_admin: bool = False) -> dict:
     if req["status"] not in ("pushed", "failed") or not req.get("jobs"):
         raise UrlFilterError(f"request is {req['status']}; only a pushed (or failed after commit) request can be rolled back")
     if not live_allowed(profile, cfg):
@@ -896,12 +960,18 @@ def rollback(profile: Profile, cfg: Config, req: dict, dev: UrlDevice, *, actor:
         raise UrlFilterError("typed target does not match; nothing was changed")
     base = req["approved_state"]
     want = {"actions": base["actions"], "custom": {k: base["custom"][k]["urls"] for k in ("allow", "block")}}
-    req["status"] = "rolling-back"
-    save(profile, req)
-    ok, msg, checks = _run(profile, cfg, req, dev, req["rollback_ops"], want, actor=actor, label="rollback", verify_devs=verify_devs)
-    if not base["exists"]:  # profile removed: verify by absence instead of actions
-        st = read_live(dev, cfg)
-        ok = ok or (not st["exists"] and not any(st["custom"][k]["exists"] for k in ("allow", "block")))
+
+    def body(info):
+        req["status"] = "rolling-back"
+        save(profile, req)
+        ok, msg, checks = _run(profile, cfg, req, dev, req["rollback_ops"], want, actor=actor, label="rollback",
+                               verify_devs=verify_devs, relock=info["relock"])
+        if not base["exists"]:  # profile removed: verify by absence instead of actions
+            st = read_live(dev, cfg)
+            ok = ok or (not st["exists"] and not any(st["custom"][k]["exists"] for k in ("allow", "block")))
+        return ok, msg, checks
+    ok, msg, checks = _guarded(profile, cfg, req, dev, actor=actor, action="rollback", window_reason=window_reason,
+                               window_admin=window_admin, body=body)
     req.update(status="rolled-back" if ok else "failed", rolled_back_by=actor, rollback_result=msg, rollback_verify=checks)
     _hist(req, f"rollback finished ({req['status']})", actor, detail=msg[:300])
     save(profile, req)

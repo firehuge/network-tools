@@ -1030,9 +1030,13 @@ def object_detail(request: Request, customer: str, rid: str, msg: str = "") -> H
             if r.get("mode") == "dry-run":
                 body += "<p>Live push is off for this customer: add the object by hand with the set commands above.</p>"
             else:
+                wnote, wfield = _web()._window_ui(prof, user)
+                body += wnote
                 body += (f"<form method='post' action='/edls/{e(customer)}/objects/{e(rid)}/push' class='card'><label>Type the target name "
-                         f"(<code>{e(r['target'])}</code>) to push</label><input name='confirm' size='20' required> <button class='danger'>Push</button></form>")
+                         f"(<code>{e(r['target'])}</code>) to push</label><input name='confirm' size='20' required>{wfield} "
+                         "<button class='danger'>Push</button></form>")
         else:
+            body += _web()._window_rollback_note(prof)
             body += (f"<form method='post' action='/edls/{e(customer)}/objects/{e(rid)}/rollback' class='card'><h3>Roll back</h3>"
                      "<p>Removes the object again (or restores what was there at approval). Remove it from rules first.</p>"
                      f"<label>Type the target name (<code>{e(r['target'])}</code>)</label><input name='confirm' size='20' required> "
@@ -1075,14 +1079,15 @@ def object_review(request: Request, customer: str, rid: str, action: str = Form(
 
 
 @router.post("/edls/{customer}/objects/{rid}/push")
-def object_push(request: Request, customer: str, rid: str, confirm: str = Form(...)):
+def object_push(request: Request, customer: str, rid: str, confirm: str = Form(...), window_reason: str = Form("")):
     w = _web()
     user = w.need(request, "push", customer)
     prof = _prof(customer)
     try:
         r = edl.load_object_request(prof, rid)
         _obj_scope(user, customer, r)
-        r = edl.push_object(prof, rid, _dev(prof, r["target"]), actor=user.name, confirm_target=confirm)
+        r = edl.push_object(prof, rid, _dev(prof, r["target"]), actor=user.name, confirm_target=confirm,
+                            window_reason=window_reason, window_admin=user.can("user_admin"))
         m = f"Push {r['status']}: {r.get('result', '')}"
     except HTTPException:
         raise

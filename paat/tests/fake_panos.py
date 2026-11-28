@@ -50,6 +50,8 @@ class FakeBox:
         self.policy_matches = {}  # (src, dst, port) or 'default' -> {name, action}
         self.fib = {}  # dest ip -> {interface, nexthop, zone}
         self.logs = []  # list of traffic-log dicts
+        self.locks = {"config": [], "commit": []}  # change control: [{"admin","comment","created"}], held by anyone
+        self.clock = "Sat Nov 28 14:49:29 PST 2026"
 
     def _job(self, kind, ok=True, details=""):
         self.next_job += 1
@@ -163,6 +165,31 @@ class FakeBox:
         if "<show><jobs><all>" in c:
             busy = "".join(f"<job><id>9{i}</id><type>{t}</type><status>ACT</status><result>PEND</result></job>" for i, t in enumerate(self.busy_jobs))
             return _resp(f"<job><id>5</id><type>Commit</type><status>FIN</status><result>OK</result></job>{busy}")
+        if "<show><clock>" in c:
+            return _resp(self.clock)
+        m = re.search(r"<show><(config|commit)-locks>", c)
+        if m:
+            if self.kind == "firewall" and "<vsys>all</vsys>" not in c:
+                raise DeviceError("fake: Invalid syntax: vsys is required")
+            ents = "".join(f"<entry name='{lk['admin']}'><name>shared</name><created>{lk.get('created', '2026/11/28 14:40:00')}</created>"
+                           f"<comment>{lk.get('comment', '')}</comment></entry>" for lk in self.locks[m[1]])
+            return _resp(f"<{m[1]}-locks>{ents}</{m[1]}-locks>")
+        m = re.search(r"<request><(config|commit)-lock><(add|remove)>", c)
+        if m:
+            kind, verb = m[1], m[2]
+            mine = [lk for lk in self.locks[kind] if lk["admin"] == "panlab-api"]
+            if verb == "add":
+                others = [lk for lk in self.locks[kind] if lk["admin"] != "panlab-api"]
+                if others:
+                    raise DeviceError(f"fake: {kind} is currently locked by {others[0]['admin']}")
+                if not mine:
+                    cm = re.search(r"<comment>([^<]*)</comment>", c)
+                    self.locks[kind].append({"admin": "panlab-api", "comment": cm.group(1) if cm else ""})
+                return _resp("Successfully acquired lock.")
+            if not mine:
+                raise DeviceError(f"fake: {kind} lock is not currently held")
+            self.locks[kind] = [lk for lk in self.locks[kind] if lk["admin"] != "panlab-api"]
+            return _resp("lock released")
         m = re.search(r"<show><jobs><id>(\d+)</id>", c)
         if m:
             j = self.jobs[int(m[1])]

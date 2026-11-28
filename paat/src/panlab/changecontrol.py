@@ -232,17 +232,50 @@ def foreign(locks: list[dict], session: str) -> tuple[list[dict], list[dict]]:
     return others, stale
 
 
-@contextmanager
-def hold(profile, dev, s: dict, actor: str, action: str) -> Iterator[dict]:
-    """Hold the PAAT lock and the device's config + commit locks for the duration of apply / rollback."""
+def touch_paat(profile, target: str, session: str) -> None:
+    """Keep the PAAT lock fresh while a long step (an OS install) runs; it expires LOCK_TTL after the last touch."""
+    cur = paat_lock(profile, target)
+    if cur and cur.get("session") == session:
+        cur.pop("expired", None)
+        cur["since"] = _now().isoformat(timespec="seconds")
+        _lock_path(profile, target).write_text(json.dumps(cur), encoding="utf-8")
+
+
+def blockers(profile, dev, target: str, session: str, serials: list[str] | None = None) -> list[str]:
+    """Why a step that will not hold locks should still not run now: another administrator's device locks, or another
+    PAAT session's unexpired lock on this target. Empty = clear."""
+    out: list[str] = []
+    cur = paat_lock(profile, target)
+    if cur and not cur["expired"] and cur.get("session") != session:
+        out.append(f"PAAT lock on {target} is held by {cur.get('actor')} for {cur.get('action')} of session {cur.get('session')}")
+    locks = device_locks(dev, serials)
+    if locks is not None:
+        others, _ = foreign(locks, session)
+        out += [describe(lk) for lk in others]
+    return out
+
+
+def acquire(profile, dev, s: dict, actor: str, action: str, audit_extra: dict | None = None) -> dict:
+    """Take the PAAT lock and the device's config + commit locks. Returns ``info`` (keep it to ``release``).
+
+    ``s`` needs target (the PAAT lock name), id (session), cr, target_type, and optionally ``lock_serials``: managed
+    firewalls whose commit locks also count (default for a Panorama push: the serials its push plan names).
+    Raises LockBusy with nothing held.
+    """
     target, sid = s["target"], s["id"]
+    extra = audit_extra or {}
     rec = {"session": sid, "actor": actor, "action": action, "since": _now().isoformat(timespec="seconds"),
            "cr": s.get("cr", "")}
     _take_paat(profile, target, rec)
     taken: list[str] = []
-    info: dict[str, Any] = {"paat": True, "device": [], "released": [], "relock": lambda: None}
+    info: dict[str, Any] = {"paat": True, "device": [], "released": [], "relock": lambda: None, "target": target,
+                            "session": sid, "actor": actor, "action": action, "cr": s.get("cr", ""), "audit": extra}
     try:
-        locks = device_locks(dev, push_serials(s) if s.get("target_type") == "panorama" else None)
+        if "lock_serials" in s:
+            serials = list(s["lock_serials"] or [])
+        else:
+            serials = push_serials(s) if s.get("target_type") == "panorama" else None
+        locks = device_locks(dev, serials)
         if locks is not None:
             others, stale = foreign(locks, sid)
             if others:
@@ -253,7 +286,8 @@ def hold(profile, dev, s: dict, actor: str, action: str) -> Iterator[dict]:
                     dev.release_lock(lk["kind"])
                 except Exception as exc:  # noqa: BLE001
                     raise LockBusy(f"a PAAT lock left by an earlier session could not be released: {describe(lk)}: {exc}")
-                _audit(profile, action="lock-stale-released", result="ok", target=target, session=sid, actor=actor, detail=describe(lk))
+                _audit(profile, action="lock-stale-released", result="ok", target=target, session=sid, actor=actor,
+                       detail=describe(lk), **extra)
             comment = f"{PAAT_COMMENT}{sid} {s.get('cr', '')} {actor}"[:200]
             for kind in ("config", "commit"):
                 try:
@@ -271,28 +305,91 @@ def hold(profile, dev, s: dict, actor: str, action: str) -> Iterator[dict]:
                     except Exception as exc:  # noqa: BLE001
                         if "already" not in str(exc).lower():
                             _audit(profile, action="lock-retake-failed", result="failed", target=target, session=sid,
-                                   actor=actor, detail=f"{kind} lock: {exc}")
+                                   actor=actor, detail=f"{kind} lock: {exc}", **extra)
                             continue
                 _audit(profile, action="lock-retake", result="ok", target=target, session=sid, actor=actor,
-                       detail=f"{action}: device {', '.join(taken)} locks after the commit")
+                       detail=f"{action}: device {', '.join(taken)} locks after the commit", **extra)
             info["relock"] = relock
         _audit(profile, action="lock-take", result="ok", target=target, session=sid, actor=actor, cr=s.get("cr"),
-               detail=f"{action}: PAAT lock" + (f" + device {', '.join(taken)} locks" if taken else ""))
+               detail=f"{action}: PAAT lock" + (f" + device {', '.join(taken)} locks" if taken else ""), **extra)
+    except BaseException:
+        info["device"] = taken
+        release(profile, dev, info, quiet=True)
+        raise
+    return info
+
+
+def release(profile, dev, info: dict, quiet: bool = False) -> dict:
+    """Release what ``acquire`` took. A lock the commit already released counts as released."""
+    target, sid, actor, action, extra = info["target"], info["session"], info["actor"], info["action"], info.get("audit") or {}
+    for kind in reversed(list(info.get("device") or [])):
+        try:
+            dev.release_lock(kind)
+            info["released"].append(kind)
+        except Exception as exc:  # noqa: BLE001
+            if "not currently" in str(exc).lower():  # the commit already released it
+                info["released"].append(kind)
+                continue
+            _audit(profile, action="lock-release-failed", result="failed", target=target, session=sid, actor=actor,
+                   detail=f"{kind} lock: {exc}", **extra)
+    _release_paat(profile, target, sid)
+    if not quiet:
+        _audit(profile, action="lock-release", result="ok", target=target, session=sid, actor=actor, cr=info.get("cr"),
+               detail=f"{action}: PAAT lock" + (f" + device {', '.join(info['released'])} locks" if info["released"] else ""), **extra)
+    return info
+
+
+@contextmanager
+def hold(profile, dev, s: dict, actor: str, action: str) -> Iterator[dict]:
+    """Hold the PAAT lock and the device's config + commit locks for the duration of apply / rollback."""
+    info = acquire(profile, dev, s, actor, action)
+    try:
         yield info
     finally:
-        for kind in reversed(taken):
+        release(profile, dev, info)
+
+
+class OpLocks:
+    """The lock calls of ``pusher.XapiDevice`` over any object with ``op(cmd) -> <response>`` (the upgrade wizard's devices).
+
+    A device built with a firewall serial is reached through its Panorama (``target=<serial>``), so these calls then act
+    on that firewall.
+    """
+
+    def __init__(self, dev):
+        self.dev = dev
+
+    def _result(self, cmd: str):
+        resp = self.dev.op(cmd)
+        return resp.find("result") if resp is not None else None
+
+    def clock(self):
+        try:
+            res = self._result("<show><clock></clock></show>")
+            return clock_offset("".join(res.itertext()) if res is not None else "")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def locks(self) -> list[dict]:
+        out = []
+        clk = self.clock()
+        for kind in ("config", "commit"):
+            tag = f"{kind}-locks"
             try:
-                dev.release_lock(kind)
-                info["released"].append(kind)
-            except Exception as exc:  # noqa: BLE001
-                if "not currently" in str(exc).lower():  # the commit already released it
-                    info["released"].append(kind)
-                    continue
-                _audit(profile, action="lock-release-failed", result="failed", target=target, session=sid, actor=actor,
-                       detail=f"{kind} lock: {exc}")
-        _release_paat(profile, target, sid)
-        _audit(profile, action="lock-release", result="ok", target=target, session=sid, actor=actor, cr=s.get("cr"),
-               detail=f"{action}: PAAT lock" + (f" + device {', '.join(info['released'])} locks" if info["released"] else ""))
+                res = self._result(f"<show><{tag}></{tag}></show>")
+            except Exception as exc:  # noqa: BLE001  a firewall wants <vsys>all</vsys>; Panorama takes none
+                if "vsys" not in str(exc).lower():
+                    raise
+                res = self._result(f"<show><{tag}><vsys>all</vsys></{tag}></show>")
+            out += parse_locks(res, kind, "", clk)
+        return out
+
+    def take_lock(self, kind: str, comment: str) -> None:
+        from xml.sax.saxutils import escape
+        self.dev.op(f"<request><{kind}-lock><add><comment>{escape(comment)}</comment></add></{kind}-lock></request>")
+
+    def release_lock(self, kind: str) -> None:
+        self.dev.op(f"<request><{kind}-lock><remove></remove></{kind}-lock></request>")
 
 
 # ---------------------------------------------------------------- change windows

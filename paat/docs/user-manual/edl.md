@@ -319,6 +319,13 @@ Without it PAAT uses the `url_filter:` block, then the first Panorama.
 
 ---
 
+### Locks and change windows for the firewall object
+
+Pushing (or rolling back) the firewall external-list object takes the PAAT lock and the device's config and commit locks,
+checks the commit locks on the device group's firewalls, and, when the customer has change windows, refuses a push
+outside the window unless a platform admin gives a reason (audited). A lock held by someone else refuses the push with
+their name and the time in America/Chicago; nothing is backed up or written. Rollback is never blocked by a window.
+
 ## Troubleshooting
 
 | What you see | Likely cause | What to do |

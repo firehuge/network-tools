@@ -425,14 +425,15 @@ def upgrade_run(request: Request, customer: str, pid: str, msg: str = "") -> HTM
         action = f"<div class='note'>Step {nxt['n']} is running on the device. This page refreshes every 15 seconds.</div>"
     elif nxt:
         word = runner.confirm_word(nxt)
+        wnote, wfield = w._window_ui(prof, user) if nxt["action"] in runner.GATED else ("", "")
         what = ("the hostname the device reports" if word == nxt.get("hostname") else
                 "the serial number" if word == nxt.get("serial") else "the device name")
-        action = (f"<div class='note'><b>Next: step {nxt['n']}: {e(nxt['title'])}.</b> {e(nxt['explain'])}"
+        action = (wnote + f"<div class='note'><b>Next: step {nxt['n']}: {e(nxt['title'])}.</b> {e(nxt['explain'])}"
                   f"<p>This step touches {_ident_html(nxt['device_name'], _plan_ident(runner._dev(plan, nxt['device'])))}"
                   f" · <b>{e(nxt.get('path_text') or runner._dev(plan, nxt['device']).get('path_text') or '')}</b></p></div>"
                   f"<form method='post' action='/upgrade/{e(customer)}/run/{e(pid)}/next'>"
                   f"<label>Type {what}, <code>{e(word)}</code>, to confirm</label><input name='confirm' required autocomplete='off'>"
-                  f"<br><button class='danger'>Run step {nxt['n']}</button></form>")
+                  f"{wfield}<br><button class='danger'>Run step {nxt['n']}</button></form>")
     body = (refresh + CSS + f"<h2>Customer: {e(customer)}</h2><h3>Live upgrade {e(pid)}</h3>" + (f"<div class='note'>{e(msg)}</div>" if msg else "")
             + f"<p>CR <b>{e(plan.get('cr', ''))}</b> · armed by {e(plan.get('armed_by', ''))} · status <b>{e(plan['status'])}</b> · "
             f"<a href='/upgrade/{e(customer)}/plan/{e(pid)}/report.md'>report.md</a> · "
@@ -447,14 +448,15 @@ def upgrade_run(request: Request, customer: str, pid: str, msg: str = "") -> HTM
 
 
 @router.post("/upgrade/{customer}/run/{pid}/next")
-def upgrade_next(request: Request, customer: str, pid: str, confirm: str = Form("")):
+def upgrade_next(request: Request, customer: str, pid: str, confirm: str = Form(""), window_reason: str = Form("")):
     w = _web()
     user = w.need(request, "upgrade_exec")
     prof = _prof(customer)
     plan = _load(prof, pid)
     _guard_plan(user, plan)
     try:
-        runner.start_step(prof, plan, actor=user[0], confirm=confirm)
+        runner.start_step(prof, plan, actor=user[0], confirm=confirm, window_reason=window_reason,
+                          window_admin=user.can("user_admin"))
     except runner.UpgradeRefused as exc:
         return upgrade_run(request, customer, pid, msg=f"Refused: {exc}")
     return RedirectResponse(f"/upgrade/{customer}/run/{pid}", status_code=303)

@@ -194,6 +194,21 @@ zone the device is set to. PAAT reads each device's own clock (`show clock`, thr
 works out its offset from UTC, and converts the lock's creation time. If a device's clock cannot be read, the lock is
 shown as the device printed it with "(device clock, zone unknown)" rather than a guess.
 
+**The same locks and change windows apply to other flows that commit to a device:**
+
+| Flow | Change window | Locks |
+|---|---|---|
+| Rule push (apply, rollback) | Prepare and apply gated; rollback never blocked | PAAT lock + config and commit locks for the whole push |
+| URL filter push and rollback | Push gated; rollback never blocked | Same, on the customer's URL filter target (Panorama: and commit locks on the device group's firewalls) |
+| EDL firewall object push and rollback | Push gated; rollback never blocked | Same |
+| OS upgrade: install | Gated | PAAT lock + config and commit locks held until the install job ends |
+| OS upgrade: reboot, HA suspend | Gated | Refuses while another administrator holds a lock; takes none (a reboot drops them) |
+| OS upgrade: HA functional | Gated | Not checked (it is the way back from a suspend) |
+| OS upgrade: download, content, checks, backups | Not gated (they only stage files or read) | None |
+
+Outside a window the Push button (or the next-step button of an upgrade) shows the same override box: a platform admin
+gives a reason, which is audited. A refusal for a lock or a window happens before anything is written or started.
+
 Prepare never takes a lock. It does read them: a lock held by someone else shows as a warning on the session page
 (*Apply will refuse until this is released*).
 
