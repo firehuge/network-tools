@@ -138,6 +138,35 @@ class XapiDevice:
     def revert(self) -> None:
         self._op("<revert><config></config></revert>")
 
+    def _locks(self, extra: dict | None = None) -> list[dict]:
+        from panlab.changecontrol import parse_locks
+        out = []
+        for kind in ("config", "commit"):
+            tag = f"{kind}-locks"
+            kw = {"extra_qs": extra} if extra else {}
+            try:
+                self.fw.xapi.op(cmd=f"<show><{tag}></{tag}></show>", **kw)
+            except Exception as exc:  # noqa: BLE001  a firewall wants <vsys>all</vsys>; Panorama takes none
+                if "vsys" not in str(exc).lower():
+                    raise
+                self.fw.xapi.op(cmd=f"<show><{tag}><vsys>all</vsys></{tag}></show>", **kw)
+            out += parse_locks(self.fw.xapi.element_result, kind, (extra or {}).get("target", ""))
+        return out
+
+    def locks(self) -> list[dict]:
+        """Config and commit locks on this device (any administrator)."""
+        return self._locks()
+
+    def locks_on(self, serial: str) -> list[dict]:
+        """Panorama only: commit locks on a managed firewall (target=serial). Config locks there do not block a push."""
+        return [lk for lk in self._locks({"target": serial}) if lk["kind"] == "commit"]
+
+    def take_lock(self, kind: str, comment: str) -> None:
+        self._op(f"<request><{kind}-lock><add><comment>{_x(comment)}</comment></add></{kind}-lock></request>")
+
+    def release_lock(self, kind: str) -> None:
+        self._op(f"<request><{kind}-lock><remove></remove></{kind}-lock></request>")
+
     def commit(self, description: str) -> dict:
         cmd = f"<commit><description>{_x(description)}</description></commit>"
         r = self.fw.commit(sync=True, cmd=cmd) or {}
@@ -901,6 +930,8 @@ def prepare(profile: Profile, cs: dict, stem: str, *, actor: str, cr: str, dev: 
                 {"ts": now().isoformat(timespec="seconds"), "step": "prepare: re-validate against live config",
                  "errors": len(errors), "warnings": len(warnings), "reused_existing": len(skip)},
                 {"ts": now().isoformat(timespec="seconds"), "step": "prepare: dry-run diff built", "lines": len(diff)}]
+    if s["status"] == "prepared":
+        _note_locks(profile, dev, s)
     if pano and not s["live_panorama"]:
         s["result"] = PANORAMA_DRY_RUN
         s["log"].append({"ts": now().isoformat(timespec="seconds"), "step": "prepare: Panorama dry-run only, stopping here",
@@ -914,6 +945,28 @@ def prepare(profile: Profile, cs: dict, stem: str, *, actor: str, cr: str, dev: 
     audit(profile, actor=actor, action="prepare", cr=cr, target=target.name, changeset=stem, session=sid,
           result=s["status"], backup=str(backup), errors=errors[:20])
     return s
+
+
+def _note_locks(profile: Profile, dev: DeviceAPI, s: dict) -> None:
+    """Prepare (read-only): show any config / commit lock another administrator holds, so nobody is surprised at apply."""
+    from panlab import changecontrol
+    try:
+        locks = changecontrol.device_locks(dev, changecontrol.push_serials(s) if s.get("target_type") == "panorama" else None)
+    except Exception as exc:  # noqa: BLE001
+        s["warnings"].append(f"could not read the device's config / commit locks: {exc}")
+        return
+    if locks is None:
+        return
+    others, _ = changecontrol.foreign(locks, s["id"])
+    s["locks_seen"] = others
+    cur = changecontrol.paat_lock(profile, s["target"])
+    if cur and not cur["expired"]:
+        s["warnings"].append(f"another PAAT push holds {s['target']}: {cur.get('actor')} ({cur.get('action')} of "
+                             f"{cur.get('session')}) since {cur.get('since')}. Apply waits until it finishes.")
+    for lk in others:
+        s["warnings"].append("Apply will refuse until this is released: " + changecontrol.describe(lk))
+    s["log"].append({"ts": now().isoformat(timespec="seconds"), "step": "prepare: read config and commit locks",
+                     "held_by_others": len(others)})
 
 
 def _member_in_running(dev: DeviceAPI, list_xpath: str, member: str) -> bool:
@@ -998,6 +1051,23 @@ def _run_commit_all(dev: DeviceAPI, s: dict, label: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _locked(profile: Profile, dev: DeviceAPI, s: dict, actor: str, action: str, body) -> dict:
+    """Run apply / rollback inside the PAAT lock and the device's config + commit locks (see panlab.changecontrol)."""
+    from panlab import changecontrol
+    try:
+        with changecontrol.hold(profile, dev, s, actor, action) as info:
+            _step(s, f"{action}: locks taken", paat=True, device=", ".join(info["device"]) or "not supported")
+            out = body(info)
+    except changecontrol.LockBusy as exc:
+        audit(profile, actor=actor, action=action, result="refused", detail=f"lock: {exc}"[:500], cr=s.get("cr"),
+              target=s["target"], changeset=s["changeset"], session=s["id"])
+        raise PushError(str(exc)) from None
+    _step(out, f"{action}: locks released", device=", ".join(info["released"]) or "none held")
+    out.setdefault("locks", []).append({"action": action, "device": info["device"], "released": info["released"]})
+    _save(profile, out)
+    return out
+
+
 def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: str, dev: DeviceAPI) -> dict:
     from panlab.uploads import refuse_push
     refuse_push(cs)
@@ -1025,54 +1095,58 @@ def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: s
               report=s["report"]["md"], **rec)
         return s
 
-    _step(s, "apply: target confirmed", by=actor, target=s["target"])
-    if dev.pending_changes():
-        return finish("refused", "the firewall has uncommitted changes from someone else; commit or revert them first")
-    fresh = _backup(profile, dev, target, "pre-apply")
-    errors, _, skip = revalidate(cs, fresh, target, site_codes=profile.site_codes)
-    _step(s, "apply: fresh backup and re-validation", file=fresh.name, errors=len(errors))
-    if errors or skip != s["skip"]:
-        s["errors"] = errors or ["live config changed since prepare (objects appeared or disappeared)"]
-        return finish("refused", "live config no longer matches the prepared plan: " + "; ".join(s["errors"]))
-    done = []
-    try:
-        for op in s["ops"]:
-            _exec_op(dev, op)
-            done.append(op.get("name") or op.get("xpath"))
-    except Exception as exc:  # noqa: BLE001
-        dev.revert()
-        return finish("failed", f"write failed after {len(done)} item(s): {exc}; candidate reverted, nothing committed")
-    _step(s, "apply: candidate written", items=len(done))
-    try:
-        job = dev.commit(f"panlab {s['cr']} {s['changeset']} by {actor}")
-    except Exception as exc:  # noqa: BLE001
-        job = {"jobid": None, "success": False, "messages": [str(exc)]}
-    s["jobs"].append({"step": "apply-commit", **job})
-    _step(s, "apply: commit", job=job.get("jobid"), success=job.get("success"))
-    if not job.get("success"):
+    def body(lk: dict) -> dict:
+        _step(s, "apply: target confirmed", by=actor, target=s["target"])
+        if dev.pending_changes():
+            return finish("refused", "the firewall has uncommitted changes from someone else; commit or revert them first")
+        fresh = _backup(profile, dev, target, "pre-apply")
+        errors, _, skip = revalidate(cs, fresh, target, site_codes=profile.site_codes)
+        _step(s, "apply: fresh backup and re-validation", file=fresh.name, errors=len(errors))
+        if errors or skip != s["skip"]:
+            s["errors"] = errors or ["live config changed since prepare (objects appeared or disappeared)"]
+            return finish("refused", "live config no longer matches the prepared plan: " + "; ".join(s["errors"]))
+        done = []
         try:
+            for op in s["ops"]:
+                _exec_op(dev, op)
+                done.append(op.get("name") or op.get("xpath"))
+        except Exception as exc:  # noqa: BLE001
             dev.revert()
-        except Exception:  # noqa: BLE001
-            pass
-        return finish("failed", "commit failed: " + "; ".join(job.get("messages") or ["unknown"]) + "; candidate reverted")
-    s["verify"] = _verify(dev, s, cs, target, present=True)
-    _step(s, "apply: verify", passed=sum(v["ok"] for v in s["verify"]), total=len(s["verify"]))
-    bad = [v["check"] for v in s["verify"] if not v["ok"]]
-    if bad:
-        return finish("committed-verify-failed", "committed, but verification failed: " + "; ".join(bad) + ". Roll back below.")
-    if target.type == "panorama":
-        ok_push, push_msg = _run_commit_all(dev, s, "apply-push")
-        if not ok_push:
-            return finish("committed-push-failed", "committed to Panorama, but push to devices failed: " + push_msg)
-        s["firewall_checks"] = firewall_checks(dev, cs, target)
-        s["verify"] = list(s["verify"]) + s["firewall_checks"]
-        _step(s, "apply: firewall policy-match", passed=sum(v["ok"] for v in s["firewall_checks"]),
-              total=len(s["firewall_checks"]))
-        bad = [v["check"] + f" ({v.get('detail')})" for v in s["firewall_checks"] if not v["ok"]]
+            return finish("failed", f"write failed after {len(done)} item(s): {exc}; candidate reverted, nothing committed")
+        _step(s, "apply: candidate written", items=len(done))
+        try:
+            job = dev.commit(f"panlab {s['cr']} {s['changeset']} by {actor}")
+        except Exception as exc:  # noqa: BLE001
+            job = {"jobid": None, "success": False, "messages": [str(exc)]}
+        s["jobs"].append({"step": "apply-commit", **job})
+        _step(s, "apply: commit", job=job.get("jobid"), success=job.get("success"))
+        if not job.get("success"):
+            try:
+                dev.revert()
+            except Exception:  # noqa: BLE001
+                pass
+            return finish("failed", "commit failed: " + "; ".join(job.get("messages") or ["unknown"]) + "; candidate reverted")
+        s["verify"] = _verify(dev, s, cs, target, present=True)
+        _step(s, "apply: verify", passed=sum(v["ok"] for v in s["verify"]), total=len(s["verify"]))
+        bad = [v["check"] for v in s["verify"] if not v["ok"]]
         if bad:
-            return finish("committed-verify-failed", "pushed, but a firewall does not pick the new rule: " + "; ".join(bad)
-                          + ". The rule may be shadowed or another place still blocks it. Roll back below or fix by hand.")
-    return finish("committed", f"committed (job {job.get('jobid')}) and verified")
+            return finish("committed-verify-failed", "committed, but verification failed: " + "; ".join(bad) + ". Roll back below.")
+        if target.type == "panorama":
+            lk["relock"]()
+            ok_push, push_msg = _run_commit_all(dev, s, "apply-push")
+            if not ok_push:
+                return finish("committed-push-failed", "committed to Panorama, but push to devices failed: " + push_msg)
+            s["firewall_checks"] = firewall_checks(dev, cs, target)
+            s["verify"] = list(s["verify"]) + s["firewall_checks"]
+            _step(s, "apply: firewall policy-match", passed=sum(v["ok"] for v in s["firewall_checks"]),
+                  total=len(s["firewall_checks"]))
+            bad = [v["check"] + f" ({v.get('detail')})" for v in s["firewall_checks"] if not v["ok"]]
+            if bad:
+                return finish("committed-verify-failed", "pushed, but a firewall does not pick the new rule: " + "; ".join(bad)
+                              + ". The rule may be shadowed or another place still blocks it. Roll back below or fix by hand.")
+        return finish("committed", f"committed (job {job.get('jobid')}) and verified")
+
+    return _locked(profile, dev, s, actor, "apply", body)
 
 
 def rollback(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: str, dev: DeviceAPI) -> dict:
@@ -1085,52 +1159,56 @@ def rollback(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target
     cs = session_cs(cs, s)
     target = _target(profile, s["target"], allow_panorama=True)
     rec = dict(actor=actor, cr=s["cr"], target=s["target"], changeset=s["changeset"], session=sid)
-    if dev.pending_changes():
-        audit(profile, action="rollback", result="refused", detail="uncommitted changes on the firewall", **rec)
-        raise PushError("the firewall has uncommitted changes; commit or revert them first")
-    fresh = _backup(profile, dev, target, "pre-rollback")
-    _step(s, "rollback: backup running config", by=actor, file=fresh.name)
-    root = ET.parse(str(fresh)).getroot()
-    # A decommission rollback re-creates what it removed (and drops only its own deny rules), so nothing is "kept".
-    refs = {} if cs.get("kind") == "decommission" else \
-        referenced_elsewhere(root, cs, {o["name"] for o in s["rollback_ops"] if o["kind"] != "rule"})
-    deleted, kept = [], []
-    try:
-        for op in s["rollback_ops"]:
-            if op["kind"] != "rule" and op["name"] in refs:
-                kept.append(f"{op['kind']} {op['name']} (still referenced by {refs[op['name']]})")
-                continue
-            _exec_op(dev, op)
-            deleted.append(op)
-        job = dev.commit(f"panlab ROLLBACK {s['cr']} {s['changeset']} by {actor}")
-    except Exception as exc:  # noqa: BLE001
-        dev.revert()
-        job = {"jobid": None, "success": False, "messages": [str(exc)]}
-    s["jobs"].append({"step": "rollback-commit", **job})
-    _step(s, "rollback: deletes written and committed", deleted=len(deleted), kept=len(kept), job=job.get("jobid"),
-          success=job.get("success"))
-    ok = bool(job.get("success"))
-    if ok and target.type == "panorama":
-        ok_push, push_msg = _run_commit_all(dev, s, "rollback-push")
-        if not ok_push:
-            ok = False
-            job = {**job, "messages": list(job.get("messages") or []) + [push_msg]}
-    if cs.get("kind") == "decommission":
-        s["rollback_verify"] = _verify_decom(dev, s, present=False) if ok else []
-    else:
-        s["rollback_verify"] = [{"check": f"{op['kind']} {op['name']} removed in running config",
-                                 "ok": not dev.exists_running(op["xpath"])} for op in deleted] if ok else []
-    ok = ok and all(v["ok"] for v in s["rollback_verify"])
-    s["status"] = "rolled-back" if ok else "rollback-failed"
-    s["result"] = (f"rolled back (job {job.get('jobid')}) and verified" if ok else
-                   "rollback did not complete: " + "; ".join(job.get("messages") or ["verification failed"]))
-    s["rollback_result"] = {"by": actor, "at": now().isoformat(timespec="seconds"), "kept": kept,
-                            "messages": job.get("messages") or [], "backup": str(fresh)}
-    _step(s, f"rollback: finished ({s['status']})")
-    write_report(profile, s, cs)
-    _save(profile, s)
-    audit(profile, action="rollback", result=s["status"], job_ids=[job.get("jobid")], kept=kept, report=s["report"]["md"], **rec)
-    return s
+    def body(lk: dict) -> dict:
+        if dev.pending_changes():
+            audit(profile, action="rollback", result="refused", detail="uncommitted changes on the firewall", **rec)
+            raise PushError("the firewall has uncommitted changes; commit or revert them first")
+        fresh = _backup(profile, dev, target, "pre-rollback")
+        _step(s, "rollback: backup running config", by=actor, file=fresh.name)
+        root = ET.parse(str(fresh)).getroot()
+        # A decommission rollback re-creates what it removed (and drops only its own deny rules), so nothing is "kept".
+        refs = {} if cs.get("kind") == "decommission" else \
+            referenced_elsewhere(root, cs, {o["name"] for o in s["rollback_ops"] if o["kind"] != "rule"})
+        deleted, kept = [], []
+        try:
+            for op in s["rollback_ops"]:
+                if op["kind"] != "rule" and op["name"] in refs:
+                    kept.append(f"{op['kind']} {op['name']} (still referenced by {refs[op['name']]})")
+                    continue
+                _exec_op(dev, op)
+                deleted.append(op)
+            job = dev.commit(f"panlab ROLLBACK {s['cr']} {s['changeset']} by {actor}")
+        except Exception as exc:  # noqa: BLE001
+            dev.revert()
+            job = {"jobid": None, "success": False, "messages": [str(exc)]}
+        s["jobs"].append({"step": "rollback-commit", **job})
+        _step(s, "rollback: deletes written and committed", deleted=len(deleted), kept=len(kept), job=job.get("jobid"),
+              success=job.get("success"))
+        ok = bool(job.get("success"))
+        if ok and target.type == "panorama":
+            lk["relock"]()
+            ok_push, push_msg = _run_commit_all(dev, s, "rollback-push")
+            if not ok_push:
+                ok = False
+                job = {**job, "messages": list(job.get("messages") or []) + [push_msg]}
+        if cs.get("kind") == "decommission":
+            s["rollback_verify"] = _verify_decom(dev, s, present=False) if ok else []
+        else:
+            s["rollback_verify"] = [{"check": f"{op['kind']} {op['name']} removed in running config",
+                                     "ok": not dev.exists_running(op["xpath"])} for op in deleted] if ok else []
+        ok = ok and all(v["ok"] for v in s["rollback_verify"])
+        s["status"] = "rolled-back" if ok else "rollback-failed"
+        s["result"] = (f"rolled back (job {job.get('jobid')}) and verified" if ok else
+                       "rollback did not complete: " + "; ".join(job.get("messages") or ["verification failed"]))
+        s["rollback_result"] = {"by": actor, "at": now().isoformat(timespec="seconds"), "kept": kept,
+                                "messages": job.get("messages") or [], "backup": str(fresh)}
+        _step(s, f"rollback: finished ({s['status']})")
+        write_report(profile, s, cs)
+        _save(profile, s)
+        audit(profile, action="rollback", result=s["status"], job_ids=[job.get("jobid")], kept=kept, report=s["report"]["md"], **rec)
+        return s
+
+    return _locked(profile, dev, s, actor, "rollback", body)
 
 
 class OfflineConfig:

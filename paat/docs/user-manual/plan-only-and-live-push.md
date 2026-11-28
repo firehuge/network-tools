@@ -91,6 +91,35 @@ A dry-run (no `--apply`) only prints what would be sent.
 - If the flag is off, apply and rollback refuse even if someone
   tampered with a session file.
 
+## Commit and config locks
+
+Apply and rollback hold locks for as long as they run, so nobody else can change or commit the device in the middle
+of a push:
+
+1. **PAAT lock.** One PAAT push per target at a time. A second person who presses Apply on the same device sees
+   *PAAT lock on &lt;target&gt; is held by &lt;user&gt;* and can retry when the first push finishes. A PAAT lock older
+   than 20 minutes is treated as abandoned and taken over (audit line `lock-expired`).
+2. **Device locks.** Before writing, PAAT reads the device's config locks and commit locks. For a Panorama push it
+   also reads the commit locks on every firewall the push goes to. If another administrator holds one, Apply (or
+   Rollback) refuses, names the admin, the time and their lock comment, and writes nothing. The session stays
+   **prepared**, so you can press Apply again once they release it.
+3. PAAT then takes a **config lock** and a **commit lock** on the device (Panorama for a Panorama push) with the
+   comment `panlab:<session> <CR> <user>`, so other admins see who holds it and why.
+4. PAN-OS releases the committer's locks when the commit finishes. For a Panorama push PAAT takes them again
+   right after the Panorama commit, so they are held while Panorama pushes to the firewalls (`lock-retake` in the
+   audit log). When a device group is pushed "to all members", the firewalls checked are the group's members in
+   the Panorama config backed up at prepare.
+5. The locks are always released at the end, even when the write or commit fails. The audit log shows `lock-take`
+   and `lock-release` lines around every apply and rollback.
+
+Prepare never takes a lock. It does read them: a lock held by someone else shows as a warning on the session page
+(*Apply will refuse until this is released*).
+
+A lock PAAT left behind on the device (for example after the server restarted mid-push) has a `panlab:` comment.
+The next push releases it first and writes `lock-stale-released`. To clear another admin's lock by hand, use the
+device: **Panorama/Device → Config Lock / Commit Lock** in the GUI, or `request config-lock remove` /
+`request commit-lock remove admin <name>` in the CLI (superuser).
+
 ## Troubleshooting
 
 | What you see | What to try |
@@ -101,6 +130,8 @@ A dry-run (no `--apply`) only prints what would be sent.
 | "Zone of type unknown" on the firewall | The policy reached the device before the zones in the template stack did. Push the template stack first, confirm zones in `pushed-template`, then push the device group. |
 | Verification says rules are missing | Look at `show config pushed-shared-policy` on a managed firewall. Local `running` xpaths often do not show Panorama-pushed rules. |
 | Device is upgrading or rebooting | Wait, then retry the same commit or push. Do not invent a new design in the middle of an upgrade. |
+| "another administrator holds a lock" | Someone is editing or committing on the device. Ask them to finish, or clear the lock on the device (see Commit and config locks). Then press Apply again; the session is still prepared. |
+| "PAAT lock on ... is held by" | Another PAAT push to the same device is running. Wait for it, then retry. |
 | Rollback kept an object | Something else still references it. That is intentional. The report lists kept objects. |
 
 

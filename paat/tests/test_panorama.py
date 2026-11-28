@@ -153,7 +153,7 @@ def test_panorama_apply_and_rollback_always_refuse(pano_push):
     for fn in (pusher.apply, pusher.rollback):
         with pytest.raises(pusher.PushError, match="dry-run only"):
             fn(prof, cs, s["id"], actor="eng", confirm_target="pano-synth", dev=dev)
-    acts = [(a["action"], a["result"]) for a in pusher.read_audit(prof)]
+    acts = [(a["action"], a["result"]) for a in pusher.read_audit(prof) if not a["action"].startswith("lock-")]
     assert ("apply", "refused") in acts and ("rollback", "refused") in acts
 
 
