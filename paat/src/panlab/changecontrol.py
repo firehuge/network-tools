@@ -95,15 +95,58 @@ def _release_paat(profile, target: str, session: str) -> None:
 
 # ---------------------------------------------------------------- device locks
 
-def parse_locks(res, kind: str, where: str = "") -> list[dict]:
-    """``show config-locks`` / ``show commit-locks`` result element -> [{kind, admin, scope, created, comment, where}]."""
+_CLOCK = re.compile(r"\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\w+)\s+(\d{4})")
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+CT_NAME = "America/Chicago"
+
+
+def clock_offset(clock_text: str, when_utc: datetime | None = None) -> tuple[timedelta, str] | None:
+    """Device clock (``show clock`` text, e.g. "Sat Nov 28 14:49:29 PST 2026") -> (offset from UTC, zone label).
+
+    The device's own time zone setting is not always readable (a Panorama-managed firewall takes it from a template), so the
+    offset is the device's wall clock minus real UTC, rounded to 15 minutes. The label is the abbreviation the device printed.
+    """
+    from datetime import timezone
+    m = _CLOCK.search(clock_text or "")
+    if not m or m.group(1).lower() not in _MONTHS:
+        return None
+    dev = datetime(int(m.group(7)), _MONTHS.index(m.group(1).lower()) + 1, int(m.group(2)), int(m.group(3)),
+                   int(m.group(4)), int(m.group(5)))
+    utc = (when_utc or datetime.now(timezone.utc)).replace(tzinfo=None)
+    quarter = round((dev - utc).total_seconds() / 900)
+    return timedelta(minutes=15 * quarter), m.group(6)
+
+
+def to_chicago(created: str, offset: timedelta | None, label: str = "") -> dict:
+    """A device lock time ("2026/11/28 13:59:49" on the device's clock) -> raw, UTC and America/Chicago forms."""
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+    out = {"created": created, "device_zone": label}
+    try:
+        naive = datetime.strptime(created, "%Y/%m/%d %H:%M:%S")
+    except ValueError:
+        return out
+    if offset is None:
+        return out
+    utc = (naive - offset).replace(tzinfo=timezone.utc)
+    ct = utc.astimezone(ZoneInfo(CT_NAME))
+    out.update(created_utc=utc.isoformat(timespec="seconds"), created_ct=ct.strftime("%Y-%m-%d %H:%M:%S ") + ct.tzname())
+    return out
+
+
+def parse_locks(res, kind: str, where: str = "", clock: tuple[timedelta, str] | None = None) -> list[dict]:
+    """``show config-locks`` / ``show commit-locks`` result element -> [{kind, admin, scope, created, comment, where, ...}].
+
+    With the device clock (see ``clock_offset``) each lock also carries ``created_ct``, its time in America/Chicago.
+    """
     out = []
     if res is None:
         return out
     for e in res.iter("entry"):
+        created = (e.findtext("created") or "").strip()
         out.append({"kind": kind, "admin": e.get("name") or "", "scope": (e.findtext("name") or "").strip(),
-                    "created": (e.findtext("created") or "").strip(), "comment": (e.findtext("comment") or "").strip(),
-                    "where": where})
+                    "created": created, "comment": (e.findtext("comment") or "").strip(), "where": where,
+                    **(to_chicago(created, clock[0], clock[1]) if clock else {})})
     return out
 
 
@@ -161,7 +204,11 @@ def _dg_members(backup: Path, groups: list[str]) -> list[str]:
 def describe(lock: dict) -> str:
     where = f" on firewall {lock['where']}" if lock.get("where") else ""
     com = f" ({lock['comment']})" if lock.get("comment") else ""
-    return f"{lock['kind']} lock{where} held by {lock['admin'] or '?'} since {lock.get('created') or '?'}{com}"
+    if lock.get("created_ct"):
+        since = lock["created_ct"]
+    else:  # device clock unknown: say so rather than guess a zone
+        since = f"{lock['created']} (device clock, zone unknown)" if lock.get("created") else "?"
+    return f"{lock['kind']} lock{where} held by {lock['admin'] or '?'} since {since}{com}"
 
 
 def foreign(locks: list[dict], session: str) -> tuple[list[dict], list[dict]]:

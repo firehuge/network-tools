@@ -138,9 +138,21 @@ class XapiDevice:
     def revert(self) -> None:
         self._op("<revert><config></config></revert>")
 
+    def clock(self, extra: dict | None = None):
+        """(offset from UTC, zone label) of the device's clock, or None. Read through ``target=`` for a managed firewall."""
+        from panlab.changecontrol import clock_offset
+        kw = {"extra_qs": extra} if extra else {}
+        try:
+            self.fw.xapi.op(cmd="<show><clock></clock></show>", **kw)
+            res = self.fw.xapi.element_result
+            return clock_offset("".join(res.itertext()) if res is not None else "")
+        except Exception:  # noqa: BLE001  times then show as the device printed them
+            return None
+
     def _locks(self, extra: dict | None = None) -> list[dict]:
         from panlab.changecontrol import parse_locks
         out = []
+        clk = self.clock(extra)
         for kind in ("config", "commit"):
             tag = f"{kind}-locks"
             kw = {"extra_qs": extra} if extra else {}
@@ -150,7 +162,7 @@ class XapiDevice:
                 if "vsys" not in str(exc).lower():
                     raise
                 self.fw.xapi.op(cmd=f"<show><{tag}><vsys>all</vsys></{tag}></show>", **kw)
-            out += parse_locks(self.fw.xapi.element_result, kind, (extra or {}).get("target", ""))
+            out += parse_locks(self.fw.xapi.element_result, kind, (extra or {}).get("target", ""), clk)
         return out
 
     def locks(self) -> list[dict]:

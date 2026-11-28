@@ -187,6 +187,11 @@ of a push:
 5. The locks are always released at the end, even when the write or commit fails. The audit log shows `lock-take`
    and `lock-release` lines around every apply and rollback.
 
+Lock times are shown in **America/Chicago with the zone label** (for example `2026-11-28 16:08:13 CST`), whatever
+zone the device is set to. PAAT reads each device's own clock (`show clock`, through Panorama for a managed firewall),
+works out its offset from UTC, and converts the lock's creation time. If a device's clock cannot be read, the lock is
+shown as the device printed it with "(device clock, zone unknown)" rather than a guess.
+
 Prepare never takes a lock. It does read them: a lock held by someone else shows as a warning on the session page
 (*Apply will refuse until this is released*).
 
