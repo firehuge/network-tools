@@ -284,6 +284,15 @@ if (process.env.PPU_REAL_TSF && fs.existsSync(process.env.PPU_REAL_TSF)) {
   await page.context().close();
 }
 
+console.log("-- a Panorama tech-support file is refused with a clear message");
+{
+  const page = await newPage("light");
+  await page.setInputFiles("#fi", path.join(ROOT, "samples", "techsupport_panorama.tgz"));
+  await page.waitForSelector("#err:not([hidden])", { timeout: 30000 });
+  ok(/Panorama tech-support file/.test(await text(page, "#err")) && await page.$eval("#out", e => e.hidden), "Panorama TSF: clear error, no firewall plan shown");
+  await page.context().close();
+}
+
 console.log("-- offline by default, opt-in catalog check, Help, header buttons");
 {
   const RAW = "https://raw.githubusercontent.com/**/pan-physical-upgrade/catalog/models.json"; // route glob; the page itself uses its built-in URL

@@ -605,8 +605,16 @@ def vm_managed():
              ("opt/pancfg/mgmt/tmp/panorama_pushed/lastsp.xml", "<config>" + "<x/>" * 100 + "</config>")]
     build("techsupport_vm-managed.tgz", "SYN-VM", files)
 
+def panorama():
+    """A Panorama tech-support file: the planner must refuse it with a clear message (it plans firewall refreshes)."""
+    serial = "000000000088"
+    sections = [("show system info", system_info("SYN-PANO", "Panorama", "vm", serial, "11.1.13-h17")),
+                ("show high-availability all", "\nHA not enabled\n")]
+    files = [("tmp/cli/techsupport_SYN-PANO_20261120_1400.txt", cli_file(sections))]
+    build("techsupport_panorama.tgz", "SYN-PANO", files)
+
 if __name__ == "__main__":
-    pa3220(); pa5220(); pa820(); pa440_masked(); vm_managed()
+    pa3220(); pa5220(); pa820(); pa440_masked(); vm_managed(); panorama()
     (OUT / "running-config_pa3220-ha.xml").write_text(cfg_pa3220())
     print("wrote", OUT / "running-config_pa3220-ha.xml")
     # the same PA-440 config as a real export would hold it: secrets present, not masked
