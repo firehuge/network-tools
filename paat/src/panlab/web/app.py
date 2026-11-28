@@ -1218,6 +1218,18 @@ def _push_item_picker(cs: dict) -> str:
     )
 
 
+@app.get("/push/{customer}/history", response_class=HTMLResponse)
+def push_history(request: Request, customer: str) -> HTMLResponse:
+    user = need(request, "engineer")
+    prof = load_profile(customer)
+    body = (f"<h2>Customer: {e(customer)}</h2><h3>Recent pushes</h3>"
+            "<p>Every committed push keeps a rollback point. Roll back from here or from the session page; you still type the "
+            "hostname to confirm, and the audit log records who did it.</p>"
+            + _sessions_table(prof, user, pusher.list_sessions(prof), show_changeset=True)
+            + f"<p><a href='/audit/{e(customer)}'>Audit log</a></p>")
+    return page("push history", body, user, push=True)
+
+
 @app.get("/push/{customer}/{stem}", response_class=HTMLResponse)
 def push_form(request: Request, customer: str, stem: str) -> HTMLResponse:
     user = need(request, "engineer")
@@ -1277,7 +1289,10 @@ def push_form(request: Request, customer: str, stem: str) -> HTMLResponse:
             f"<a href='/changesets/{e(customer)}/{e(stem)}'>review</a> · <a href='/changesets/{e(customer)}/{e(stem)}/changeplan'>change plan</a></p>"
             "<div class='note'>Step 1 of 3: <b>Prepare</b> backs up the running config, re-validates this change set against the live "
             "config, and shows exactly what would change. Nothing is written in this step.</div>" + pano_note + form
-            + f"<p><a href='/audit/{e(customer)}'>Audit log for {e(customer)}</a></p>")
+            + "<h3>Pushes of this change set</h3>"
+            + _sessions_table(prof, user, pusher.list_sessions(prof, changeset=stem, limit=20), show_changeset=False)
+            + f"<p><a href='/push/{e(customer)}/history'>All recent pushes</a> · "
+            f"<a href='/audit/{e(customer)}'>Audit log for {e(customer)}</a></p>")
     return page("push", body, user, push=True)
 
 
@@ -1320,11 +1335,8 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                    "only the target firewalls.</div>"
                    f"<h3>Commit-and-push plan (not executed)</h3><ul>{plan}</ul>"
                    f"<p><a href='/changesets/{c}/{e(s['changeset'])}/changeplan'>Open the change plan</a></p>")
-    elif s["status"] in ("committed", "committed-verify-failed", "committed-push-failed"):
-        actions = (f"<div class='note'>Step 3: if anything is wrong, run the generated rollback (deletes this push's rules, then only "
-                   f"objects it created that nothing else references; the shared tag is kept).</div>"
-                   f"<form method='post' action='/push/{c}/session/{sid}/rollback'>{tgt_input}"
-                   "<br><button class='secondary'>Run rollback</button></form>")
+    elif s["status"] in pusher.ROLLBACK_OK:
+        actions = _rollback_panel(prof, s, tgt_input)
     ver = "".join(f"<li>{'OK' if v['ok'] else 'FAIL'}: {e(v['check'])} {e(v.get('detail', ''))}</li>"
                   for v in s.get("verify", []) + s.get("rollback_verify", []))
     jobs = "".join(f"<li>{e(j['step'])}: job {e(str(j.get('jobid')))} success={j.get('success')} "
@@ -1347,6 +1359,49 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                f"<a href='/push/{c}/session/{sid}/report.json'>report.json</a></p>" if s.get("report") else "")
             + actions + f"<p><a href='/audit/{c}'>Audit log</a></p>")
     return page("push session", body, user, push=True)
+
+
+def _rollback_panel(prof, s: dict, tgt_input: str) -> str:
+    """Rollback point on a committed push: what it was taken from, and the one Roll back button (CR + hostname confirm)."""
+    c, sid = e(prof.name), e(s["id"])
+    rp = s.get("rollback_point") or {}
+    snap = Path(rp.get("snapshot") or s.get("backup") or "").name
+    pano = s.get("target_type") == "panorama"
+    how = ("commits the deletes to Panorama, pushes the same device groups to the same firewalls, then checks Panorama, "
+           "the pre-push snapshot, and that each firewall no longer matches the removed rules"
+           if pano else "commits the deletes, then checks the running config and the pre-push snapshot")
+    return (f"<div class='blast'><p class='verdict'>Rollback point (CR {e(s['cr'])})</p>"
+            f"<p>Recorded {e(rp.get('at') or s.get('applied_at') or '')} by {e(rp.get('by') or s.get('applied_by') or '')}. "
+            f"Snapshot of the running config taken right before the push: <code>{e(snap)}</code>. "
+            f"{e(str(rp.get('items', len(s.get('rollback_ops') or []))))} item(s) to remove.</p>"
+            f"<p><b>Roll back</b> deletes this push's rules, then only objects it created that nothing else references "
+            f"(the shared tag is kept), {how}.</p></div>"
+            f"<form method='post' action='/push/{c}/session/{sid}/rollback'>{tgt_input}"
+            "<br><button class='danger'>Roll back this push</button></form>")
+
+
+def _sessions_table(prof, user, sessions: list[dict], show_changeset: bool) -> str:
+    """Recent pushes, with a Roll back form (still hostname confirm) on each committed one the user may touch."""
+    rows = []
+    for s in sessions:
+        if not _target_ok(user, prof, s.get("target", "")):
+            continue
+        c, sid = e(prof.name), e(s["id"])
+        rb = ""
+        if s.get("status") in pusher.ROLLBACK_OK:
+            word = identity.confirm_word(s.get("identity"), s["target"])
+            rb = (f"<form method='post' action='/push/{c}/session/{sid}/rollback' style='margin:0'>"
+                  f"<input name='confirm_target' required autocomplete='off' size='16' placeholder='type {e(word)}'> "
+                  "<button class='danger'>Roll back</button></form>")
+        cs_cell = f"<td>{e(s.get('changeset', ''))}</td>" if show_changeset else ""
+        rows.append(f"<tr><td><a href='/push/{c}/session/{sid}'>{sid}</a></td>{cs_cell}<td>{e(s.get('target', ''))}</td>"
+                    f"<td>{e(s.get('cr', ''))}</td><td>{e(s.get('status', ''))}</td>"
+                    f"<td>{e(s.get('applied_at') or s.get('prepared_at') or '')}</td><td>{rb}</td></tr>")
+    if not rows:
+        return "<p class='muted'>No pushes yet.</p>"
+    head = "<tr><th>Session</th>" + ("<th>Change set</th>" if show_changeset else "") + \
+        "<th>Target</th><th>CR</th><th>Status</th><th>When</th><th>Rollback</th></tr>"
+    return f"<table>{head}{''.join(rows)}</table>"
 
 
 def _window_ui(prof, user) -> tuple[str, str]:

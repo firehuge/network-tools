@@ -357,3 +357,44 @@ def window_gate(profile, *, action: str, actor: str, session: str = "", cr: str 
     rec.update(outside="override", override_by=actor, reason=reason)
     _audit(profile, action="window-override", result="ok", detail=f"{action} {where}; reason: {reason}"[:500], **base)
     return rec
+
+
+# ---------------------------------------------------------------- config snapshots (rollback point, preview diff)
+
+_SEG = re.compile(r"([^/\[]+)((?:\[[^\]]*\])*)")
+_PRED_NAME = re.compile(r"\[@name='([^']*)'\]")
+_PRED_TEXT = re.compile(r"\[text\(\)='([^']*)'\]")
+
+
+def find_node(root, xpath: str):
+    """Element at a PAN-OS config xpath (/config/..., entry[@name='x'], member[text()='y']) in a parsed config, or None."""
+    parts = _SEG.findall((xpath or "").strip("/"))
+    if not parts or parts[0][0] != "config" or root.tag != "config":
+        return None
+    cur = root
+    for tag, preds in parts[1:]:
+        name = _PRED_NAME.search(preds)
+        text = _PRED_TEXT.search(preds)
+        nxt = None
+        for c in cur:
+            if c.tag != tag:
+                continue
+            if name and c.get("name") != name.group(1):
+                continue
+            if text and (c.text or "").strip() != text.group(1):
+                continue
+            nxt = c
+            break
+        if nxt is None:
+            return None
+        cur = nxt
+    return cur
+
+
+def load_config(path) -> Any:
+    """Parse a backed-up config (defusedxml). None if unreadable."""
+    from defusedxml.ElementTree import parse
+    try:
+        return parse(str(path)).getroot()
+    except Exception:  # noqa: BLE001
+        return None

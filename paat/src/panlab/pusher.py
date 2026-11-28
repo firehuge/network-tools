@@ -1052,6 +1052,63 @@ def _run_commit_all(dev: DeviceAPI, s: dict, label: str) -> tuple[bool, str]:
     return True, ""
 
 
+def snapshot_checks(s: dict, deleted: list[dict], kept: list[str]) -> list[dict]:
+    """Rollback point: every item the rollback removed was absent in the snapshot taken just before the push.
+
+    The snapshot is the running config backed up right before apply. An item that was already there before the push
+    would mean the rollback removed something it did not create, so it is flagged.
+    """
+    from panlab import changecontrol
+    rp = s.get("rollback_point") or {}
+    root = changecontrol.load_config(rp.get("snapshot") or s.get("pre_apply_backup") or s.get("backup") or "")
+    if root is None:
+        return [{"check": "pre-push snapshot readable", "ok": False, "detail": "snapshot missing; compare by hand"}]
+    pre = [op for op in deleted if changecontrol.find_node(root, op["xpath"]) is not None]
+    out = [{"check": f"matches the pre-push snapshot: {len(deleted) - len(pre)} of {len(deleted)} removed item(s) were "
+                     f"not there before the push", "ok": not pre,
+            "detail": ("existed before the push: " + ", ".join(f"{o['kind']} {o['name']}" for o in pre)) if pre else
+                      (f"kept on purpose: {len(kept)}" if kept else "")}]
+    return out
+
+
+def firewall_rollback_checks(dev: DeviceAPI, cs: dict, target: Target) -> list[dict]:
+    """After a Panorama rollback: no target firewall still picks a removed rule for its flow."""
+    if target.type != "panorama" or not hasattr(dev, "policy_match_on"):
+        return []
+    out = []
+    for name, q, serials in _match_queries_with_targets(cs, target, "panorama"):
+        for sn in serials:
+            try:
+                hit = dev.policy_match_on(sn, q)
+            except Exception as exc:  # noqa: BLE001
+                hit = f"error: {exc}"
+            out.append({"check": f"firewall {sn}: {q['source']}->{q['destination']} {q['protocol']}/{q['destination-port']} "
+                                 f"no longer matches {name}", "ok": hit != name and not str(hit).startswith("error"),
+                        "detail": f"matched {hit}"})
+    return out
+
+
+def list_sessions(profile: Profile, changeset: str | None = None, limit: int = 50) -> list[dict]:
+    """Push sessions, newest first (optionally only one change set)."""
+    out = []
+    for p in sorted(profile.data_dir("push").glob("push-*.json"), reverse=True):
+        if not SESSION_RE.match(p.stem):
+            continue
+        try:
+            s = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if changeset and s.get("changeset") != changeset:
+            continue
+        out.append(s)
+        if len(out) >= limit:
+            break
+    return out
+
+
+ROLLBACK_OK = ("committed", "committed-verify-failed", "committed-push-failed")
+
+
 def _window(profile: Profile, action: str, actor: str, *, session: str = "", cr: str = "", target: str = "",
             reason: str = "", admin: bool = False) -> dict:
     """Change-window gate (see panlab.changecontrol). Refusal is a PushError; nothing has been written yet."""
@@ -1104,6 +1161,14 @@ def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: s
         s["status"], s["result"] = status, msg
         s["applied_by"], s["applied_at"] = actor, now().isoformat(timespec="seconds")
         _step(s, f"apply: finished ({status})", detail=msg[:300])
+        if status.startswith("committed"):
+            s["rollback_point"] = {"at": s["applied_at"], "by": actor, "snapshot": s.get("pre_apply_backup") or s["backup"],
+                                   "commit_job": next((j.get("jobid") for j in s["jobs"] if j["step"] == "apply-commit"), None),
+                                   "items": len(s.get("rollback_ops") or [])}
+            _step(s, "apply: rollback point recorded", snapshot=Path(s["rollback_point"]["snapshot"]).name,
+                  items=s["rollback_point"]["items"])
+            audit(profile, action="rollback-point", result="recorded", snapshot=Path(s["rollback_point"]["snapshot"]).name,
+                  items=s["rollback_point"]["items"], **rec)
         write_report(profile, s, cs)
         _save(profile, s)
         audit(profile, action="apply", result=status, detail=msg[:500], job_ids=[j.get("jobid") for j in s["jobs"]],
@@ -1115,6 +1180,7 @@ def apply(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target: s
         if dev.pending_changes():
             return finish("refused", "the firewall has uncommitted changes from someone else; commit or revert them first")
         fresh = _backup(profile, dev, target, "pre-apply")
+        s["pre_apply_backup"] = str(fresh)
         errors, _, skip = revalidate(cs, fresh, target, site_codes=profile.site_codes)
         _step(s, "apply: fresh backup and re-validation", file=fresh.name, errors=len(errors))
         if errors or skip != s["skip"]:
@@ -1213,6 +1279,8 @@ def rollback(profile: Profile, cs: dict, sid: str, *, actor: str, confirm_target
         else:
             s["rollback_verify"] = [{"check": f"{op['kind']} {op['name']} removed in running config",
                                      "ok": not dev.exists_running(op["xpath"])} for op in deleted] if ok else []
+            if ok:
+                s["rollback_verify"] += snapshot_checks(s, deleted, kept) + firewall_rollback_checks(dev, cs, target)
         ok = ok and all(v["ok"] for v in s["rollback_verify"])
         s["status"] = "rolled-back" if ok else "rollback-failed"
         s["result"] = (f"rolled back (job {job.get('jobid')}) and verified" if ok else

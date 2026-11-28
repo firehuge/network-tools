@@ -50,9 +50,9 @@ fails because a device is rebooting or upgrading, wait and retry.
    firewalls**. Confirm the target.
 5. Wait for the push report: operations applied, Panorama commit,
    device-group and/or template-stack `commit-all`, verification.
-6. To back out, use the session **Rollback** in the same area (CR and
-   confirmation still required). Rollback commits to Panorama and
-   pushes to the same serials, then re-verifies.
+6. To back out, use **Roll back this push** on the session page, or the **Roll back** box in
+   **All recent pushes** (hostname confirmation still required). Rollback commits to Panorama and
+   pushes to the same device groups and firewalls, then re-verifies (see Rollback point below).
 
 The CLI equivalent:
 
@@ -90,6 +90,33 @@ A dry-run (no `--apply`) only prints what would be sent.
   where it applies.
 - If the flag is off, apply and rollback refuse even if someone
   tampered with a session file.
+
+## Rollback point and one-click rollback
+
+Every push that commits records a **rollback point** on the session:
+
+- the snapshot of the running config taken right before the write (`pre-apply` backup; Panorama's config for a
+  Panorama push), who applied it, when, the commit job, and how many items a rollback would remove;
+- an audit line `rollback-point`.
+
+Where to roll back from:
+
+- the **session page** (red panel *Rollback point (CR ...)* with **Roll back this push**);
+- the push page of the change set (**Pushes of this change set**), or **All recent pushes**
+  (`/push/<customer>/history`), which lists every push with a **Roll back** box on each committed one.
+
+You still type the device's hostname to confirm, and the target must be in your scope. Rollback is not held back by the
+two-person approval or the change window: backing a change out must always be possible. Every rollback is audited.
+
+What Roll back does:
+
+1. Takes the locks (see below) and a fresh `pre-rollback` backup.
+2. Deletes the push's rules, then only the objects it created that nothing else references (the shared tag is kept).
+3. Commits. For a Panorama push it then pushes the same device groups to the same firewalls.
+4. Verifies: each item is gone from the running config; **matches the pre-push snapshot** (every removed item was not
+   there before the push, so nothing that existed before was taken out); and for a Panorama push, each target firewall
+   no longer matches the removed rule for its flow (`test security-policy-match`, when the plan names firewall serials).
+   Any failed check makes the status `rollback-failed` and shows what to look at.
 
 ## Change windows
 

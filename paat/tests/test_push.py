@@ -193,7 +193,7 @@ def test_full_push_verify_rollback_and_audit(fwtest):
     run = ET.tostring(dev.running, encoding="unicode")
     assert rule not in run and "LAN-PRINTER" in run  # pre-existing object untouched
     assert 'name="TST-panlab"' in run and 'name="TST-RITM0000777"' not in run  # shared tag kept, ticket tag removed
-    acts = [(a["action"], a["result"]) for a in pusher.read_audit(prof) if not a["action"].startswith("lock-")]
+    acts = [(a["action"], a["result"]) for a in pusher.read_audit(prof) if a["action"] in ("prepare", "apply", "rollback")]
     assert acts == [("prepare", "prepared"), ("apply", "committed"), ("rollback", "rolled-back")]
     a = [x for x in pusher.read_audit(prof) if x["action"] == "apply"][0]
     assert a["actor"] == "eng" and a["cr"] == "CHG0001234" and a["job_ids"] == ["1"] and a["target"] == "fw-1"
@@ -327,7 +327,7 @@ def test_gui_push_flow(tmp_path, monkeypatch, fwtest):
     r = c.post(f"/push/fwtest/session/{sid}/apply", data={"confirm_target": "nope"})
     assert "Refused" in r.text
     r = c.post(f"/push/fwtest/session/{sid}/apply", data={"confirm_target": "fw-1"})
-    assert "committed" in r.text and "Run rollback" in r.text
+    assert "committed" in r.text and "Roll back this push" in r.text
     r = c.post(f"/push/fwtest/session/{sid}/rollback", data={"confirm_target": "fw-1"})
     assert "rolled-back" in r.text
     audit = c.get("/audit/fwtest").text
