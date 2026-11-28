@@ -98,6 +98,8 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 
 #help details{margin:6px 0;border:1px solid var(--bd);border-radius:8px;padding:6px 10px}#help summary{cursor:pointer}#help li{margin:3px 0}
 #help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid var(--bd);text-transform:uppercase}.sev.add{background:var(--yb)}.sev.res{background:var(--gb)}
+@media print{#tab-compare label.btn,#cmp-csv,#cmp-clear{display:none!important}}
 
 </style>
 </head>
@@ -138,10 +140,14 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
         <li><b>Raw files:</b> every file in the bundle; use <i>Load more</i> for long files.</li>
       </ul>
     </details>
-    <details><summary><b>4. What the checks look at</b></summary>
+    <details><summary><b>4. Compare two files (before and after a change)</b></summary>
+      <p><b>In plain words:</b> load a file, open the <i>Compare</i> tab and choose a second file from the same device. You see what changed and which findings are new or resolved, for example after an upgrade.</p>
+      <p><b>Technical detail:</b> the files are ordered by the device clock in <code>show clock</code> / <code>show system info</code>. Values the file does not contain say "not in file". <i>Show only what changed</i> hides equal rows, and the comparison can be saved as CSV. Hostname and serial follow the <i>Show sensitive values</i> switch.</p>
+    </details>
+    <details><summary><b>5. What the checks look at</b></summary>
       <p>CPU and memory, session table, packet buffers, drop counters, HA state, licenses, disk, failed jobs, User-ID, authentication bursts and similar. Every check works from what is in the file, and the tool never assumes a particular site, customer or serial number. Suggestions are labeled as suggestions, not certainties.</p>
     </details>
-    <details><summary><b>5. Troubleshooting</b></summary>
+    <details><summary><b>6. Troubleshooting</b></summary>
       <ul>
         <li><b>Nothing happens on drop:</b> use a current Chrome, Edge, Firefox or Safari; very old browsers lack the built-in gzip support this page needs.</li>
         <li><b>A value says "Hidden":</b> turn on <i>Show sensitive values</i>.</li>
@@ -171,6 +177,7 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
       <button type="button" data-tab="counters">Counters</button>
       <button type="button" data-tab="config">Config overview</button>
       <button type="button" data-tab="raw">Raw files</button>
+      <button type="button" data-tab="compare">Compare</button>
     </nav>
 
     <div id="tab-dash" class="tabpanel">
@@ -229,6 +236,16 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 
     <div id="tab-config" class="tabpanel" hidden>
       <div class="card" id="cfgbody"></div>
+    </div>
+
+    <div id="tab-compare" class="tabpanel" hidden>
+      <div class="card">
+        <h2 style="margin-top:0">Compare with another tech-support file</h2>
+        <p class="tip">Load a second file from the same device, taken before or after a change (an upgrade, a content update, a config change). The tool shows what changed: PAN-OS and content versions, licenses, HA state, sessions and resources, interface and route counts, config size, and which findings are new or resolved. The older file (by device clock) is shown as <b>before</b>. The second file stays on this computer too.</p>
+        <label class="btn">📂 Choose the other file<input id="fi2" type="file" hidden accept=".tgz,.tar,.gz,.tar.gz,.zip"></label>
+        <span id="cmpnote" class="tip"></span>
+        <div id="cmpout"></div>
+      </div>
     </div>
 
     <div id="tab-raw" class="tabpanel" hidden>
@@ -2293,6 +2310,7 @@ function refreshRedaction(){
   renderCounters(STATE.ctx.counters);
   renderConfig(STATE.config, STATE.ctx.hits);
   renderRaw(STATE.files);
+  renderCompare();
 }
 
 function setProgress(msg, pct, opts){
@@ -2819,6 +2837,154 @@ async function loadMoreRaw(){
   }
 }
 
+
+/* ---------------- compare two tech-support files (before / after) ---------------- */
+let COMPARE = null;   // {other: snapshot, cmp: result}
+function countMatches(text, re){ if (!text) return null; const m = text.match(re); return m ? m.length : 0; }
+function snapshotForCompare(parsed, label){
+  const ctx = parsed.ctx || parsed, info = ctx.info || {}, cfg = ctx.config || parsed.config || {};
+  const cfgFile = pickConfigFile(ctx.files || parsed.files || []);
+  const cfgText = cfgFile && cfgFile.text || "";
+  let addrs = null, statics = null;
+  if (cfgText){
+    try {
+      const doc = new DOMParser().parseFromString(cfgText, "application/xml");
+      if (!doc.querySelector("parsererror")){
+        addrs = doc.querySelectorAll("address > entry").length;
+        statics = doc.querySelectorAll("static-route > entry").length;
+      }
+    } catch (e) {}
+  }
+  const rt = sectionText(ctx.sections, "show routing route", /^show routing route/, "show advanced-routing route");
+  const routes = rt ? rt.split(/\n/).filter(l => /^\s*\d{1,3}(\.\d{1,3}){3}\/\d{1,2}\s/.test(l)).length : null;
+  const ifs = ctx.ifaces || [];
+  const ifsWithLink = ifs.filter(i => i.up != null);
+  const disks = ctx.disks || [];
+  const maxDisk = disks.length ? Math.max(...disks.map(d => d.pct != null ? d.pct : -1)) : null;
+  const ha = ctx.ha;
+  const haTxt = !ha || ha.missing ? null : ha.enabled === false ? "HA not enabled"
+    : [ha.localState, ha.mode, ha.peerState ? ("peer " + ha.peerState) : null, ha.inSync == null ? null : (ha.inSync ? "in sync" : "NOT in sync")].filter(Boolean).join(" · ");
+  const pct = v => v == null ? null : v + "%";
+  return {
+    label, time: info.timeDate && !isNaN(+info.timeDate) ? info.timeDate : null, timeText: info.time || null,
+    serial: info.serial || null, hostname: info.hostname || null, dtype: ctx.dtype || parsed.dtype || null,
+    health: parsed.health,
+    groups: [
+      ["Software and content", [
+        ["Model", info.model], ["PAN-OS", info.version], ["App / Threat content", info.appVersion ? info.appVersion + (info.threatVersion && info.threatVersion !== info.appVersion ? " / " + info.threatVersion : "") : info.threatVersion],
+        ["Antivirus", info.avVersion], ["WildFire", info.wildfireVersion], ["URL database", info.urlVersion], ["Uptime", info.uptime]]],
+      ["High availability", [["HA state", haTxt]]],
+      ["Sessions and resources", [
+        ["Sessions allocated", ctx.sess && ctx.sess.allocated], ["Session table use", pct(ctx.sess && ctx.sess.util)],
+        ["New sessions per second", ctx.sess && ctx.sess.setupRate], ["Packet rate (pps)", ctx.sess && ctx.sess.pktRate],
+        ["Dataplane CPU (avg)", pct(ctx.mon && ctx.mon.dpCpuAvg)], ["Management CPU", pct(ctx.top && ctx.top.cpuUsed)],
+        ["Management memory used", pct(ctx.top && ctx.top.memUsedPct)], ["Packet buffer use", pct(ctx.mon && ctx.mon.pktBuf)],
+        ["Fullest disk", maxDisk != null && maxDisk >= 0 ? maxDisk + "%" : null]]],
+      ["Interfaces and routes", [
+        ["Interfaces (CLI)", ifs.length || null], ["Interfaces with link up", ifsWithLink.length ? ifsWithLink.filter(i => i.up).length + " of " + ifsWithLink.length : null],
+        ["Interfaces in config", (cfg.interfaces || []).length || null], ["Zones", (cfg.zones || []).length || null],
+        ["Routes in routing table", routes], ["Static routes in config", statics]]],
+      ["Config size", [
+        ["Security rules", cfg.ok ? (cfg.security || []).length : null], ["NAT rules", cfg.ok ? (cfg.nat || []).length : null],
+        ["Address objects", addrs], ["Local admin accounts", cfg.ok ? (cfg.users || []).length : null]]]
+    ],
+    licenses: (ctx.licenses || []).map(l => ({feature: l.feature, expires: l.expires || null, expired: !!l.expired})),
+    findings: (parsed.findings || []).map(f => ({title: f.title, sev: f.sev, suggestion: !!f.suggestion}))
+  };
+}
+const SEV_RANK = {critical: 3, warning: 2, info: 1};
+function compareSnapshots(x, y){
+  // Order by device clock when both files have one; otherwise keep the order they were loaded in.
+  let before = x, after = y, swapped = false;
+  if (x.time && y.time && +y.time < +x.time){ before = y; after = x; swapped = true; }
+  const rows = [];
+  before.groups.forEach(([g, items], gi) => items.forEach(([k, v], ii) => {
+    const w = after.groups[gi][1][ii][1];
+    const a = v == null || v === "" ? null : String(v), b = w == null || w === "" ? null : String(w);
+    rows.push({group: g, item: k, before: a, after: b, changed: a !== b && !(k === "Uptime")});
+  }));
+  const lb = new Map(before.licenses.map(l => [l.feature, l])), la = new Map(after.licenses.map(l => [l.feature, l]));
+  const licenses = [];
+  for (const [k, l] of la) if (!lb.has(k)) licenses.push({feature: k, change: "added", after: l.expired ? "EXPIRED" : l.expires || "", before: ""});
+  for (const [k, l] of lb) if (!la.has(k)) licenses.push({feature: k, change: "removed", before: l.expired ? "EXPIRED" : l.expires || "", after: ""});
+  for (const [k, l] of la) if (lb.has(k)){
+    const o = lb.get(k), s0 = o.expired ? "EXPIRED" : o.expires || "", s1 = l.expired ? "EXPIRED" : l.expires || "";
+    if (s0 !== s1) licenses.push({feature: k, change: "changed", before: s0, after: s1});
+  }
+  const fb = new Map(before.findings.map(f => [f.title, f])), fa = new Map(after.findings.map(f => [f.title, f]));
+  const findings = {added: [], resolved: [], changed: [], same: 0};
+  for (const [k, f] of fa) if (!fb.has(k)) findings.added.push(f);
+  for (const [k, f] of fb) if (!fa.has(k)) findings.resolved.push(f);
+  for (const [k, f] of fa) if (fb.has(k)){ const o = fb.get(k); if (o.sev !== f.sev) findings.changed.push({title: k, before: o.sev, after: f.sev}); else findings.same++; }
+  const bySev = (p, q) => (SEV_RANK[q.sev] || 0) - (SEV_RANK[p.sev] || 0);
+  findings.added.sort(bySev); findings.resolved.sort(bySev);
+  const sameDevice = before.serial && after.serial ? before.serial === after.serial : null;
+  return {before, after, swapped, rows, licenses, findings, sameDevice,
+          health: {before: typeof before.health === "number" ? before.health : null, after: typeof after.health === "number" ? after.health : null}};
+}
+function renderCompare(){
+  const out = $("#cmpout"); if (!out) return;
+  if (!COMPARE){ out.innerHTML = ""; return; }
+  const c = COMPARE.cmp, e = s => escapeHtml(D(s == null ? "" : String(s)));
+  const when = s => e(s.label) + (s.timeText ? ` <span class="tip">(device time ${e(s.timeText)})</span>` : "");
+  let h = `<p><b>Before:</b> ${when(c.before)}<br><b>After:</b> ${when(c.after)}</p>`;
+  if (c.swapped) h += `<p class="tip">The second file is older, so it is shown as <b>before</b>.</p>`;
+  if (!c.before.time || !c.after.time) h += `<p class="tip">One file has no device clock, so the files are shown in the order they were loaded.</p>`;
+  if (c.sameDevice === false) h += `<p class="banner">These files come from <b>different devices</b> (serial numbers differ). The comparison still works, but differences may just be the two devices.</p>`;
+  if (c.before.dtype && c.after.dtype && c.before.dtype !== c.after.dtype) h += `<p class="banner">One file is a ${e(c.before.dtype)} and the other a ${e(c.after.dtype)}.</p>`;
+  const nChanged = c.rows.filter(r => r.changed).length;
+  h += `<p>${nChanged} value(s) changed · findings: <b>${c.findings.added.length}</b> new, <b>${c.findings.resolved.length}</b> resolved, ${c.findings.changed.length} changed severity, ${c.findings.same} unchanged` +
+       (c.health.before != null && c.health.after != null ? ` · health score ${c.health.before} → ${c.health.after}` : "") + `</p>`;
+  h += `<label class="btn"><input type="checkbox" id="cmp-changed"${COMPARE.onlyChanged ? " checked" : ""}> Show only what changed</label>`;
+  h += `<table class="data" id="cmptable"><thead><tr><th>Area</th><th>Item</th><th>Before</th><th>After</th></tr></thead><tbody>`;
+  for (const r of c.rows){
+    if (COMPARE.onlyChanged && !r.changed) continue;
+    h += `<tr class="${r.changed ? "warn" : ""}"><td>${e(r.group)}</td><td>${e(r.item)}</td><td>${r.before == null ? '<span class="tip">not in file</span>' : e(r.before)}</td><td>${r.after == null ? '<span class="tip">not in file</span>' : e(r.after)}</td></tr>`;
+  }
+  h += `</tbody></table>`;
+  h += `<h3>Licenses</h3>` + (c.licenses.length ? `<table class="data"><thead><tr><th>License</th><th>Change</th><th>Before</th><th>After</th></tr></thead><tbody>` +
+       c.licenses.map(l => `<tr class="warn"><td>${e(l.feature)}</td><td>${e(l.change)}</td><td>${e(l.before)}</td><td>${e(l.after)}</td></tr>`).join("") + `</tbody></table>` : `<p class="tip">No license changes.</p>`);
+  const fl = (arr, cls) => arr.length ? `<ul>${arr.map(f => `<li><span class="sev ${cls}">${e(f.sev)}</span> ${e(f.title)}${f.suggestion ? ' <span class="tip">(suggestion)</span>' : ""}</li>`).join("")}</ul>` : `<p class="tip">None.</p>`;
+  h += `<h3>New findings (in after, not in before)</h3>` + fl(c.findings.added, "add");
+  h += `<h3>Resolved findings (in before, gone in after)</h3>` + fl(c.findings.resolved, "res");
+  if (c.findings.changed.length) h += `<h3>Severity changed</h3><ul>${c.findings.changed.map(f => `<li>${e(f.title)}: ${e(f.before)} → ${e(f.after)}</li>`).join("")}</ul>`;
+  h += `<p><button type="button" id="cmp-csv">📑 Download comparison CSV</button> <button type="button" id="cmp-clear">Clear comparison</button></p>`;
+  out.innerHTML = h;
+  $("#cmp-changed").onchange = ev => { COMPARE.onlyChanged = ev.target.checked; renderCompare(); };
+  $("#cmp-clear").onclick = () => { COMPARE = null; renderCompare(); };
+  $("#cmp-csv").onclick = () => {
+    const q = v => '"' + String(D(v == null ? "" : v)).replace(/"/g, '""') + '"';
+    const lines = [["Area", "Item", "Before", "After", "Changed"].map(q).join(",")];
+    for (const r of c.rows) lines.push([r.group, r.item, r.before, r.after, r.changed ? "yes" : ""].map(q).join(","));
+    for (const l of c.licenses) lines.push(["License", l.feature, l.before, l.after, l.change].map(q).join(","));
+    for (const f of c.findings.added) lines.push(["Finding", f.title, "", f.sev, "new"].map(q).join(","));
+    for (const f of c.findings.resolved) lines.push(["Finding", f.title, f.sev, "", "resolved"].map(q).join(","));
+    for (const f of c.findings.changed) lines.push(["Finding", f.title, f.before, f.after, "severity"].map(q).join(","));
+    downloadBlob("tsf-compare.csv", "text/csv", lines.join("\n"));
+  };
+}
+async function loadCompareFile(file){
+  if (!STATE) return;
+  const note = $("#cmpnote");
+  note.textContent = "Reading " + file.name + "…";
+  try {
+    const saved = lastUnpackStats;
+    const files = await loadArchive(file, p => { note.textContent = (p.stage || "Reading") + " " + fmtBytes(p.inBytes || 0) + (p.fileSize ? " of " + fmtBytes(p.fileSize) : ""); }, {budget: currentBudget()});
+    lastUnpackStats = saved;   // the dashboard still describes the main file
+    note.textContent = "Parsing " + file.name + "…";
+    await new Promise(r => setTimeout(r, 0));
+    const other = parseBundle(files);
+    const mine = snapshotForCompare({ctx: STATE.ctx, findings: STATE.findings, health: STATE.health, files: STATE.files, config: STATE.config, dtype: STATE.dtype}, STATE.fileNames.join(", "));
+    const theirs = snapshotForCompare(other, file.name);
+    COMPARE = {other: theirs, cmp: compareSnapshots(mine, theirs), onlyChanged: false};
+    note.textContent = "";
+    renderCompare();
+  } catch (e){
+    console.error(e);
+    note.textContent = "Could not read " + file.name + ": " + (e && e.message ? e.message : e);
+  }
+}
+
 function afterParse(parsed, fileNames, ms){
   STATE = {
     findings: parsed.findings,
@@ -2835,6 +3001,7 @@ function afterParse(parsed, fileNames, ms){
     displayRedact: null
   };
   STATE.displayRedact = currentRedactor();
+  COMPARE = null; renderCompare();
   $("#out").hidden = false;
   $("#exportbar").hidden = false;
   renderDevice(parsed, parsed.findings, parsed.health);
@@ -2885,6 +3052,8 @@ function afterParse(parsed, fileNames, ms){
         sections: [...parsed.sections.keys()]
       };
     },
+    compareReport(){ return COMPARE ? JSON.parse(JSON.stringify(COMPARE.cmp)) : null; },
+    compareFile: loadCompareFile,
     showTab, jumpFirst(){ const f=STATE.findings[0]; if(f) jumpEvidence(f, f.evidence&&f.evidence[0]); },
     exportHTML: (r)=>exportHTML(STATE, r?buildRedactor(STATE.ctx):null),
     exportCSV: (r)=>exportCSV(STATE, r?buildRedactor(STATE.ctx):null),
@@ -2984,6 +3153,7 @@ function wireUi(){
   $("#btn-csv").onclick = () => { if(STATE) exportCSV(STATE, currentRedactor()); };
   $("#btn-html").onclick = () => { if(STATE) exportHTML(STATE, currentRedactor()); };
   $("#showsens").onchange = () => refreshRedaction();
+  const f2 = $("#fi2"); if (f2) f2.onchange = e => { if (e.target.files[0]) loadCompareFile(e.target.files[0]); e.target.value = ""; };
 }
 
 document.addEventListener("DOMContentLoaded", wireUi);
