@@ -1305,8 +1305,9 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                        if pano_live else
                        "writes the candidate, commits with CR {cr} in the description, then verifies.")
         apply_btn = "Apply + commit to Panorama, then push to firewalls" if pano_live else "Apply + commit to the firewall"
-        actions = (f"<div class='note'>Step 2 of 3: <b>Apply + commit</b> re-checks the live config, "
-                   + apply_blurb.format(cr=e(s['cr'])) + "</div>"
+        actions = (f"<div class='note'>Step 2 of 3: <b>Apply + commit</b> takes the device's config and commit locks, "
+                   "re-checks the live config, "
+                   + apply_blurb.format(cr=e(s['cr'])) + " The locks are released at the end.</div>"
                    f"<form method='post' action='/push/{c}/session/{sid}/apply'>{tgt_input}"
                    f"<br><button class='danger'>{apply_btn}</button></form>")
     elif s["status"] == "dry-run":
@@ -1336,12 +1337,23 @@ def _session_page(prof, s: dict, user, msg: str = "") -> HTMLResponse:
                       for r in s.get("offsite") or [])
             + f"<h3>Re-validation errors</h3>{_list(s['errors'])}<h3>Warnings</h3>{_list(s['warnings'])}"
             "<h3>Dry-run diff</h3><pre style='background:#f6f6f6;padding:8px'>" + e("\n".join(s["diff"]) or "(nothing)") + "</pre>"
+            + _locks_html(s)
             + (f"<h3>Commit jobs</h3><ul>{jobs}</ul>" if jobs else "") + (f"<h3>Verification</h3><ul>{ver}</ul>" if ver else "")
             + (f"<h3>Rollback</h3><pre>{e(json.dumps(s['rollback_result'], indent=1))}</pre>" if s.get("rollback_result") else "")
             + (f"<h3>Change audit report</h3><p>Download and attach to the CR: <a href='/push/{c}/session/{sid}/report.md'>report.md</a> · "
                f"<a href='/push/{c}/session/{sid}/report.json'>report.json</a></p>" if s.get("report") else "")
             + actions + f"<p><a href='/audit/{c}'>Audit log</a></p>")
     return page("push session", body, user, push=True)
+
+
+def _locks_html(s: dict) -> str:
+    """Locks seen at prepare (held by others) and the locks each apply / rollback took and released."""
+    from panlab import changecontrol
+    seen = s.get("locks_seen") or []
+    rows = [f"<li><b>Held by someone else at prepare:</b> {e(changecontrol.describe(lk))}</li>" for lk in seen]
+    rows += [f"<li>{e(r['action'])}: PAAT lock + device {e(', '.join(r['device']) or 'none (not supported)')} locks; "
+             f"released {e(', '.join(r['released']) or 'none')}</li>" for r in s.get("locks") or []]
+    return f"<h3>Locks</h3><ul>{''.join(rows)}</ul>" if rows else ""
 
 
 def _ident_html(name: str, idn: dict | None) -> str:

@@ -193,9 +193,9 @@ def test_full_push_verify_rollback_and_audit(fwtest):
     run = ET.tostring(dev.running, encoding="unicode")
     assert rule not in run and "LAN-PRINTER" in run  # pre-existing object untouched
     assert 'name="TST-panlab"' in run and 'name="TST-RITM0000777"' not in run  # shared tag kept, ticket tag removed
-    acts = [(a["action"], a["result"]) for a in pusher.read_audit(prof)]
+    acts = [(a["action"], a["result"]) for a in pusher.read_audit(prof) if not a["action"].startswith("lock-")]
     assert acts == [("prepare", "prepared"), ("apply", "committed"), ("rollback", "rolled-back")]
-    a = pusher.read_audit(prof)[1]
+    a = [x for x in pusher.read_audit(prof) if x["action"] == "apply"][0]
     assert a["actor"] == "eng" and a["cr"] == "CHG0001234" and a["job_ids"] == ["1"] and a["target"] == "fw-1"
     p = prof.data_dir("audit") / "audit.jsonl"
     assert oct(p.stat().st_mode & 0o777) == "0o600"
