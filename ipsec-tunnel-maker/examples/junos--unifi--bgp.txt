@@ -1,0 +1,177 @@
+# Juniper SRX <-> UniFi Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-UF-B to UniFi Gateway (UDM / UXG / UCG)"
+set security zones security-zone SRX-UF-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone SRX-UF-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-UF-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-UF-B-IKE-P dh-group group20
+set security ike proposal SRX-UF-B-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-UF-B-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-UF-B-IKE-P lifetime-seconds 28800
+set security ike policy SRX-UF-B-IKE-POL proposals SRX-UF-B-IKE-P
+set security ike policy SRX-UF-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-UF-B-GW ike-policy SRX-UF-B-IKE-POL
+set security ike gateway SRX-UF-B-GW address 198.51.100.2
+set security ike gateway SRX-UF-B-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-UF-B-GW local-address 198.51.100.1
+set security ike gateway SRX-UF-B-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-UF-B-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-UF-B-GW version v2-only
+set security ike gateway SRX-UF-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-UF-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-UF-B-ESP-P protocol esp
+set security ipsec proposal SRX-UF-B-ESP-P encryption-algorithm aes-256-cbc
+set security ipsec proposal SRX-UF-B-ESP-P authentication-algorithm hmac-sha-384
+set security ipsec proposal SRX-UF-B-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-UF-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-UF-B-ESP-POL proposals SRX-UF-B-ESP-P
+set security ipsec vpn SRX-UF-B bind-interface st0.10
+set security ipsec vpn SRX-UF-B ike gateway SRX-UF-B-GW
+set security ipsec vpn SRX-UF-B ike ipsec-policy SRX-UF-B-ESP-POL
+set security ipsec vpn SRX-UF-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.1.0.0/24 discard
+set routing-options autonomous-system 65001
+set routing-options router-id 169.254.10.1
+set policy-options policy-statement SRX-UF-B-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-UF-B-EXPORT term nets then accept
+set policy-options policy-statement SRX-UF-B-EXPORT term rest then reject
+set protocols bgp group SRX-UF-B type external
+set protocols bgp group SRX-UF-B local-address 169.254.10.1
+set protocols bgp group SRX-UF-B peer-as 65002
+set protocols bgp group SRX-UF-B export SRX-UF-B-EXPORT
+set protocols bgp group SRX-UF-B neighbor 169.254.10.2
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-UF-B-L1 10.1.0.0/24
+set security address-book global address SRX-UF-B-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-UF-B-VPN policy SRX-UF-B-out match source-address [ SRX-UF-B-L1 ]
+set security policies from-zone trust to-zone SRX-UF-B-VPN policy SRX-UF-B-out match destination-address [ SRX-UF-B-R1 ]
+set security policies from-zone trust to-zone SRX-UF-B-VPN policy SRX-UF-B-out match application any
+set security policies from-zone trust to-zone SRX-UF-B-VPN policy SRX-UF-B-out then permit
+set security policies from-zone trust to-zone SRX-UF-B-VPN policy SRX-UF-B-out then log session-close
+set security policies from-zone SRX-UF-B-VPN to-zone trust policy SRX-UF-B-in match source-address [ SRX-UF-B-R1 ]
+set security policies from-zone SRX-UF-B-VPN to-zone trust policy SRX-UF-B-in match destination-address [ SRX-UF-B-L1 ]
+set security policies from-zone SRX-UF-B-VPN to-zone trust policy SRX-UF-B-in match application any
+set security policies from-zone SRX-UF-B-VPN to-zone trust policy SRX-UF-B-in then permit
+set security policies from-zone SRX-UF-B-VPN to-zone trust policy SRX-UF-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-UF-B-VPN); add "source-nat off" only if a rule set targets zone SRX-UF-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-UF-B. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-UF-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-UF-B-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-UF-B-IKE-POL; Gateway SRX-UF-B-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-UF-B-ESP-P (ESP, aes-256-cbc, hmac-sha-384, lifetime 3600 s); Policy SRX-UF-B-ESP-POL with PFS group20; VPN SRX-UF-B: gateway SRX-UF-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 169.254.10.1; Add group SRX-UF-B (External, peer AS 65002, local address 169.254.10.1) with neighbor 169.254.10.2; export policy SRX-UF-B-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-UF-B-L1 10.1.0.0/24, SRX-UF-B-R1 10.2.0.0/24. Security Policies > Add: SRX-UF-B-out (trust -> SRX-UF-B-VPN) and SRX-UF-B-in (SRX-UF-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-UF-B-NONAT from zone trust to zone SRX-UF-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-UF-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.2
+show route receive-protocol bgp 169.254.10.2
+show route advertising-protocol bgp 169.254.10.2
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-UF-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-UF-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## UniFi Gateway — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name SRX-UF-B, VPN Method Route Based, Tunnel IP 169.254.10.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65002
+bgp router-id 169.254.10.2
+!
+network 10.2.0.0 mask 255.255.255.0
+!
+neighbor 169.254.10.1 remote-as 65001
+neighbor 169.254.10.1 description SRX-UF-B
+!
+address-family ipv4
+neighbor 169.254.10.1 activate
+neighbor 169.254.10.1 soft-reconfiguration inbound
+neighbor 169.254.10.1 route-map ACCEPT_ROUTES in
+neighbor 169.254.10.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.2.0.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: SRX-UF-B. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.10.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65002, neighbor 169.254.10.1 remote-as 65001, networks 10.2.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: SRX-UF-B Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, SRX-UF-B should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

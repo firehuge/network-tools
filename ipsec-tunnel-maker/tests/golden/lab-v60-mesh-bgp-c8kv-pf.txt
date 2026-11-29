@@ -1,0 +1,124 @@
+# lab-v60-mesh-bgp-c8kv-pf
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! Switching an existing static tunnel to BGP: first remove the old static routes (no ip route <net> <mask> Tunnel23 10.255.23.2); distance 1 beats eBGP (20).
+ip route 10.255.87.0 255.255.255.0 Null0 name ITM-CPF-bgp-anchor
+ip route 10.255.134.0 255.255.255.0 Null0 254 name ITM-CPF-blackhole
+router bgp 65103
+ bgp router-id 10.255.5.2
+ bgp log-neighbor-changes
+ neighbor 10.255.23.2 remote-as 65107
+ neighbor 10.255.23.2 description ITM-CPF
+!
+ address-family ipv4
+  network 10.255.87.0 mask 255.255.255.0
+  neighbor 10.255.23.2 activate
+ exit-address-family
+!
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel23: 10.255.23.1/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.248, mode ipsec ipv4, tunnel protection ipsec profile ITM-CPF-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel23" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-CPF-IKE, match local address 172.16.60.245, remote 172.16.60.248, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-CPF-IPSEC" and "crypto ipsec profile ITM-CPF-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65103": neighbor 10.255.23.2 remote-as 65107, networks to advertise, address-family ipv4 activate.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel23 to a zone and permit 10.255.87.0/24 <-> 10.255.134.0/24 plus udp 500/4500 and esp from 172.16.60.248 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel23
+show crypto session remote 172.16.60.248 detail
+show interfaces Tunnel23
+show ip bgp summary
+show ip route bgp
+ping 10.255.134.1 source 10.255.87.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no router bgp 65103
+no ip route 10.255.87.0 255.255.255.0 Null0
+no ip route 10.255.134.0 255.255.255.0 Tunnel23 10.255.23.2
+no ip route 10.255.134.0 255.255.255.0 Null0 254
+no interface Tunnel23
+no crypto ipsec profile ITM-CPF-IPSEC-PROF
+no crypto ipsec transform-set ITM-CPF-IPSEC
+no crypto ikev2 profile ITM-CPF-PROF
+no crypto ikev2 keyring ITM-CPF-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-CPF-IKE
+ exit
+no crypto ikev2 proposal ITM-CPF-IKE
+no interface Loopback87
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab pfSense (pfSense)
+---- cli
+// -- Routing: BGP is configured in FRR below (static routes are not used)
+# The tunnel already exists: only routing is rendered. Static routes: System > Routing > Static Routes (or the PHP above, without the phase blocks).
+# BGP on pfSense is the FRR package (System > Package Manager > Available Packages > "frr"). Configure it in Services > FRR; the equivalent vtysh commands are:
+vtysh <<'ITM_EOF'
+configure terminal
+router bgp 65107
+ bgp router-id 10.255.20.2
+ no bgp ebgp-requires-policy
+ neighbor 10.255.23.1 remote-as 65103
+ neighbor 10.255.23.1 description ITM-CPF
+ neighbor 10.255.23.1 update-source 10.255.23.2
+ address-family ipv4 unicast
+  network 10.255.134.0/24
+  neighbor 10.255.23.1 activate
+ exit-address-family
+exit
+end
+write memory
+ITM_EOF
+# Make the advertised prefixes exist locally: the test loopback alias above covers 10.255.134.0/24 only if a connected or static route for the prefix exists (add: route add -net <prefix> -iface lo0, or a Null route in System > Routing > Static Routes with gateway Null4).
+---- gui
+1. VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface LAN (lan, address 172.16.60.248), Remote Gateway 172.16.60.245, Description ITM-CPF. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES256GCM 128 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+2. VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 10.255.23.2, Remote Address 10.255.23.1, Description ITM-CPF, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+3. Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: ITM-CPF" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec4, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT4): Enable, Description ITMCPF (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 10.255.23.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+4. System > Routing > Gateways > Add: Interface OPT4, Name ITM_CPF_GW, Gateway 10.255.23.1, tick Disable Gateway Monitoring, Save, Apply.
+5. Routing (BGP): System > Package Manager > Available Packages > FRR > Install. Services > FRR > Global Settings: Enable, set a master password, Save. Services > FRR > BGP: Enable, Local AS 65107, Router ID 10.255.20.2, Save. Neighbors > Add: Name/Address 10.255.23.1, Remote AS 65103, Description ITM-CPF, Update source 10.255.23.2, Save. Address family IPv4 Unicast > Networks to distribute: 10.255.134.0/24. FRR 10 refuses to exchange eBGP routes without a policy ("(Policy)" in the neighbor state): Services > FRR > Global Settings > Route Maps > Add "PERMIT-ALL" (permit, sequence 10, no match) and select it as Route Map In and Out on each neighbor. Do not use the Raw Config tab for this, it replaces the whole generated configuration. Each advertised network needs a local route: Global Settings > Null routes > Add the network. Delete the old static routes for the peer's networks (System > Routing > Static Routes), because a kernel static route wins over BGP. Apply.
+6. Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.255.87.0/24, Destination 10.255.134.0/24, Description ITM-CPF; the same Pass rule on the OPT4 tab (traffic arriving on a VTI is evaluated there); on the LAN tab Pass UDP from 172.16.60.245 to 172.16.60.248 ports 500 and 4500, and Pass ESP from 172.16.60.245. Apply Changes.
+7. NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+8. Test loopback: Firewall > Virtual IPs > Add: Type IP Alias, Interface Localhost, Address 10.255.134.1/32, Description ITM-CPF test loopback, Save, Apply.
+9. Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 10.255.134.1, host 10.255.87.1), Services > FRR > Status > BGP, Status > System Logs > IPsec for troubleshooting.
+---- api
+(none)
+---- verify
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec4
+netstat -rn -f inet | grep ipsec4
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -S 10.255.134.1 -c 5 10.255.87.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.
+---- rollback
+# GUI, in this order, then Apply Changes after each page:
+#  1. Firewall > Rules > IPsec tab, OPT4 tab and LAN tab: delete the "ITM-CPF" rules
+#  2. System > Routing > Static Routes: delete the "ITM-CPF" routes; System > Routing > Gateways: delete ITM_CPF_GW
+#  3. Interfaces > OPT4: Delete (frees ipsec4)
+#  4. VPN > IPsec > Tunnels: delete Phase 2 "ITM-CPF", then Phase 1 "ITM-CPF"
+vtysh -c "configure terminal" -c "router bgp 65107" -c "no neighbor 10.255.23.1"
+# Or restore the saved config: Diagnostics > Backup & Restore > Restore (config.xml saved before the change), then reboot.
+---- notes
+pfSense output targets CE 2.9.x / Plus 24.x+. The primary route is the GUI steps; the CLI tab is a pfSsh.php script that makes the same config.xml changes as root (a non-root admin account cannot write the config). Verified live in the lab through the web GUI, not through the script.
+
+==================== pre-checks
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info pf-root: Lab pfSense: a non-root pfSense admin cannot write config.xml from the shell (no sudo); use the web GUI, or root with the pfSsh.php script. BGP needs the FRR package.
+info caps-note: Lab pfSense: pfSense IPsec uses a Routed (VTI) Phase 2, which becomes an ipsecN interface you assign and route over (gateway + static routes). BGP needs the FRR package. A non-root admin cannot write the config from the shell: use the GUI (or root + pfSsh.php).
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

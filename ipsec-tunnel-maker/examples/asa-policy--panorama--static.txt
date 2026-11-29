@@ -1,0 +1,202 @@
+# Cisco ASA (crypto map) <-> PAN-OS via Panorama — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored (PAN-OS via Panorama: proxy IDs)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (crypto map) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-PANO-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASAp-PANO-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASAp-PANO-LOCAL
+ network-object object ASAp-PANO-L1
+object-group network ASAp-PANO-REMOTE
+ network-object object ASAp-PANO-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-PANO-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-PANO-CRYPTO extended permit ip object-group ASAp-PANO-LOCAL object-group ASAp-PANO-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-PANO-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 198.51.100.2
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-PANO-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-PANO-GP internal
+group-policy ASAp-PANO-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASAp-PANO-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-PANO-REMOTE -> ASAp-PANO-LOCAL in the outside ACL.
+access-list ASAp-PANO-IN extended permit ip object-group ASAp-PANO-LOCAL object-group ASAp-PANO-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-PANO-LOCAL ASAp-PANO-LOCAL destination static ASAp-PANO-REMOTE ASAp-PANO-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (crypto map) — GUI
+
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-PANO-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 198.51.100.2, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote 10.2.0.0/24; IPsec proposal ASAp-PANO-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-PANO-LOCAL -> ASAp-PANO-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-PANO-LOCAL, original destination ASAp-PANO-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (crypto map) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show crypto map
+show route outside
+ping inside 10.2.0.10
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "ASAp-PANO to Cisco ASA"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone ASAp-PANO-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ASAp-PANO-IKE encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ASAp-PANO-IKE hash non-auth
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ASAp-PANO-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ASAp-PANO-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ASAp-PANO-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ASAp-PANO-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ASAp-PANO-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ASAp-PANO-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway ASAp-PANO-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway ASAp-PANO-GW protocol version ikev2
+set template ITM-TPL config network ike gateway ASAp-PANO-GW protocol ikev2 ike-crypto-profile ASAp-PANO-IKE
+set template ITM-TPL config network ike gateway ASAp-PANO-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway ASAp-PANO-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway ASAp-PANO-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway ASAp-PANO-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway ASAp-PANO-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN auto-key ike-gateway ASAp-PANO-GW
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN auto-key ipsec-crypto-profile ASAp-PANO-IPSEC
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN anti-replay yes
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN auto-key proxy-id ASAp-PANO-P1 local 10.2.0.0/24
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN auto-key proxy-id ASAp-PANO-P1 remote 10.1.0.0/24
+set template ITM-TPL config network tunnel ipsec ASAp-PANO-TUN auto-key proxy-id ASAp-PANO-P1 protocol any
+set template ITM-TPL config network virtual-router default routing-table ip static-route ASAp-PANO-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route ASAp-PANO-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route ASAp-PANO-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out from trust
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out to ASAp-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out source-user any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out category any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out application any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out service any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out action allow
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out log-end yes
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-out description "ASAp-PANO (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in from ASAp-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in to trust
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in source-user any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in category any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in application any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in service any
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in action allow
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in log-end yes
+set device-group ITM-DG pre-rulebase security rules ASAp-PANO-in description "ASAp-PANO (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $asap-pano-tun-ip / $asap-pano-local-ip / $asap-pano-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $asap-pano-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $asap-pano-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $asap-pano-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $asap-pano-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone ASAp-PANO-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "ASAp-PANO-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "ASAp-PANO-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "ASAp-PANO-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ASAp-PANO-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "ASAp-PANO-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway ASAp-PANO-GW; IPSec Crypto Profile ASAp-PANO-IPSEC; Proxy IDs: 10.2.0.0/24 <-> 10.1.0.0/24.
+Network > Virtual Routers > default > Static Routes > Add: ASAp-PANO-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "ASAp-PANO-nonat" (trust -> ASAp-PANO-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "ASAp-PANO-out" (trust -> ASAp-PANO-VPN) and "ASAp-PANO-in" (ASAp-PANO-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $asap-pano-tun-ip (IP Netmask 169.254.10.2/30), $asap-pano-local-ip (198.51.100.2/30), $asap-pano-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ASAp-PANO to Cisco ASA</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ASAp-PANO-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ASAp-PANO-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ASAp-PANO-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ASAp-PANO-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ASAp-PANO-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ASAp-PANO-TUN"><auto-key><ike-gateway><entry name="ASAp-PANO-GW"/></ike-gateway><ipsec-crypto-profile>ASAp-PANO-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ASAp-PANO-TUN']/auto-key/proxy-id&element=<entry name="ASAp-PANO-P1"><local>10.2.0.0/24</local><remote>10.1.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ASAp-PANO-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="ASAp-PANO-out"><from><member>trust</member></from><to><member>ASAp-PANO-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ASAp-PANO (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="ASAp-PANO-in"><from><member>ASAp-PANO-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ASAp-PANO (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway ASAp-PANO-GW
+show vpn ipsec-sa tunnel ASAp-PANO-TUN
+test vpn ike-sa gateway ASAp-PANO-GW
+test vpn ipsec-sa tunnel ASAp-PANO-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

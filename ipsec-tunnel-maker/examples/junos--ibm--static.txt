@@ -1,0 +1,216 @@
+# Juniper SRX <-> IBM Cloud VPC VPN gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (primary): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.100.2/30
+set interfaces st0 unit 10 description "SRX-IBM-1 to IBM Cloud primary"
+set security zones security-zone SRX-IBM-1-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-IBM-1-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-IBM-1-IKE-P dh-group group20
+set security ike proposal SRX-IBM-1-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-IBM-1-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-IBM-1-IKE-P lifetime-seconds 28800
+set security ike policy SRX-IBM-1-IKE-POL proposals SRX-IBM-1-IKE-P
+set security ike policy SRX-IBM-1-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-IBM-1-GW ike-policy SRX-IBM-1-IKE-POL
+set security ike gateway SRX-IBM-1-GW address 203.0.113.10
+set security ike gateway SRX-IBM-1-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-IBM-1-GW local-address 198.51.100.1
+set security ike gateway SRX-IBM-1-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-IBM-1-GW remote-identity inet 203.0.113.10
+set security ike gateway SRX-IBM-1-GW version v2-only
+set security ike gateway SRX-IBM-1-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-IBM-1-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-IBM-1-ESP-P protocol esp
+set security ipsec proposal SRX-IBM-1-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-IBM-1-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-IBM-1-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-IBM-1-ESP-POL proposals SRX-IBM-1-ESP-P
+set security ipsec vpn SRX-IBM-1 bind-interface st0.10
+set security ipsec vpn SRX-IBM-1 ike gateway SRX-IBM-1-GW
+set security ipsec vpn SRX-IBM-1 ike ipsec-policy SRX-IBM-1-ESP-POL
+set security ipsec vpn SRX-IBM-1 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.100.0.0/16 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-IBM-1-L1 10.1.0.0/24
+set security address-book global address SRX-IBM-1-R1 10.100.0.0/16
+set security policies from-zone trust to-zone SRX-IBM-1-VPN policy SRX-IBM-1-out match source-address [ SRX-IBM-1-L1 ]
+set security policies from-zone trust to-zone SRX-IBM-1-VPN policy SRX-IBM-1-out match destination-address [ SRX-IBM-1-R1 ]
+set security policies from-zone trust to-zone SRX-IBM-1-VPN policy SRX-IBM-1-out match application any
+set security policies from-zone trust to-zone SRX-IBM-1-VPN policy SRX-IBM-1-out then permit
+set security policies from-zone trust to-zone SRX-IBM-1-VPN policy SRX-IBM-1-out then log session-close
+set security policies from-zone SRX-IBM-1-VPN to-zone trust policy SRX-IBM-1-in match source-address [ SRX-IBM-1-R1 ]
+set security policies from-zone SRX-IBM-1-VPN to-zone trust policy SRX-IBM-1-in match destination-address [ SRX-IBM-1-L1 ]
+set security policies from-zone SRX-IBM-1-VPN to-zone trust policy SRX-IBM-1-in match application any
+set security policies from-zone SRX-IBM-1-VPN to-zone trust policy SRX-IBM-1-in then permit
+set security policies from-zone SRX-IBM-1-VPN to-zone trust policy SRX-IBM-1-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-IBM-1-VPN); add "source-nat off" only if a rule set targets zone SRX-IBM-1-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== IBM Cloud tunnel 2 of 2 (standby): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 11 family inet address 169.254.101.2/30
+set interfaces st0 unit 11 description "SRX-IBM-2 to IBM Cloud standby"
+set security zones security-zone SRX-IBM-2-VPN interfaces st0.11 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-IBM-2-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-IBM-2-IKE-P dh-group group20
+set security ike proposal SRX-IBM-2-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-IBM-2-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-IBM-2-IKE-P lifetime-seconds 28800
+set security ike policy SRX-IBM-2-IKE-POL proposals SRX-IBM-2-IKE-P
+set security ike policy SRX-IBM-2-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-IBM-2-GW ike-policy SRX-IBM-2-IKE-POL
+set security ike gateway SRX-IBM-2-GW address 203.0.113.11
+set security ike gateway SRX-IBM-2-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-IBM-2-GW local-address 198.51.100.1
+set security ike gateway SRX-IBM-2-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-IBM-2-GW remote-identity inet 203.0.113.11
+set security ike gateway SRX-IBM-2-GW version v2-only
+set security ike gateway SRX-IBM-2-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-IBM-2-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-IBM-2-ESP-P protocol esp
+set security ipsec proposal SRX-IBM-2-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-IBM-2-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-IBM-2-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-IBM-2-ESP-POL proposals SRX-IBM-2-ESP-P
+set security ipsec vpn SRX-IBM-2 bind-interface st0.11
+set security ipsec vpn SRX-IBM-2 ike gateway SRX-IBM-2-GW
+set security ipsec vpn SRX-IBM-2 ike ipsec-policy SRX-IBM-2-ESP-POL
+set security ipsec vpn SRX-IBM-2 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-IBM-2-L1 10.1.0.0/24
+set security policies from-zone trust to-zone SRX-IBM-2-VPN policy SRX-IBM-2-out match source-address [ SRX-IBM-2-L1 ]
+set security policies from-zone trust to-zone SRX-IBM-2-VPN policy SRX-IBM-2-out match destination-address [ any ]
+set security policies from-zone trust to-zone SRX-IBM-2-VPN policy SRX-IBM-2-out match application any
+set security policies from-zone trust to-zone SRX-IBM-2-VPN policy SRX-IBM-2-out then permit
+set security policies from-zone trust to-zone SRX-IBM-2-VPN policy SRX-IBM-2-out then log session-close
+set security policies from-zone SRX-IBM-2-VPN to-zone trust policy SRX-IBM-2-in match source-address [ any ]
+set security policies from-zone SRX-IBM-2-VPN to-zone trust policy SRX-IBM-2-in match destination-address [ SRX-IBM-2-L1 ]
+set security policies from-zone SRX-IBM-2-VPN to-zone trust policy SRX-IBM-2-in match application any
+set security policies from-zone SRX-IBM-2-VPN to-zone trust policy SRX-IBM-2-in then permit
+set security policies from-zone SRX-IBM-2-VPN to-zone trust policy SRX-IBM-2-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.11 (zone SRX-IBM-2-VPN); add "source-nat off" only if a rule set targets zone SRX-IBM-2-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== Standby routes
+# Standby (Juniper SRX (Junos)): route 10.100.0.0/16 via st0.11 with a higher administrative distance / metric (20) than via st0.10, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+# MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on st0.10, st0.11 (IBM Cloud).
+
+## Juniper SRX — GUI
+
+--- IBM Cloud tunnel 1 of 2 (primary) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.100.2/30, description SRX-IBM-1. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-IBM-1-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-IBM-1-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-IBM-1-IKE-POL; Gateway SRX-IBM-1-GW: remote 203.0.113.10, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.10, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-IBM-1-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-IBM-1-ESP-POL with PFS group20; VPN SRX-IBM-1: gateway SRX-IBM-1-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.100.0.0/16 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-IBM-1-L1 10.1.0.0/24, SRX-IBM-1-R1 10.100.0.0/16. Security Policies > Add: SRX-IBM-1-out (trust -> SRX-IBM-1-VPN) and SRX-IBM-1-in (SRX-IBM-1-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-IBM-1-NONAT from zone trust to zone SRX-IBM-1-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+--- IBM Cloud tunnel 2 of 2 (standby) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 11: IPv4 169.254.101.2/30, description SRX-IBM-2. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-IBM-2-VPN" with st0.11 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-IBM-2-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-IBM-2-IKE-POL; Gateway SRX-IBM-2-GW: remote 203.0.113.11, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.11, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-IBM-2-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-IBM-2-ESP-POL with PFS group20; VPN SRX-IBM-2: gateway SRX-IBM-2-GW, bind to tunnel interface st0.11, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add:  next-hop interface st0.11.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-IBM-2-L1 10.1.0.0/24. Security Policies > Add: SRX-IBM-2-out (trust -> SRX-IBM-2-VPN) and SRX-IBM-2-in (SRX-IBM-2-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-IBM-2-NONAT from zone trust to zone SRX-IBM-2-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+Standby (Juniper SRX (Junos)): route 10.100.0.0/16 via st0.11 with a higher administrative distance / metric (20) than via st0.10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on st0.10, st0.11 (IBM Cloud).
+
+## Juniper SRX — API
+
+# tunnel 1
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+# tunnel 2
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+# tunnel 1
+show security ike security-associations 203.0.113.10 detail
+show security ipsec security-associations vpn-name SRX-IBM-1
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.100.0.0/16 exact
+ping 169.254.100.1 source 169.254.100.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-IBM-1-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.10 ; commit ; show log SRX-IBM-1-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.100.0.0/16 ; show security policies hit-count
+# tunnel 2
+show security ike security-associations 203.0.113.11 detail
+show security ipsec security-associations vpn-name SRX-IBM-2
+show security ipsec statistics
+show interfaces st0.11 terse
+show route 0.0.0.0/0 exact
+ping 169.254.101.1 source 169.254.101.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-IBM-2-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.11 ; commit ; show log SRX-IBM-2-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 169.254.101.0/30 ; show security policies hit-count
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create srx-ibm-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create srx-ibm-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create srx-ibm-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create srx-ibm-conn srx-ibm-gw 198.51.100.1 "<PSK>" --ike-policy srx-ibm-ike --ipsec-policy srx-ibm-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway srx-ibm-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+ibmcloud is vpc-routing-table-route-create <vpc-id> <routing-table-id> --name srx-ibm-r1 --zone <zone> --destination 10.1.0.0/24 --action deliver --next-hop <vpn-connection-id>
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create srx-ibm-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create srx-ibm-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, static route.
+Add connection srx-ibm-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s.
+VPC > Routing tables > (table) > Create route: 10.1.0.0/24 next hop the VPN connection (action deliver).
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection srx-ibm-gw srx-ibm-conn
+ibmcloud is vpn-gateway srx-ibm-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud is vpc-routing-table-routes <vpc-id> <routing-table-id>

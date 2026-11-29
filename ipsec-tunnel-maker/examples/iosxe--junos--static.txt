@@ -1,0 +1,169 @@
+# Cisco IOS XE <-> Juniper SRX — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-SRX-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-SRX-POL
+ match address local 198.51.100.1
+ proposal XE-SRX-IKE
+!
+crypto ikev2 keyring XE-SRX-KR
+ peer XE-SRX-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-SRX-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-SRX-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-SRX-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-SRX-IPSEC-PROF
+ set transform-set XE-SRX-IPSEC
+ set ikev2-profile XE-SRX-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-SRX to Juniper SRX (Junos)
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-SRX-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-SRX
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-SRX-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-SRX-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-SRX-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-SRX-IPSEC" and "crypto ipsec profile XE-SRX-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "XE-SRX to Cisco IOS XE"
+set security zones security-zone XE-SRX-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal XE-SRX-IKE-P authentication-method pre-shared-keys
+set security ike proposal XE-SRX-IKE-P dh-group group20
+set security ike proposal XE-SRX-IKE-P authentication-algorithm sha-384
+set security ike proposal XE-SRX-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal XE-SRX-IKE-P lifetime-seconds 28800
+set security ike policy XE-SRX-IKE-POL proposals XE-SRX-IKE-P
+set security ike policy XE-SRX-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway XE-SRX-GW ike-policy XE-SRX-IKE-POL
+set security ike gateway XE-SRX-GW address 198.51.100.1
+set security ike gateway XE-SRX-GW external-interface ge-0/0/0.0
+set security ike gateway XE-SRX-GW local-address 198.51.100.2
+set security ike gateway XE-SRX-GW local-identity inet 198.51.100.2
+set security ike gateway XE-SRX-GW remote-identity inet 198.51.100.1
+set security ike gateway XE-SRX-GW version v2-only
+set security ike gateway XE-SRX-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway XE-SRX-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal XE-SRX-ESP-P protocol esp
+set security ipsec proposal XE-SRX-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal XE-SRX-ESP-P lifetime-seconds 3600
+set security ipsec policy XE-SRX-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy XE-SRX-ESP-POL proposals XE-SRX-ESP-P
+set security ipsec vpn XE-SRX bind-interface st0.10
+set security ipsec vpn XE-SRX ike gateway XE-SRX-GW
+set security ipsec vpn XE-SRX ike ipsec-policy XE-SRX-ESP-POL
+set security ipsec vpn XE-SRX establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.1.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address XE-SRX-L1 10.2.0.0/24
+set security address-book global address XE-SRX-R1 10.1.0.0/24
+set security policies from-zone trust to-zone XE-SRX-VPN policy XE-SRX-out match source-address [ XE-SRX-L1 ]
+set security policies from-zone trust to-zone XE-SRX-VPN policy XE-SRX-out match destination-address [ XE-SRX-R1 ]
+set security policies from-zone trust to-zone XE-SRX-VPN policy XE-SRX-out match application any
+set security policies from-zone trust to-zone XE-SRX-VPN policy XE-SRX-out then permit
+set security policies from-zone trust to-zone XE-SRX-VPN policy XE-SRX-out then log session-close
+set security policies from-zone XE-SRX-VPN to-zone trust policy XE-SRX-in match source-address [ XE-SRX-R1 ]
+set security policies from-zone XE-SRX-VPN to-zone trust policy XE-SRX-in match destination-address [ XE-SRX-L1 ]
+set security policies from-zone XE-SRX-VPN to-zone trust policy XE-SRX-in match application any
+set security policies from-zone XE-SRX-VPN to-zone trust policy XE-SRX-in then permit
+set security policies from-zone XE-SRX-VPN to-zone trust policy XE-SRX-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone XE-SRX-VPN); add "source-nat off" only if a rule set targets zone XE-SRX-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description XE-SRX. Then Security Policies & Objects > Zones/Screens > Add zone "XE-SRX-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal XE-SRX-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy XE-SRX-IKE-POL; Gateway XE-SRX-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal XE-SRX-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy XE-SRX-ESP-POL with PFS group20; VPN XE-SRX: gateway XE-SRX-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.1.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: XE-SRX-L1 10.2.0.0/24, XE-SRX-R1 10.1.0.0/24. Security Policies > Add: XE-SRX-out (trust -> XE-SRX-VPN) and XE-SRX-in (XE-SRX-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set XE-SRX-NONAT from zone trust to zone XE-SRX-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name XE-SRX
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.1.0.0/24 exact
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file XE-SRX-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log XE-SRX-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count

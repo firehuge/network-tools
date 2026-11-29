@@ -1,0 +1,161 @@
+# Juniper SRX <-> Ubiquiti EdgeRouter — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-ER to Ubiquiti EdgeRouter (EdgeOS)"
+set security zones security-zone SRX-ER-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-ER-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-ER-IKE-P dh-group group20
+set security ike proposal SRX-ER-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-ER-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-ER-IKE-P lifetime-seconds 28800
+set security ike policy SRX-ER-IKE-POL proposals SRX-ER-IKE-P
+set security ike policy SRX-ER-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-ER-GW ike-policy SRX-ER-IKE-POL
+set security ike gateway SRX-ER-GW address 198.51.100.2
+set security ike gateway SRX-ER-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-ER-GW local-address 198.51.100.1
+set security ike gateway SRX-ER-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-ER-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-ER-GW version v2-only
+set security ike gateway SRX-ER-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-ER-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-ER-ESP-P protocol esp
+set security ipsec proposal SRX-ER-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-ER-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-ER-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-ER-ESP-POL proposals SRX-ER-ESP-P
+set security ipsec vpn SRX-ER bind-interface st0.10
+set security ipsec vpn SRX-ER ike gateway SRX-ER-GW
+set security ipsec vpn SRX-ER ike ipsec-policy SRX-ER-ESP-POL
+set security ipsec vpn SRX-ER establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.2.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-ER-L1 10.1.0.0/24
+set security address-book global address SRX-ER-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-ER-VPN policy SRX-ER-out match source-address [ SRX-ER-L1 ]
+set security policies from-zone trust to-zone SRX-ER-VPN policy SRX-ER-out match destination-address [ SRX-ER-R1 ]
+set security policies from-zone trust to-zone SRX-ER-VPN policy SRX-ER-out match application any
+set security policies from-zone trust to-zone SRX-ER-VPN policy SRX-ER-out then permit
+set security policies from-zone trust to-zone SRX-ER-VPN policy SRX-ER-out then log session-close
+set security policies from-zone SRX-ER-VPN to-zone trust policy SRX-ER-in match source-address [ SRX-ER-R1 ]
+set security policies from-zone SRX-ER-VPN to-zone trust policy SRX-ER-in match destination-address [ SRX-ER-L1 ]
+set security policies from-zone SRX-ER-VPN to-zone trust policy SRX-ER-in match application any
+set security policies from-zone SRX-ER-VPN to-zone trust policy SRX-ER-in then permit
+set security policies from-zone SRX-ER-VPN to-zone trust policy SRX-ER-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-ER-VPN); add "source-nat off" only if a rule set targets zone SRX-ER-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-ER. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-ER-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-ER-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-ER-IKE-POL; Gateway SRX-ER-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-ER-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-ER-ESP-POL with PFS group20; VPN SRX-ER: gateway SRX-ER-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.2.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-ER-L1 10.1.0.0/24, SRX-ER-R1 10.2.0.0/24. Security Policies > Add: SRX-ER-out (trust -> SRX-ER-VPN) and SRX-ER-in (SRX-ER-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-ER-NONAT from zone trust to zone SRX-ER-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-ER
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.2.0.0/24 exact
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-ER-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-ER-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## Ubiquiti EdgeRouter — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.10.2/30
+set interfaces vti vti0 description "SRX-ER to Juniper SRX (Junos)"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group SRX-ER-IKE key-exchange ikev2
+set vpn ipsec ike-group SRX-ER-IKE lifetime 28800
+set vpn ipsec ike-group SRX-ER-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group SRX-ER-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group SRX-ER-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group SRX-ER-IKE dead-peer-detection action restart
+set vpn ipsec ike-group SRX-ER-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group SRX-ER-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group SRX-ER-ESP lifetime 3600
+set vpn ipsec esp-group SRX-ER-ESP pfs dh-group20
+set vpn ipsec esp-group SRX-ER-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.1 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.1 authentication id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 authentication remote-id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.1 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.1 description "SRX-ER"
+set vpn ipsec site-to-site peer 198.51.100.1 local-address 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 ike-group SRX-ER-IKE
+set vpn ipsec site-to-site peer 198.51.100.1 vti bind vti0
+set vpn ipsec site-to-site peer 198.51.100.1 vti esp-group SRX-ER-ESP
+# --- Static routes
+set protocols static interface-route 10.1.0.0/24 next-hop-interface vti0
+set protocols static route 10.1.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.1.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.10.2/30. WAN / underlay is eth0 (198.51.100.2). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group SRX-ER-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.1: authentication pre-shared-secret <PSK>, local-address 198.51.100.2, ike-group SRX-ER-IKE, id 198.51.100.2, remote-id 198.51.100.1.
+[IPsec] Config Tree > vpn > ipsec > esp-group SRX-ER-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 198.51.100.1 > vti bind vti0, vti esp-group SRX-ER-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.1.0.0/24 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.1 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.10.1 source-address 169.254.10.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

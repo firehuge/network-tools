@@ -1,0 +1,484 @@
+# lab-v60-bgp-forti-pa
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+config system interface
+    edit "ITM-LO31"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.31.1 255.255.255.255
+        set allowaccess ping
+        set status up
+    next
+end
+config vpn ipsec phase1-interface
+    edit "ITM-BGPFP"
+        set interface "internal7"
+        set ike-version 2
+        set local-gw 172.16.60.241
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 172.16.60.242
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ITM-BGPFP"
+        set phase1name "ITM-BGPFP"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ITM-BGPFP"
+        set vdom "root"
+        set ip 10.255.7.1 255.255.255.255
+        set remote-ip 10.255.7.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ITM-BGPFP-L1"
+        set subnet 10.255.31.0 255.255.255.0
+    next
+    edit "ITM-BGPFP-R1"
+        set subnet 10.255.41.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.255.31.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-BGPFP bgp anchor"
+    next
+    edit 0
+        set dst 10.255.41.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-BGPFP blackhole"
+    next
+end
+config router bgp
+    set as 65101
+    set router-id 10.255.7.1
+    config neighbor
+        edit "10.255.7.2"
+            set remote-as 65102
+            set soft-reconfiguration enable
+            set description "ITM-BGPFP"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.255.31.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "ITM-BGPFP-out"
+        set srcintf "ITM-LO31"
+        set dstintf "ITM-BGPFP"
+        set srcaddr "ITM-BGPFP-L1"
+        set dstaddr "ITM-BGPFP-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ITM-BGPFP-in"
+        set srcintf "ITM-BGPFP"
+        set dstintf "ITM-LO31"
+        set srcaddr "ITM-BGPFP-R1"
+        set dstaddr "ITM-BGPFP-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ITM-BGPFP. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 172.16.60.242; Interface: internal7; Local gateway: Specify 172.16.60.241; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand internal7 > edit tunnel ITM-BGPFP: IP 10.255.7.1/32, Remote IP/Netmask 10.255.7.2/30; Administrative access: PING.
+7. Network > Interfaces > Create New > Interface: ITM-LO31, Type Loopback Interface, IP 10.255.31.1/32, Administrative access PING, Status Enabled.
+8. Policy & Objects > Addresses: create ITM-BGPFP-L1 = 10.255.31.0/24, ITM-BGPFP-R1 = 10.255.41.0/24.
+9. Network > Static Routes > Create New (anchors): 10.255.31.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.255.41.0/24.
+10. Network > BGP > Local AS 65101, Router ID 10.255.7.1; Neighbors > Create New: IP 10.255.7.2, Remote AS 65102, Soft reconfiguration on; Networks > Create New: 10.255.31.0/24. Apply.
+11. Policy & Objects > Firewall Policy > Create New: ITM-BGPFP-out (ITM-LO31 -> ITM-BGPFP) and ITM-BGPFP-in (ITM-BGPFP -> ITM-LO31), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+12. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ITM-BGPFP > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/system/interface
+{
+  "name": "ITM-LO31",
+  "vdom": "root",
+  "type": "loopback",
+  "ip": "10.255.31.1 255.255.255.255",
+  "allowaccess": "ping"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-LO31
+{
+  "status": "up"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ITM-BGPFP",
+  "interface": "internal7",
+  "ike-version": "2",
+  "local-gw": "172.16.60.241",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "172.16.60.242",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ITM-BGPFP",
+  "phase1name": "ITM-BGPFP",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-BGPFP
+{
+  "ip": "10.255.7.1 255.255.255.255",
+  "remote-ip": "10.255.7.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-BGPFP-L1",
+  "subnet": "10.255.31.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-BGPFP-R1",
+  "subnet": "10.255.41.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.31.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-BGPFP bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.41.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-BGPFP blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65101,
+  "router-id": "10.255.7.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.7.2",
+  "remote-as": 65102,
+  "soft-reconfiguration": "enable",
+  "description": "ITM-BGPFP"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.255.31.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-BGPFP-out",
+  "srcintf": [
+    {
+      "name": "ITM-LO31"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-BGPFP"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-BGPFP-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-BGPFP-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-BGPFP-in",
+  "srcintf": [
+    {
+      "name": "ITM-BGPFP"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-LO31"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-BGPFP-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-BGPFP-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-BGPFP
+diagnose vpn tunnel list name ITM-BGPFP
+get router info bgp summary
+get router info bgp neighbors 10.255.7.2
+get router info routing-table bgp
+execute ping-options source 10.255.31.1
+execute ping 10.255.41.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-BGPFP" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-BGPFP ; show firewall policy | grep -B2 ITM-BGPFP
+config firewall policy
+    delete <id of ITM-BGPFP-out>
+    delete <id of ITM-BGPFP-in>
+end
+config router static
+    delete <id(s) with comment ITM-BGPFP>
+end
+config firewall address
+    delete "ITM-BGPFP-L1"
+    delete "ITM-BGPFP-R1"
+end
+config router bgp
+    config neighbor
+        delete "10.255.7.2"
+    end
+    # delete the network entries for 10.255.31.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "ITM-BGPFP"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-BGPFP"
+end
+config system interface
+    delete "ITM-LO31"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.14 ip 10.255.7.2/30
+set network interface tunnel units tunnel.14 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.14 comment "ITM-BGPFP to Lab FortiGate 61E"
+set network interface loopback units loopback.14 ip 10.255.41.1
+set network interface loopback units loopback.14 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.14 loopback.14 ]
+set zone ITM-VPN network layer3 tunnel.14
+set zone ITM-LAN network layer3 loopback.14
+set network ike crypto-profiles ike-crypto-profiles ITM-BGPFP-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles ITM-BGPFP-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles ITM-BGPFP-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-BGPFP-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-BGPFP-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ITM-BGPFP-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ITM-BGPFP-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-BGPFP-IPSEC lifetime hours 1
+set network ike gateway ITM-BGPFP-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-BGPFP-GW protocol version ikev2
+set network ike gateway ITM-BGPFP-GW protocol ikev2 ike-crypto-profile ITM-BGPFP-IKE
+set network ike gateway ITM-BGPFP-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-BGPFP-GW protocol-common nat-traversal enable no
+set network ike gateway ITM-BGPFP-GW local-address interface ethernet1/7
+set network ike gateway ITM-BGPFP-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-BGPFP-GW peer-address ip 172.16.60.241
+set network tunnel ipsec ITM-BGPFP-TUN auto-key ike-gateway ITM-BGPFP-GW
+set network tunnel ipsec ITM-BGPFP-TUN auto-key ipsec-crypto-profile ITM-BGPFP-IPSEC
+set network tunnel ipsec ITM-BGPFP-TUN tunnel-interface tunnel.14
+set network tunnel ipsec ITM-BGPFP-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ITM-BGPFP-BGPA1 destination 10.255.41.0/24
+set network virtual-router default routing-table ip static-route ITM-BGPFP-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.7.2
+set network virtual-router default protocol bgp local-as 65102
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG enable yes
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG peer ITM-BGPFP-P1 enable yes
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG peer ITM-BGPFP-P1 peer-as 65101
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG peer ITM-BGPFP-P1 local-address interface tunnel.14
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG peer ITM-BGPFP-P1 local-address ip 10.255.7.2/30
+set network virtual-router default protocol bgp peer-group ITM-BGPFP-PG peer ITM-BGPFP-P1 peer-address ip 10.255.7.1
+set network virtual-router default protocol redist-profile ITM-BGPFP-ADV priority 10
+set network virtual-router default protocol redist-profile ITM-BGPFP-ADV filter type static
+set network virtual-router default protocol redist-profile ITM-BGPFP-ADV filter destination 10.255.41.0/24
+set network virtual-router default protocol redist-profile ITM-BGPFP-ADV action redist
+set network virtual-router default protocol bgp redist-rules ITM-BGPFP-ADV enable yes
+set network virtual-router default protocol bgp redist-rules ITM-BGPFP-ADV address-family-identifier ipv4
+set rulebase security rules ITM-BGPFP-out from ITM-LAN
+set rulebase security rules ITM-BGPFP-out to ITM-VPN
+set rulebase security rules ITM-BGPFP-out source 10.255.41.0/24
+set rulebase security rules ITM-BGPFP-out destination 10.255.31.0/24
+set rulebase security rules ITM-BGPFP-out source-user any
+set rulebase security rules ITM-BGPFP-out category any
+set rulebase security rules ITM-BGPFP-out application any
+set rulebase security rules ITM-BGPFP-out service any
+set rulebase security rules ITM-BGPFP-out action allow
+set rulebase security rules ITM-BGPFP-out log-end yes
+set rulebase security rules ITM-BGPFP-out description "ITM-BGPFP (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-BGPFP-in from ITM-VPN
+set rulebase security rules ITM-BGPFP-in to ITM-LAN
+set rulebase security rules ITM-BGPFP-in source 10.255.31.0/24
+set rulebase security rules ITM-BGPFP-in destination 10.255.41.0/24
+set rulebase security rules ITM-BGPFP-in source-user any
+set rulebase security rules ITM-BGPFP-in category any
+set rulebase security rules ITM-BGPFP-in application any
+set rulebase security rules ITM-BGPFP-in service any
+set rulebase security rules ITM-BGPFP-in action allow
+set rulebase security rules ITM-BGPFP-in log-end yes
+set rulebase security rules ITM-BGPFP-in description "ITM-BGPFP (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.14: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.7.2/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.14: VR default, zone ITM-LAN, IPv4 10.255.41.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-BGPFP-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-BGPFP-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-BGPFP-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.241; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-BGPFP-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-BGPFP-TUN": Tunnel Interface tunnel.14; Type Auto Key; IKE Gateway ITM-BGPFP-GW; IPSec Crypto Profile ITM-BGPFP-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-BGPFP-BGPA1 10.255.41.0/24; Next Hop: Discard (anchor for the advertisement).
+9. Network > Virtual Routers > default > Redistribution Profile > Add "ITM-BGPFP-ADV": Priority 10; Type static; Destination 10.255.41.0/24; Redistribute.
+10. Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.7.2; AS Number 65102; Install Route on. Peer Group > Add "ITM-BGPFP-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-BGPFP-P1": Peer AS 65101; Local Address interface tunnel.14 IP 10.255.7.2/30; Peer Address 10.255.7.1; Enable.
+11. BGP > Redist Rules > Add: ITM-BGPFP-ADV, Address Family IPv4, Enable.
+12. Policies > NAT > Add "ITM-BGPFP-nonat" (ITM-LAN -> ITM-VPN), source 10.255.41.0/24, destination 10.255.31.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+13. Policies > Security > Add "ITM-BGPFP-out" (ITM-LAN -> ITM-VPN) and "ITM-BGPFP-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+14. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.14"><ip><entry name="10.255.7.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-BGPFP to Lab FortiGate 61E</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.14"><ip><entry name="10.255.41.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.14</member><member>loopback.14</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.14</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.14</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-BGPFP-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-BGPFP-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-BGPFP-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-BGPFP-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.241</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-BGPFP-TUN"><auto-key><ike-gateway><entry name="ITM-BGPFP-GW"/></ike-gateway><ipsec-crypto-profile>ITM-BGPFP-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.14</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-BGPFP-BGPA1"><destination>10.255.41.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.7.2</router-id><local-as>65102</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="ITM-BGPFP-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='ITM-BGPFP-PG']/peer&element=<entry name="ITM-BGPFP-P1"><enable>yes</enable><peer-as>65101</peer-as><local-address><interface>tunnel.14</interface><ip>10.255.7.2/30</ip></local-address><peer-address><ip>10.255.7.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="ITM-BGPFP-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.41.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="ITM-BGPFP-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-BGPFP-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.41.0/24</member></source><destination><member>10.255.31.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-BGPFP (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-BGPFP-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.31.0/24</member></source><destination><member>10.255.41.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-BGPFP (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-BGPFP-GW
+show vpn ipsec-sa tunnel ITM-BGPFP-TUN
+test vpn ike-sa gateway ITM-BGPFP-GW
+test vpn ipsec-sa tunnel ITM-BGPFP-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.41.1 host 10.255.31.1
+---- rollback
+configure
+delete rulebase security rules ITM-BGPFP-out
+delete rulebase security rules ITM-BGPFP-in
+delete network virtual-router default protocol bgp peer-group ITM-BGPFP-PG
+delete network virtual-router default protocol bgp redist-rules ITM-BGPFP-ADV
+delete network virtual-router default protocol redist-profile ITM-BGPFP-ADV
+delete network virtual-router default routing-table ip static-route ITM-BGPFP-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec ITM-BGPFP-TUN
+delete network ike gateway ITM-BGPFP-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-BGPFP-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-BGPFP-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.14
+delete network interface tunnel units tunnel.14
+delete network virtual-router default interface loopback.14
+delete network interface loopback units loopback.14
+commit
+---- notes
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

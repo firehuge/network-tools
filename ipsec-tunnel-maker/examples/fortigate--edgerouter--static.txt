@@ -1,0 +1,308 @@
+# FortiGate <-> Ubiquiti EdgeRouter — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-ER"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-ER"
+        set phase1name "FG-ER"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-ER"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-ER-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-ER-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set device "FG-ER"
+        set comment "FG-ER"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-ER blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-ER-out"
+        set srcintf "internal"
+        set dstintf "FG-ER"
+        set srcaddr "FG-ER-L1"
+        set dstaddr "FG-ER-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-ER-in"
+        set srcintf "FG-ER"
+        set dstintf "internal"
+        set srcaddr "FG-ER-R1"
+        set dstaddr "FG-ER-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-ER. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-ER: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-ER-L1 = 10.1.0.0/24, FG-ER-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New: 10.2.0.0/24 via interface FG-ER. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-ER-out (internal -> FG-ER) and FG-ER-in (FG-ER -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-ER > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-ER",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-ER",
+  "phase1name": "FG-ER",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-ER
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-ER-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-ER-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "device": "FG-ER",
+  "comment": "FG-ER"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-ER blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-ER-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-ER"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-ER-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-ER-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-ER-in",
+  "srcintf": [
+    {
+      "name": "FG-ER"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-ER-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-ER-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-ER
+diagnose vpn tunnel list name FG-ER
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-ER" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## Ubiquiti EdgeRouter — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.10.2/30
+set interfaces vti vti0 description "FG-ER to FortiGate"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group FG-ER-IKE key-exchange ikev2
+set vpn ipsec ike-group FG-ER-IKE lifetime 28800
+set vpn ipsec ike-group FG-ER-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group FG-ER-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group FG-ER-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group FG-ER-IKE dead-peer-detection action restart
+set vpn ipsec ike-group FG-ER-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group FG-ER-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group FG-ER-ESP lifetime 3600
+set vpn ipsec esp-group FG-ER-ESP pfs dh-group20
+set vpn ipsec esp-group FG-ER-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.1 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.1 authentication id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 authentication remote-id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.1 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.1 description "FG-ER"
+set vpn ipsec site-to-site peer 198.51.100.1 local-address 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 ike-group FG-ER-IKE
+set vpn ipsec site-to-site peer 198.51.100.1 vti bind vti0
+set vpn ipsec site-to-site peer 198.51.100.1 vti esp-group FG-ER-ESP
+# --- Static routes
+set protocols static interface-route 10.1.0.0/24 next-hop-interface vti0
+set protocols static route 10.1.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.1.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.10.2/30. WAN / underlay is eth0 (198.51.100.2). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group FG-ER-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.1: authentication pre-shared-secret <PSK>, local-address 198.51.100.2, ike-group FG-ER-IKE, id 198.51.100.2, remote-id 198.51.100.1.
+[IPsec] Config Tree > vpn > ipsec > esp-group FG-ER-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 198.51.100.1 > vti bind vti0, vti esp-group FG-ER-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.1.0.0/24 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.1 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.10.1 source-address 169.254.10.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

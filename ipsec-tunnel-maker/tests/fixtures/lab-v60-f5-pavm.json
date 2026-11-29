@@ -1,0 +1,66 @@
+{
+  "_comment": "Lab: Lab PA-VM <-> BIG-IP VE, 10.255.26.8/30.",
+  "version": 1,
+  "name": "ITM-F5V",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65104,
+      "asB": 65108,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.17",
+      "tunnelIp": "10.255.26.9/30",
+      "localNets": [
+        "10.255.152.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.17",
+        "ip": "10.255.152.1/32"
+      }
+    },
+    {
+      "vendor": "bigip",
+      "label": "Lab BIG-IP VE",
+      "caps": "bigip-17",
+      "underlayIf": "FAKE-WAN",
+      "underlaySelf": "ITM-V60",
+      "underlayIp": "172.16.60.249/24",
+      "tunnelIf": "ITM-F5V",
+      "tunnelIp": "10.255.26.10/30",
+      "localNets": [
+        "10.255.142.0/24"
+      ],
+      "lanIf": "ITM-LO142",
+      "routeDomain": 0,
+      "testLoopback": {
+        "name": "ITM-LO142",
+        "ip": "10.255.142.1/32"
+      }
+    }
+  ]
+}

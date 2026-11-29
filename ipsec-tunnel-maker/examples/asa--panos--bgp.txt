@@ -1,0 +1,217 @@
+# Cisco ASA (VTI) <-> PAN-OS (standalone) — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-PA-B-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-PA-B-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-PA-B-LOCAL
+ network-object object ASA-PA-B-L1
+object-group network ASA-PA-B-REMOTE
+ network-object object ASA-PA-B-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-PA-B-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-PA-B-PROF
+ set ikev2 ipsec-proposal ASA-PA-B-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-PA-B-PROF
+ no shutdown
+group-policy ASA-PA-B-GP internal
+group-policy ASA-PA-B-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-PA-B-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.10.1
+ address-family ipv4 unicast
+  neighbor 169.254.10.2 remote-as 65002
+  neighbor 169.254.10.2 description ASA-PA-B
+  neighbor 169.254.10.2 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-PA-B-VTI-IN extended permit ip object-group ASA-PA-B-REMOTE object-group ASA-PA-B-LOCAL
+access-list ASA-PA-B-VTI-IN extended permit tcp host 169.254.10.2 host 169.254.10.1 eq bgp
+access-list ASA-PA-B-VTI-IN extended permit icmp any any
+access-group ASA-PA-B-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-PA-B-LOCAL -> ASA-PA-B-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-PA-B-LOCAL ASA-PA-B-LOCAL destination static ASA-PA-B-REMOTE ASA-PA-B-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-PA-B-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-PA-B-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-PA-B-PROF: IKEv2 proposal ASA-PA-B-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.10.1; IPv4 Family > Neighbor > Add 169.254.10.2, remote AS 65002, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-PA-B-REMOTE -> ASA-PA-B-LOCAL any, TCP 179 from 169.254.10.2, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-PA-B-LOCAL, original destination ASA-PA-B-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.10.2 routes
+show route bgp
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "ASA-PA-B to Cisco ASA"
+set network virtual-router default interface tunnel.10
+set zone ASA-PA-B-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles ASA-PA-B-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles ASA-PA-B-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles ASA-PA-B-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ASA-PA-B-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ASA-PA-B-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ASA-PA-B-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ASA-PA-B-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ASA-PA-B-IPSEC lifetime hours 1
+set network ike gateway ASA-PA-B-GW authentication pre-shared-key key <PSK>
+set network ike gateway ASA-PA-B-GW protocol version ikev2
+set network ike gateway ASA-PA-B-GW protocol ikev2 ike-crypto-profile ASA-PA-B-IKE
+set network ike gateway ASA-PA-B-GW protocol ikev2 dpd enable yes
+set network ike gateway ASA-PA-B-GW protocol-common nat-traversal enable no
+set network ike gateway ASA-PA-B-GW local-address interface ethernet1/1
+set network ike gateway ASA-PA-B-GW local-address ip 198.51.100.2/30
+set network ike gateway ASA-PA-B-GW peer-address ip 198.51.100.1
+set network tunnel ipsec ASA-PA-B-TUN auto-key ike-gateway ASA-PA-B-GW
+set network tunnel ipsec ASA-PA-B-TUN auto-key ipsec-crypto-profile ASA-PA-B-IPSEC
+set network tunnel ipsec ASA-PA-B-TUN tunnel-interface tunnel.10
+set network tunnel ipsec ASA-PA-B-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ASA-PA-B-BGPA1 destination 10.2.0.0/24
+set network virtual-router default routing-table ip static-route ASA-PA-B-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 169.254.10.2
+set network virtual-router default protocol bgp local-as 65002
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG enable yes
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG peer ASA-PA-B-P1 enable yes
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG peer ASA-PA-B-P1 peer-as 65001
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG peer ASA-PA-B-P1 local-address interface tunnel.10
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG peer ASA-PA-B-P1 local-address ip 169.254.10.2/30
+set network virtual-router default protocol bgp peer-group ASA-PA-B-PG peer ASA-PA-B-P1 peer-address ip 169.254.10.1
+set network virtual-router default protocol redist-profile ASA-PA-B-ADV priority 10
+set network virtual-router default protocol redist-profile ASA-PA-B-ADV filter type static
+set network virtual-router default protocol redist-profile ASA-PA-B-ADV filter destination 10.2.0.0/24
+set network virtual-router default protocol redist-profile ASA-PA-B-ADV action redist
+set network virtual-router default protocol bgp redist-rules ASA-PA-B-ADV enable yes
+set network virtual-router default protocol bgp redist-rules ASA-PA-B-ADV address-family-identifier ipv4
+set rulebase security rules ASA-PA-B-out from trust
+set rulebase security rules ASA-PA-B-out to ASA-PA-B-VPN
+set rulebase security rules ASA-PA-B-out source 10.2.0.0/24
+set rulebase security rules ASA-PA-B-out destination 10.1.0.0/24
+set rulebase security rules ASA-PA-B-out source-user any
+set rulebase security rules ASA-PA-B-out category any
+set rulebase security rules ASA-PA-B-out application any
+set rulebase security rules ASA-PA-B-out service any
+set rulebase security rules ASA-PA-B-out action allow
+set rulebase security rules ASA-PA-B-out log-end yes
+set rulebase security rules ASA-PA-B-out description "ASA-PA-B (IPSEC Tunnel Maker)"
+set rulebase security rules ASA-PA-B-in from ASA-PA-B-VPN
+set rulebase security rules ASA-PA-B-in to trust
+set rulebase security rules ASA-PA-B-in source 10.1.0.0/24
+set rulebase security rules ASA-PA-B-in destination 10.2.0.0/24
+set rulebase security rules ASA-PA-B-in source-user any
+set rulebase security rules ASA-PA-B-in category any
+set rulebase security rules ASA-PA-B-in application any
+set rulebase security rules ASA-PA-B-in service any
+set rulebase security rules ASA-PA-B-in action allow
+set rulebase security rules ASA-PA-B-in log-end yes
+set rulebase security rules ASA-PA-B-in description "ASA-PA-B (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone ASA-PA-B-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "ASA-PA-B-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "ASA-PA-B-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "ASA-PA-B-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ASA-PA-B-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "ASA-PA-B-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway ASA-PA-B-GW; IPSec Crypto Profile ASA-PA-B-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: ASA-PA-B-BGPA1 10.2.0.0/24; Next Hop: Discard (anchor for the advertisement).
+Network > Virtual Routers > default > Redistribution Profile > Add "ASA-PA-B-ADV": Priority 10; Type static; Destination 10.2.0.0/24; Redistribute.
+Network > Virtual Routers > default > BGP: Enable; Router ID 169.254.10.2; AS Number 65002; Install Route on. Peer Group > Add "ASA-PA-B-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ASA-PA-B-P1": Peer AS 65001; Local Address interface tunnel.10 IP 169.254.10.2/30; Peer Address 169.254.10.1; Enable.
+BGP > Redist Rules > Add: ASA-PA-B-ADV, Address Family IPv4, Enable.
+Policies > NAT > Add "ASA-PA-B-nonat" (trust -> ASA-PA-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "ASA-PA-B-out" (trust -> ASA-PA-B-VPN) and "ASA-PA-B-in" (ASA-PA-B-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ASA-PA-B to Cisco ASA</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ASA-PA-B-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ASA-PA-B-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ASA-PA-B-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ASA-PA-B-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ASA-PA-B-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ASA-PA-B-TUN"><auto-key><ike-gateway><entry name="ASA-PA-B-GW"/></ike-gateway><ipsec-crypto-profile>ASA-PA-B-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ASA-PA-B-BGPA1"><destination>10.2.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>169.254.10.2</router-id><local-as>65002</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="ASA-PA-B-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='ASA-PA-B-PG']/peer&element=<entry name="ASA-PA-B-P1"><enable>yes</enable><peer-as>65001</peer-as><local-address><interface>tunnel.10</interface><ip>169.254.10.2/30</ip></local-address><peer-address><ip>169.254.10.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="ASA-PA-B-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.2.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="ASA-PA-B-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ASA-PA-B-out"><from><member>trust</member></from><to><member>ASA-PA-B-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ASA-PA-B (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ASA-PA-B-in"><from><member>ASA-PA-B-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ASA-PA-B (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway ASA-PA-B-GW
+show vpn ipsec-sa tunnel ASA-PA-B-TUN
+test vpn ike-sa gateway ASA-PA-B-GW
+test vpn ipsec-sa tunnel ASA-PA-B-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp

@@ -1,0 +1,715 @@
+# sample-cloud-aws-forti-bgp
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: FortiGate to AWS Site-to-Site VPN
+---- cli
+# ===== AWS tunnel 1 of 2 (active): FortiGate 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+config vpn ipsec phase1-interface
+    edit "AWS-1-1"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.10
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "AWS-1-1"
+        set phase1name "AWS-1-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "AWS-1-1"
+        set vdom "root"
+        set ip 169.254.100.2 255.255.255.255
+        set remote-ip 169.254.100.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "AWS-1-1-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "AWS-1-1-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "AWS-1-1 bgp anchor"
+    next
+    edit 0
+        set dst 10.100.0.0 255.255.0.0
+        set blackhole enable
+        set distance 254
+        set comment "AWS-1-1 blackhole"
+    next
+end
+config router bgp
+    set as 65010
+    set router-id 169.254.100.2
+    config neighbor
+        edit "169.254.100.1"
+            set remote-as 64512
+            set soft-reconfiguration enable
+            set description "AWS-1-1"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "AWS-1-1-out"
+        set srcintf "internal"
+        set dstintf "AWS-1-1"
+        set srcaddr "AWS-1-1-L1"
+        set dstaddr "AWS-1-1-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "AWS-1-1-in"
+        set srcintf "AWS-1-1"
+        set dstintf "internal"
+        set srcaddr "AWS-1-1-R1"
+        set dstaddr "AWS-1-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== AWS tunnel 2 of 2 (active): FortiGate 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+config vpn ipsec phase1-interface
+    edit "AWS-1-2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.11
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "AWS-1-2"
+        set phase1name "AWS-1-2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "AWS-1-2"
+        set vdom "root"
+        set ip 169.254.101.2 255.255.255.255
+        set remote-ip 169.254.101.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "AWS-1-2-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "AWS-1-2-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router bgp
+    set as 65010
+    set router-id 169.254.100.2
+    config neighbor
+        edit "169.254.101.1"
+            set remote-as 64512
+            set soft-reconfiguration enable
+            set description "AWS-1-2"
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "AWS-1-2-out"
+        set srcintf "internal"
+        set dstintf "AWS-1-2"
+        set srcaddr "AWS-1-2-L1"
+        set dstaddr "AWS-1-2-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "AWS-1-2-in"
+        set srcintf "AWS-1-2"
+        set dstintf "internal"
+        set srcaddr "AWS-1-2-R1"
+        set dstaddr "AWS-1-2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== BGP multipath across the 2 tunnels
+config router bgp
+    set ebgp-multipath enable
+end
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+config system interface
+    edit "AWS-1-1"
+        set mtu-override enable
+        set mtu 1446
+        set tcp-mss 1406
+    next
+end
+config system interface
+    edit "AWS-1-2"
+        set mtu-override enable
+        set mtu 1446
+        set tcp-mss 1406
+    next
+end
+---- gui
+1. --- AWS tunnel 1 of 2 (active) ---
+2. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: AWS-1-1. Template type: Custom.
+3. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.10; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+4. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+5. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+6. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+7. Network > Interfaces > expand wan1 > edit tunnel AWS-1-1: IP 169.254.100.2/32, Remote IP/Netmask 169.254.100.1/30; Administrative access: PING.
+8. Policy & Objects > Addresses: create AWS-1-1-L1 = 10.1.0.0/24, AWS-1-1-R1 = 10.100.0.0/16.
+9. Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.100.0.0/16.
+10. Network > BGP > Local AS 65010, Router ID 169.254.100.2; Neighbors > Create New: IP 169.254.100.1, Remote AS 64512, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+11. Policy & Objects > Firewall Policy > Create New: AWS-1-1-out (internal -> AWS-1-1) and AWS-1-1-in (AWS-1-1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+12. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click AWS-1-1 > Bring Up > All Phase 2 Selectors.
+13. --- AWS tunnel 2 of 2 (active) ---
+14. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: AWS-1-2. Template type: Custom.
+15. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.11; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+16. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+17. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+18. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+19. Network > Interfaces > expand wan1 > edit tunnel AWS-1-2: IP 169.254.101.2/32, Remote IP/Netmask 169.254.101.1/30; Administrative access: PING.
+20. Policy & Objects > Addresses: create AWS-1-2-L1 = 10.1.0.0/24, AWS-1-2-R1 = 10.100.0.0/16.
+21. Network > Static Routes > Create New (anchors): 
+22. Network > BGP > Local AS 65010, Router ID 169.254.100.2; Neighbors > Create New: IP 169.254.101.1, Remote AS 64512, Soft reconfiguration on. Apply.
+23. Policy & Objects > Firewall Policy > Create New: AWS-1-2-out (internal -> AWS-1-2) and AWS-1-2-in (AWS-1-2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+24. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click AWS-1-2 > Bring Up > All Phase 2 Selectors.
+25. Network > BGP > Advanced: EBGP multipath on (ECMP across the cloud tunnels).
+26. AWS MTU/MSS: tunnel MTU 1446, TCP MSS 1406 (provider guidance for aes-256-gcm).
+---- api
+# tunnel 1
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "AWS-1-1",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.10",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "AWS-1-1",
+  "phase1name": "AWS-1-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/AWS-1-1
+{
+  "ip": "169.254.100.2 255.255.255.255",
+  "remote-ip": "169.254.100.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "AWS-1-1-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "AWS-1-1-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "AWS-1-1 bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.100.0.0 255.255.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "AWS-1-1 blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65010,
+  "router-id": "169.254.100.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.100.1",
+  "remote-as": 64512,
+  "soft-reconfiguration": "enable",
+  "description": "AWS-1-1"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AWS-1-1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "AWS-1-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "AWS-1-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "AWS-1-1-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AWS-1-1-in",
+  "srcintf": [
+    {
+      "name": "AWS-1-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "AWS-1-1-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "AWS-1-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+# tunnel 2
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "AWS-1-2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.11",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "AWS-1-2",
+  "phase1name": "AWS-1-2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/AWS-1-2
+{
+  "ip": "169.254.101.2 255.255.255.255",
+  "remote-ip": "169.254.101.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "AWS-1-2-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "AWS-1-2-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65010,
+  "router-id": "169.254.100.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.101.1",
+  "remote-as": 64512,
+  "soft-reconfiguration": "enable",
+  "description": "AWS-1-2"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AWS-1-2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "AWS-1-2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "AWS-1-2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "AWS-1-2-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AWS-1-2-in",
+  "srcintf": [
+    {
+      "name": "AWS-1-2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "AWS-1-2-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "AWS-1-2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+# tunnel 1
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name AWS-1-1
+diagnose vpn tunnel list name AWS-1-1
+get router info bgp summary
+get router info bgp neighbors 169.254.100.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "AWS-1-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+# tunnel 2
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name AWS-1-2
+diagnose vpn tunnel list name AWS-1-2
+get router info bgp summary
+get router info bgp neighbors 169.254.101.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "AWS-1-2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# tunnel 2
+# Find the route and policy IDs first: show router static | grep -B3 AWS-1-2 ; show firewall policy | grep -B2 AWS-1-2
+config firewall policy
+    delete <id of AWS-1-2-out>
+    delete <id of AWS-1-2-in>
+end
+config router static
+    delete <id(s) with comment AWS-1-2>
+end
+config firewall address
+    delete "AWS-1-2-L1"
+    delete "AWS-1-2-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.101.1"
+    end
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "AWS-1-2"
+end
+config vpn ipsec phase1-interface
+    delete "AWS-1-2"
+end
+# tunnel 1
+# Find the route and policy IDs first: show router static | grep -B3 AWS-1-1 ; show firewall policy | grep -B2 AWS-1-1
+config firewall policy
+    delete <id of AWS-1-1-out>
+    delete <id of AWS-1-1-in>
+end
+config router static
+    delete <id(s) with comment AWS-1-1>
+end
+config firewall address
+    delete "AWS-1-1-L1"
+    delete "AWS-1-1-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.100.1"
+    end
+    # delete the network entries for 10.1.0.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "AWS-1-1"
+end
+config vpn ipsec phase1-interface
+    delete "AWS-1-1"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: AWS Site-to-Site VPN (Virtual private gateway (VGW))
+---- cli
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your FortiGate)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65010 --device-name AWS-1-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=AWS-1-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=AWS-1-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-gcm/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65010; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+---- gui
+1. VPC console > Customer gateways > Create: Name AWS-1-CGW1, IP address 198.51.100.1, BGP ASN 65010.
+2. VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+3. VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing AWS-1-CGW1, Routing options Dynamic (requires BGP).
+4. Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+5. Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+6. Site-to-Site VPN connections > AWS-1 > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+7. CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+---- api
+(none)
+---- terraform
+# Terraform (hashicorp/aws). Variables: vpc_id, vpc_route_table_id, psk (sensitive).
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.0"
+    }
+  }
+}
+
+variable "vpc_id" {
+  type = string
+}
+variable "vpc_route_table_id" {
+  type = string
+}
+variable "psk" {
+  type      = string
+  sensitive = true
+}
+
+resource "aws_customer_gateway" "aws_1_cgw1" {
+  bgp_asn    = 65010
+  ip_address = "198.51.100.1"
+  type       = "ipsec.1"
+  tags = {
+    Name = "AWS-1-CGW1"
+  }
+}
+
+resource "aws_vpn_gateway" "aws_1" {
+  vpc_id          = var.vpc_id
+  amazon_side_asn = 64512
+}
+
+resource "aws_vpn_gateway_route_propagation" "aws_1" {
+  vpn_gateway_id = aws_vpn_gateway.aws_1.id
+  route_table_id = var.vpc_route_table_id
+}
+
+resource "aws_vpn_connection" "aws_1_1" {
+  customer_gateway_id                  = aws_customer_gateway.aws_1_cgw1.id
+  vpn_gateway_id                       = aws_vpn_gateway.aws_1.id
+  type                                 = "ipsec.1"
+  static_routes_only                   = false
+  tunnel1_inside_cidr                  = "169.254.100.0/30"
+  tunnel1_preshared_key                = var.psk
+  tunnel1_ike_versions                 = ["ikev2"]
+  tunnel1_phase1_encryption_algorithms = ["AES256-GCM-16"]
+  tunnel1_phase1_integrity_algorithms  = ["SHA2-384"]
+  tunnel1_phase1_dh_group_numbers      = [20]
+  tunnel1_phase1_lifetime_seconds      = 28800
+  tunnel1_phase2_encryption_algorithms = ["AES256-GCM-16"]
+  tunnel1_phase2_integrity_algorithms  = ["SHA2-256"]
+  tunnel1_phase2_dh_group_numbers      = [20]
+  tunnel1_phase2_lifetime_seconds      = 3600
+  tunnel1_dpd_timeout_seconds          = 40
+  tunnel1_dpd_timeout_action           = "restart"
+  tunnel1_startup_action               = "start"
+  tunnel2_inside_cidr                  = "169.254.101.0/30"
+  tunnel2_preshared_key                = var.psk
+  tunnel2_ike_versions                 = ["ikev2"]
+  tunnel2_phase1_encryption_algorithms = ["AES256-GCM-16"]
+  tunnel2_phase1_integrity_algorithms  = ["SHA2-384"]
+  tunnel2_phase1_dh_group_numbers      = [20]
+  tunnel2_phase1_lifetime_seconds      = 28800
+  tunnel2_phase2_encryption_algorithms = ["AES256-GCM-16"]
+  tunnel2_phase2_integrity_algorithms  = ["SHA2-256"]
+  tunnel2_phase2_dh_group_numbers      = [20]
+  tunnel2_phase2_lifetime_seconds      = 3600
+  tunnel2_dpd_timeout_seconds          = 40
+  tunnel2_dpd_timeout_action           = "restart"
+  tunnel2_startup_action               = "start"
+}
+
+---- verify
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'
+---- rollback
+aws ec2 delete-vpn-connection --vpn-connection-id <vpn-id-1>
+aws ec2 delete-customer-gateway --customer-gateway-id <cgw-id-1>
+aws ec2 disable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+aws ec2 detach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 delete-vpn-gateway --vpn-gateway-id <vgw-id>
+---- notes
+Route-based only. Traffic selectors default to 0.0.0.0/0; AWS supports one SA pair per tunnel, so policy-based devices must summarize to one selector pair.
+DPD timeout 40 s default (30 s minimum); action clear (default), restart or none. We set restart.
+NAT-T supported (UDP 4500).
+IKE versions: IKEv1, IKEv2 (restrict to IKEv2).
+
+==================== pre-checks
+info forti-policy: FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info cloud-tunnels: AWS: 2 tunnel(s). Every VPN connection has two tunnels, each to a different AWS public IP in a different AZ. Configure both. Four tunnels = two VPN connections (ECMP needs a transit gateway and BGP).
+info cloud-asn: AWS: Customer gateway ASN 1-2147483647 (except 7224 everywhere, 9059 eu-west-1, 10124 ap-northeast-1, 17943 ap-southeast-1); the 32-bit private range 4200000000-4294967294 is not supported for the customer gateway.
+info aws-vgw: AWS VGW: traffic from AWS prefers one tunnel (no ECMP towards you); your side may use both tunnels (BGP multipath is rendered).
+info cloud-mtu: AWS: tunnel MTU 1446, TCP MSS 1406 (rendered on the on-prem side).
+info cloud-docs: AWS references: https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html , https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html , https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html , https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html , https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html , https://docs.aws.amazon.com/cli/latest/reference/ec2/modify-vpn-tunnel-options.html

@@ -1,0 +1,241 @@
+# lab-v60-c8kv-pavm
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+interface Loopback83
+ description ITM-CVM test loopback
+ ip address 10.255.83.1 255.255.255.255
+ no shutdown
+!
+crypto ikev2 proposal ITM-CVM-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; ITM-C8K-POL already matches 172.16.60.245, so this tunnel's proposal is added to it.
+crypto ikev2 policy ITM-C8K-POL
+ proposal ITM-CVM-IKE
+!
+crypto ikev2 keyring ITM-CVM-KR
+ peer ITM-CVM-PEER
+  address 172.16.60.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ITM-CVM-PROF
+ match identity remote address 172.16.60.2 255.255.255.255
+ identity local address 172.16.60.245
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ITM-CVM-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ITM-CVM-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile ITM-CVM-IPSEC-PROF
+ set transform-set ITM-CVM-IPSEC
+ set ikev2-profile ITM-CVM-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel20
+ description ITM-CVM to Lab PA-VM
+ ip address 10.255.10.1 255.255.255.252
+ tunnel source 172.16.60.245
+ tunnel mode ipsec ipv4
+ tunnel destination 172.16.60.2
+ tunnel protection ipsec profile ITM-CVM-IPSEC-PROF
+ no shutdown
+!
+ip route 10.255.102.0 255.255.255.0 Tunnel20 10.255.10.2 name ITM-CVM
+ip route 10.255.102.0 255.255.255.0 Null0 254 name ITM-CVM-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel20 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 172.16.60.2 to the self zone.
+! Networks to allow: 10.255.83.0/24 <-> 10.255.102.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel20: 10.255.10.1/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.2, mode ipsec ipv4, tunnel protection ipsec profile ITM-CVM-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel20" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-CVM-IKE, match local address 172.16.60.245, remote 172.16.60.2, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-CVM-IPSEC" and "crypto ipsec profile ITM-CVM-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.255.102.0/24 via Tunnel20 10.255.10.2, plus the distance-254 Null0 backups.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel20 to a zone and permit 10.255.83.0/24 <-> 10.255.102.0/24 plus udp 500/4500 and esp from 172.16.60.2 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel20
+show crypto session remote 172.16.60.2 detail
+show interfaces Tunnel20
+show ip route static
+ping 10.255.102.1 source 10.255.83.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no ip route 10.255.102.0 255.255.255.0 Tunnel20 10.255.10.2
+no ip route 10.255.102.0 255.255.255.0 Null0 254
+no interface Tunnel20
+no crypto ipsec profile ITM-CVM-IPSEC-PROF
+no crypto ipsec transform-set ITM-CVM-IPSEC
+no crypto ikev2 profile ITM-CVM-PROF
+no crypto ikev2 keyring ITM-CVM-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-CVM-IKE
+ exit
+no crypto ikev2 proposal ITM-CVM-IKE
+no interface Loopback83
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+set template TPL-EXAMPLE config network profiles interface-management-profile MP-LAB-PING ping yes
+set template TPL-EXAMPLE config network interface tunnel units tunnel.13 ip 10.255.10.2/30
+set template TPL-EXAMPLE config network interface tunnel units tunnel.13 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network interface tunnel units tunnel.13 comment "ITM-CVM to Lab Catalyst 8000V"
+set template TPL-EXAMPLE config network interface loopback units loopback.13 ip 10.255.102.1
+set template TPL-EXAMPLE config network interface loopback units loopback.13 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network virtual-router VR-LAB interface [ tunnel.13 loopback.13 ]
+set template TPL-EXAMPLE config vsys vsys1 import network interface [ tunnel.13 loopback.13 ]
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN network layer3 tunnel.13
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-LAN network layer3 loopback.13
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-CVM-IKE encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-CVM-IKE hash non-auth
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-CVM-IKE dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-CVM-IKE lifetime hours 8
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-CVM-IPSEC esp encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-CVM-IPSEC esp authentication none
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-CVM-IPSEC dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-CVM-IPSEC lifetime hours 1
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW authentication pre-shared-key key <PSK>
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW protocol version ikev2
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW protocol ikev2 ike-crypto-profile ITM-CVM-IKE
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW protocol ikev2 dpd enable yes
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW protocol-common nat-traversal enable no
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW local-address interface ethernet1/1
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW local-address ip 172.16.60.2/24
+set template TPL-EXAMPLE config network ike gateway ITM-CVM-GW peer-address ip 172.16.60.245
+set template TPL-EXAMPLE config network tunnel ipsec ITM-CVM-TUN auto-key ike-gateway ITM-CVM-GW
+set template TPL-EXAMPLE config network tunnel ipsec ITM-CVM-TUN auto-key ipsec-crypto-profile ITM-CVM-IPSEC
+set template TPL-EXAMPLE config network tunnel ipsec ITM-CVM-TUN tunnel-interface tunnel.13
+set template TPL-EXAMPLE config network tunnel ipsec ITM-CVM-TUN anti-replay yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-RT1 destination 10.255.83.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-RT1 interface tunnel.13
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-RT1 nexthop ip-address 10.255.10.1
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out from ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out to ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out source 10.255.102.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out destination 10.255.83.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out description "ITM-CVM (IPSEC Tunnel Maker)"
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in from ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in to ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in source 10.255.83.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in destination 10.255.102.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in description "ITM-CVM (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-cvm-tun-ip / $itm-cvm-local-ip / $itm-cvm-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-cvm-tun-ip type ip-netmask 10.255.10.2/30
+# set template-stack TS-EXAMPLE variable $itm-cvm-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-cvm-peer-ip type ip-netmask 172.16.60.245
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-cvm-tun-ip type ip-netmask 10.255.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. On Panorama select Template "TPL-EXAMPLE" in the Network tab (and Device Group "DG-EXAMPLE" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-EXAMPLE (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "MP-LAB-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.13: Virtual Router VR-LAB, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.10.2/30; Advanced > Management Profile MP-LAB-PING.
+4. Network > Interfaces > Loopback > Add loopback.13: VR VR-LAB, zone ITM-LAN, IPv4 10.255.102.1 (PAN-OS loopbacks take a host address), Management Profile MP-LAB-PING.
+5. Network > Network Profiles > IKE Crypto > Add "ITM-CVM-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+6. Network > Network Profiles > IPSec Crypto > Add "ITM-CVM-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+7. Network > IKE Gateways > Add "ITM-CVM-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 172.16.60.2/24; Peer IP Address Type IP, Peer Address 172.16.60.245; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-CVM-IKE; Liveness Check on.
+8. Network > IPSec Tunnels > Add "ITM-CVM-TUN": Tunnel Interface tunnel.13; Type Auto Key; IKE Gateway ITM-CVM-GW; IPSec Crypto Profile ITM-CVM-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+9. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-CVM-RT1 10.255.83.0/24; Interface tunnel.13; Next Hop IP Address 10.255.10.1.
+10. Policies > NAT > Add "ITM-CVM-nonat" (ITM-LAN -> ITM-VPN), source 10.255.102.0/24, destination 10.255.83.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+11. Policies > Security > Add "ITM-CVM-out" (ITM-LAN -> ITM-VPN) and "ITM-CVM-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+12. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-cvm-tun-ip (IP Netmask 10.255.10.2/30), $itm-cvm-local-ip (172.16.60.2/24), $itm-cvm-peer-ip (172.16.60.245); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+13. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+14. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="MP-LAB-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.13"><ip><entry name="10.255.10.2/30"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile><comment>ITM-CVM to Lab Catalyst 8000V</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.13"><ip><entry name="10.255.102.1"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><interface><member>tunnel.13</member><member>loopback.13</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.13</member><member>loopback.13</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.13</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.13</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-CVM-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-CVM-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-CVM-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-CVM-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>172.16.60.2/24</ip></local-address><peer-address><ip>172.16.60.245</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-CVM-TUN"><auto-key><ike-gateway><entry name="ITM-CVM-GW"/></ike-gateway><ipsec-crypto-profile>ITM-CVM-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.13</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-CVM-RT1"><destination>10.255.83.0/24</destination><interface>tunnel.13</interface><nexthop><ip-address>10.255.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-CVM-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.102.0/24</member></source><destination><member>10.255.83.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-CVM (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-CVM-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.83.0/24</member></source><destination><member>10.255.102.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-CVM (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-CVM-GW
+show vpn ipsec-sa tunnel ITM-CVM-TUN
+test vpn ike-sa gateway ITM-CVM-GW
+test vpn ipsec-sa tunnel ITM-CVM-TUN
+show routing route type static
+ping source 10.255.102.1 host 10.255.83.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-RT1
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-CVM-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-CVM-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-CVM-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-CVM-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.13
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.13
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.13
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.13
+delete template TPL-EXAMPLE config network interface loopback units loopback.13
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== pre-checks
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

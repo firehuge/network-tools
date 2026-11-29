@@ -1,0 +1,165 @@
+# Ubiquiti EdgeRouter <-> Azure VPN Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter — CLI
+
+# ===== Azure tunnel 1 of 2 (primary): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.21.2/30
+set interfaces vti vti0 description "ER-AZ-1 to Azure primary"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group ER-AZ-1-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-AZ-1-IKE lifetime 28800
+set vpn ipsec ike-group ER-AZ-1-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ER-AZ-1-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ER-AZ-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-AZ-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-AZ-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-AZ-1-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ER-AZ-1-ESP lifetime 3600
+set vpn ipsec esp-group ER-AZ-1-ESP pfs dh-group20
+set vpn ipsec esp-group ER-AZ-1-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.10 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.10 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.10 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 authentication remote-id 203.0.113.10
+set vpn ipsec site-to-site peer 203.0.113.10 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.10 description "ER-AZ-1"
+set vpn ipsec site-to-site peer 203.0.113.10 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 ike-group ER-AZ-1-IKE
+set vpn ipsec site-to-site peer 203.0.113.10 vti bind vti0
+set vpn ipsec site-to-site peer 203.0.113.10 vti esp-group ER-AZ-1-ESP
+# --- Static routes
+set protocols static interface-route 10.100.0.0/16 next-hop-interface vti0
+set protocols static route 10.100.0.0/16 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.10.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.100.0.0/16.
+commit ; save
+# ===== Azure tunnel 2 of 2 (standby): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti1 address 169.254.22.2/30
+set interfaces vti vti1 description "ER-AZ-2 to Azure standby"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group ER-AZ-2-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-AZ-2-IKE lifetime 28800
+set vpn ipsec ike-group ER-AZ-2-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ER-AZ-2-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ER-AZ-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-AZ-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-AZ-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-AZ-2-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ER-AZ-2-ESP lifetime 3600
+set vpn ipsec esp-group ER-AZ-2-ESP pfs dh-group20
+set vpn ipsec esp-group ER-AZ-2-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.11 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.11 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.11 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 authentication remote-id 203.0.113.11
+set vpn ipsec site-to-site peer 203.0.113.11 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.11 description "ER-AZ-2"
+set vpn ipsec site-to-site peer 203.0.113.11 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 ike-group ER-AZ-2-IKE
+set vpn ipsec site-to-site peer 203.0.113.11 vti bind vti1
+set vpn ipsec site-to-site peer 203.0.113.11 vti esp-group ER-AZ-2-ESP
+# --- Static routes
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.11.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to .
+commit ; save
+# ===== Standby routes
+# Standby (Ubiquiti EdgeRouter (EdgeOS)): route 10.100.0.0/16 via vti1 with a higher administrative distance / metric (20) than via vti0, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+# MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1400 and TCP MSS clamp 1350 on vti0, vti1 (Azure).
+
+## Ubiquiti EdgeRouter — GUI
+
+--- Azure tunnel 1 of 2 (primary) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.21.2/30. WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ER-AZ-1-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.10: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ER-AZ-1-IKE, id 198.51.100.1, remote-id 203.0.113.10.
+[IPsec] Config Tree > vpn > ipsec > esp-group ER-AZ-1-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.10 > vti bind vti0, vti esp-group ER-AZ-1-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.100.0.0/16 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.10 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+--- Azure tunnel 2 of 2 (standby) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti1 address 169.254.22.2/30. WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ER-AZ-2-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.11: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ER-AZ-2-IKE, id 198.51.100.1, remote-id 203.0.113.11.
+[IPsec] Config Tree > vpn > ipsec > esp-group ER-AZ-2-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.11 > vti bind vti1, vti esp-group ER-AZ-2-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.11 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti1 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+Standby (Ubiquiti EdgeRouter (EdgeOS)): route 10.100.0.0/16 via vti1 with a higher administrative distance / metric (20) than via vti0, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1400 and TCP MSS clamp 1350 on vti0, vti1 (Azure).
+
+## Ubiquiti EdgeRouter — API
+
+# tunnel 1
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+# tunnel 2
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.21.1 source-address 169.254.21.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti1
+show ip route
+show ip route static
+ping 169.254.22.1 source-address 169.254.22.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n ER-AZ-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n ER-AZ-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n ER-AZ-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses ER-AZ-PIP1 ER-AZ-PIP2 --no-wait
+az network local-gateway create -g RG -n ER-AZ-LNG1 --gateway-ip-address 198.51.100.1 --local-address-prefixes 10.1.0.0/24
+az network vpn-connection create -g RG -n ER-AZ-CONN1 --vnet-gateway1 ER-AZ-VNG --local-gateway2 ER-AZ-LNG1 --shared-key "<PSK>"
+az network vpn-connection update -g RG -n ER-AZ-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name ER-AZ-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP ER-AZ-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP ER-AZ-PIP2; Configure BGP Disabled.
+Portal > Local network gateways > Create ER-AZ-LNG1: Endpoint IP address 198.51.100.1; Address space 10.1.0.0/24.
+Virtual network gateway ER-AZ-VNG > Connections > Add ER-AZ-CONN1: Site-to-site (IPsec), local network gateway ER-AZ-LNG1, Shared key <PSK>, IKE Protocol IKEv2.
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n ER-AZ-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name ER-AZ-CONN1
+az network vnet-gateway show -g RG -n ER-AZ-VNG --query "ipConfigurations[].publicIpAddress"
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

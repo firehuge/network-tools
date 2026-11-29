@@ -1,0 +1,229 @@
+{
+  "_comment": "Live lab results (docs/DESIGN.md section 8). Edit this file, then run: npm run docs:testing. Values: ok | FAIL | not verified | ok (detail). Synthetic summary only: no addresses, keys or serials.",
+  "devices": {
+    "fortigate": "FortiGate 61E, FortiOS 7.4.9",
+    "panos": "PA-440, PAN-OS 11.1.6-h40",
+    "panorama": "PA-VM managed by Panorama (template stack + device group push)",
+    "iosxe": "Catalyst 8000V, IOS XE 17.18.05",
+    "routeros": "MikroTik CHR, RouterOS 7.24.7",
+    "vyos": "VyOS rolling",
+    "pfsense": "pfSense CE 2.9.2",
+    "bigip": "BIG-IP VE 17.1.2.2 (LTM + Routing Bundle)",
+    "ftd": "FTDv 7.4.2 Build 172, FDM, unregistered Smart License BASE (compliant=false)"
+  },
+  "results": [
+    {
+      "a": "fortigate",
+      "b": "panos",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "panos",
+      "b": "panorama",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok (session Established, routes learned; no ping via XML API)"
+    },
+    {
+      "a": "panos",
+      "b": "iosxe",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "fortigate",
+      "b": "iosxe",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "fortigate",
+      "b": "panorama",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "panorama",
+      "b": "iosxe",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "2026-11-29 temp tunnel: IKEv1 AES-256-CBC/SHA-384/DH20 IKE + ESP AES-GCM/PFS20, pings both ways after substituting the Panorama template VR and interface-management profile and lab zone names, and using additive list members only."
+    },
+    {
+      "a": "fortigate",
+      "b": "routeros",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "panos",
+      "b": "routeros",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "fixed in round 4: PAN gateway needs NAT-T, passive mode and one proxy ID per RouterOS policy pair (pre-check ros-pan)"
+    },
+    {
+      "a": "panorama",
+      "b": "routeros",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "fixed in round 4: PAN gateway needs NAT-T, passive mode and one proxy ID per RouterOS policy pair (pre-check ros-pan)"
+    },
+    {
+      "a": "iosxe",
+      "b": "routeros",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "fortigate",
+      "b": "vyos",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "2026-11-29 temp tunnel: IKEv1 AES-256-CBC/SHA-384/DH20 IKE + ESP AES-GCM/PFS20, pings both ways. CIS L2 applied policy-scoped only (existing Forti UTM profiles on the test policies; no global password-policy or strong-crypto)."
+    },
+    {
+      "a": "panos",
+      "b": "vyos",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "2026-11-29 temp tunnel: IKEv1 AES-256-CBC/SHA-384/DH20 IKE + ESP AES-GCM/PFS20, pings both ways. CIS L1 only (CIS L2 PPK is IKEv2-only). Applied with lab zone names and additive virtual-router/zone/import members (do not replace those lists; a standalone PAN \"trust\" zone may be virtual-wire)."
+    },
+    {
+      "a": "panorama",
+      "b": "vyos",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "iosxe",
+      "b": "vyos",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "2026-11-29 temp ITM-T-CV14: IKEv2 AES-256-CBC/SHA-256/DH14 + ESP AES-GCM/PFS14, pings both ways. tunnel source must be the underlay address (a named source uses the primary IP). CIS L2: underlay ACL created but not bound to the shared underlay interface; logging enable is invalid on IOS XE 17.18.05 (use logging on / logging buffered)."
+    },
+    {
+      "a": "routeros",
+      "b": "vyos",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok",
+      "note": "2026-11-29 temp ITM-T-VCH1: IKEv1 AES-256-CBC/SHA-384/DH20 IKE + ESP AES-GCM/PFS20, pings both ways. RouterOS IKEv1 rejects address IDs (omit my-id/remote-id address). VyOS task-scheduler has no description node."
+    },
+    {
+      "a": "fortigate",
+      "b": "pfsense",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok (FRR needs a permit-all route map In/Out)"
+    },
+    {
+      "a": "panos",
+      "b": "pfsense",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok (FRR needs a permit-all route map In/Out)"
+    },
+    {
+      "a": "panorama",
+      "b": "pfsense",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok (FRR needs a permit-all route map In/Out)"
+    },
+    {
+      "a": "iosxe",
+      "b": "pfsense",
+      "date": "2026-11-28",
+      "static": "ok",
+      "bgp": "ok (FRR needs a permit-all route map In/Out)"
+    },
+    {
+      "a": "routeros",
+      "b": "pfsense",
+      "date": "2026-11-29",
+      "static": "ok (four tunnel-mode Phase 2s; pings both ways including CHR-originated)",
+      "bgp": "ok (eBGP on the tunnel addresses)",
+      "note": "pfSense renders tunnel-mode Phase 2s, not a VTI, for a RouterOS peer (pre-check pf-ros)"
+    },
+    {
+      "a": "vyos",
+      "b": "pfsense",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok (FRR needs a permit-all route map In/Out)",
+      "note": "2026-11-29 temp tunnel: IKEv1 AES-256-CBC/SHA-384/DH20 IKE + ESP AES-GCM/PFS20, pings both ways. IKE and ESP rules belong on the actual IKE-facing interface (not an existing VTI OPT). CIS items exist but are unmapped. A VyOS VTI may need `ip link set dev <vti> up` immediately after commit (the generated 1-minute scheduler also covers this)."
+    },
+    {
+      "a": "bigip",
+      "b": "fortigate",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "bigip",
+      "b": "panos",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "bigip",
+      "b": "panorama",
+      "date": "2026-11-29",
+      "static": "ok (Panorama push)",
+      "bgp": "ok (Panorama push)"
+    },
+    {
+      "a": "bigip",
+      "b": "iosxe",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "bigip",
+      "b": "routeros",
+      "date": "2026-11-29",
+      "static": "FAIL (NAT-T off, BIG-IP passive: IKE and four child SAs install, but IKE still lands on UDP 4500 and data-plane pings fail both ways)",
+      "bgp": "not verified (static failed)"
+    },
+    {
+      "a": "bigip",
+      "b": "vyos",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok"
+    },
+    {
+      "a": "bigip",
+      "b": "pfsense",
+      "date": "2026-11-29",
+      "static": "ok",
+      "bgp": "ok (FRR neighbor)"
+    },
+    {
+      "a": "iosxe",
+      "b": "ftd",
+      "date": "2026-11-29",
+      "static": "ok (eval BASE: AES-GCM-256 IKEv2/ESP came up and carried bidirectional ICMP despite cryptoRestricted=true; objects deleted and cleanup deploy completed)",
+      "bgp": "not verified (FDM eval accepted BGP objects and a deploy; IKE/session did not come up on the BGP test tunnel)",
+      "note": "FTD deploy is global. The first ITM deploy also pushed pre-existing default SSL cipher settings and the default Inside_Outside_Rule / NGFW-Access-Policy (no-op/default pending left by FCT; FCT had cleared the device and was not going to deploy). Cleanup deploy restored pending to none and left only Inside_Outside_Rule. VTI names must be lowercase; ikev2AuthMethod is PRE_SHARED_KEY; FDM may show VTI linkState DOWN while CLI is up/up. 2026-11-29 BGP follow-on: FDM 7.4 eval allows creating and deploying BGP. Live-tested schema: addressFamilyIPv4 type afipv4, neighbor type neighboripv4, field ipv4Address (not bgpipv4addressfamily / bgpipv4neighbor / ipAddress). Posting the BGP process auto-creates BGPGeneralSettings. Deploy succeeded (and also pushed empty no-op parent access-policy updates). The IPsec/IKE session on that temporary tunnel did not come up, so the BGP session itself was not verified. Objects were deleted and a second deploy completed with pending empty."
+    }
+  ]
+}

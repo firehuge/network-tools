@@ -1,0 +1,58 @@
+{
+  "_comment": "Lab: Lab VyOS <-> BIG-IP VE, 10.255.26.20/30.",
+  "version": 1,
+  "name": "ITM-F5Y",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65106,
+      "asB": 65108,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "vyos",
+      "label": "Lab VyOS",
+      "caps": "vyos-rolling",
+      "underlayIf": "eth1",
+      "underlayIp": "172.16.60.246/24",
+      "tunnelIf": "vti7",
+      "tunnelIp": "10.255.26.21/30",
+      "localNets": [
+        "10.255.155.0/24"
+      ],
+      "testLoopback": {
+        "name": "dum155",
+        "ip": "10.255.155.1/32"
+      },
+      "blackhole": true
+    },
+    {
+      "vendor": "bigip",
+      "label": "Lab BIG-IP VE",
+      "caps": "bigip-17",
+      "underlayIf": "FAKE-WAN",
+      "underlaySelf": "ITM-V60",
+      "underlayIp": "172.16.60.249/24",
+      "tunnelIf": "ITM-F5Y",
+      "tunnelIp": "10.255.26.22/30",
+      "localNets": [
+        "10.255.145.0/24"
+      ],
+      "lanIf": "ITM-LO145",
+      "routeDomain": 0,
+      "testLoopback": {
+        "name": "ITM-LO145",
+        "ip": "10.255.145.1/32"
+      }
+    }
+  ]
+}

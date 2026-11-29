@@ -1,0 +1,162 @@
+# lab-v60-mesh-bgp-c8kv-pavm
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! Switching an existing static tunnel to BGP: first remove the old static routes (no ip route <net> <mask> Tunnel20 10.255.10.2); distance 1 beats eBGP (20).
+ip route 10.255.83.0 255.255.255.0 Null0 name ITM-CVM-bgp-anchor
+ip route 10.255.102.0 255.255.255.0 Null0 254 name ITM-CVM-blackhole
+router bgp 65103
+ bgp router-id 10.255.5.2
+ bgp log-neighbor-changes
+ neighbor 10.255.10.2 remote-as 65104
+ neighbor 10.255.10.2 description ITM-CVM
+!
+ address-family ipv4
+  network 10.255.83.0 mask 255.255.255.0
+  neighbor 10.255.10.2 activate
+ exit-address-family
+!
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel20: 10.255.10.1/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.2, mode ipsec ipv4, tunnel protection ipsec profile ITM-CVM-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel20" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-CVM-IKE, match local address 172.16.60.245, remote 172.16.60.2, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-CVM-IPSEC" and "crypto ipsec profile ITM-CVM-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65103": neighbor 10.255.10.2 remote-as 65104, networks to advertise, address-family ipv4 activate.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel20 to a zone and permit 10.255.83.0/24 <-> 10.255.102.0/24 plus udp 500/4500 and esp from 172.16.60.2 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel20
+show crypto session remote 172.16.60.2 detail
+show interfaces Tunnel20
+show ip bgp summary
+show ip route bgp
+ping 10.255.102.1 source 10.255.83.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no router bgp 65103
+no ip route 10.255.83.0 255.255.255.0 Null0
+no ip route 10.255.102.0 255.255.255.0 Tunnel20 10.255.10.2
+no ip route 10.255.102.0 255.255.255.0 Null0 254
+no interface Tunnel20
+no crypto ipsec profile ITM-CVM-IPSEC-PROF
+no crypto ipsec transform-set ITM-CVM-IPSEC
+no crypto ikev2 profile ITM-CVM-PROF
+no crypto ikev2 keyring ITM-CVM-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-CVM-IKE
+ exit
+no crypto ikev2 proposal ITM-CVM-IKE
+no interface Loopback83
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+# Switching an existing static tunnel to BGP: first delete the old static routes (ITM-CVM-RT1) under virtual-router VR-LAB, or they win over BGP.
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-BGPA1 destination 10.255.102.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-BGPA1 nexthop discard
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp router-id 10.255.9.2
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp local-as 65104
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp install-route yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG type ebgp remove-private-as no
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG type ebgp import-nexthop original
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG type ebgp export-nexthop resolve
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG peer ITM-CVM-P1 enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG peer ITM-CVM-P1 peer-as 65103
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG peer ITM-CVM-P1 local-address interface tunnel.13
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG peer ITM-CVM-P1 local-address ip 10.255.10.2/30
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG peer ITM-CVM-P1 peer-address ip 10.255.10.1
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-CVM-ADV priority 10
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-CVM-ADV filter type static
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-CVM-ADV filter destination 10.255.102.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-CVM-ADV action redist
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-CVM-ADV enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-CVM-ADV address-family-identifier ipv4
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-cvm-tun-ip / $itm-cvm-local-ip / $itm-cvm-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-cvm-tun-ip type ip-netmask 10.255.10.2/30
+# set template-stack TS-EXAMPLE variable $itm-cvm-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-cvm-peer-ip type ip-netmask 172.16.60.245
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-cvm-tun-ip type ip-netmask 10.255.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-CVM-BGPA1 10.255.102.0/24; Next Hop: Discard (anchor for the advertisement).
+2. Network > Virtual Routers > VR-LAB > Redistribution Profile > Add "ITM-CVM-ADV": Priority 10; Type static; Destination 10.255.102.0/24; Redistribute.
+3. Network > Virtual Routers > VR-LAB > BGP: Enable; Router ID 10.255.9.2; AS Number 65104; Install Route on. Peer Group > Add "ITM-CVM-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-CVM-P1": Peer AS 65103; Local Address interface tunnel.13 IP 10.255.10.2/30; Peer Address 10.255.10.1; Enable.
+4. BGP > Redist Rules > Add: ITM-CVM-ADV, Address Family IPv4, Enable.
+5. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-cvm-tun-ip (IP Netmask 10.255.10.2/30), $itm-cvm-local-ip (172.16.60.2/24), $itm-cvm-peer-ip (172.16.60.245); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+6. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+7. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-CVM-BGPA1"><destination>10.255.102.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><protocol><bgp><enable>yes</enable><router-id>10.255.9.2</router-id><local-as>65104</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/peer-group&element=<entry name="ITM-CVM-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/peer-group/entry[@name='ITM-CVM-PG']/peer&element=<entry name="ITM-CVM-P1"><enable>yes</enable><peer-as>65103</peer-as><local-address><interface>tunnel.13</interface><ip>10.255.10.2/30</ip></local-address><peer-address><ip>10.255.10.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/redist-profile&element=<entry name="ITM-CVM-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.102.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/redist-rules&element=<entry name="ITM-CVM-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-CVM-GW
+show vpn ipsec-sa tunnel ITM-CVM-TUN
+test vpn ike-sa gateway ITM-CVM-GW
+test vpn ipsec-sa tunnel ITM-CVM-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.102.1 host 10.255.83.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-CVM-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-CVM-PG
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-CVM-ADV
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-CVM-ADV
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-CVM-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-CVM-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-CVM-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-CVM-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-CVM-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.13
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.13
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.13
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.13
+delete template TPL-EXAMPLE config network interface loopback units loopback.13
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== pre-checks
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

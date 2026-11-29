@@ -1,0 +1,207 @@
+# MikroTik RouterOS <-> Palo Alto Prisma Access — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (active): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+/interface bridge add name=ITM-T10-1 comment="ROS-PR-B-1 tunnel address holder"
+/ip address add address=10.255.251.2/32 interface=ITM-T10-1 comment="ROS-PR-B-1"
+/ip ipsec profile add name=ROS-PR-B-1-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-PR-B-1-PEER address=203.0.113.10/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-PR-B-1-PROF send-initial-contact=yes comment="ROS-PR-B-1"
+/ip ipsec identity add peer=ROS-PR-B-1-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.10 generate-policy=no comment="ROS-PR-B-1"
+/ip ipsec proposal add name=ROS-PR-B-1-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-PR-B-1-PEER tunnel=yes src-address=10.255.251.2/32 dst-address=10.255.251.1/32 proposal=ROS-PR-B-1-PROP action=encrypt level=unique comment="ROS-PR-B-1 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-PR-B-1-PEER tunnel=yes src-address=10.255.251.2/32 dst-address=10.100.0.0/16 proposal=ROS-PR-B-1-PROP action=encrypt level=unique comment="ROS-PR-B-1 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-PR-B-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.255.251.1/32 proposal=ROS-PR-B-1-PROP action=encrypt level=unique comment="ROS-PR-B-1 network to peer tunnel address"
+/ip ipsec policy add peer=ROS-PR-B-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.100.0.0/16 proposal=ROS-PR-B-1-PROP action=encrypt level=unique comment="ROS-PR-B-1 network to peer network"
+/ip route add dst-address=10.255.251.1/32 gateway=203.0.113.10 comment="ROS-PR-B-1-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.10 action=accept comment="ROS-PR-B-1 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.10 action=accept comment="ROS-PR-B-1 esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=10.255.251.1 action=accept comment="ROS-PR-B-1 bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-PR-B-1 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-PR-B-1 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-PR-B-1"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.100.0.0/16 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 blackhole comment="ROS-PR-B-1-bgp-anchor"
+/ip firewall address-list add list=ROS-PR-B-1-ADV address=10.1.0.0/24
+/ip route add dst-address=10.100.0.0/16 blackhole distance=254 comment="ROS-PR-B-1-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65001 router-id=10.255.251.2 }
+/routing bgp connection add name=ROS-PR-B-1 instance=ITM-BGP remote.address=10.255.251.1 remote.as=65534 local.address=10.255.251.2 local.role=ebgp multihop=yes output.network=ROS-PR-B-1-ADV comment="ROS-PR-B-1"
+# ===== Prisma Access tunnel 2 of 2 (active): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+/interface bridge add name=ITM-T10-2 comment="ROS-PR-B-2 tunnel address holder"
+/ip address add address=10.255.251.6/32 interface=ITM-T10-2 comment="ROS-PR-B-2"
+/ip ipsec profile add name=ROS-PR-B-2-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-PR-B-2-PEER address=203.0.113.11/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-PR-B-2-PROF send-initial-contact=yes comment="ROS-PR-B-2"
+/ip ipsec identity add peer=ROS-PR-B-2-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.11 generate-policy=no comment="ROS-PR-B-2"
+/ip ipsec proposal add name=ROS-PR-B-2-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-PR-B-2-PEER tunnel=yes src-address=10.255.251.6/32 dst-address=10.255.251.5/32 proposal=ROS-PR-B-2-PROP action=encrypt level=unique comment="ROS-PR-B-2 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-PR-B-2-PEER tunnel=yes src-address=10.255.251.6/32 dst-address=10.100.0.0/16 proposal=ROS-PR-B-2-PROP action=encrypt level=unique comment="ROS-PR-B-2 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-PR-B-2-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.255.251.5/32 proposal=ROS-PR-B-2-PROP action=encrypt level=unique comment="ROS-PR-B-2 network to peer tunnel address"
+/ip ipsec policy add peer=ROS-PR-B-2-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.100.0.0/16 proposal=ROS-PR-B-2-PROP action=encrypt level=unique comment="ROS-PR-B-2 network to peer network"
+/ip route add dst-address=10.255.251.5/32 gateway=203.0.113.11 comment="ROS-PR-B-2-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.11 action=accept comment="ROS-PR-B-2 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.11 action=accept comment="ROS-PR-B-2 esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=10.255.251.5 action=accept comment="ROS-PR-B-2 bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-PR-B-2 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-PR-B-2 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-PR-B-2"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.100.0.0/16 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 blackhole comment="ROS-PR-B-2-bgp-anchor"
+/ip firewall address-list add list=ROS-PR-B-2-ADV address=10.1.0.0/24
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65001 router-id=10.255.251.2 }
+/routing bgp connection add name=ROS-PR-B-2 instance=ITM-BGP remote.address=10.255.251.5 remote.as=65534 local.address=10.255.251.6 local.role=ebgp multihop=yes output.network=ROS-PR-B-2-ADV comment="ROS-PR-B-2"
+# ===== BGP multipath across the 2 tunnels
+# RouterOS policy-based IPsec carries data on the first matching policy only; the extra BGP sessions give route redundancy, not ECMP.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn ipsec-policy=out,ipsec action=change-mss new-mss=1360 passthrough=yes comment="ROS-PR-B mss"
+
+## MikroTik RouterOS — GUI
+
+--- Prisma Access tunnel 1 of 2 (active) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-PR-B-1-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-PR-B-1-PEER": Address 203.0.113.10/32, Local Address 198.51.100.1, Profile ROS-PR-B-1-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-PR-B-1-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.10, Generate Policy no.
+Proposals > Add "ROS-PR-B-1-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 10.255.251.2/32, 10.1.0.0/24; destinations 10.255.251.1/32, 10.100.0.0/16): Peer ROS-PR-B-1-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-PR-B-1-PROP.
+Bridge > Add "ITM-T10-1" (no ports); IP > Addresses > Add 10.255.251.2/32 on it; IP > Routes > Add 10.255.251.1/32 via gateway 203.0.113.10.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ROS-PR-B-1": Remote 10.255.251.1 AS 65534, Local 10.255.251.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ROS-PR-B-1-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.10, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+--- Prisma Access tunnel 2 of 2 (active) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-PR-B-2-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-PR-B-2-PEER": Address 203.0.113.11/32, Local Address 198.51.100.1, Profile ROS-PR-B-2-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-PR-B-2-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.11, Generate Policy no.
+Proposals > Add "ROS-PR-B-2-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 10.255.251.6/32, 10.1.0.0/24; destinations 10.255.251.5/32, 10.100.0.0/16): Peer ROS-PR-B-2-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-PR-B-2-PROP.
+Bridge > Add "ITM-T10-2" (no ports); IP > Addresses > Add 10.255.251.6/32 on it; IP > Routes > Add 10.255.251.5/32 via gateway 203.0.113.11.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ROS-PR-B-2": Remote 10.255.251.5 AS 65534, Local 10.255.251.6, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ROS-PR-B-2-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.11, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+Routing > BGP: no ECMP for policy-based IPsec.
+Prisma Access MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## MikroTik RouterOS — Verify
+
+# tunnel 1
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-PR-B-1"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+# tunnel 2
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-PR-B-2"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ROS-PR-B-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ROS-PR-B-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ROS-PR-B-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ROS-PR-B-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ROS-PR-B-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ROS-PR-B-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ROS-PR-B-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ROS-PR-B-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 protocol ikev2 ike-crypto-profile ROS-PR-B-IKE
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec ROS-PR-B-TUN1 auto-key ike-gateway ROS-PR-B-GW1
+set template Remote_Network_Template config network tunnel ipsec ROS-PR-B-TUN1 auto-key ipsec-crypto-profile ROS-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec ROS-PR-B-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 protocol ikev2 ike-crypto-profile ROS-PR-B-IKE
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway ROS-PR-B-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec ROS-PR-B-TUN2 auto-key ike-gateway ROS-PR-B-GW2
+set template Remote_Network_Template config network tunnel ipsec ROS-PR-B-TUN2 auto-key ipsec-crypto-profile ROS-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec ROS-PR-B-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name ROS-PR-B, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway ROS-PR-B-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile ROS-PR-B-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile ROS-PR-B-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway ROS-PR-B-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Dynamic (BGP): Peer IP Address 10.255.251.2 (your BGP router), Peer AS 65001, Local IP Address 10.255.251.1; Don't Advertise Prisma Access Routes off. Infrastructure BGP AS 65534 (Infrastructure Settings).
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add ROS-PR-B-IKE; IPSec Crypto > Add ROS-PR-B-IPSEC; Network > IKE Gateways > Add ROS-PR-B-GW1..2; Network > IPSec Tunnels > Add ROS-PR-B-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel ROS-PR-B-TUN1, Secondary tunnel ROS-PR-B-TUN2, Enable BGP: Peer AS 65001, Peer IP 10.255.251.2, Local IP 10.255.251.1. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "ROS-PR-B-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "ROS-PR-B-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, protocol.bgp {enable, peer_as 65001, peer_ip_address, local_ip_address})
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > ROS-PR-B: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on ROS-PR-B; Prisma Access Insights > Remote Networks.

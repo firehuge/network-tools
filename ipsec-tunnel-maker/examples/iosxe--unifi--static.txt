@@ -1,0 +1,118 @@
+# Cisco IOS XE <-> UniFi Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-UF-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+crypto ikev2 policy XE-UF-POL
+ match address local 198.51.100.1
+ proposal XE-UF-IKE
+!
+crypto ikev2 keyring XE-UF-KR
+ peer XE-UF-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-UF-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-UF-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-UF-IPSEC esp-aes 256 esp-sha384-hmac
+ mode tunnel
+!
+crypto ipsec profile XE-UF-IPSEC-PROF
+ set transform-set XE-UF-IPSEC
+ set ikev2-profile XE-UF-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-UF to UniFi Gateway (UDM / UXG / UCG)
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-UF-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-UF
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-UF-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-UF-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-UF-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-UF-IPSEC" and "crypto ipsec profile XE-UF-IPSEC-PROF" blocks: transform esp-aes 256 esp-sha384-hmac, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## UniFi Gateway — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name XE-UF, VPN Method Route Based, Tunnel IP 169.254.10.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- Static routes: GUI only (Remote Networks: 10.1.0.0/24, which UniFi turns into static routes via the VTI; or Settings > Policy Table / Routing > Create New > Static Route, destination 10.1.0.0/24, next hop the VPN / vti64).
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: XE-UF. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.10.2/30. Remote Networks: 10.1.0.0/24.
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[Static routes] Remote Networks on the VPN form (10.1.0.0/24) creates the routes automatically. To add or change them later: Settings > Policy Table (Network 9) or Settings > Routing (Network 8) > Create New > Static Route. Destination: each of 10.1.0.0/24. Type: Interface / VPN, interface vti64 (or next hop 169.254.10.1).
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: XE-UF Status Online (or Connected). Settings > Routing: remote prefixes via vti64. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, XE-UF should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+ip route | grep -E '10\.1\.0\.0/24|vti64'
+ip route
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

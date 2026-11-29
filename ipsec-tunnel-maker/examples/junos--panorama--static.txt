@@ -1,0 +1,211 @@
+# Juniper SRX <-> PAN-OS via Panorama — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-PANO to Palo Alto PAN-OS (Panorama)"
+set security zones security-zone SRX-PANO-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-PANO-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-PANO-IKE-P dh-group group20
+set security ike proposal SRX-PANO-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-PANO-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-PANO-IKE-P lifetime-seconds 28800
+set security ike policy SRX-PANO-IKE-POL proposals SRX-PANO-IKE-P
+set security ike policy SRX-PANO-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-PANO-GW ike-policy SRX-PANO-IKE-POL
+set security ike gateway SRX-PANO-GW address 198.51.100.2
+set security ike gateway SRX-PANO-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-PANO-GW local-address 198.51.100.1
+set security ike gateway SRX-PANO-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-PANO-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-PANO-GW version v2-only
+set security ike gateway SRX-PANO-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-PANO-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-PANO-ESP-P protocol esp
+set security ipsec proposal SRX-PANO-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-PANO-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-PANO-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-PANO-ESP-POL proposals SRX-PANO-ESP-P
+set security ipsec vpn SRX-PANO bind-interface st0.10
+set security ipsec vpn SRX-PANO ike gateway SRX-PANO-GW
+set security ipsec vpn SRX-PANO ike ipsec-policy SRX-PANO-ESP-POL
+set security ipsec vpn SRX-PANO establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.2.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-PANO-L1 10.1.0.0/24
+set security address-book global address SRX-PANO-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-PANO-VPN policy SRX-PANO-out match source-address [ SRX-PANO-L1 ]
+set security policies from-zone trust to-zone SRX-PANO-VPN policy SRX-PANO-out match destination-address [ SRX-PANO-R1 ]
+set security policies from-zone trust to-zone SRX-PANO-VPN policy SRX-PANO-out match application any
+set security policies from-zone trust to-zone SRX-PANO-VPN policy SRX-PANO-out then permit
+set security policies from-zone trust to-zone SRX-PANO-VPN policy SRX-PANO-out then log session-close
+set security policies from-zone SRX-PANO-VPN to-zone trust policy SRX-PANO-in match source-address [ SRX-PANO-R1 ]
+set security policies from-zone SRX-PANO-VPN to-zone trust policy SRX-PANO-in match destination-address [ SRX-PANO-L1 ]
+set security policies from-zone SRX-PANO-VPN to-zone trust policy SRX-PANO-in match application any
+set security policies from-zone SRX-PANO-VPN to-zone trust policy SRX-PANO-in then permit
+set security policies from-zone SRX-PANO-VPN to-zone trust policy SRX-PANO-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-PANO-VPN); add "source-nat off" only if a rule set targets zone SRX-PANO-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-PANO. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-PANO-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-PANO-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-PANO-IKE-POL; Gateway SRX-PANO-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-PANO-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-PANO-ESP-POL with PFS group20; VPN SRX-PANO: gateway SRX-PANO-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.2.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-PANO-L1 10.1.0.0/24, SRX-PANO-R1 10.2.0.0/24. Security Policies > Add: SRX-PANO-out (trust -> SRX-PANO-VPN) and SRX-PANO-in (SRX-PANO-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-PANO-NONAT from zone trust to zone SRX-PANO-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-PANO
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.2.0.0/24 exact
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-PANO-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-PANO-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "SRX-PANO to Juniper SRX (Junos)"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone SRX-PANO-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles SRX-PANO-IKE encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles SRX-PANO-IKE hash non-auth
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles SRX-PANO-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles SRX-PANO-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles SRX-PANO-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles SRX-PANO-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles SRX-PANO-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles SRX-PANO-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway SRX-PANO-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway SRX-PANO-GW protocol version ikev2
+set template ITM-TPL config network ike gateway SRX-PANO-GW protocol ikev2 ike-crypto-profile SRX-PANO-IKE
+set template ITM-TPL config network ike gateway SRX-PANO-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway SRX-PANO-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway SRX-PANO-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway SRX-PANO-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway SRX-PANO-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec SRX-PANO-TUN auto-key ike-gateway SRX-PANO-GW
+set template ITM-TPL config network tunnel ipsec SRX-PANO-TUN auto-key ipsec-crypto-profile SRX-PANO-IPSEC
+set template ITM-TPL config network tunnel ipsec SRX-PANO-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec SRX-PANO-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route SRX-PANO-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route SRX-PANO-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route SRX-PANO-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out from trust
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out to SRX-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out source-user any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out category any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out application any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out service any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out action allow
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out log-end yes
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-out description "SRX-PANO (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in from SRX-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in to trust
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in source-user any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in category any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in application any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in service any
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in action allow
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in log-end yes
+set device-group ITM-DG pre-rulebase security rules SRX-PANO-in description "SRX-PANO (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $srx-pano-tun-ip / $srx-pano-local-ip / $srx-pano-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $srx-pano-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $srx-pano-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $srx-pano-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $srx-pano-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone SRX-PANO-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "SRX-PANO-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "SRX-PANO-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "SRX-PANO-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile SRX-PANO-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "SRX-PANO-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway SRX-PANO-GW; IPSec Crypto Profile SRX-PANO-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: SRX-PANO-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "SRX-PANO-nonat" (trust -> SRX-PANO-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "SRX-PANO-out" (trust -> SRX-PANO-VPN) and "SRX-PANO-in" (SRX-PANO-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $srx-pano-tun-ip (IP Netmask 169.254.10.2/30), $srx-pano-local-ip (198.51.100.2/30), $srx-pano-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>SRX-PANO to Juniper SRX (Junos)</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="SRX-PANO-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="SRX-PANO-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="SRX-PANO-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="SRX-PANO-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>SRX-PANO-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="SRX-PANO-TUN"><auto-key><ike-gateway><entry name="SRX-PANO-GW"/></ike-gateway><ipsec-crypto-profile>SRX-PANO-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="SRX-PANO-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="SRX-PANO-out"><from><member>trust</member></from><to><member>SRX-PANO-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SRX-PANO (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="SRX-PANO-in"><from><member>SRX-PANO-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SRX-PANO (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway SRX-PANO-GW
+show vpn ipsec-sa tunnel SRX-PANO-TUN
+test vpn ike-sa gateway SRX-PANO-GW
+test vpn ipsec-sa tunnel SRX-PANO-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

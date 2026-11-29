@@ -1,0 +1,106 @@
+# Barracuda CloudGen <-> Ubiquiti EdgeRouter — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-ER: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- Static routes: 10.2.0.0/24 gateway 169.254.10.2.
+# --- Security policy: forwarding Pass rules BC-ER-out / BC-ER-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-ER, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[Static routes] Box > Network > Routing > IPv4 Routing Table > + (one per network): Target 10.2.0.0/24, Route Type gateway, Gateway 169.254.10.2, Trust Level Trusted. Send Changes > Activate (network activation Failsafe).
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-ER-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-ER-in the reverse. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-ER-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-ER active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-ER. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Routes: Firewall Admin > CONTROL > Network (routing table)
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## Ubiquiti EdgeRouter — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.10.2/30
+set interfaces vti vti0 description "BC-ER to Barracuda CloudGen"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group BC-ER-IKE key-exchange ikev2
+set vpn ipsec ike-group BC-ER-IKE lifetime 28800
+set vpn ipsec ike-group BC-ER-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group BC-ER-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group BC-ER-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group BC-ER-IKE dead-peer-detection action restart
+set vpn ipsec ike-group BC-ER-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group BC-ER-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group BC-ER-ESP lifetime 3600
+set vpn ipsec esp-group BC-ER-ESP pfs dh-group20
+set vpn ipsec esp-group BC-ER-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.1 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.1 authentication id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 authentication remote-id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.1 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.1 description "BC-ER"
+set vpn ipsec site-to-site peer 198.51.100.1 local-address 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 ike-group BC-ER-IKE
+set vpn ipsec site-to-site peer 198.51.100.1 vti bind vti0
+set vpn ipsec site-to-site peer 198.51.100.1 vti esp-group BC-ER-ESP
+# --- Static routes
+set protocols static interface-route 10.1.0.0/24 next-hop-interface vti0
+set protocols static route 10.1.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.1.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.10.2/30. WAN / underlay is eth0 (198.51.100.2). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group BC-ER-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.1: authentication pre-shared-secret <PSK>, local-address 198.51.100.2, ike-group BC-ER-IKE, id 198.51.100.2, remote-id 198.51.100.1.
+[IPsec] Config Tree > vpn > ipsec > esp-group BC-ER-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 198.51.100.1 > vti bind vti0, vti esp-group BC-ER-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.1.0.0/24 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.1 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.10.1 source-address 169.254.10.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

@@ -1,0 +1,207 @@
+# sample-sim-asa-policy
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim PA proxy-ID (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.20 ip 169.254.103.1/30
+set network interface tunnel units tunnel.20 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.20 comment "SIM-ASAPOLIC to Sim ASAv crypto map"
+set network virtual-router default interface tunnel.20
+set zone SIM-ASAPOLIC-VPN network layer3 tunnel.20
+set network ike crypto-profiles ike-crypto-profiles SIM-ASAPOLIC-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles SIM-ASAPOLIC-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles SIM-ASAPOLIC-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles SIM-ASAPOLIC-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles SIM-ASAPOLIC-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles SIM-ASAPOLIC-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles SIM-ASAPOLIC-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles SIM-ASAPOLIC-IPSEC lifetime hours 1
+set network ike gateway SIM-ASAPOLIC-GW authentication pre-shared-key key <PSK>
+set network ike gateway SIM-ASAPOLIC-GW protocol version ikev2
+set network ike gateway SIM-ASAPOLIC-GW protocol ikev2 ike-crypto-profile SIM-ASAPOLIC-IKE
+set network ike gateway SIM-ASAPOLIC-GW protocol ikev2 dpd enable yes
+set network ike gateway SIM-ASAPOLIC-GW protocol-common nat-traversal enable no
+set network ike gateway SIM-ASAPOLIC-GW local-address interface ethernet1/1
+set network ike gateway SIM-ASAPOLIC-GW local-address ip 203.0.113.13/30
+set network ike gateway SIM-ASAPOLIC-GW peer-address ip 203.0.113.14
+set network tunnel ipsec SIM-ASAPOLIC-TUN auto-key ike-gateway SIM-ASAPOLIC-GW
+set network tunnel ipsec SIM-ASAPOLIC-TUN auto-key ipsec-crypto-profile SIM-ASAPOLIC-IPSEC
+set network tunnel ipsec SIM-ASAPOLIC-TUN tunnel-interface tunnel.20
+set network tunnel ipsec SIM-ASAPOLIC-TUN anti-replay yes
+set network tunnel ipsec SIM-ASAPOLIC-TUN auto-key proxy-id SIM-ASAPOLIC-P1 local 10.103.1.0/24
+set network tunnel ipsec SIM-ASAPOLIC-TUN auto-key proxy-id SIM-ASAPOLIC-P1 remote 10.103.2.0/24
+set network tunnel ipsec SIM-ASAPOLIC-TUN auto-key proxy-id SIM-ASAPOLIC-P1 protocol any
+set network virtual-router default routing-table ip static-route SIM-ASAPOLIC-RT1 destination 10.103.2.0/24
+set network virtual-router default routing-table ip static-route SIM-ASAPOLIC-RT1 interface tunnel.20
+set network virtual-router default routing-table ip static-route SIM-ASAPOLIC-RT1 nexthop ip-address 169.254.103.2
+set rulebase security rules SIM-ASAPOLIC-out from trust
+set rulebase security rules SIM-ASAPOLIC-out to SIM-ASAPOLIC-VPN
+set rulebase security rules SIM-ASAPOLIC-out source 10.103.1.0/24
+set rulebase security rules SIM-ASAPOLIC-out destination 10.103.2.0/24
+set rulebase security rules SIM-ASAPOLIC-out source-user any
+set rulebase security rules SIM-ASAPOLIC-out category any
+set rulebase security rules SIM-ASAPOLIC-out application any
+set rulebase security rules SIM-ASAPOLIC-out service any
+set rulebase security rules SIM-ASAPOLIC-out action allow
+set rulebase security rules SIM-ASAPOLIC-out log-end yes
+set rulebase security rules SIM-ASAPOLIC-out description "SIM-ASAPOLIC (IPSEC Tunnel Maker)"
+set rulebase security rules SIM-ASAPOLIC-in from SIM-ASAPOLIC-VPN
+set rulebase security rules SIM-ASAPOLIC-in to trust
+set rulebase security rules SIM-ASAPOLIC-in source 10.103.2.0/24
+set rulebase security rules SIM-ASAPOLIC-in destination 10.103.1.0/24
+set rulebase security rules SIM-ASAPOLIC-in source-user any
+set rulebase security rules SIM-ASAPOLIC-in category any
+set rulebase security rules SIM-ASAPOLIC-in application any
+set rulebase security rules SIM-ASAPOLIC-in service any
+set rulebase security rules SIM-ASAPOLIC-in action allow
+set rulebase security rules SIM-ASAPOLIC-in log-end yes
+set rulebase security rules SIM-ASAPOLIC-in description "SIM-ASAPOLIC (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.20: Virtual Router default, Security Zone SIM-ASAPOLIC-VPN (create it, Layer3); IPv4 169.254.103.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "SIM-ASAPOLIC-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "SIM-ASAPOLIC-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "SIM-ASAPOLIC-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 203.0.113.13/30; Peer IP Address Type IP, Peer Address 203.0.113.14; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile SIM-ASAPOLIC-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "SIM-ASAPOLIC-TUN": Tunnel Interface tunnel.20; Type Auto Key; IKE Gateway SIM-ASAPOLIC-GW; IPSec Crypto Profile SIM-ASAPOLIC-IPSEC; Proxy IDs: 10.103.1.0/24 <-> 10.103.2.0/24.
+7. Network > Virtual Routers > default > Static Routes > Add: SIM-ASAPOLIC-RT1 10.103.2.0/24; Interface tunnel.20; Next Hop IP Address 169.254.103.2.
+8. Policies > NAT > Add "SIM-ASAPOLIC-nonat" (trust -> SIM-ASAPOLIC-VPN), source 10.103.1.0/24, destination 10.103.2.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+9. Policies > Security > Add "SIM-ASAPOLIC-out" (trust -> SIM-ASAPOLIC-VPN) and "SIM-ASAPOLIC-in" (SIM-ASAPOLIC-VPN -> trust), sources/destinations as the protected networks, action Allow.
+10. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.20"><ip><entry name="169.254.103.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>SIM-ASAPOLIC to Sim ASAv crypto map</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.20</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="SIM-ASAPOLIC-VPN"><network><layer3><member>tunnel.20</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="SIM-ASAPOLIC-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="SIM-ASAPOLIC-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="SIM-ASAPOLIC-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>SIM-ASAPOLIC-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>203.0.113.13/30</ip></local-address><peer-address><ip>203.0.113.14</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="SIM-ASAPOLIC-TUN"><auto-key><ike-gateway><entry name="SIM-ASAPOLIC-GW"/></ike-gateway><ipsec-crypto-profile>SIM-ASAPOLIC-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.20</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='SIM-ASAPOLIC-TUN']/auto-key/proxy-id&element=<entry name="SIM-ASAPOLIC-P1"><local>10.103.1.0/24</local><remote>10.103.2.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="SIM-ASAPOLIC-RT1"><destination>10.103.2.0/24</destination><interface>tunnel.20</interface><nexthop><ip-address>169.254.103.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="SIM-ASAPOLIC-out"><from><member>trust</member></from><to><member>SIM-ASAPOLIC-VPN</member></to><source><member>10.103.1.0/24</member></source><destination><member>10.103.2.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SIM-ASAPOLIC (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="SIM-ASAPOLIC-in"><from><member>SIM-ASAPOLIC-VPN</member></from><to><member>trust</member></to><source><member>10.103.2.0/24</member></source><destination><member>10.103.1.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SIM-ASAPOLIC (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway SIM-ASAPOLIC-GW
+show vpn ipsec-sa tunnel SIM-ASAPOLIC-TUN
+test vpn ike-sa gateway SIM-ASAPOLIC-GW
+test vpn ipsec-sa tunnel SIM-ASAPOLIC-TUN
+show routing route type static
+---- rollback
+configure
+delete rulebase security rules SIM-ASAPOLIC-out
+delete rulebase security rules SIM-ASAPOLIC-in
+delete network virtual-router default routing-table ip static-route SIM-ASAPOLIC-RT1
+delete network tunnel ipsec SIM-ASAPOLIC-TUN
+delete network ike gateway SIM-ASAPOLIC-GW
+delete network ike crypto-profiles ipsec-crypto-profiles SIM-ASAPOLIC-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles SIM-ASAPOLIC-IKE
+set zone SIM-ASAPOLIC-VPN
+delete network virtual-router default interface tunnel.20
+delete network interface tunnel units tunnel.20
+commit
+---- notes
+
+==================== side 1: Sim ASAv crypto map (Cisco ASA, crypto map)
+---- cli
+configure terminal
+! --- Objects (protected networks)
+object network SIM-ASAPOLIC-L1
+ subnet 10.103.2.0 255.255.255.0
+object network SIM-ASAPOLIC-R1
+ subnet 10.103.1.0 255.255.255.0
+object-group network SIM-ASAPOLIC-LOCAL
+ network-object object SIM-ASAPOLIC-L1
+object-group network SIM-ASAPOLIC-REMOTE
+ network-object object SIM-ASAPOLIC-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal SIM-ASAPOLIC-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list SIM-ASAPOLIC-CRYPTO extended permit ip object-group SIM-ASAPOLIC-LOCAL object-group SIM-ASAPOLIC-REMOTE
+crypto map CMAP-OUTSIDE 10 match address SIM-ASAPOLIC-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.13
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal SIM-ASAPOLIC-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy SIM-ASAPOLIC-GP internal
+group-policy SIM-ASAPOLIC-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.13 type ipsec-l2l
+tunnel-group 203.0.113.13 general-attributes
+ default-group-policy SIM-ASAPOLIC-GP
+tunnel-group 203.0.113.13 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit SIM-ASAPOLIC-REMOTE -> SIM-ASAPOLIC-LOCAL in the outside ACL.
+access-list SIM-ASAPOLIC-IN extended permit ip object-group SIM-ASAPOLIC-LOCAL object-group SIM-ASAPOLIC-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static SIM-ASAPOLIC-LOCAL SIM-ASAPOLIC-LOCAL destination static SIM-ASAPOLIC-REMOTE SIM-ASAPOLIC-REMOTE no-proxy-arp route-lookup
+end
+write memory
+---- gui
+1. [Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+2. [IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+3. [IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add SIM-ASAPOLIC-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.13, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.103.2.0/24 remote 10.103.1.0/24; IPsec proposal SIM-ASAPOLIC-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+4. [Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+5. [Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add SIM-ASAPOLIC-LOCAL -> SIM-ASAPOLIC-REMOTE on inside if that ACL is restrictive.
+6. [NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source SIM-ASAPOLIC-LOCAL, original destination SIM-ASAPOLIC-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+7. [Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.13
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.13
+show crypto map
+show route outside
+ping inside 10.103.1.10
+packet-tracer input inside icmp 10.103.2.10 8 0 10.103.1.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.13 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+---- rollback
+configure terminal
+clear configure crypto ikev2 policy 10
+no crypto map CMAP-OUTSIDE 10
+clear configure access-list SIM-ASAPOLIC-CRYPTO
+no crypto ipsec ikev2 ipsec-proposal SIM-ASAPOLIC-PROP
+clear configure tunnel-group 203.0.113.13
+clear configure group-policy SIM-ASAPOLIC-GP
+no nat (inside,outside) 1 source static SIM-ASAPOLIC-LOCAL SIM-ASAPOLIC-LOCAL destination static SIM-ASAPOLIC-REMOTE SIM-ASAPOLIC-REMOTE no-proxy-arp route-lookup
+clear configure access-list SIM-ASAPOLIC-VTI-IN
+clear configure access-list SIM-ASAPOLIC-IN
+no object-group network SIM-ASAPOLIC-LOCAL
+no object-group network SIM-ASAPOLIC-REMOTE
+no object network SIM-ASAPOLIC-L1
+no object network SIM-ASAPOLIC-R1
+! crypto ikev2 enable outside stays (other tunnels may use it).
+end
+write memory
+---- notes
+Cisco ASA output (policy-based crypto map) is built from the ASA 9.x VPN CLI guide and is simulated only. VTI needs 9.7(1)+, IKEv2 VTI and BGP over VTI 9.8(1)+. ASAv needs the Strong Encryption (export-controlled) entitlement for AES. The ASA REST API is end-of-life; use the CLI or ASDM.
+
+==================== pre-checks
+warn asa-licence: Sim ASAv crypto map: confirm the ASA/ASAv has the Strong Encryption (export-controlled) entitlement; without it IKEv2 with AES fails.
+info pan-mgmt-profile: Sim PA proxy-ID: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info caps-note: Sim ASAv crypto map: ASAv needs the Strong Encryption (export-controlled) entitlement before AES works. VTI needs 9.7(1)+, IKEv2 VTI and BGP over VTI 9.8(1)+.
+info asa-policy-based: Sim ASAv crypto map: policy-based crypto map: the selectors are the protected networks; the peer must use the mirrored proxy IDs / selectors.
+info sim-only: Sim ASAv crypto map: Cisco ASA / ASAv output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

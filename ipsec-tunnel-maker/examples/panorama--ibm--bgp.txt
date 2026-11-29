@@ -1,0 +1,309 @@
+# PAN-OS via Panorama <-> IBM Cloud VPC VPN gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Panorama — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (active): Palo Alto PAN-OS (Panorama) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.100.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "PANO-IBM-B-1 to IBM Cloud tunnel 1"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone PANO-IBM-B-1-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-1-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-1-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-1-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-1-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-1-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-1-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-1-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-1-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW protocol version ikev2
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW protocol ikev2 ike-crypto-profile PANO-IBM-B-1-IKE
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW local-address ip 198.51.100.1/30
+set template ITM-TPL config network ike gateway PANO-IBM-B-1-GW peer-address ip 203.0.113.10
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-1-TUN auto-key ike-gateway PANO-IBM-B-1-GW
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-1-TUN auto-key ipsec-crypto-profile PANO-IBM-B-1-IPSEC
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-1-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-1-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-IBM-B-1-BGPA1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-IBM-B-1-BGPA1 nexthop discard
+set template ITM-TPL config network virtual-router default protocol bgp enable yes
+set template ITM-TPL config network virtual-router default protocol bgp router-id 169.254.100.2
+set template ITM-TPL config network virtual-router default protocol bgp local-as 65001
+set template ITM-TPL config network virtual-router default protocol bgp install-route yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG enable yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG type ebgp remove-private-as no
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG type ebgp import-nexthop original
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG type ebgp export-nexthop resolve
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG peer PANO-IBM-B-1-P1 enable yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG peer PANO-IBM-B-1-P1 peer-as 64520
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG peer PANO-IBM-B-1-P1 local-address interface tunnel.10
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG peer PANO-IBM-B-1-P1 local-address ip 169.254.100.2/30
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-1-PG peer PANO-IBM-B-1-P1 peer-address ip 169.254.100.1
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-IBM-B-1-ADV priority 10
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-IBM-B-1-ADV filter type static
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-IBM-B-1-ADV filter destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-IBM-B-1-ADV action redist
+set template ITM-TPL config network virtual-router default protocol bgp redist-rules PANO-IBM-B-1-ADV enable yes
+set template ITM-TPL config network virtual-router default protocol bgp redist-rules PANO-IBM-B-1-ADV address-family-identifier ipv4
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out from trust
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out to PANO-IBM-B-1-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out destination 10.100.0.0/16
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out category any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out application any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out service any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out action allow
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-out description "PANO-IBM-B-1 (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in from PANO-IBM-B-1-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in to trust
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in source 10.100.0.0/16
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in category any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in application any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in service any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in action allow
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-1-in description "PANO-IBM-B-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $pano-ibm-b-1-tun-ip / $pano-ibm-b-1-local-ip / $pano-ibm-b-1-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $pano-ibm-b-1-tun-ip type ip-netmask 169.254.100.2/30
+# set template-stack ITM-STACK variable $pano-ibm-b-1-local-ip type ip-netmask 198.51.100.1/30
+# set template-stack ITM-STACK variable $pano-ibm-b-1-peer-ip type ip-netmask 203.0.113.10
+# set template-stack ITM-STACK devices <firewall serial> variable $pano-ibm-b-1-tun-ip type ip-netmask 169.254.100.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+# ===== IBM Cloud tunnel 2 of 2 (active): Palo Alto PAN-OS (Panorama) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.11 ip 169.254.101.2/30
+set template ITM-TPL config network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.11 comment "PANO-IBM-B-2 to IBM Cloud tunnel 2"
+set template ITM-TPL config network virtual-router default interface tunnel.11
+set template ITM-TPL config vsys vsys1 import network interface tunnel.11
+set template ITM-TPL config vsys vsys1 zone PANO-IBM-B-2-VPN network layer3 tunnel.11
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-2-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-2-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-2-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-IBM-B-2-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-2-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-2-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-2-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-IBM-B-2-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW protocol version ikev2
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW protocol ikev2 ike-crypto-profile PANO-IBM-B-2-IKE
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW local-address ip 198.51.100.1/30
+set template ITM-TPL config network ike gateway PANO-IBM-B-2-GW peer-address ip 203.0.113.11
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-2-TUN auto-key ike-gateway PANO-IBM-B-2-GW
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-2-TUN auto-key ipsec-crypto-profile PANO-IBM-B-2-IPSEC
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-2-TUN tunnel-interface tunnel.11
+set template ITM-TPL config network tunnel ipsec PANO-IBM-B-2-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default protocol bgp enable yes
+set template ITM-TPL config network virtual-router default protocol bgp router-id 169.254.100.2
+set template ITM-TPL config network virtual-router default protocol bgp local-as 65001
+set template ITM-TPL config network virtual-router default protocol bgp install-route yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG enable yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG type ebgp remove-private-as no
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG type ebgp import-nexthop original
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG type ebgp export-nexthop resolve
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG peer PANO-IBM-B-2-P1 enable yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG peer PANO-IBM-B-2-P1 peer-as 64520
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG peer PANO-IBM-B-2-P1 local-address interface tunnel.11
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG peer PANO-IBM-B-2-P1 local-address ip 169.254.101.2/30
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-IBM-B-2-PG peer PANO-IBM-B-2-P1 peer-address ip 169.254.101.1
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out from trust
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out to PANO-IBM-B-2-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out destination 10.100.0.0/16
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out category any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out application any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out service any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out action allow
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-out description "PANO-IBM-B-2 (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in from PANO-IBM-B-2-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in to trust
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in source 10.100.0.0/16
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in category any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in application any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in service any
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in action allow
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-IBM-B-2-in description "PANO-IBM-B-2 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $pano-ibm-b-2-tun-ip / $pano-ibm-b-2-local-ip / $pano-ibm-b-2-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $pano-ibm-b-2-tun-ip type ip-netmask 169.254.101.2/30
+# set template-stack ITM-STACK variable $pano-ibm-b-2-local-ip type ip-netmask 198.51.100.1/30
+# set template-stack ITM-STACK variable $pano-ibm-b-2-peer-ip type ip-netmask 203.0.113.11
+# set template-stack ITM-STACK devices <firewall serial> variable $pano-ibm-b-2-tun-ip type ip-netmask 169.254.101.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+# ===== BGP multipath across the 2 tunnels
+set template ITM-TPL config network virtual-router default ecmp enable yes
+set template ITM-TPL config network virtual-router default ecmp max-path 2
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+set template ITM-TPL config network interface tunnel units tunnel.10 mtu 1400
+set template ITM-TPL config network interface tunnel units tunnel.11 mtu 1400
+# PAN-OS: also set Adjust TCP MSS on the LAN-facing Layer3 interface (Advanced > Other Info) so MSS <= 1360.
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+--- IBM Cloud tunnel 1 of 2 (active) ---
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PANO-IBM-B-1-VPN (create it, Layer3); IPv4 169.254.100.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PANO-IBM-B-1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PANO-IBM-B-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PANO-IBM-B-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.10; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PANO-IBM-B-1-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PANO-IBM-B-1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PANO-IBM-B-1-GW; IPSec Crypto Profile PANO-IBM-B-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PANO-IBM-B-1-BGPA1 10.1.0.0/24; Next Hop: Discard (anchor for the advertisement).
+Network > Virtual Routers > default > Redistribution Profile > Add "PANO-IBM-B-1-ADV": Priority 10; Type static; Destination 10.1.0.0/24; Redistribute.
+Network > Virtual Routers > default > BGP: Enable; Router ID 169.254.100.2; AS Number 65001; Install Route on. Peer Group > Add "PANO-IBM-B-1-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PANO-IBM-B-1-P1": Peer AS 64520; Local Address interface tunnel.10 IP 169.254.100.2/30; Peer Address 169.254.100.1; Enable.
+BGP > Redist Rules > Add: PANO-IBM-B-1-ADV, Address Family IPv4, Enable.
+Policies > NAT > Add "PANO-IBM-B-1-nonat" (trust -> PANO-IBM-B-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PANO-IBM-B-1-out" (trust -> PANO-IBM-B-1-VPN) and "PANO-IBM-B-1-in" (PANO-IBM-B-1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $pano-ibm-b-1-tun-ip (IP Netmask 169.254.100.2/30), $pano-ibm-b-1-local-ip (198.51.100.1/30), $pano-ibm-b-1-peer-ip (203.0.113.10); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+--- IBM Cloud tunnel 2 of 2 (active) ---
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.11: Virtual Router default, Security Zone PANO-IBM-B-2-VPN (create it, Layer3); IPv4 169.254.101.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PANO-IBM-B-2-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PANO-IBM-B-2-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PANO-IBM-B-2-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.11; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PANO-IBM-B-2-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PANO-IBM-B-2-TUN": Tunnel Interface tunnel.11; Type Auto Key; IKE Gateway PANO-IBM-B-2-GW; IPSec Crypto Profile PANO-IBM-B-2-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > BGP: Enable; Router ID 169.254.100.2; AS Number 65001; Install Route on. Peer Group > Add "PANO-IBM-B-2-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PANO-IBM-B-2-P1": Peer AS 64520; Local Address interface tunnel.11 IP 169.254.101.2/30; Peer Address 169.254.101.1; Enable.
+Policies > NAT > Add "PANO-IBM-B-2-nonat" (trust -> PANO-IBM-B-2-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PANO-IBM-B-2-out" (trust -> PANO-IBM-B-2-VPN) and "PANO-IBM-B-2-in" (PANO-IBM-B-2-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $pano-ibm-b-2-tun-ip (IP Netmask 169.254.101.2/30), $pano-ibm-b-2-local-ip (198.51.100.1/30), $pano-ibm-b-2-peer-ip (203.0.113.11); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+Network > Virtual Routers > default > Router Settings > ECMP: Enable, Max Path 2.
+IBM Cloud MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## PAN-OS via Panorama — API
+
+# tunnel 1
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.100.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PANO-IBM-B-1 to IBM Cloud tunnel 1</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PANO-IBM-B-1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PANO-IBM-B-1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PANO-IBM-B-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PANO-IBM-B-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PANO-IBM-B-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.10</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PANO-IBM-B-1-TUN"><auto-key><ike-gateway><entry name="PANO-IBM-B-1-GW"/></ike-gateway><ipsec-crypto-profile>PANO-IBM-B-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PANO-IBM-B-1-BGPA1"><destination>10.1.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>169.254.100.2</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PANO-IBM-B-1-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PANO-IBM-B-1-PG']/peer&element=<entry name="PANO-IBM-B-1-P1"><enable>yes</enable><peer-as>64520</peer-as><local-address><interface>tunnel.10</interface><ip>169.254.100.2/30</ip></local-address><peer-address><ip>169.254.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="PANO-IBM-B-1-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.1.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="PANO-IBM-B-1-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-IBM-B-1-out"><from><member>trust</member></from><to><member>PANO-IBM-B-1-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-IBM-B-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-IBM-B-1-in"><from><member>PANO-IBM-B-1-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-IBM-B-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+# tunnel 2
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.11"><ip><entry name="169.254.101.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PANO-IBM-B-2 to IBM Cloud tunnel 2</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.11</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.11</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PANO-IBM-B-2-VPN"><network><layer3><member>tunnel.11</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PANO-IBM-B-2-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PANO-IBM-B-2-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PANO-IBM-B-2-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PANO-IBM-B-2-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.11</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PANO-IBM-B-2-TUN"><auto-key><ike-gateway><entry name="PANO-IBM-B-2-GW"/></ike-gateway><ipsec-crypto-profile>PANO-IBM-B-2-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.11</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>169.254.100.2</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PANO-IBM-B-2-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PANO-IBM-B-2-PG']/peer&element=<entry name="PANO-IBM-B-2-P1"><enable>yes</enable><peer-as>64520</peer-as><local-address><interface>tunnel.11</interface><ip>169.254.101.2/30</ip></local-address><peer-address><ip>169.254.101.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-IBM-B-2-out"><from><member>trust</member></from><to><member>PANO-IBM-B-2-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-IBM-B-2 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-IBM-B-2-in"><from><member>PANO-IBM-B-2-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-IBM-B-2 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+# tunnel 1
+show vpn ike-sa gateway PANO-IBM-B-1-GW
+show vpn ipsec-sa tunnel PANO-IBM-B-1-TUN
+test vpn ike-sa gateway PANO-IBM-B-1-GW
+test vpn ipsec-sa tunnel PANO-IBM-B-1-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+# tunnel 2
+show vpn ike-sa gateway PANO-IBM-B-2-GW
+show vpn ipsec-sa tunnel PANO-IBM-B-2-TUN
+test vpn ike-sa gateway PANO-IBM-B-2-GW
+test vpn ipsec-sa tunnel PANO-IBM-B-2-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create pano-ibm-b-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create pano-ibm-b-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create pano-ibm-b-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create pano-ibm-b-conn pano-ibm-b-gw 198.51.100.1 "<PSK>" --ike-policy pano-ibm-b-ike --ipsec-policy pano-ibm-b-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway pano-ibm-b-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+# Dynamic route-based (BGP): the gateway must be attached to a Transit Gateway; local ASN 64520 (default 64520), peer ASN 65001; tunnel interface IPs per member: IBM 169.254.100.1/30 / peer 169.254.100.2/30; IBM 169.254.101.1/30 / peer 169.254.101.2/30. Set them in the console (Connection > Routing protocol BGP) or the VPC API.
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create pano-ibm-b-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create pano-ibm-b-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, dynamic route (BGP), local ASN 64520, attach to a Transit Gateway.
+Add connection pano-ibm-b-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s, BGP peer ASN 65001, tunnel interface IPs 169.254.100.1/30 <-> 169.254.100.2/30, 169.254.101.1/30 <-> 169.254.101.2/30.
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection pano-ibm-b-gw pano-ibm-b-conn
+ibmcloud is vpn-gateway pano-ibm-b-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud tg connections <transit-gateway-id>   # BGP learned routes via Transit Gateway

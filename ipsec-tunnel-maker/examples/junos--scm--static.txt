@@ -1,0 +1,207 @@
+# Juniper SRX <-> PAN-OS via Strata Cloud Manager — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-SCM to Palo Alto PAN-OS (Strata Cloud Manager)"
+set security zones security-zone SRX-SCM-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-SCM-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-SCM-IKE-P dh-group group20
+set security ike proposal SRX-SCM-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-SCM-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-SCM-IKE-P lifetime-seconds 28800
+set security ike policy SRX-SCM-IKE-POL proposals SRX-SCM-IKE-P
+set security ike policy SRX-SCM-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-SCM-GW ike-policy SRX-SCM-IKE-POL
+set security ike gateway SRX-SCM-GW address 198.51.100.2
+set security ike gateway SRX-SCM-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-SCM-GW local-address 198.51.100.1
+set security ike gateway SRX-SCM-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-SCM-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-SCM-GW version v2-only
+set security ike gateway SRX-SCM-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-SCM-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-SCM-ESP-P protocol esp
+set security ipsec proposal SRX-SCM-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-SCM-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-SCM-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-SCM-ESP-POL proposals SRX-SCM-ESP-P
+set security ipsec vpn SRX-SCM bind-interface st0.10
+set security ipsec vpn SRX-SCM ike gateway SRX-SCM-GW
+set security ipsec vpn SRX-SCM ike ipsec-policy SRX-SCM-ESP-POL
+set security ipsec vpn SRX-SCM establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.2.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-SCM-L1 10.1.0.0/24
+set security address-book global address SRX-SCM-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-SCM-VPN policy SRX-SCM-out match source-address [ SRX-SCM-L1 ]
+set security policies from-zone trust to-zone SRX-SCM-VPN policy SRX-SCM-out match destination-address [ SRX-SCM-R1 ]
+set security policies from-zone trust to-zone SRX-SCM-VPN policy SRX-SCM-out match application any
+set security policies from-zone trust to-zone SRX-SCM-VPN policy SRX-SCM-out then permit
+set security policies from-zone trust to-zone SRX-SCM-VPN policy SRX-SCM-out then log session-close
+set security policies from-zone SRX-SCM-VPN to-zone trust policy SRX-SCM-in match source-address [ SRX-SCM-R1 ]
+set security policies from-zone SRX-SCM-VPN to-zone trust policy SRX-SCM-in match destination-address [ SRX-SCM-L1 ]
+set security policies from-zone SRX-SCM-VPN to-zone trust policy SRX-SCM-in match application any
+set security policies from-zone SRX-SCM-VPN to-zone trust policy SRX-SCM-in then permit
+set security policies from-zone SRX-SCM-VPN to-zone trust policy SRX-SCM-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-SCM-VPN); add "source-nat off" only if a rule set targets zone SRX-SCM-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-SCM. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-SCM-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-SCM-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-SCM-IKE-POL; Gateway SRX-SCM-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-SCM-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-SCM-ESP-POL with PFS group20; VPN SRX-SCM: gateway SRX-SCM-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.2.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-SCM-L1 10.1.0.0/24, SRX-SCM-R1 10.2.0.0/24. Security Policies > Add: SRX-SCM-out (trust -> SRX-SCM-VPN) and SRX-SCM-in (SRX-SCM-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-SCM-NONAT from zone trust to zone SRX-SCM-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-SCM
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.2.0.0/24 exact
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-SCM-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-SCM-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SRX-SCM to Juniper SRX (Junos)"
+# set network virtual-router default interface tunnel.10
+# set zone SRX-SCM-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SRX-SCM-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles SRX-SCM-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles SRX-SCM-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SRX-SCM-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SRX-SCM-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SRX-SCM-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SRX-SCM-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SRX-SCM-IPSEC lifetime hours 1
+# set network ike gateway SRX-SCM-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SRX-SCM-GW protocol version ikev2
+# set network ike gateway SRX-SCM-GW protocol ikev2 ike-crypto-profile SRX-SCM-IKE
+# set network ike gateway SRX-SCM-GW protocol ikev2 dpd enable yes
+# set network ike gateway SRX-SCM-GW protocol-common nat-traversal enable no
+# set network ike gateway SRX-SCM-GW local-address interface ethernet1/1
+# set network ike gateway SRX-SCM-GW local-address ip 198.51.100.2/30
+# set network ike gateway SRX-SCM-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec SRX-SCM-TUN auto-key ike-gateway SRX-SCM-GW
+# set network tunnel ipsec SRX-SCM-TUN auto-key ipsec-crypto-profile SRX-SCM-IPSEC
+# set network tunnel ipsec SRX-SCM-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SRX-SCM-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SRX-SCM-RT1 destination 10.1.0.0/24
+# set network virtual-router default routing-table ip static-route SRX-SCM-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SRX-SCM-RT1 nexthop ip-address 169.254.10.1
+# set rulebase security rules SRX-SCM-out from trust
+# set rulebase security rules SRX-SCM-out to SRX-SCM-VPN
+# set rulebase security rules SRX-SCM-out source 10.2.0.0/24
+# set rulebase security rules SRX-SCM-out destination 10.1.0.0/24
+# set rulebase security rules SRX-SCM-out source-user any
+# set rulebase security rules SRX-SCM-out category any
+# set rulebase security rules SRX-SCM-out application any
+# set rulebase security rules SRX-SCM-out service any
+# set rulebase security rules SRX-SCM-out action allow
+# set rulebase security rules SRX-SCM-out log-end yes
+# set rulebase security rules SRX-SCM-out description "SRX-SCM (IPSEC Tunnel Maker)"
+# set rulebase security rules SRX-SCM-in from SRX-SCM-VPN
+# set rulebase security rules SRX-SCM-in to trust
+# set rulebase security rules SRX-SCM-in source 10.1.0.0/24
+# set rulebase security rules SRX-SCM-in destination 10.2.0.0/24
+# set rulebase security rules SRX-SCM-in source-user any
+# set rulebase security rules SRX-SCM-in category any
+# set rulebase security rules SRX-SCM-in application any
+# set rulebase security rules SRX-SCM-in service any
+# set rulebase security rules SRX-SCM-in action allow
+# set rulebase security rules SRX-SCM-in log-end yes
+# set rulebase security rules SRX-SCM-in description "SRX-SCM (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone SRX-SCM-VPN.
+Device Settings > Zones > Add "SRX-SCM-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SRX-SCM-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SRX-SCM-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SRX-SCM-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto SRX-SCM-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SRX-SCM-TUN": Tunnel interface tunnel.10; IKE gateway SRX-SCM-GW; IPSec crypto SRX-SCM-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SRX-SCM-RT1 10.1.0.0/24 via tunnel.10 next hop 169.254.10.1.
+Security Services > Security Policy > Add pre-rules "SRX-SCM-out" (trust -> SRX-SCM-VPN) and "SRX-SCM-in" (SRX-SCM-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SRX-SCM-nonat" (trust -> SRX-SCM-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SRX-SCM-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SRX-SCM-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SRX-SCM-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SRX-SCM-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SRX-SCM-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SRX-SCM-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SRX-SCM-GW"}],"ipsec_crypto_profile":"SRX-SCM-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SRX-SCM-RT1","destination":"10.1.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.1"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SRX-SCM-out","folder":"All Firewalls","from":["trust"],"to":["SRX-SCM-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SRX-SCM-in","folder":"All Firewalls","from":["SRX-SCM-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SRX-SCM"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SRX-SCM-GW
+show vpn ipsec-sa tunnel SRX-SCM-TUN
+test vpn ike-sa gateway SRX-SCM-GW
+test vpn ipsec-sa tunnel SRX-SCM-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

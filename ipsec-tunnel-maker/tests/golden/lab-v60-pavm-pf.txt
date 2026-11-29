@@ -1,0 +1,321 @@
+# lab-v60-pavm-pf
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+set template TPL-EXAMPLE config network profiles interface-management-profile MP-LAB-PING ping yes
+set template TPL-EXAMPLE config network interface tunnel units tunnel.16 ip 10.255.22.1/30
+set template TPL-EXAMPLE config network interface tunnel units tunnel.16 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network interface tunnel units tunnel.16 comment "ITM-VPF to Lab pfSense"
+set template TPL-EXAMPLE config network interface loopback units loopback.16 ip 10.255.107.1
+set template TPL-EXAMPLE config network interface loopback units loopback.16 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network virtual-router VR-LAB interface [ tunnel.16 loopback.16 ]
+set template TPL-EXAMPLE config vsys vsys1 import network interface [ tunnel.16 loopback.16 ]
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN network layer3 tunnel.16
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-LAN network layer3 loopback.16
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VPF-IKE encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VPF-IKE hash non-auth
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VPF-IKE dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VPF-IKE lifetime hours 8
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VPF-IPSEC esp encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VPF-IPSEC esp authentication none
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VPF-IPSEC dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VPF-IPSEC lifetime hours 1
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW authentication pre-shared-key key <PSK>
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW protocol version ikev2
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW protocol ikev2 ike-crypto-profile ITM-VPF-IKE
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW protocol ikev2 dpd enable yes
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW protocol-common nat-traversal enable no
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW local-address interface ethernet1/1
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW local-address ip 172.16.60.2/24
+set template TPL-EXAMPLE config network ike gateway ITM-VPF-GW peer-address ip 172.16.60.248
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VPF-TUN auto-key ike-gateway ITM-VPF-GW
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VPF-TUN auto-key ipsec-crypto-profile ITM-VPF-IPSEC
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VPF-TUN tunnel-interface tunnel.16
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VPF-TUN anti-replay yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VPF-RT1 destination 10.255.133.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VPF-RT1 interface tunnel.16
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VPF-RT1 nexthop ip-address 10.255.22.2
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out from ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out to ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out source 10.255.107.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out destination 10.255.133.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out description "ITM-VPF (IPSEC Tunnel Maker)"
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in from ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in to ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in source 10.255.133.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in destination 10.255.107.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in description "ITM-VPF (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-vpf-tun-ip / $itm-vpf-local-ip / $itm-vpf-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-vpf-tun-ip type ip-netmask 10.255.22.1/30
+# set template-stack TS-EXAMPLE variable $itm-vpf-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-vpf-peer-ip type ip-netmask 172.16.60.248
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-vpf-tun-ip type ip-netmask 10.255.22.1/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. On Panorama select Template "TPL-EXAMPLE" in the Network tab (and Device Group "DG-EXAMPLE" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-EXAMPLE (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "MP-LAB-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.16: Virtual Router VR-LAB, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.22.1/30; Advanced > Management Profile MP-LAB-PING.
+4. Network > Interfaces > Loopback > Add loopback.16: VR VR-LAB, zone ITM-LAN, IPv4 10.255.107.1 (PAN-OS loopbacks take a host address), Management Profile MP-LAB-PING.
+5. Network > Network Profiles > IKE Crypto > Add "ITM-VPF-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+6. Network > Network Profiles > IPSec Crypto > Add "ITM-VPF-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+7. Network > IKE Gateways > Add "ITM-VPF-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 172.16.60.2/24; Peer IP Address Type IP, Peer Address 172.16.60.248; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-VPF-IKE; Liveness Check on.
+8. Network > IPSec Tunnels > Add "ITM-VPF-TUN": Tunnel Interface tunnel.16; Type Auto Key; IKE Gateway ITM-VPF-GW; IPSec Crypto Profile ITM-VPF-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+9. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-VPF-RT1 10.255.133.0/24; Interface tunnel.16; Next Hop IP Address 10.255.22.2.
+10. Policies > NAT > Add "ITM-VPF-nonat" (ITM-LAN -> ITM-VPN), source 10.255.107.0/24, destination 10.255.133.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+11. Policies > Security > Add "ITM-VPF-out" (ITM-LAN -> ITM-VPN) and "ITM-VPF-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+12. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-vpf-tun-ip (IP Netmask 10.255.22.1/30), $itm-vpf-local-ip (172.16.60.2/24), $itm-vpf-peer-ip (172.16.60.248); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+13. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+14. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="MP-LAB-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.16"><ip><entry name="10.255.22.1/30"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile><comment>ITM-VPF to Lab pfSense</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.16"><ip><entry name="10.255.107.1"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><interface><member>tunnel.16</member><member>loopback.16</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.16</member><member>loopback.16</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.16</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.16</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-VPF-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-VPF-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-VPF-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-VPF-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>172.16.60.2/24</ip></local-address><peer-address><ip>172.16.60.248</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-VPF-TUN"><auto-key><ike-gateway><entry name="ITM-VPF-GW"/></ike-gateway><ipsec-crypto-profile>ITM-VPF-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.16</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-VPF-RT1"><destination>10.255.133.0/24</destination><interface>tunnel.16</interface><nexthop><ip-address>10.255.22.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-VPF-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.107.0/24</member></source><destination><member>10.255.133.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-VPF (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-VPF-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.133.0/24</member></source><destination><member>10.255.107.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-VPF (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-VPF-GW
+show vpn ipsec-sa tunnel ITM-VPF-TUN
+test vpn ike-sa gateway ITM-VPF-GW
+test vpn ipsec-sa tunnel ITM-VPF-TUN
+show routing route type static
+ping source 10.255.107.1 host 10.255.133.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-VPF-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VPF-RT1
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-VPF-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-VPF-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VPF-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VPF-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.16
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.16
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.16
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.16
+delete template TPL-EXAMPLE config network interface loopback units loopback.16
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== side 1: Lab pfSense (pfSense)
+---- cli
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "3",
+    "iketype": "ikev2",
+    "interface": "lan",
+    "remote-gateway": "172.16.60.2",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes256gcm",
+            "keylen": "128"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "ITM-VPF",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "3",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "3",
+    "localid": {
+      "type": "network",
+      "address": "10.255.22.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "10.255.22.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "ITM-VPF"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec3 as opt3
+$config["interfaces"]["opt3"] = array("if" => "ipsec3", "descr" => "ITMVPF", "enable" => true, "spoofmac" => "", "ipaddr" => "10.255.22.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt3", "gateway" => "10.255.22.1", "name" => "ITM_VPF_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "ITM-VPF", "monitor_disable" => "yes");
+// -- Test loopback: IP alias on the Localhost interface (Firewall > Virtual IPs)
+init_config_arr(array("virtualip", "vip")); $config["virtualip"]["vip"][] = array("mode" => "ipalias", "interface" => "lo0", "type" => "single", "subnet" => "10.255.133.1", "subnet_bits" => "32", "descr" => "ITM-VPF test loopback"); interface_ipalias_configure(end($config["virtualip"]["vip"]));
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ITM-VPF allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt3",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ITM-VPF allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "172.16.60.2"
+    },
+    "destination": {
+      "address": "172.16.60.248",
+      "port": "500-4500"
+    },
+    "descr": "ITM-VPF IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "172.16.60.2"
+    },
+    "destination": {
+      "address": "172.16.60.248"
+    },
+    "descr": "ITM-VPF ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: static routes through the VTI gateway
+init_config_arr(array("staticroutes", "route"));
+$config["staticroutes"]["route"][] = array("network" => "10.255.107.0/24", "gateway" => "ITM_VPF_GW", "descr" => "ITM-VPF");
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: ITM-VPF");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt3", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+---- gui
+1. VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface LAN (lan, address 172.16.60.248), Remote Gateway 172.16.60.2, Description ITM-VPF. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES256GCM 128 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+2. VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 10.255.22.2, Remote Address 10.255.22.1, Description ITM-VPF, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+3. Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: ITM-VPF" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec3, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT3): Enable, Description ITMVPF (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 10.255.22.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+4. System > Routing > Gateways > Add: Interface OPT3, Name ITM_VPF_GW, Gateway 10.255.22.1, tick Disable Gateway Monitoring, Save, Apply.
+5. Routing (static): System > Routing > Static Routes > Add: Destination 10.255.107.0/24 (one entry each), Gateway ITM_VPF_GW, Description ITM-VPF, Save, Apply Changes.
+6. Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.255.107.0/24, Destination 10.255.133.0/24, Description ITM-VPF; the same Pass rule on the OPT3 tab (traffic arriving on a VTI is evaluated there); on the LAN tab Pass UDP from 172.16.60.2 to 172.16.60.248 ports 500 and 4500, and Pass ESP from 172.16.60.2. Apply Changes.
+7. NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+8. Test loopback: Firewall > Virtual IPs > Add: Type IP Alias, Interface Localhost, Address 10.255.133.1/32, Description ITM-VPF test loopback, Save, Apply.
+9. Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 10.255.133.1, host 10.255.107.1), Diagnostics > Routes, Status > System Logs > IPsec for troubleshooting.
+---- api
+(none)
+---- verify
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec3
+netstat -rn -f inet | grep ipsec3
+# Routing table (Diagnostics > Routes):
+netstat -rn -f inet | grep 10.255.22.1
+ping -S 10.255.133.1 -c 5 10.255.107.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.
+---- rollback
+# GUI, in this order, then Apply Changes after each page:
+#  1. Firewall > Rules > IPsec tab, OPT3 tab and LAN tab: delete the "ITM-VPF" rules
+#  2. System > Routing > Static Routes: delete the "ITM-VPF" routes; System > Routing > Gateways: delete ITM_VPF_GW
+#  3. Interfaces > OPT3: Delete (frees ipsec3)
+#  4. VPN > IPsec > Tunnels: delete Phase 2 "ITM-VPF", then Phase 1 "ITM-VPF"
+# Or restore the saved config: Diagnostics > Backup & Restore > Restore (config.xml saved before the change), then reboot.
+---- notes
+pfSense output targets CE 2.9.x / Plus 24.x+. The primary route is the GUI steps; the CLI tab is a pfSsh.php script that makes the same config.xml changes as root (a non-root admin account cannot write the config). Verified live in the lab through the web GUI, not through the script.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pf-root: Lab pfSense: a non-root pfSense admin cannot write config.xml from the shell (no sudo); use the web GUI, or root with the pfSsh.php script. BGP needs the FRR package.
+info caps-note: Lab pfSense: pfSense IPsec uses a Routed (VTI) Phase 2, which becomes an ipsecN interface you assign and route over (gateway + static routes). BGP needs the FRR package. A non-root admin cannot write the config from the shell: use the GUI (or root + pfSsh.php).
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

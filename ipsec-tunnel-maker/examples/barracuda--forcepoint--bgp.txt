@@ -1,0 +1,98 @@
+# Barracuda CloudGen <-> Forcepoint NGFW — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-FP-B: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.10.1, neighbor 169.254.10.2 remote AS 65002 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-FP-B-out / BC-FP-B-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-FP-B, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.10.1; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.10.2, BGP Routing Protocol Usage yes, AS Number 65002, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-FP-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-FP-B-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.10.2. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-FP-B-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-FP-B active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-FP-B. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.10.2 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.2", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile BC-FP-B-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("BC-FP-B-EXT-GW")
+gw.external_endpoint.create(name="BC-FP-B-EP", address="198.51.100.1")
+Network.create(name="BC-FP-B-R1", ipv4_network="10.1.0.0/24")
+gw.vpn_site.create(name="BC-FP-B-SITE", site_element=[Network("BC-FP-B-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="BC-FP-B", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("BC-FP-B-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65002, router ID 169.254.10.2, announced 10.2.0.0/24) and add External BGP Peer 169.254.10.1 AS 65001 under tunnel interface 1000 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="BC-FP-B-out", sources=[local], destinations=[remote], action="allow") and the reverse BC-FP-B-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "BC-FP-B-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "BC-FP-B-EXT-GW": Endpoints tab: IP 198.51.100.1 (Phase-1 ID: IP address); Sites tab: 10.1.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "BC-FP-B": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile BC-FP-B-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: BC-FP-B-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65002, Router ID 169.254.10.2, Announced Networks 10.2.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1000 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 169.254.10.1, AS element 65001. An Access rule must allow BGP (TCP 179) from 169.254.10.1 to 169.254.10.2.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: BC-FP-B-out source 10.2.0.0/24 -> destination 10.1.0.0/24, Allow; BC-FP-B-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.2.0.0/24, destination 10.1.0.0/24, no translation.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 198.51.100.1.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"BC-FP-B-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"BC-FP-B-EP","address":"198.51.100.1"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.

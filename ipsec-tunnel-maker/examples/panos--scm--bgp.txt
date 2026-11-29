@@ -1,0 +1,256 @@
+# PAN-OS (standalone) <-> PAN-OS via Strata Cloud Manager — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-SCM-B to Palo Alto PAN-OS (Strata Cloud Manager)"
+set network virtual-router default interface tunnel.10
+set zone PA-SCM-B-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC lifetime hours 1
+set network ike gateway PA-SCM-B-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-SCM-B-GW protocol version ikev2
+set network ike gateway PA-SCM-B-GW protocol ikev2 ike-crypto-profile PA-SCM-B-IKE
+set network ike gateway PA-SCM-B-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-SCM-B-GW protocol-common nat-traversal enable no
+set network ike gateway PA-SCM-B-GW local-address interface ethernet1/1
+set network ike gateway PA-SCM-B-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-SCM-B-GW peer-address ip 198.51.100.2
+set network tunnel ipsec PA-SCM-B-TUN auto-key ike-gateway PA-SCM-B-GW
+set network tunnel ipsec PA-SCM-B-TUN auto-key ipsec-crypto-profile PA-SCM-B-IPSEC
+set network tunnel ipsec PA-SCM-B-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-SCM-B-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-SCM-B-BGPA1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route PA-SCM-B-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 169.254.10.1
+set network virtual-router default protocol bgp local-as 65001
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG enable yes
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 enable yes
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 peer-as 65002
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 local-address interface tunnel.10
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 local-address ip 169.254.10.1/30
+set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 peer-address ip 169.254.10.2
+set network virtual-router default protocol redist-profile PA-SCM-B-ADV priority 10
+set network virtual-router default protocol redist-profile PA-SCM-B-ADV filter type static
+set network virtual-router default protocol redist-profile PA-SCM-B-ADV filter destination 10.1.0.0/24
+set network virtual-router default protocol redist-profile PA-SCM-B-ADV action redist
+set network virtual-router default protocol bgp redist-rules PA-SCM-B-ADV enable yes
+set network virtual-router default protocol bgp redist-rules PA-SCM-B-ADV address-family-identifier ipv4
+set rulebase security rules PA-SCM-B-out from trust
+set rulebase security rules PA-SCM-B-out to PA-SCM-B-VPN
+set rulebase security rules PA-SCM-B-out source 10.1.0.0/24
+set rulebase security rules PA-SCM-B-out destination 10.2.0.0/24
+set rulebase security rules PA-SCM-B-out source-user any
+set rulebase security rules PA-SCM-B-out category any
+set rulebase security rules PA-SCM-B-out application any
+set rulebase security rules PA-SCM-B-out service any
+set rulebase security rules PA-SCM-B-out action allow
+set rulebase security rules PA-SCM-B-out log-end yes
+set rulebase security rules PA-SCM-B-out description "PA-SCM-B (IPSEC Tunnel Maker)"
+set rulebase security rules PA-SCM-B-in from PA-SCM-B-VPN
+set rulebase security rules PA-SCM-B-in to trust
+set rulebase security rules PA-SCM-B-in source 10.2.0.0/24
+set rulebase security rules PA-SCM-B-in destination 10.1.0.0/24
+set rulebase security rules PA-SCM-B-in source-user any
+set rulebase security rules PA-SCM-B-in category any
+set rulebase security rules PA-SCM-B-in application any
+set rulebase security rules PA-SCM-B-in service any
+set rulebase security rules PA-SCM-B-in action allow
+set rulebase security rules PA-SCM-B-in log-end yes
+set rulebase security rules PA-SCM-B-in description "PA-SCM-B (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-SCM-B-VPN (create it, Layer3); IPv4 169.254.10.1/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-SCM-B-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-SCM-B-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-SCM-B-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 198.51.100.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-SCM-B-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-SCM-B-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-SCM-B-GW; IPSec Crypto Profile PA-SCM-B-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PA-SCM-B-BGPA1 10.1.0.0/24; Next Hop: Discard (anchor for the advertisement).
+Network > Virtual Routers > default > Redistribution Profile > Add "PA-SCM-B-ADV": Priority 10; Type static; Destination 10.1.0.0/24; Redistribute.
+Network > Virtual Routers > default > BGP: Enable; Router ID 169.254.10.1; AS Number 65001; Install Route on. Peer Group > Add "PA-SCM-B-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PA-SCM-B-P1": Peer AS 65002; Local Address interface tunnel.10 IP 169.254.10.1/30; Peer Address 169.254.10.2; Enable.
+BGP > Redist Rules > Add: PA-SCM-B-ADV, Address Family IPv4, Enable.
+Policies > NAT > Add "PA-SCM-B-nonat" (trust -> PA-SCM-B-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-SCM-B-out" (trust -> PA-SCM-B-VPN) and "PA-SCM-B-in" (PA-SCM-B-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-SCM-B to Palo Alto PAN-OS (Strata Cloud Manager)</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-SCM-B-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-SCM-B-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-SCM-B-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-SCM-B-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-SCM-B-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>198.51.100.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-SCM-B-TUN"><auto-key><ike-gateway><entry name="PA-SCM-B-GW"/></ike-gateway><ipsec-crypto-profile>PA-SCM-B-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-SCM-B-BGPA1"><destination>10.1.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>169.254.10.1</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PA-SCM-B-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PA-SCM-B-PG']/peer&element=<entry name="PA-SCM-B-P1"><enable>yes</enable><peer-as>65002</peer-as><local-address><interface>tunnel.10</interface><ip>169.254.10.1/30</ip></local-address><peer-address><ip>169.254.10.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="PA-SCM-B-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.1.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="PA-SCM-B-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-SCM-B-out"><from><member>trust</member></from><to><member>PA-SCM-B-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-SCM-B (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-SCM-B-in"><from><member>PA-SCM-B-VPN</member></from><to><member>trust</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-SCM-B (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway PA-SCM-B-GW
+show vpn ipsec-sa tunnel PA-SCM-B-TUN
+test vpn ike-sa gateway PA-SCM-B-GW
+test vpn ipsec-sa tunnel PA-SCM-B-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "PA-SCM-B to Palo Alto PAN-OS"
+# set network virtual-router default interface tunnel.10
+# set zone PA-SCM-B-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles PA-SCM-B-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles PA-SCM-B-IPSEC lifetime hours 1
+# set network ike gateway PA-SCM-B-GW authentication pre-shared-key key <PSK>
+# set network ike gateway PA-SCM-B-GW protocol version ikev2
+# set network ike gateway PA-SCM-B-GW protocol ikev2 ike-crypto-profile PA-SCM-B-IKE
+# set network ike gateway PA-SCM-B-GW protocol ikev2 dpd enable yes
+# set network ike gateway PA-SCM-B-GW protocol-common nat-traversal enable no
+# set network ike gateway PA-SCM-B-GW local-address interface ethernet1/1
+# set network ike gateway PA-SCM-B-GW local-address ip 198.51.100.2/30
+# set network ike gateway PA-SCM-B-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec PA-SCM-B-TUN auto-key ike-gateway PA-SCM-B-GW
+# set network tunnel ipsec PA-SCM-B-TUN auto-key ipsec-crypto-profile PA-SCM-B-IPSEC
+# set network tunnel ipsec PA-SCM-B-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec PA-SCM-B-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route PA-SCM-B-BGPA1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route PA-SCM-B-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.10.2
+# set network virtual-router default protocol bgp local-as 65002
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG enable yes
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 enable yes
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 local-address ip 169.254.10.2/30
+# set network virtual-router default protocol bgp peer-group PA-SCM-B-PG peer PA-SCM-B-P1 peer-address ip 169.254.10.1
+# set network virtual-router default protocol redist-profile PA-SCM-B-ADV priority 10
+# set network virtual-router default protocol redist-profile PA-SCM-B-ADV filter type static
+# set network virtual-router default protocol redist-profile PA-SCM-B-ADV filter destination 10.2.0.0/24
+# set network virtual-router default protocol redist-profile PA-SCM-B-ADV action redist
+# set network virtual-router default protocol bgp redist-rules PA-SCM-B-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules PA-SCM-B-ADV address-family-identifier ipv4
+# set rulebase security rules PA-SCM-B-out from trust
+# set rulebase security rules PA-SCM-B-out to PA-SCM-B-VPN
+# set rulebase security rules PA-SCM-B-out source 10.2.0.0/24
+# set rulebase security rules PA-SCM-B-out destination 10.1.0.0/24
+# set rulebase security rules PA-SCM-B-out source-user any
+# set rulebase security rules PA-SCM-B-out category any
+# set rulebase security rules PA-SCM-B-out application any
+# set rulebase security rules PA-SCM-B-out service any
+# set rulebase security rules PA-SCM-B-out action allow
+# set rulebase security rules PA-SCM-B-out log-end yes
+# set rulebase security rules PA-SCM-B-out description "PA-SCM-B (IPSEC Tunnel Maker)"
+# set rulebase security rules PA-SCM-B-in from PA-SCM-B-VPN
+# set rulebase security rules PA-SCM-B-in to trust
+# set rulebase security rules PA-SCM-B-in source 10.1.0.0/24
+# set rulebase security rules PA-SCM-B-in destination 10.2.0.0/24
+# set rulebase security rules PA-SCM-B-in source-user any
+# set rulebase security rules PA-SCM-B-in category any
+# set rulebase security rules PA-SCM-B-in application any
+# set rulebase security rules PA-SCM-B-in service any
+# set rulebase security rules PA-SCM-B-in action allow
+# set rulebase security rules PA-SCM-B-in log-end yes
+# set rulebase security rules PA-SCM-B-in description "PA-SCM-B (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone PA-SCM-B-VPN.
+Device Settings > Zones > Add "PA-SCM-B-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "PA-SCM-B-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "PA-SCM-B-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "PA-SCM-B-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto PA-SCM-B-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "PA-SCM-B-TUN": Tunnel interface tunnel.10; IKE gateway PA-SCM-B-GW; IPSec crypto PA-SCM-B-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.10.2; Local AS 65002; Peer group "PA-SCM-B-PG" (eBGP) with peer "PA-SCM-B-P1": Peer AS 65001, Local address tunnel.10 169.254.10.2/30, Peer address 169.254.10.1. Network: 10.2.0.0/24.
+Security Services > Security Policy > Add pre-rules "PA-SCM-B-out" (trust -> PA-SCM-B-VPN) and "PA-SCM-B-in" (PA-SCM-B-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "PA-SCM-B-nonat" (trust -> PA-SCM-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"PA-SCM-B-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"PA-SCM-B-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"PA-SCM-B-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"PA-SCM-B-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"PA-SCM-B-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"PA-SCM-B-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"PA-SCM-B-GW"}],"ipsec_crypto_profile":"PA-SCM-B-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.10.2","local_as":"65002","install_route":true,"peer_group":[{"name":"PA-SCM-B-PG","type":{"ebgp":{}},"peer":[{"name":"PA-SCM-B-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.10.2/30"},"peer_address":{"ip":"169.254.10.1"}}]}],"network":[{"name":"10.2.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"PA-SCM-B-out","folder":"All Firewalls","from":["trust"],"to":["PA-SCM-B-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"PA-SCM-B-in","folder":"All Firewalls","from":["PA-SCM-B-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM PA-SCM-B"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway PA-SCM-B-GW
+show vpn ipsec-sa tunnel PA-SCM-B-TUN
+test vpn ike-sa gateway PA-SCM-B-GW
+test vpn ipsec-sa tunnel PA-SCM-B-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

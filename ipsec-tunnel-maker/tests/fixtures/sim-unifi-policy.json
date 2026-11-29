@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "name": "SIM-UNIFI-PB",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65113,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Sim FortiGate",
+      "caps": "fortigate-74",
+      "underlayIf": "port1",
+      "underlayIp": "203.0.113.53/30",
+      "tunnelIf": "SIM-T13",
+      "tunnelIp": "169.254.113.1/30",
+      "localNets": [
+        "10.113.1.0/24"
+      ],
+      "vdom": "root",
+      "lanIf": "port2",
+      "blackhole": true
+    },
+    {
+      "vendor": "unifi",
+      "label": "Sim UniFi (policy-based)",
+      "caps": "unifi-network",
+      "underlayIf": "WAN1",
+      "tunnelIf": "vti64",
+      "underlayIp": "203.0.113.54/30",
+      "tunnelIp": "169.254.113.2/30",
+      "localNets": [
+        "10.113.2.0/24"
+      ],
+      "policyBased": true
+    }
+  ],
+  "_comment": "SYNTHETIC (simulated only): FortiGate <-> Sim UniFi policy-based, static. Documentation addresses only."
+}

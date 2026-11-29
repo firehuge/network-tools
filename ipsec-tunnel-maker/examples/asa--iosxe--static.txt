@@ -1,0 +1,158 @@
+# Cisco ASA (VTI) <-> Cisco IOS XE — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-XE-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-XE-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-XE-LOCAL
+ network-object object ASA-XE-L1
+object-group network ASA-XE-REMOTE
+ network-object object ASA-XE-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-XE-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-XE-PROF
+ set ikev2 ipsec-proposal ASA-XE-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-XE-PROF
+ no shutdown
+group-policy ASA-XE-GP internal
+group-policy ASA-XE-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-XE-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.2.0.0 255.255.255.0 169.254.10.2 1
+! --- Security policy
+access-list ASA-XE-VTI-IN extended permit ip object-group ASA-XE-REMOTE object-group ASA-XE-LOCAL
+access-list ASA-XE-VTI-IN extended permit icmp any any
+access-group ASA-XE-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-XE-LOCAL -> ASA-XE-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-XE-LOCAL ASA-XE-LOCAL destination static ASA-XE-REMOTE ASA-XE-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-XE-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-XE-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-XE-PROF: IKEv2 proposal ASA-XE-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.2.0.0/24, gateway 169.254.10.2, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-XE-REMOTE -> ASA-XE-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-XE-LOCAL, original destination ASA-XE-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal ASA-XE-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy ASA-XE-POL
+ match address local 198.51.100.2
+ proposal ASA-XE-IKE
+!
+crypto ikev2 keyring ASA-XE-KR
+ peer ASA-XE-PEER
+  address 198.51.100.1
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ASA-XE-PROF
+ match identity remote address 198.51.100.1 255.255.255.255
+ identity local address 198.51.100.2
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ASA-XE-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ASA-XE-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile ASA-XE-IPSEC-PROF
+ set transform-set ASA-XE-IPSEC
+ set ikev2-profile ASA-XE-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description ASA-XE to Cisco ASA
+ ip address 169.254.10.2 255.255.255.252
+ tunnel source 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.1
+ tunnel protection ipsec profile ASA-XE-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Tunnel10 169.254.10.1 name ASA-XE
+ip route 10.1.0.0 255.255.255.0 Null0 254 name ASA-XE-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.1 to the self zone.
+! Networks to allow: 10.2.0.0/24 <-> 10.1.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.2/30, tunnel source 198.51.100.2 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.1, mode ipsec ipv4, tunnel protection ipsec profile ASA-XE-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ASA-XE-IKE, match local address 198.51.100.2, remote 198.51.100.1, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set ASA-XE-IPSEC" and "crypto ipsec profile ASA-XE-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.1.0.0/24 via Tunnel10 169.254.10.1, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.2.0.0/24 <-> 10.1.0.0/24 plus udp 500/4500 and esp from 198.51.100.1 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.1 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).

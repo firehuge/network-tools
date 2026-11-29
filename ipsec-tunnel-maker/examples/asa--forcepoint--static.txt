@@ -1,0 +1,141 @@
+# Cisco ASA (VTI) <-> Forcepoint NGFW — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-FP-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-FP-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-FP-LOCAL
+ network-object object ASA-FP-L1
+object-group network ASA-FP-REMOTE
+ network-object object ASA-FP-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-FP-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-FP-PROF
+ set ikev2 ipsec-proposal ASA-FP-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-FP-PROF
+ no shutdown
+group-policy ASA-FP-GP internal
+group-policy ASA-FP-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-FP-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.2.0.0 255.255.255.0 169.254.10.2 1
+! --- Security policy
+access-list ASA-FP-VTI-IN extended permit ip object-group ASA-FP-REMOTE object-group ASA-FP-LOCAL
+access-list ASA-FP-VTI-IN extended permit icmp any any
+access-group ASA-FP-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-FP-LOCAL -> ASA-FP-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-FP-LOCAL ASA-FP-LOCAL destination static ASA-FP-REMOTE ASA-FP-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-FP-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-FP-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-FP-PROF: IKEv2 proposal ASA-FP-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.2.0.0/24, gateway 169.254.10.2, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-FP-REMOTE -> ASA-FP-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-FP-LOCAL, original destination ASA-FP-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.2", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile ASA-FP-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("ASA-FP-EXT-GW")
+gw.external_endpoint.create(name="ASA-FP-EP", address="198.51.100.1")
+Network.create(name="ASA-FP-R1", ipv4_network="10.1.0.0/24")
+gw.vpn_site.create(name="ASA-FP-SITE", site_element=[Network("ASA-FP-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="ASA-FP", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("ASA-FP-VPN-PROFILE"))
+# --- Static routes: 10.1.0.0/24 via tunnel interface 1000 (next hop 169.254.10.1); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="ASA-FP-out", sources=[local], destinations=[remote], action="allow") and the reverse ASA-FP-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "ASA-FP-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "ASA-FP-EXT-GW": Endpoints tab: IP 198.51.100.1 (Phase-1 ID: IP address); Sites tab: 10.1.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "ASA-FP": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile ASA-FP-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: ASA-FP-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add 10.1.0.0/24 (Network elements) via Tunnel Interface 1000, next hop 169.254.10.1. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: ASA-FP-out source 10.2.0.0/24 -> destination 10.1.0.0/24, Allow; ASA-FP-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.2.0.0/24, destination 10.1.0.0/24, no translation.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 198.51.100.1.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"ASA-FP-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"ASA-FP-EP","address":"198.51.100.1"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 10.1.0.0
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.

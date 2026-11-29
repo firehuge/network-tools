@@ -1,0 +1,150 @@
+# Sophos Firewall <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Sophos Firewall — CLI
+
+# ===== AWS tunnel 1 of 2 (active): Sophos Firewall 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.100.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-AWS-B-1-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.100.2
+ neighbor 169.254.100.1 remote-as 64512
+ neighbor 169.254.100.1 activate
+ network 10.1.0.0/24
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.100.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-AWS-B-1-out / SF-AWS-B-1-in).
+# --- NAT exemption: not requested.
+# ===== AWS tunnel 2 of 2 (active): Sophos Firewall 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm2: 169.254.101.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-AWS-B-2-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.100.2
+ neighbor 169.254.101.1 remote-as 64512
+ neighbor 169.254.101.1 activate
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.101.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-AWS-B-2-out / SF-AWS-B-2-in).
+# --- NAT exemption: not requested.
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Sophos Firewall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+# MTU / MSS (Sophos Firewall): tunnel interface MTU 1446 and TCP MSS clamp 1406 on xfrm1, xfrm2 (AWS).
+
+## Sophos Firewall — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-AWS-B-1-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-AWS-B-1, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-AWS-B-1-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.10, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.10, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SF-AWS-B-1) > IPv4 configuration: 169.254.100.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.100.2, Local AS 65001, Apply; Neighbors > Add: IPv4 169.254.100.1, Remote AS 64512; Networks > Add: 10.1.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-AWS-B-1-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-AWS-B-1-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+--- AWS tunnel 2 of 2 (active) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-AWS-B-2-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-AWS-B-2, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-AWS-B-2-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.11, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.11, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm2 (created for SF-AWS-B-2) > IPv4 configuration: 169.254.101.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.100.2, Local AS 65001, Apply; Neighbors > Add: IPv4 169.254.101.1, Remote AS 64512; Networks > Add: 10.1.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-AWS-B-2-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-AWS-B-2-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+BGP multipath (Sophos Firewall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Sophos Firewall): tunnel interface MTU 1446 and TCP MSS clamp 1406 on xfrm1, xfrm2 (AWS).
+
+## Sophos Firewall — API
+
+# tunnel 1
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-AWS-B-1-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-AWS-B-1</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-AWS-B-1-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.10</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.10</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-AWS-B-1</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+# tunnel 2
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-AWS-B-2-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-AWS-B-2</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-AWS-B-2-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.11</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.11</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-AWS-B-2</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# tunnel 1
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-AWS-B-1
+ip -s xfrm state
+ip addr show xfrm1
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.100.1 received-routes
+ip route show
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+# tunnel 2
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-AWS-B-2
+ip -s xfrm state
+ip addr show xfrm2
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.101.1 received-routes
+ip route show
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Sophos Firewall)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name SF-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=SF-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=SF-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-cbc/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name SF-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing SF-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > SF-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

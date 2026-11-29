@@ -1,0 +1,172 @@
+# VyOS <-> Oracle Cloud Site-to-Site VPN — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## VyOS — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (primary): VyOS 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+configure
+set vpn ipsec ike-group VY-OCI-1-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-OCI-1-IKE lifetime 28800
+set vpn ipsec ike-group VY-OCI-1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group VY-OCI-1-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-OCI-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-OCI-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-OCI-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-OCI-1-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-OCI-1-ESP mode tunnel
+set vpn ipsec esp-group VY-OCI-1-ESP lifetime 3600
+set vpn ipsec esp-group VY-OCI-1-ESP pfs dh-group20
+set vpn ipsec esp-group VY-OCI-1-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-OCI-1-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-OCI-1-PSK id '203.0.113.10'
+set vpn ipsec authentication psk VY-OCI-1-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '10.255.250.2/30'
+set interfaces vti vti10 description 'VY-OCI-1 to Oracle Cloud primary'
+set vpn ipsec site-to-site peer VY-OCI-1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-OCI-1 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-OCI-1 authentication remote-id '203.0.113.10'
+set vpn ipsec site-to-site peer VY-OCI-1 connection-type initiate
+set vpn ipsec site-to-site peer VY-OCI-1 ike-group VY-OCI-1-IKE
+set vpn ipsec site-to-site peer VY-OCI-1 default-esp-group VY-OCI-1-ESP
+set vpn ipsec site-to-site peer VY-OCI-1 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-OCI-1 remote-address '203.0.113.10'
+set vpn ipsec site-to-site peer VY-OCI-1 vti bind vti10
+set vpn ipsec site-to-site peer VY-OCI-1 vti esp-group VY-OCI-1-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.100.0.0/16 next-hop 10.255.250.1 interface vti10
+set protocols static route 10.100.0.0/16 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '203.0.113.10'
+set firewall ipv4 input filter rule 200 description 'VY-OCI-1 ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '203.0.113.10'
+set firewall ipv4 input filter rule 201 description 'VY-OCI-1 esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+# ===== Oracle Cloud tunnel 2 of 2 (standby): VyOS 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+configure
+set vpn ipsec ike-group VY-OCI-2-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-OCI-2-IKE lifetime 28800
+set vpn ipsec ike-group VY-OCI-2-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group VY-OCI-2-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-OCI-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-OCI-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-OCI-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-OCI-2-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-OCI-2-ESP mode tunnel
+set vpn ipsec esp-group VY-OCI-2-ESP lifetime 3600
+set vpn ipsec esp-group VY-OCI-2-ESP pfs dh-group20
+set vpn ipsec esp-group VY-OCI-2-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-OCI-2-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-OCI-2-PSK id '203.0.113.11'
+set vpn ipsec authentication psk VY-OCI-2-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti11 address '10.255.250.6/30'
+set interfaces vti vti11 description 'VY-OCI-2 to Oracle Cloud standby'
+set vpn ipsec site-to-site peer VY-OCI-2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-OCI-2 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-OCI-2 authentication remote-id '203.0.113.11'
+set vpn ipsec site-to-site peer VY-OCI-2 connection-type initiate
+set vpn ipsec site-to-site peer VY-OCI-2 ike-group VY-OCI-2-IKE
+set vpn ipsec site-to-site peer VY-OCI-2 default-esp-group VY-OCI-2-ESP
+set vpn ipsec site-to-site peer VY-OCI-2 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-OCI-2 remote-address '203.0.113.11'
+set vpn ipsec site-to-site peer VY-OCI-2 vti bind vti11
+set vpn ipsec site-to-site peer VY-OCI-2 vti esp-group VY-OCI-2-ESP
+set system task-scheduler task ITM-up-vti11 interval 1
+set system task-scheduler task ITM-up-vti11 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti11 executable arguments 'link set dev vti11 up'
+set firewall ipv4 input filter rule 210 action accept
+set firewall ipv4 input filter rule 210 protocol 'udp'
+set firewall ipv4 input filter rule 210 destination port '500,4500'
+set firewall ipv4 input filter rule 210 source address '203.0.113.11'
+set firewall ipv4 input filter rule 210 description 'VY-OCI-2 ike'
+set firewall ipv4 input filter rule 211 action accept
+set firewall ipv4 input filter rule 211 protocol 'esp'
+set firewall ipv4 input filter rule 211 source address '203.0.113.11'
+set firewall ipv4 input filter rule 211 description 'VY-OCI-2 esp'
+# Firewall: forwarded traffic through vti11 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti11.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti11 (set natExempt to render it).
+# ===== Standby routes via tunnel 2 (distance 20)
+set protocols static route 10.100.0.0/16 interface vti11 distance 20
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+set interfaces vti vti10 mtu 1430
+set interfaces vti vti10 ip adjust-mss 1387
+set interfaces vti vti11 mtu 1430
+set interfaces vti vti11 ip adjust-mss 1387
+commit
+save
+
+## VyOS — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (primary) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 10.255.250.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-OCI-1-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-OCI-1".
+ESP (Phase 2): "set vpn ipsec esp-group VY-OCI-1-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 10.255.250.1 interface vti10" for 10.100.0.0/16, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.10.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+--- Oracle Cloud tunnel 2 of 2 (standby) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti11 10.255.250.6/30 ("set interfaces vti vti11 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-OCI-2-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-OCI-2".
+ESP (Phase 2): "set vpn ipsec esp-group VY-OCI-2-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti11".
+Routing (static): "set protocols static route <net> next-hop 10.255.250.5 interface vti11" for , plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.11.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+Static routes: 10.100.0.0/16 via vti11 distance 20 (standby).
+Oracle Cloud MTU/MSS: tunnel MTU 1430, TCP MSS 1387 (provider guidance for aes-256-gcm).
+
+## VyOS — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 203.0.113.10   (or: sudo swanctl --list-sas)
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti11
+show ip route static
+# Debug only if needed: show log ipsec | match 203.0.113.11   (or: sudo swanctl --list-sas)
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name VY-OCI-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name VY-OCI --static-routes '["10.1.0.0/24"]' --tunnel-configuration '[{"displayName":"VY-OCI-T1","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"VY-OCI-T2","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE VY-OCI-CPE, DRG, static route CIDRs 10.1.0.0/24.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

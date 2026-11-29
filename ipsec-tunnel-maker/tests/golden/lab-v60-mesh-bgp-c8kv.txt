@@ -1,0 +1,135 @@
+# lab-v60-mesh-bgp-c8kv
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (ITM-C8K-RT1) under virtual-router default, or they win over BGP.
+set network virtual-router default routing-table ip static-route ITM-C8K-BGPA1 destination 10.255.50.0/24
+set network virtual-router default routing-table ip static-route ITM-C8K-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.2.2
+set network virtual-router default protocol bgp local-as 65102
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG enable yes
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG peer ITM-C8K-P1 enable yes
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG peer ITM-C8K-P1 peer-as 65103
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG peer ITM-C8K-P1 local-address interface tunnel.13
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG peer ITM-C8K-P1 local-address ip 10.255.4.1/30
+set network virtual-router default protocol bgp peer-group ITM-C8K-PG peer ITM-C8K-P1 peer-address ip 10.255.4.2
+set network virtual-router default protocol redist-profile ITM-C8K-ADV priority 10
+set network virtual-router default protocol redist-profile ITM-C8K-ADV filter type static
+set network virtual-router default protocol redist-profile ITM-C8K-ADV filter destination 10.255.50.0/24
+set network virtual-router default protocol redist-profile ITM-C8K-ADV action redist
+set network virtual-router default protocol bgp redist-rules ITM-C8K-ADV enable yes
+set network virtual-router default protocol bgp redist-rules ITM-C8K-ADV address-family-identifier ipv4
+commit
+---- gui
+1. Network > Virtual Routers > default > Static Routes > Add: ITM-C8K-BGPA1 10.255.50.0/24; Next Hop: Discard (anchor for the advertisement).
+2. Network > Virtual Routers > default > Redistribution Profile > Add "ITM-C8K-ADV": Priority 10; Type static; Destination 10.255.50.0/24; Redistribute.
+3. Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.2.2; AS Number 65102; Install Route on. Peer Group > Add "ITM-C8K-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-C8K-P1": Peer AS 65103; Local Address interface tunnel.13 IP 10.255.4.1/30; Peer Address 10.255.4.2; Enable.
+4. BGP > Redist Rules > Add: ITM-C8K-ADV, Address Family IPv4, Enable.
+5. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-C8K-BGPA1"><destination>10.255.50.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.2.2</router-id><local-as>65102</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="ITM-C8K-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='ITM-C8K-PG']/peer&element=<entry name="ITM-C8K-P1"><enable>yes</enable><peer-as>65103</peer-as><local-address><interface>tunnel.13</interface><ip>10.255.4.1/30</ip></local-address><peer-address><ip>10.255.4.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="ITM-C8K-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.50.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="ITM-C8K-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-C8K-GW
+show vpn ipsec-sa tunnel ITM-C8K-TUN
+test vpn ike-sa gateway ITM-C8K-GW
+test vpn ipsec-sa tunnel ITM-C8K-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.50.1 host 10.255.60.1
+---- rollback
+configure
+delete rulebase security rules ITM-C8K-out
+delete rulebase security rules ITM-C8K-in
+delete network virtual-router default protocol bgp peer-group ITM-C8K-PG
+delete network virtual-router default protocol bgp redist-rules ITM-C8K-ADV
+delete network virtual-router default protocol redist-profile ITM-C8K-ADV
+delete network virtual-router default routing-table ip static-route ITM-C8K-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec ITM-C8K-TUN
+delete network ike gateway ITM-C8K-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-C8K-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-C8K-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.13
+delete network interface tunnel units tunnel.13
+delete network virtual-router default interface loopback.13
+delete network interface loopback units loopback.13
+commit
+---- notes
+
+==================== side 1: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! Switching an existing static tunnel to BGP: first remove the old static routes (no ip route <net> <mask> Tunnel13 10.255.4.1); distance 1 beats eBGP (20).
+ip route 10.255.60.0 255.255.255.0 Null0 name ITM-C8K-bgp-anchor
+ip route 10.255.50.0 255.255.255.0 Null0 254 name ITM-C8K-blackhole
+router bgp 65103
+ bgp router-id 10.255.5.2
+ bgp log-neighbor-changes
+ neighbor 10.255.4.1 remote-as 65102
+ neighbor 10.255.4.1 description ITM-C8K
+!
+ address-family ipv4
+  network 10.255.60.0 mask 255.255.255.0
+  neighbor 10.255.4.1 activate
+ exit-address-family
+!
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel13: 10.255.4.2/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.242, mode ipsec ipv4, tunnel protection ipsec profile ITM-C8K-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel13" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-C8K-IKE, match local address 172.16.60.245, remote 172.16.60.242, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-C8K-IPSEC" and "crypto ipsec profile ITM-C8K-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65103": neighbor 10.255.4.1 remote-as 65102, networks to advertise, address-family ipv4 activate.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel13 to a zone and permit 10.255.60.0/24 <-> 10.255.50.0/24 plus udp 500/4500 and esp from 172.16.60.242 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel13
+show crypto session remote 172.16.60.242 detail
+show interfaces Tunnel13
+show ip bgp summary
+show ip route bgp
+ping 10.255.50.1 source 10.255.60.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no router bgp 65103
+no ip route 10.255.60.0 255.255.255.0 Null0
+no ip route 10.255.50.0 255.255.255.0 Tunnel13 10.255.4.1
+no ip route 10.255.50.0 255.255.255.0 Null0 254
+no interface Tunnel13
+no crypto ipsec profile ITM-C8K-IPSEC-PROF
+no crypto ipsec transform-set ITM-C8K-IPSEC
+no crypto ikev2 profile ITM-C8K-PROF
+no crypto ikev2 keyring ITM-C8K-KR
+no crypto ikev2 policy ITM-C8K-POL
+no crypto ikev2 proposal ITM-C8K-IKE
+no interface Loopback60
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

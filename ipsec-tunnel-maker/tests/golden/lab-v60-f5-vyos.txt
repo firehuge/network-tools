@@ -1,0 +1,191 @@
+# lab-v60-f5-vyos
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab VyOS (VyOS)
+---- cli
+configure
+set interfaces dummy dum155 address '10.255.155.1/32'
+set interfaces dummy dum155 description 'ITM-F5Y test loopback'
+set vpn ipsec ike-group ITM-F5Y-IKE key-exchange ikev2
+set vpn ipsec ike-group ITM-F5Y-IKE lifetime 28800
+set vpn ipsec ike-group ITM-F5Y-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ITM-F5Y-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ITM-F5Y-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ITM-F5Y-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ITM-F5Y-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ITM-F5Y-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ITM-F5Y-ESP mode tunnel
+set vpn ipsec esp-group ITM-F5Y-ESP lifetime 3600
+set vpn ipsec esp-group ITM-F5Y-ESP pfs dh-group20
+set vpn ipsec esp-group ITM-F5Y-ESP proposal 1 encryption aes256
+set vpn ipsec esp-group ITM-F5Y-ESP proposal 1 hash sha384
+set vpn ipsec authentication psk ITM-F5Y-PSK id '172.16.60.246'
+set vpn ipsec authentication psk ITM-F5Y-PSK id '172.16.60.249'
+set vpn ipsec authentication psk ITM-F5Y-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti7 address '10.255.26.21/30'
+set interfaces vti vti7 description 'ITM-F5Y to Lab BIG-IP VE'
+set vpn ipsec site-to-site peer ITM-F5Y authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ITM-F5Y authentication local-id '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-F5Y authentication remote-id '172.16.60.249'
+set vpn ipsec site-to-site peer ITM-F5Y connection-type initiate
+set vpn ipsec site-to-site peer ITM-F5Y ike-group ITM-F5Y-IKE
+set vpn ipsec site-to-site peer ITM-F5Y default-esp-group ITM-F5Y-ESP
+set vpn ipsec site-to-site peer ITM-F5Y local-address '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-F5Y remote-address '172.16.60.249'
+set vpn ipsec site-to-site peer ITM-F5Y vti bind vti7
+set vpn ipsec site-to-site peer ITM-F5Y vti esp-group ITM-F5Y-ESP
+set system task-scheduler task ITM-up-vti7 interval 1
+set system task-scheduler task ITM-up-vti7 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti7 executable arguments 'link set dev vti7 up'
+set protocols static route 10.255.145.0/24 next-hop 10.255.26.22 interface vti7
+set protocols static route 10.255.145.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 170 action accept
+set firewall ipv4 input filter rule 170 protocol 'udp'
+set firewall ipv4 input filter rule 170 destination port '500,4500'
+set firewall ipv4 input filter rule 170 source address '172.16.60.249'
+set firewall ipv4 input filter rule 170 description 'ITM-F5Y ike'
+set firewall ipv4 input filter rule 171 action accept
+set firewall ipv4 input filter rule 171 protocol 'esp'
+set firewall ipv4 input filter rule 171 source address '172.16.60.249'
+set firewall ipv4 input filter rule 171 description 'ITM-F5Y esp'
+# Firewall: forwarded traffic through vti7 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti7.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti7 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti7 10.255.26.21/30 ("set interfaces vti vti7 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-F5Y-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-F5Y".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-F5Y-ESP ..." (aes-256-cbc, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti7".
+5. Routing (static): "set protocols static route <net> next-hop 10.255.26.22 interface vti7" for 10.255.145.0/24, plus distance-254 blackhole routes.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.249.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti7
+show ip route static
+ping 10.255.145.1 source-address 10.255.155.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.249   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols static route 10.255.145.0/24
+delete firewall ipv4 input filter rule 170
+delete firewall ipv4 input filter rule 171
+delete firewall ipv4 input filter rule 172
+delete vpn ipsec site-to-site peer ITM-F5Y
+delete interfaces vti vti7
+delete system task-scheduler task ITM-up-vti7
+delete vpn ipsec authentication psk ITM-F5Y-PSK
+delete vpn ipsec esp-group ITM-F5Y-ESP
+delete vpn ipsec ike-group ITM-F5Y-IKE
+delete interfaces dummy dum155
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5Y-*. Partition /Common.
+# --- Underlay: the self IP that owns 172.16.60.249 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+tmsh modify net self ITM-V60 allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy ITM-F5Y-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector ITM-F5Y-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy ITM-F5Y-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec ITM-F5Y-PROF defaults-from ipsec traffic-selector ITM-F5Y-TS
+tmsh create net tunnels tunnel ITM-F5Y profile ITM-F5Y-PROF local-address 172.16.60.249 remote-address 172.16.60.246 mtu 1400 description "ITM-F5Y to Lab VyOS"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer ITM-F5Y-PEER remote-address 172.16.60.246 version replace-all-with { v2 } my-id-type address my-id-value 172.16.60.249 peers-id-type address peers-id-value 172.16.60.246 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { ITM-F5Y-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self ITM-F5Y-SELF address 10.255.26.22/30 vlan ITM-F5Y allow-service none traffic-group traffic-group-local-only
+# --- Test loopback: BIG-IP has no loopback interface; a self IP on a VLAN with no members answers ping
+tmsh create net vlan ITM-LO145 description "ITM-F5Y test loopback"
+tmsh create net self ITM-LO145-SELF address 10.255.145.1/24 vlan ITM-LO145 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route ITM-F5Y-RT1 network 10.255.155.0/24 interface ITM-F5Y
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual ITM-F5Y-FWD-OUT1 destination 10.255.155.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-LO145 } source 10.255.145.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual ITM-F5Y-FWD-IN1 destination 10.255.145.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-F5Y } source 10.255.155.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.255.145.0/24 <-> 10.255.155.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 ITM-F5Y-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5Y-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5Y-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5Y-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5Y-PROF; Parent Profile ipsec; Traffic Selector ITM-F5Y-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5Y; Profile ITM-F5Y-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.246; MTU 1400. Network > Self IPs > Create: Name ITM-F5Y-SELF; IP Address 10.255.26.22; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5Y; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5Y-PEER; Remote Address 172.16.60.246; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.246; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5Y-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO145 with no interfaces; Network > Self IPs > Create ITM-LO145-SELF 10.255.145.1/24 on VLAN ITM-LO145, Port Lockdown Allow None.
+7. [Static routes] Network > Routes > Add (one per network): Name ITM-F5Y-RT1, Destination 10.255.155.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-F5Y.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5Y-FWD-OUT1 destination 10.255.155.0/24, VLAN ITM-LO145; ITM-F5Y-FWD-IN1 destination 10.255.145.0/24, VLAN ITM-F5Y; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.155.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.246. Network > Tunnels > Tunnel List > ITM-F5Y: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"ITM-F5Y-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"ITM-F5Y-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"ITM-F5Y-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"ITM-F5Y-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"ITM-F5Y-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-F5Y","profile":"ITM-F5Y-PROF","localAddress":"172.16.60.249","remoteAddress":"172.16.60.246","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"ITM-F5Y-PEER","remoteAddress":"172.16.60.246","version":["v2"],"myIdType":"address","myIdValue":"172.16.60.249","peersIdType":"address","peersIdValue":"172.16.60.246","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["ITM-F5Y-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"ITM-F5Y-SELF","address":"10.255.26.22/30","vlan":"ITM-F5Y","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"ITM-F5Y-RT1","network":"10.255.155.0/24","interface":"/Common/ITM-F5Y"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.246
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5Y
+tmsh list net route one-line | grep ITM-F5Y
+ping -c 5 -I 10.255.145.1 10.255.155.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+tmsh delete net route ITM-F5Y-RT1
+tmsh delete ltm virtual ITM-F5Y-FWD-OUT1
+tmsh delete ltm virtual ITM-F5Y-FWD-IN1
+tmsh delete net self ITM-LO145-SELF
+tmsh delete net vlan ITM-LO145
+tmsh delete net self ITM-F5Y-SELF
+tmsh delete net ipsec ike-peer ITM-F5Y-PEER
+tmsh delete net tunnels tunnel ITM-F5Y
+tmsh delete net tunnels ipsec ITM-F5Y-PROF
+tmsh delete net ipsec traffic-selector ITM-F5Y-TS
+tmsh delete net ipsec ipsec-policy ITM-F5Y-P2
+# (if no other IPsec peer uses it) tmsh modify net self ITM-V60 allow-service delete { udp:500 udp:4500 50:0 }
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.

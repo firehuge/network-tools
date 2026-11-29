@@ -1,0 +1,431 @@
+# lab-v60-forti-pavm
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+config system interface
+    edit "ITM-LO33"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.33.1 255.255.255.255
+        set allowaccess ping
+        set status up
+    next
+end
+config vpn ipsec phase1-interface
+    edit "ITM-FVM"
+        set interface "internal7"
+        set ike-version 2
+        set local-gw 172.16.60.241
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 172.16.60.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ITM-FVM"
+        set phase1name "ITM-FVM"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ITM-FVM"
+        set vdom "root"
+        set ip 10.255.9.1 255.255.255.255
+        set remote-ip 10.255.9.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ITM-FVM-L1"
+        set subnet 10.255.33.0 255.255.255.0
+    next
+    edit "ITM-FVM-R1"
+        set subnet 10.255.101.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.255.101.0 255.255.255.0
+        set device "ITM-FVM"
+        set comment "ITM-FVM"
+    next
+    edit 0
+        set dst 10.255.101.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FVM blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "ITM-FVM-out"
+        set srcintf "ITM-LO33"
+        set dstintf "ITM-FVM"
+        set srcaddr "ITM-FVM-L1"
+        set dstaddr "ITM-FVM-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ITM-FVM-in"
+        set srcintf "ITM-FVM"
+        set dstintf "ITM-LO33"
+        set srcaddr "ITM-FVM-R1"
+        set dstaddr "ITM-FVM-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ITM-FVM. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 172.16.60.2; Interface: internal7; Local gateway: Specify 172.16.60.241; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand internal7 > edit tunnel ITM-FVM: IP 10.255.9.1/32, Remote IP/Netmask 10.255.9.2/30; Administrative access: PING.
+7. Network > Interfaces > Create New > Interface: ITM-LO33, Type Loopback Interface, IP 10.255.33.1/32, Administrative access PING, Status Enabled.
+8. Policy & Objects > Addresses: create ITM-FVM-L1 = 10.255.33.0/24, ITM-FVM-R1 = 10.255.101.0/24.
+9. Network > Static Routes > Create New: 10.255.101.0/24 via interface ITM-FVM. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+10. Policy & Objects > Firewall Policy > Create New: ITM-FVM-out (ITM-LO33 -> ITM-FVM) and ITM-FVM-in (ITM-FVM -> ITM-LO33), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ITM-FVM > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/system/interface
+{
+  "name": "ITM-LO33",
+  "vdom": "root",
+  "type": "loopback",
+  "ip": "10.255.33.1 255.255.255.255",
+  "allowaccess": "ping"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-LO33
+{
+  "status": "up"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ITM-FVM",
+  "interface": "internal7",
+  "ike-version": "2",
+  "local-gw": "172.16.60.241",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "172.16.60.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ITM-FVM",
+  "phase1name": "ITM-FVM",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-FVM
+{
+  "ip": "10.255.9.1 255.255.255.255",
+  "remote-ip": "10.255.9.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-FVM-L1",
+  "subnet": "10.255.33.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-FVM-R1",
+  "subnet": "10.255.101.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.101.0 255.255.255.0",
+  "device": "ITM-FVM",
+  "comment": "ITM-FVM"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.101.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FVM blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-FVM-out",
+  "srcintf": [
+    {
+      "name": "ITM-LO33"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-FVM"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-FVM-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-FVM-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-FVM-in",
+  "srcintf": [
+    {
+      "name": "ITM-FVM"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-LO33"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-FVM-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-FVM-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-FVM
+diagnose vpn tunnel list name ITM-FVM
+get router info routing-table static
+execute ping-options source 10.255.33.1
+execute ping 10.255.101.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-FVM" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-FVM ; show firewall policy | grep -B2 ITM-FVM
+config firewall policy
+    delete <id of ITM-FVM-out>
+    delete <id of ITM-FVM-in>
+end
+config router static
+    delete <id(s) with comment ITM-FVM>
+end
+config firewall address
+    delete "ITM-FVM-L1"
+    delete "ITM-FVM-R1"
+end
+config vpn ipsec phase2-interface
+    delete "ITM-FVM"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-FVM"
+end
+config system interface
+    delete "ITM-LO33"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+set template TPL-EXAMPLE config network profiles interface-management-profile MP-LAB-PING ping yes
+set template TPL-EXAMPLE config network interface tunnel units tunnel.12 ip 10.255.9.2/30
+set template TPL-EXAMPLE config network interface tunnel units tunnel.12 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network interface tunnel units tunnel.12 comment "ITM-FVM to Lab FortiGate 61E"
+set template TPL-EXAMPLE config network interface loopback units loopback.12 ip 10.255.101.1
+set template TPL-EXAMPLE config network interface loopback units loopback.12 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network virtual-router VR-LAB interface [ tunnel.12 loopback.12 ]
+set template TPL-EXAMPLE config vsys vsys1 import network interface [ tunnel.12 loopback.12 ]
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN network layer3 tunnel.12
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-LAN network layer3 loopback.12
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-FVM-IKE encryption aes-256-cbc
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-FVM-IKE hash sha384
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-FVM-IKE dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-FVM-IKE lifetime hours 8
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-FVM-IPSEC esp encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-FVM-IPSEC esp authentication none
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-FVM-IPSEC dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-FVM-IPSEC lifetime hours 1
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW authentication pre-shared-key key <PSK>
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW protocol version ikev2
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW protocol ikev2 ike-crypto-profile ITM-FVM-IKE
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW protocol ikev2 dpd enable yes
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW protocol-common nat-traversal enable no
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW local-address interface ethernet1/1
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW local-address ip 172.16.60.2/24
+set template TPL-EXAMPLE config network ike gateway ITM-FVM-GW peer-address ip 172.16.60.241
+set template TPL-EXAMPLE config network tunnel ipsec ITM-FVM-TUN auto-key ike-gateway ITM-FVM-GW
+set template TPL-EXAMPLE config network tunnel ipsec ITM-FVM-TUN auto-key ipsec-crypto-profile ITM-FVM-IPSEC
+set template TPL-EXAMPLE config network tunnel ipsec ITM-FVM-TUN tunnel-interface tunnel.12
+set template TPL-EXAMPLE config network tunnel ipsec ITM-FVM-TUN anti-replay yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-FVM-RT1 destination 10.255.33.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-FVM-RT1 interface tunnel.12
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-FVM-RT1 nexthop ip-address 10.255.9.1
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out from ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out to ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out source 10.255.101.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out destination 10.255.33.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out description "ITM-FVM (IPSEC Tunnel Maker)"
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in from ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in to ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in source 10.255.33.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in destination 10.255.101.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in description "ITM-FVM (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-fvm-tun-ip / $itm-fvm-local-ip / $itm-fvm-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-fvm-tun-ip type ip-netmask 10.255.9.2/30
+# set template-stack TS-EXAMPLE variable $itm-fvm-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-fvm-peer-ip type ip-netmask 172.16.60.241
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-fvm-tun-ip type ip-netmask 10.255.9.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. On Panorama select Template "TPL-EXAMPLE" in the Network tab (and Device Group "DG-EXAMPLE" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-EXAMPLE (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "MP-LAB-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.12: Virtual Router VR-LAB, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.9.2/30; Advanced > Management Profile MP-LAB-PING.
+4. Network > Interfaces > Loopback > Add loopback.12: VR VR-LAB, zone ITM-LAN, IPv4 10.255.101.1 (PAN-OS loopbacks take a host address), Management Profile MP-LAB-PING.
+5. Network > Network Profiles > IKE Crypto > Add "ITM-FVM-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+6. Network > Network Profiles > IPSec Crypto > Add "ITM-FVM-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+7. Network > IKE Gateways > Add "ITM-FVM-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 172.16.60.2/24; Peer IP Address Type IP, Peer Address 172.16.60.241; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-FVM-IKE; Liveness Check on.
+8. Network > IPSec Tunnels > Add "ITM-FVM-TUN": Tunnel Interface tunnel.12; Type Auto Key; IKE Gateway ITM-FVM-GW; IPSec Crypto Profile ITM-FVM-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+9. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-FVM-RT1 10.255.33.0/24; Interface tunnel.12; Next Hop IP Address 10.255.9.1.
+10. Policies > NAT > Add "ITM-FVM-nonat" (ITM-LAN -> ITM-VPN), source 10.255.101.0/24, destination 10.255.33.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+11. Policies > Security > Add "ITM-FVM-out" (ITM-LAN -> ITM-VPN) and "ITM-FVM-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+12. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-fvm-tun-ip (IP Netmask 10.255.9.2/30), $itm-fvm-local-ip (172.16.60.2/24), $itm-fvm-peer-ip (172.16.60.241); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+13. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+14. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="MP-LAB-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.12"><ip><entry name="10.255.9.2/30"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile><comment>ITM-FVM to Lab FortiGate 61E</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.12"><ip><entry name="10.255.101.1"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><interface><member>tunnel.12</member><member>loopback.12</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.12</member><member>loopback.12</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.12</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.12</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-FVM-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-FVM-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-FVM-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-FVM-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>172.16.60.2/24</ip></local-address><peer-address><ip>172.16.60.241</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-FVM-TUN"><auto-key><ike-gateway><entry name="ITM-FVM-GW"/></ike-gateway><ipsec-crypto-profile>ITM-FVM-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.12</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-FVM-RT1"><destination>10.255.33.0/24</destination><interface>tunnel.12</interface><nexthop><ip-address>10.255.9.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-FVM-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.101.0/24</member></source><destination><member>10.255.33.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-FVM (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-FVM-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.33.0/24</member></source><destination><member>10.255.101.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-FVM (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-FVM-GW
+show vpn ipsec-sa tunnel ITM-FVM-TUN
+test vpn ike-sa gateway ITM-FVM-GW
+test vpn ipsec-sa tunnel ITM-FVM-TUN
+show routing route type static
+ping source 10.255.101.1 host 10.255.33.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-FVM-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-FVM-RT1
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-FVM-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-FVM-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-FVM-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-FVM-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.12
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.12
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.12
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.12
+delete template TPL-EXAMPLE config network interface loopback units loopback.12
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

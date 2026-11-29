@@ -1,0 +1,236 @@
+# sample-palo-panorama
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Palo Alto PAN-OS (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.30 ip 169.254.30.1/30
+set network interface tunnel units tunnel.30 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.30 comment "DC-CLOUD to Palo Alto PAN-OS (Panorama)"
+set network virtual-router default interface tunnel.30
+set zone VPN network layer3 tunnel.30
+set network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC lifetime hours 1
+set network ike gateway DC-CLOUD-GW authentication pre-shared-key key <PSK>
+set network ike gateway DC-CLOUD-GW protocol version ikev2
+set network ike gateway DC-CLOUD-GW protocol ikev2 ike-crypto-profile DC-CLOUD-IKE
+set network ike gateway DC-CLOUD-GW protocol ikev2 dpd enable yes
+set network ike gateway DC-CLOUD-GW protocol-common nat-traversal enable no
+set network ike gateway DC-CLOUD-GW local-address interface ethernet1/1
+set network ike gateway DC-CLOUD-GW local-address ip 192.0.2.1/29
+set network ike gateway DC-CLOUD-GW peer-address ip 192.0.2.2
+set network tunnel ipsec DC-CLOUD-TUN auto-key ike-gateway DC-CLOUD-GW
+set network tunnel ipsec DC-CLOUD-TUN auto-key ipsec-crypto-profile DC-CLOUD-IPSEC
+set network tunnel ipsec DC-CLOUD-TUN tunnel-interface tunnel.30
+set network tunnel ipsec DC-CLOUD-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route DC-CLOUD-RT1 destination 10.40.0.0/24
+set network virtual-router default routing-table ip static-route DC-CLOUD-RT1 interface tunnel.30
+set network virtual-router default routing-table ip static-route DC-CLOUD-RT1 nexthop ip-address 169.254.30.2
+set rulebase security rules DC-CLOUD-out from trust
+set rulebase security rules DC-CLOUD-out to VPN
+set rulebase security rules DC-CLOUD-out source 10.30.0.0/24
+set rulebase security rules DC-CLOUD-out destination 10.40.0.0/24
+set rulebase security rules DC-CLOUD-out source-user any
+set rulebase security rules DC-CLOUD-out category any
+set rulebase security rules DC-CLOUD-out application any
+set rulebase security rules DC-CLOUD-out service any
+set rulebase security rules DC-CLOUD-out action allow
+set rulebase security rules DC-CLOUD-out log-end yes
+set rulebase security rules DC-CLOUD-out description "DC-CLOUD (IPSEC Tunnel Maker)"
+set rulebase security rules DC-CLOUD-in from VPN
+set rulebase security rules DC-CLOUD-in to trust
+set rulebase security rules DC-CLOUD-in source 10.40.0.0/24
+set rulebase security rules DC-CLOUD-in destination 10.30.0.0/24
+set rulebase security rules DC-CLOUD-in source-user any
+set rulebase security rules DC-CLOUD-in category any
+set rulebase security rules DC-CLOUD-in application any
+set rulebase security rules DC-CLOUD-in service any
+set rulebase security rules DC-CLOUD-in action allow
+set rulebase security rules DC-CLOUD-in log-end yes
+set rulebase security rules DC-CLOUD-in description "DC-CLOUD (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.30: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 169.254.30.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "DC-CLOUD-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "DC-CLOUD-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "DC-CLOUD-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 192.0.2.1/29; Peer IP Address Type IP, Peer Address 192.0.2.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile DC-CLOUD-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "DC-CLOUD-TUN": Tunnel Interface tunnel.30; Type Auto Key; IKE Gateway DC-CLOUD-GW; IPSec Crypto Profile DC-CLOUD-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+7. Network > Virtual Routers > default > Static Routes > Add: DC-CLOUD-RT1 10.40.0.0/24; Interface tunnel.30; Next Hop IP Address 169.254.30.2.
+8. Policies > NAT > Add "DC-CLOUD-nonat" (trust -> VPN), source 10.30.0.0/24, destination 10.40.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+9. Policies > Security > Add "DC-CLOUD-out" (trust -> VPN) and "DC-CLOUD-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+10. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.30"><ip><entry name="169.254.30.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>DC-CLOUD to Palo Alto PAN-OS (Panorama)</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.30</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.30</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="DC-CLOUD-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="DC-CLOUD-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="DC-CLOUD-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>DC-CLOUD-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>192.0.2.1/29</ip></local-address><peer-address><ip>192.0.2.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="DC-CLOUD-TUN"><auto-key><ike-gateway><entry name="DC-CLOUD-GW"/></ike-gateway><ipsec-crypto-profile>DC-CLOUD-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.30</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="DC-CLOUD-RT1"><destination>10.40.0.0/24</destination><interface>tunnel.30</interface><nexthop><ip-address>169.254.30.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="DC-CLOUD-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.30.0.0/24</member></source><destination><member>10.40.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>DC-CLOUD (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="DC-CLOUD-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.40.0.0/24</member></source><destination><member>10.30.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>DC-CLOUD (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway DC-CLOUD-GW
+show vpn ipsec-sa tunnel DC-CLOUD-TUN
+test vpn ike-sa gateway DC-CLOUD-GW
+test vpn ipsec-sa tunnel DC-CLOUD-TUN
+show routing route type static
+---- rollback
+configure
+delete rulebase security rules DC-CLOUD-out
+delete rulebase security rules DC-CLOUD-in
+delete network virtual-router default routing-table ip static-route DC-CLOUD-RT1
+delete network tunnel ipsec DC-CLOUD-TUN
+delete network ike gateway DC-CLOUD-GW
+delete network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.30
+delete network interface tunnel units tunnel.30
+commit
+---- notes
+
+==================== side 1: Palo Alto PAN-OS (Panorama) (PAN-OS via Panorama: template TPL-NET, stack TS-CLOUD, DG DG-CLOUD)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-NET" (member of template stack "TS-CLOUD"), rules to device group "DG-CLOUD" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-CLOUD AND device group DG-CLOUD (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template TPL-NET (or another template of TS-CLOUD).
+set template TPL-NET config network profiles interface-management-profile ITM-PING ping yes
+set template TPL-NET config network interface tunnel units tunnel.30 ip 169.254.30.2/30
+set template TPL-NET config network interface tunnel units tunnel.30 interface-management-profile ITM-PING
+set template TPL-NET config network interface tunnel units tunnel.30 comment "DC-CLOUD to Palo Alto PAN-OS"
+set template TPL-NET config network virtual-router default interface tunnel.30
+set template TPL-NET config vsys vsys1 import network interface tunnel.30
+set template TPL-NET config vsys vsys1 zone VPN network layer3 tunnel.30
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE encryption aes-256-gcm
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE hash non-auth
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE dh-group group20
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE lifetime hours 8
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC esp encryption aes-256-gcm
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC esp authentication none
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC dh-group group20
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC lifetime hours 1
+set template TPL-NET config network ike gateway DC-CLOUD-GW authentication pre-shared-key key <PSK>
+set template TPL-NET config network ike gateway DC-CLOUD-GW protocol version ikev2
+set template TPL-NET config network ike gateway DC-CLOUD-GW protocol ikev2 ike-crypto-profile DC-CLOUD-IKE
+set template TPL-NET config network ike gateway DC-CLOUD-GW protocol ikev2 dpd enable yes
+set template TPL-NET config network ike gateway DC-CLOUD-GW protocol-common nat-traversal enable no
+set template TPL-NET config network ike gateway DC-CLOUD-GW local-address interface ethernet1/1
+set template TPL-NET config network ike gateway DC-CLOUD-GW local-address ip 192.0.2.2/29
+set template TPL-NET config network ike gateway DC-CLOUD-GW peer-address ip 192.0.2.1
+set template TPL-NET config network tunnel ipsec DC-CLOUD-TUN auto-key ike-gateway DC-CLOUD-GW
+set template TPL-NET config network tunnel ipsec DC-CLOUD-TUN auto-key ipsec-crypto-profile DC-CLOUD-IPSEC
+set template TPL-NET config network tunnel ipsec DC-CLOUD-TUN tunnel-interface tunnel.30
+set template TPL-NET config network tunnel ipsec DC-CLOUD-TUN anti-replay yes
+set template TPL-NET config network virtual-router default routing-table ip static-route DC-CLOUD-RT1 destination 10.30.0.0/24
+set template TPL-NET config network virtual-router default routing-table ip static-route DC-CLOUD-RT1 interface tunnel.30
+set template TPL-NET config network virtual-router default routing-table ip static-route DC-CLOUD-RT1 nexthop ip-address 169.254.30.1
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out from trust
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out to VPN
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out source 10.40.0.0/24
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out destination 10.30.0.0/24
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out source-user any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out category any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out application any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out service any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out action allow
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out log-end yes
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out description "DC-CLOUD (IPSEC Tunnel Maker)"
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in from VPN
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in to trust
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in source 10.30.0.0/24
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in destination 10.40.0.0/24
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in source-user any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in category any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in application any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in service any
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in action allow
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in log-end yes
+set device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in description "DC-CLOUD (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $dc-cloud-tun-ip / $dc-cloud-local-ip / $dc-cloud-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-CLOUD variable $dc-cloud-tun-ip type ip-netmask 169.254.30.2/30
+# set template-stack TS-CLOUD variable $dc-cloud-local-ip type ip-netmask 192.0.2.2/29
+# set template-stack TS-CLOUD variable $dc-cloud-peer-ip type ip-netmask 192.0.2.1
+# set template-stack TS-CLOUD devices <firewall serial> variable $dc-cloud-tun-ip type ip-netmask 169.254.30.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-CLOUD
+commit-all shared-policy device-group DG-CLOUD
+---- gui
+1. On Panorama select Template "TPL-NET" in the Network tab (and Device Group "DG-CLOUD" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-NET (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.30: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 169.254.30.2/30; Advanced > Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "DC-CLOUD-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "DC-CLOUD-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "DC-CLOUD-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 192.0.2.2/29; Peer IP Address Type IP, Peer Address 192.0.2.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile DC-CLOUD-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "DC-CLOUD-TUN": Tunnel Interface tunnel.30; Type Auto Key; IKE Gateway DC-CLOUD-GW; IPSec Crypto Profile DC-CLOUD-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: DC-CLOUD-RT1 10.30.0.0/24; Interface tunnel.30; Next Hop IP Address 169.254.30.1.
+9. Policies > NAT > Add "DC-CLOUD-nonat" (trust -> VPN), source 10.40.0.0/24, destination 10.30.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "DC-CLOUD-out" (trust -> VPN) and "DC-CLOUD-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+11. Panorama > Templates > Manage (Variables column) of template stack TS-CLOUD (optional): add $dc-cloud-tun-ip (IP Netmask 169.254.30.2/30), $dc-cloud-local-ip (192.0.2.2/29), $dc-cloud-peer-ip (192.0.2.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+12. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+13. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-CLOUD and Templates TS-CLOUD (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.30"><ip><entry name="169.254.30.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>DC-CLOUD to Palo Alto PAN-OS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.30</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.30</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.30</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="DC-CLOUD-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="DC-CLOUD-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="DC-CLOUD-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>DC-CLOUD-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>192.0.2.2/29</ip></local-address><peer-address><ip>192.0.2.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="DC-CLOUD-TUN"><auto-key><ike-gateway><entry name="DC-CLOUD-GW"/></ike-gateway><ipsec-crypto-profile>DC-CLOUD-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.30</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="DC-CLOUD-RT1"><destination>10.30.0.0/24</destination><interface>tunnel.30</interface><nexthop><ip-address>169.254.30.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-CLOUD']/pre-rulebase/security/rules&element=<entry name="DC-CLOUD-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.40.0.0/24</member></source><destination><member>10.30.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>DC-CLOUD (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-CLOUD']/pre-rulebase/security/rules&element=<entry name="DC-CLOUD-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.30.0.0/24</member></source><destination><member>10.40.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>DC-CLOUD (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-CLOUD</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-CLOUD"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway DC-CLOUD-GW
+show vpn ipsec-sa tunnel DC-CLOUD-TUN
+test vpn ike-sa gateway DC-CLOUD-GW
+test vpn ipsec-sa tunnel DC-CLOUD-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-CLOUD ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-out
+delete device-group DG-CLOUD pre-rulebase security rules DC-CLOUD-in
+delete template TPL-NET config network virtual-router default routing-table ip static-route DC-CLOUD-RT1
+delete template TPL-NET config network tunnel ipsec DC-CLOUD-TUN
+delete template TPL-NET config network ike gateway DC-CLOUD-GW
+delete template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles DC-CLOUD-IPSEC
+delete template TPL-NET config network ike crypto-profiles ike-crypto-profiles DC-CLOUD-IKE
+delete template TPL-NET config vsys vsys1 zone VPN
+delete template TPL-NET config vsys vsys1 import network interface tunnel.30
+delete template TPL-NET config network virtual-router default interface tunnel.30
+delete template TPL-NET config network interface tunnel units tunnel.30
+commit ; then commit-all template-stack name TS-CLOUD and commit-all shared-policy device-group DG-CLOUD
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-CLOUD and device group DG-CLOUD.
+
+==================== pre-checks
+info pan-mgmt-profile: Palo Alto PAN-OS: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pan-mgmt-profile: Palo Alto PAN-OS (Panorama): tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pano-version: Palo Alto PAN-OS (Panorama): check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Palo Alto PAN-OS (Panorama): confirm the firewall is in template stack TS-CLOUD and device group DG-CLOUD (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Palo Alto PAN-OS (Panorama): a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

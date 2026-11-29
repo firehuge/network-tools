@@ -1,0 +1,350 @@
+# sim-barracuda-bgp
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T9"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.37
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.38
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T9"
+        set phase1name "SIM-T9"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T9"
+        set vdom "root"
+        set ip 169.254.109.1 255.255.255.255
+        set remote-ip 169.254.109.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-BARRACUD-L1"
+        set subnet 10.109.1.0 255.255.255.0
+    next
+    edit "SIM-BARRACUD-R1"
+        set subnet 10.109.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.109.1.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-BARRACUD bgp anchor"
+    next
+    edit 0
+        set dst 10.109.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-BARRACUD blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.109.1
+    config neighbor
+        edit "169.254.109.2"
+            set remote-as 65109
+            set soft-reconfiguration enable
+            set description "SIM-BARRACUD"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.109.1.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "SIM-BARRACUD-out"
+        set srcintf "port2"
+        set dstintf "SIM-T9"
+        set srcaddr "SIM-BARRACUD-L1"
+        set dstaddr "SIM-BARRACUD-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-BARRACUD-in"
+        set srcintf "SIM-T9"
+        set dstintf "port2"
+        set srcaddr "SIM-BARRACUD-R1"
+        set dstaddr "SIM-BARRACUD-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T9. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.38; Interface: port1; Local gateway: Specify 203.0.113.37; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T9: IP 169.254.109.1/32, Remote IP/Netmask 169.254.109.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-BARRACUD-L1 = 10.109.1.0/24, SIM-BARRACUD-R1 = 10.109.2.0/24.
+8. Network > Static Routes > Create New (anchors): 10.109.1.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.109.2.0/24.
+9. Network > BGP > Local AS 65001, Router ID 169.254.109.1; Neighbors > Create New: IP 169.254.109.2, Remote AS 65109, Soft reconfiguration on; Networks > Create New: 10.109.1.0/24. Apply.
+10. Policy & Objects > Firewall Policy > Create New: SIM-BARRACUD-out (port2 -> SIM-T9) and SIM-BARRACUD-in (SIM-T9 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T9 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T9",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.37",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.38",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T9",
+  "phase1name": "SIM-T9",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T9
+{
+  "ip": "169.254.109.1 255.255.255.255",
+  "remote-ip": "169.254.109.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-BARRACUD-L1",
+  "subnet": "10.109.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-BARRACUD-R1",
+  "subnet": "10.109.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.109.1.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-BARRACUD bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.109.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-BARRACUD blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.109.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.109.2",
+  "remote-as": 65109,
+  "soft-reconfiguration": "enable",
+  "description": "SIM-BARRACUD"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.109.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-BARRACUD-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T9"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-BARRACUD-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-BARRACUD-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-BARRACUD-in",
+  "srcintf": [
+    {
+      "name": "SIM-T9"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-BARRACUD-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-BARRACUD-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T9
+diagnose vpn tunnel list name SIM-T9
+get router info bgp summary
+get router info bgp neighbors 169.254.109.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T9" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-BARRACUD ; show firewall policy | grep -B2 SIM-BARRACUD
+config firewall policy
+    delete <id of SIM-BARRACUD-out>
+    delete <id of SIM-BARRACUD-in>
+end
+config router static
+    delete <id(s) with comment SIM-BARRACUD>
+end
+config firewall address
+    delete "SIM-BARRACUD-L1"
+    delete "SIM-BARRACUD-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.109.2"
+    end
+    # delete the network entries for 10.109.1.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "SIM-T9"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T9"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim Barracuda (Barracuda CloudGen Firewall)
+---- cli
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.109.2/30, MTU 1398; shared IP 169.254.109.2.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > SIM-BARRACUD: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 203.0.113.38 <-> 203.0.113.37.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.109.1, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65109, router ID 169.254.109.2, neighbor 169.254.109.1 remote AS 65001 update-source vpnr10, networks 10.109.2.0/24.
+# --- Security policy: forwarding Pass rules SIM-BARRACUD-out / SIM-BARRACUD-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+---- gui
+1. [Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.109.2/30. Then IP Configuration > Shared IPs > + 169.254.109.2 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+2. [IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name SIM-BARRACUD, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 203.0.113.38, Remote ID 203.0.113.37; Dead Peer Detection on.
+3. [IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.109.1, Interface Index 10. Local Gateway 203.0.113.38, Local Network 169.254.109.2; Remote Gateway 203.0.113.37, Remote Network 169.254.109.1. OK > Send Changes > Activate.
+4. [BGP] Box > Network > Advanced Routing: routes for 10.109.2.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.109.2; BGP Router Setup: AS Number 65109; Neighbor Setup IPv4 > + : Neighbor 169.254.109.1, BGP Routing Protocol Usage yes, AS Number 65001, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+5. [Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: SIM-BARRACUD-out source 10.109.2.0/24 -> destination 10.109.1.0/24 and SIM-BARRACUD-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.109.1. Send Changes > Activate.
+6. [NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the SIM-BARRACUD-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+7. [Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel SIM-BARRACUD active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.109.2); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+---- api
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for SIM-BARRACUD. Values: as in the GUI tab.
+---- verify
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.109.1"
+ping -I 169.254.109.2 -c 5 169.254.109.1
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.109.1 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 203.0.113.37
+---- rollback
+# Firewall Admin: Lock each node, change, Send Changes > Activate:
+1. VPN-Service > Site to Site: delete IKEv2 tunnel SIM-BARRACUD.
+2. Box > Network: delete the routes to 10.109.1.0/24; OSPF-RIP-BGP-Service: delete BGP neighbor 169.254.109.1.
+3. Forwarding Rules: delete SIM-BARRACUD-out / SIM-BARRACUD-in.
+4. Box > Network: delete VPN next hop interface vpnr10 and its shared IP; Send Changes > Activate.
+---- notes
+Barracuda CloudGen Firewall output is built from the CGF 9.x / 10 Campus documentation (IKEv2 site-to-site, routed VPN next-hop interfaces, BGP over IKEv2 to Azure/AWS); simulated only. Configuration is GUI-only (Firewall Admin).
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim Barracuda: IKEv2 site-to-site with Universal Traffic Selectors and a VPN next-hop interface (vpnrN) for routing and BGP.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info cgf-gui: Sim Barracuda: Barracuda CloudGen Firewall is configured in Firewall Admin (Lock, change, Send Changes, Activate); there is no configuration CLI.
+info sim-only: Sim Barracuda: Barracuda CloudGen Firewall output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

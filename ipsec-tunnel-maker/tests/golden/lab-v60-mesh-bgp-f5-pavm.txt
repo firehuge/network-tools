@@ -1,0 +1,170 @@
+# lab-v60-mesh-bgp-f5-pavm
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+# Switching an existing static tunnel to BGP: first delete the old static routes (ITM-F5V-RT1) under virtual-router VR-LAB, or they win over BGP.
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-BGPA1 destination 10.255.152.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-BGPA1 nexthop discard
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp router-id 10.255.9.2
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp local-as 65104
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp install-route yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG type ebgp remove-private-as no
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG type ebgp import-nexthop original
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG type ebgp export-nexthop resolve
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG peer ITM-F5V-P1 enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG peer ITM-F5V-P1 peer-as 65108
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG peer ITM-F5V-P1 local-address interface tunnel.17
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG peer ITM-F5V-P1 local-address ip 10.255.26.9/30
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG peer ITM-F5V-P1 peer-address ip 10.255.26.10
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-F5V-ADV priority 10
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-F5V-ADV filter type static
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-F5V-ADV filter destination 10.255.152.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-F5V-ADV action redist
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-F5V-ADV enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-F5V-ADV address-family-identifier ipv4
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-f5v-tun-ip / $itm-f5v-local-ip / $itm-f5v-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-f5v-tun-ip type ip-netmask 10.255.26.9/30
+# set template-stack TS-EXAMPLE variable $itm-f5v-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-f5v-peer-ip type ip-netmask 172.16.60.249
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-f5v-tun-ip type ip-netmask 10.255.26.9/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-F5V-BGPA1 10.255.152.0/24; Next Hop: Discard (anchor for the advertisement).
+2. Network > Virtual Routers > VR-LAB > Redistribution Profile > Add "ITM-F5V-ADV": Priority 10; Type static; Destination 10.255.152.0/24; Redistribute.
+3. Network > Virtual Routers > VR-LAB > BGP: Enable; Router ID 10.255.9.2; AS Number 65104; Install Route on. Peer Group > Add "ITM-F5V-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-F5V-P1": Peer AS 65108; Local Address interface tunnel.17 IP 10.255.26.9/30; Peer Address 10.255.26.10; Enable.
+4. BGP > Redist Rules > Add: ITM-F5V-ADV, Address Family IPv4, Enable.
+5. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-f5v-tun-ip (IP Netmask 10.255.26.9/30), $itm-f5v-local-ip (172.16.60.2/24), $itm-f5v-peer-ip (172.16.60.249); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+6. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+7. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-F5V-BGPA1"><destination>10.255.152.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><protocol><bgp><enable>yes</enable><router-id>10.255.9.2</router-id><local-as>65104</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/peer-group&element=<entry name="ITM-F5V-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/peer-group/entry[@name='ITM-F5V-PG']/peer&element=<entry name="ITM-F5V-P1"><enable>yes</enable><peer-as>65108</peer-as><local-address><interface>tunnel.17</interface><ip>10.255.26.9/30</ip></local-address><peer-address><ip>10.255.26.10</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/redist-profile&element=<entry name="ITM-F5V-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.152.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/redist-rules&element=<entry name="ITM-F5V-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-F5V-GW
+show vpn ipsec-sa tunnel ITM-F5V-TUN
+test vpn ike-sa gateway ITM-F5V-GW
+test vpn ipsec-sa tunnel ITM-F5V-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.152.1 host 10.255.142.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-F5V-PG
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-F5V-ADV
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-F5V-ADV
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-F5V-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-F5V-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-F5V-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-F5V-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.17
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.17
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.17
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.17
+delete template TPL-EXAMPLE config network interface loopback units loopback.17
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5V-*. Partition /Common.
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+# Switching an existing static tunnel to BGP: delete the old static routes first (tmsh delete net route ITM-F5V-RT1 ...).
+tmsh modify net self ITM-F5V-SELF allow-service replace-all-with { tcp:179 }
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65108
+ bgp router-id 10.255.140.1
+ neighbor 10.255.26.9 remote-as 65104
+ neighbor 10.255.26.9 description ITM-F5V
+ neighbor 10.255.26.9 update-source 10.255.26.10
+ neighbor 10.255.26.9 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.255.142.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5V-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5V-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5V-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5V-PROF; Parent Profile ipsec; Traffic Selector ITM-F5V-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5V; Profile ITM-F5V-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.2; MTU 1400. Network > Self IPs > Create: Name ITM-F5V-SELF; IP Address 10.255.26.10; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5V; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5V-PEER; Remote Address 172.16.60.2; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.2; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5V-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO142 with no interfaces; Network > Self IPs > Create ITM-LO142-SELF 10.255.142.1/24 on VLAN ITM-LO142, Port Lockdown Allow None.
+7. [BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65108" block from the CLI tab (neighbor 10.255.26.9 remote-as 65104, network 10.255.142.0/24), then write memory.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5V-FWD-OUT1 destination 10.255.152.0/24, VLAN ITM-LO142; ITM-F5V-FWD-IN1 destination 10.255.142.0/24, VLAN ITM-F5V; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.152.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.2. Network > Tunnels > Tunnel List > ITM-F5V: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.2
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5V
+tmsh list net route one-line | grep ITM-F5V
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 -I 10.255.142.1 10.255.152.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+imish -e "configure terminal" -e "router bgp 65108" -e "no neighbor 10.255.26.9" -e "no network 10.255.142.0/24" -e "end" -e "write memory"
+# (only if no other BGP neighbor remains: tmsh modify net route-domain 0 routing-protocol delete { BGP })
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info f5-bgp: Lab BIG-IP VE: BGP on BIG-IP needs the Routing Bundle licence (tmsh show sys license) and dynamic routing enabled on route domain 0; BGP is configured in imish.
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

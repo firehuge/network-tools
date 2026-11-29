@@ -1,0 +1,142 @@
+# Sophos Firewall <-> Oracle Cloud Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Sophos Firewall — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (active): Sophos Firewall 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 10.255.250.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-OCI-B-1-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 10.255.250.2
+ neighbor 10.255.250.1 remote-as 31898
+ neighbor 10.255.250.1 activate
+ network 10.1.0.0/24
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 10.255.250.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-OCI-B-1-out / SF-OCI-B-1-in).
+# --- NAT exemption: not requested.
+# ===== Oracle Cloud tunnel 2 of 2 (active): Sophos Firewall 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm2: 10.255.250.6/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-OCI-B-2-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 10.255.250.2
+ neighbor 10.255.250.5 remote-as 31898
+ neighbor 10.255.250.5 activate
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 10.255.250.5 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-OCI-B-2-out / SF-OCI-B-2-in).
+# --- NAT exemption: not requested.
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Sophos Firewall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+# MTU / MSS (Sophos Firewall): tunnel interface MTU 1430 and TCP MSS clamp 1387 on xfrm1, xfrm2 (Oracle Cloud).
+
+## Sophos Firewall — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (active) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-OCI-B-1-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-OCI-B-1, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-OCI-B-1-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.10, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.10, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SF-OCI-B-1) > IPv4 configuration: 10.255.250.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 10.255.250.2, Local AS 65001, Apply; Neighbors > Add: IPv4 10.255.250.1, Remote AS 31898; Networks > Add: 10.1.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-OCI-B-1-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-OCI-B-1-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+--- Oracle Cloud tunnel 2 of 2 (active) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-OCI-B-2-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-OCI-B-2, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-OCI-B-2-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.11, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.11, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm2 (created for SF-OCI-B-2) > IPv4 configuration: 10.255.250.6 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 10.255.250.2, Local AS 65001, Apply; Neighbors > Add: IPv4 10.255.250.5, Remote AS 31898; Networks > Add: 10.1.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-OCI-B-2-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-OCI-B-2-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+BGP multipath (Sophos Firewall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Sophos Firewall): tunnel interface MTU 1430 and TCP MSS clamp 1387 on xfrm1, xfrm2 (Oracle Cloud).
+
+## Sophos Firewall — API
+
+# tunnel 1
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-OCI-B-1-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-OCI-B-1</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-OCI-B-1-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.10</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.10</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-OCI-B-1</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+# tunnel 2
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-OCI-B-2-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-OCI-B-2</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-OCI-B-2-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.11</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.11</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-OCI-B-2</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# tunnel 1
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-OCI-B-1
+ip -s xfrm state
+ip addr show xfrm1
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 10.255.250.1 received-routes
+ip route show
+ping -I 10.255.250.2 -c 5 10.255.250.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+# tunnel 2
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-OCI-B-2
+ip -s xfrm state
+ip addr show xfrm2
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 10.255.250.5 received-routes
+ip route show
+ping -I 10.255.250.6 -c 5 10.255.250.5
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name SF-OCI-B-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name SF-OCI-B --static-routes '["0.0.0.0/0"]' --tunnel-configuration '[{"displayName":"SF-OCI-B-T1","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.2/30","oracleInterfaceIp":"10.255.250.1/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"SF-OCI-B-T2","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.6/30","oracleInterfaceIp":"10.255.250.5/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE SF-OCI-B-CPE, DRG, routing BGP per tunnel.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.2/30, Oracle 10.255.250.1/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.6/30, Oracle 10.255.250.5/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up, IPv4 BGP status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

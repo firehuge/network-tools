@@ -1,0 +1,148 @@
+# Cisco ASA (VTI) <-> MikroTik RouterOS — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-ROS-B-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-ROS-B-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-ROS-B-LOCAL
+ network-object object ASA-ROS-B-L1
+object-group network ASA-ROS-B-REMOTE
+ network-object object ASA-ROS-B-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-ROS-B-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-ROS-B-PROF
+ set ikev2 ipsec-proposal ASA-ROS-B-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-ROS-B-PROF
+ no shutdown
+group-policy ASA-ROS-B-GP internal
+group-policy ASA-ROS-B-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-ROS-B-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.10.1
+ address-family ipv4 unicast
+  neighbor 169.254.10.2 remote-as 65002
+  neighbor 169.254.10.2 description ASA-ROS-B
+  neighbor 169.254.10.2 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-ROS-B-VTI-IN extended permit ip object-group ASA-ROS-B-REMOTE object-group ASA-ROS-B-LOCAL
+access-list ASA-ROS-B-VTI-IN extended permit tcp host 169.254.10.2 host 169.254.10.1 eq bgp
+access-list ASA-ROS-B-VTI-IN extended permit icmp any any
+access-group ASA-ROS-B-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-ROS-B-LOCAL -> ASA-ROS-B-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-ROS-B-LOCAL ASA-ROS-B-LOCAL destination static ASA-ROS-B-REMOTE ASA-ROS-B-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-ROS-B-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-ROS-B-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-ROS-B-PROF: IKEv2 proposal ASA-ROS-B-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.10.1; IPv4 Family > Neighbor > Add 169.254.10.2, remote AS 65002, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-ROS-B-REMOTE -> ASA-ROS-B-LOCAL any, TCP 179 from 169.254.10.2, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-ROS-B-LOCAL, original destination ASA-ROS-B-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.10.2 routes
+show route bgp
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ASA-ROS-B tunnel address holder"
+/ip address add address=169.254.10.2/32 interface=ITM-T10 comment="ASA-ROS-B"
+/ip ipsec profile add name=ASA-ROS-B-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ASA-ROS-B-PEER address=198.51.100.1/32 local-address=198.51.100.2 exchange-mode=ike2 profile=ASA-ROS-B-PROF send-initial-contact=yes comment="ASA-ROS-B"
+/ip ipsec identity add peer=ASA-ROS-B-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.2 remote-id=address:198.51.100.1 generate-policy=no comment="ASA-ROS-B"
+/ip ipsec proposal add name=ASA-ROS-B-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ASA-ROS-B-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=169.254.10.1/32 proposal=ASA-ROS-B-PROP action=encrypt level=unique comment="ASA-ROS-B tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ASA-ROS-B-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=10.1.0.0/24 proposal=ASA-ROS-B-PROP action=encrypt level=unique comment="ASA-ROS-B tunnel address to peer network"
+/ip ipsec policy add peer=ASA-ROS-B-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=169.254.10.1/32 proposal=ASA-ROS-B-PROP action=encrypt level=unique comment="ASA-ROS-B network to peer tunnel address"
+/ip ipsec policy add peer=ASA-ROS-B-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=10.1.0.0/24 proposal=ASA-ROS-B-PROP action=encrypt level=unique comment="ASA-ROS-B network to peer network"
+/ip route add dst-address=169.254.10.1/32 gateway=198.51.100.1 comment="ASA-ROS-B-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.1 action=accept comment="ASA-ROS-B ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.1 action=accept comment="ASA-ROS-B esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=169.254.10.1 action=accept comment="ASA-ROS-B bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ASA-ROS-B fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ASA-ROS-B fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ASA-ROS-B"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.2.0.0/24 -> 10.1.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.2.0.0/24 blackhole comment="ASA-ROS-B-bgp-anchor"
+/ip firewall address-list add list=ASA-ROS-B-ADV address=10.2.0.0/24
+/ip route add dst-address=10.1.0.0/24 blackhole distance=254 comment="ASA-ROS-B-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65002 router-id=169.254.10.2 }
+/routing bgp connection add name=ASA-ROS-B instance=ITM-BGP remote.address=169.254.10.1 remote.as=65001 local.address=169.254.10.2 local.role=ebgp multihop=yes output.network=ASA-ROS-B-ADV comment="ASA-ROS-B"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ASA-ROS-B-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ASA-ROS-B-PEER": Address 198.51.100.1/32, Local Address 198.51.100.2, Profile ASA-ROS-B-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ASA-ROS-B-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.2, Remote ID address 198.51.100.1, Generate Policy no.
+Proposals > Add "ASA-ROS-B-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.2/32, 10.2.0.0/24; destinations 169.254.10.1/32, 10.1.0.0/24): Peer ASA-ROS-B-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ASA-ROS-B-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.2/32 on it; IP > Routes > Add 169.254.10.1/32 via gateway 198.51.100.1.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ASA-ROS-B": Remote 169.254.10.1 AS 65001, Local 169.254.10.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ASA-ROS-B-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.1, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ASA-ROS-B"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).

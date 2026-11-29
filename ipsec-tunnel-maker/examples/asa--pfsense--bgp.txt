@@ -1,0 +1,278 @@
+# Cisco ASA (VTI) <-> pfSense — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-PF-B-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-PF-B-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-PF-B-LOCAL
+ network-object object ASA-PF-B-L1
+object-group network ASA-PF-B-REMOTE
+ network-object object ASA-PF-B-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-PF-B-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-PF-B-PROF
+ set ikev2 ipsec-proposal ASA-PF-B-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-PF-B-PROF
+ no shutdown
+group-policy ASA-PF-B-GP internal
+group-policy ASA-PF-B-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-PF-B-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.10.1
+ address-family ipv4 unicast
+  neighbor 169.254.10.2 remote-as 65002
+  neighbor 169.254.10.2 description ASA-PF-B
+  neighbor 169.254.10.2 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-PF-B-VTI-IN extended permit ip object-group ASA-PF-B-REMOTE object-group ASA-PF-B-LOCAL
+access-list ASA-PF-B-VTI-IN extended permit tcp host 169.254.10.2 host 169.254.10.1 eq bgp
+access-list ASA-PF-B-VTI-IN extended permit icmp any any
+access-group ASA-PF-B-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-PF-B-LOCAL -> ASA-PF-B-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-PF-B-LOCAL ASA-PF-B-LOCAL destination static ASA-PF-B-REMOTE ASA-PF-B-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-PF-B-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-PF-B-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-PF-B-PROF: IKEv2 proposal ASA-PF-B-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.10.1; IPv4 Family > Neighbor > Add 169.254.10.2, remote AS 65002, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-PF-B-REMOTE -> ASA-PF-B-LOCAL any, TCP 179 from 169.254.10.2, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-PF-B-LOCAL, original destination ASA-PF-B-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.10.2 routes
+show route bgp
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## pfSense — CLI
+
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "1",
+    "iketype": "ikev2",
+    "interface": "wan",
+    "remote-gateway": "198.51.100.1",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes256gcm",
+            "keylen": "128"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "ASA-PF-B",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "1",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "1",
+    "localid": {
+      "type": "network",
+      "address": "169.254.10.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "169.254.10.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "ASA-PF-B"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec1 as opt1
+$config["interfaces"]["opt1"] = array("if" => "ipsec1", "descr" => "ASAPFB", "enable" => true, "spoofmac" => "", "ipaddr" => "169.254.10.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt1", "gateway" => "169.254.10.1", "name" => "ASA_PF_B_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "ASA-PF-B", "monitor_disable" => "yes");
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ASA-PF-B allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt1",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ASA-PF-B allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2",
+      "port": "500-4500"
+    },
+    "descr": "ASA-PF-B IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2"
+    },
+    "descr": "ASA-PF-B ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: BGP is configured in FRR below (static routes are not used)
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: ASA-PF-B");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt1", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+# BGP on pfSense is the FRR package (System > Package Manager > Available Packages > "frr"). Configure it in Services > FRR; the equivalent vtysh commands are:
+vtysh <<'ITM_EOF'
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ no bgp ebgp-requires-policy
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 description ASA-PF-B
+ neighbor 169.254.10.1 update-source 169.254.10.2
+ address-family ipv4 unicast
+  network 10.2.0.0/24
+  neighbor 169.254.10.1 activate
+ exit-address-family
+exit
+end
+write memory
+ITM_EOF
+# Make the advertised prefixes exist locally: the test loopback alias above covers 10.2.0.0/24 only if a connected or static route for the prefix exists (add: route add -net <prefix> -iface lo0, or a Null route in System > Routing > Static Routes with gateway Null4).
+
+## pfSense — GUI
+
+VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface WAN (wan, address 198.51.100.2), Remote Gateway 198.51.100.1, Description ASA-PF-B. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES256GCM 128 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 169.254.10.2, Remote Address 169.254.10.1, Description ASA-PF-B, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: ASA-PF-B" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec1, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT1): Enable, Description ASAPFB (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 169.254.10.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+System > Routing > Gateways > Add: Interface OPT1, Name ASA_PF_B_GW, Gateway 169.254.10.1, tick Disable Gateway Monitoring, Save, Apply.
+Routing (BGP): System > Package Manager > Available Packages > FRR > Install. Services > FRR > Global Settings: Enable, set a master password, Save. Services > FRR > BGP: Enable, Local AS 65002, Router ID 169.254.10.2, Save. Neighbors > Add: Name/Address 169.254.10.1, Remote AS 65001, Description ASA-PF-B, Update source 169.254.10.2, Save. Address family IPv4 Unicast > Networks to distribute: 10.2.0.0/24. FRR 10 refuses to exchange eBGP routes without a policy ("(Policy)" in the neighbor state): Services > FRR > Global Settings > Route Maps > Add "PERMIT-ALL" (permit, sequence 10, no match) and select it as Route Map In and Out on each neighbor. Do not use the Raw Config tab for this, it replaces the whole generated configuration. Each advertised network needs a local route: Global Settings > Null routes > Add the network. Delete the old static routes for the peer's networks (System > Routing > Static Routes), because a kernel static route wins over BGP. Apply.
+Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.1.0.0/24, Destination 10.2.0.0/24, Description ASA-PF-B; the same Pass rule on the OPT1 tab (traffic arriving on a VTI is evaluated there); on the WAN tab Pass UDP from 198.51.100.1 to 198.51.100.2 ports 500 and 4500, and Pass ESP from 198.51.100.1. Apply Changes.
+NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 169.254.10.2, host 169.254.10.1), Services > FRR > Status > BGP, Status > System Logs > IPsec for troubleshooting.
+
+## pfSense — Verify
+
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec1
+netstat -rn -f inet | grep ipsec1
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -S 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.

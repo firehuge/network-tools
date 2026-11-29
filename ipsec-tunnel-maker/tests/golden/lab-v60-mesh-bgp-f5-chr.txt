@@ -1,0 +1,128 @@
+# lab-v60-mesh-bgp-f5-chr
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha512","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR), F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+# ESP integrity sha384 is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using sha512.
+
+==================== side 0: Lab MikroTik CHR (MikroTik RouterOS 7)
+---- cli
+# Switching an existing static tunnel to BGP: first remove the old static routes (/ip route remove [find comment="ITM-F5R"]); distance 1 beats eBGP (20).
+/ip route add dst-address=10.255.154.0/24 blackhole comment="ITM-F5R-bgp-anchor"
+/ip firewall address-list add list=ITM-F5R-ADV address=10.255.154.0/24
+/ip route add dst-address=10.255.144.0/24 blackhole distance=254 comment="ITM-F5R-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65105 router-id=10.255.11.2 }
+/routing bgp connection add name=ITM-F5R instance=ITM-BGP remote.address=10.255.26.18 remote.as=65108 local.address=10.255.26.17 local.role=ebgp multihop=yes output.network=ITM-F5R-ADV comment="ITM-F5R"
+---- gui
+1. WinBox / WebFig: IP > IPsec.
+2. Profiles > Add "ITM-F5R-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+3. Peers > Add "ITM-F5R-PEER": Address 172.16.60.249/32, Local Address 172.16.60.247, Profile ITM-F5R-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+4. Identities > Add: Peer ITM-F5R-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 172.16.60.247, Remote ID address 172.16.60.249, Generate Policy no.
+5. Proposals > Add "ITM-F5R-PROP": Auth. Algorithms sha512, Encr. Algorithms aes-256-cbc, PFS Group ecp384, Lifetime 1h.
+6. Policies > Add, one per source/destination pair (sources 10.255.26.17/32, 10.255.154.0/24; destinations 10.255.26.18/32, 10.255.144.0/24): Peer ITM-F5R-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ITM-F5R-PROP.
+7. Bridge > Add "ITM-T30" (no ports); IP > Addresses > Add 10.255.26.17/32 on it; IP > Routes > Add 10.255.26.18/32 via gateway 172.16.60.249.
+8. Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ITM-F5R": Remote 10.255.26.18 AS 65108, Local 10.255.26.17, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ITM-F5R-ADV.
+9. IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 172.16.60.249, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+10. IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+11. Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+---- api
+(none)
+---- verify
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ITM-F5R"
+/routing bgp session print
+/ip route print where bgp
+/ping 10.255.144.1 src-address=10.255.154.1 count=5
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+---- rollback
+/routing bgp connection remove [find name="ITM-F5R"]
+/ip firewall address-list remove [find list="ITM-F5R-ADV"]
+/ip firewall filter remove [find comment~"^ITM-F5R"]
+/ip firewall nat remove [find comment~"^ITM-F5R"]
+/ip route remove [find comment~"^ITM-F5R"]
+/ip ipsec policy remove [find comment~"^ITM-F5R"]
+/ip ipsec identity remove [find peer="ITM-F5R-PEER"]
+/ip ipsec peer remove [find name="ITM-F5R-PEER"]
+/ip ipsec proposal remove [find name="ITM-F5R-PROP"]
+/ip ipsec profile remove [find name="ITM-F5R-PROF"]
+/ip address remove [find comment="ITM-F5R"]
+/interface bridge remove [find name="ITM-T30"]
+/ip address remove [find interface="ITM-LO154"]
+/interface bridge remove [find name="ITM-LO154"]
+---- notes
+RouterOS output (7.x syntax) is designed for the lab CHR. RouterOS has no route-based IPsec interface: the tunnel is a policy per source network with destination 0.0.0.0/0, so the peer must accept narrower selectors than its own 0.0.0.0/0 and each tunnel to a different peer needs its own source networks.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5R-*. Partition /Common.
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+# Switching an existing static tunnel to BGP: delete the old static routes first (tmsh delete net route ITM-F5R-RT1 ...).
+tmsh modify net self ITM-F5R-SELF allow-service replace-all-with { tcp:179 }
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65108
+ bgp router-id 10.255.140.1
+ neighbor 10.255.26.17 remote-as 65105
+ neighbor 10.255.26.17 description ITM-F5R
+ neighbor 10.255.26.17 update-source 10.255.26.18
+ neighbor 10.255.26.17 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.255.144.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5R-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-512; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5R-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5R-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5R-PROF; Parent Profile ipsec; Traffic Selector ITM-F5R-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5R; Profile ITM-F5R-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.247; MTU 1400. Network > Self IPs > Create: Name ITM-F5R-SELF; IP Address 10.255.26.18; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5R; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5R-PEER; Remote Address 172.16.60.247; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.247; NAT Traversal On; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5R-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO144 with no interfaces; Network > Self IPs > Create ITM-LO144-SELF 10.255.144.1/24 on VLAN ITM-LO144, Port Lockdown Allow None.
+7. [BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65108" block from the CLI tab (neighbor 10.255.26.17 remote-as 65105, network 10.255.144.0/24), then write memory.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5R-FWD-OUT1 destination 10.255.154.0/24, VLAN ITM-LO144; ITM-F5R-FWD-IN1 destination 10.255.144.0/24, VLAN ITM-F5R; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.154.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.247. Network > Tunnels > Tunnel List > ITM-F5R: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.247
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5R
+tmsh list net route one-line | grep ITM-F5R
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 -I 10.255.144.1 10.255.154.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+imish -e "configure terminal" -e "router bgp 65108" -e "no neighbor 10.255.26.17" -e "no network 10.255.144.0/24" -e "end" -e "write memory"
+# (only if no other BGP neighbor remains: tmsh modify net route-domain 0 routing-protocol delete { BGP })
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+warn f5-ros: Lab BIG-IP VE: BIG-IP <-> RouterOS remains a lab FAIL even with NAT-T off and the BIG-IP as the responder (RouterOS initiates the narrow traffic selectors). On 17.1.2.2 / RouterOS 7.24 IKE and four child SAs install, but RouterOS still floats IKE to UDP 4500 with NAT-T off and no NAT, BIG-IP keeps the IKE SA on 4500, and data-plane pings fail both ways (100% loss). When BIG-IP initiates on UDP 500, RouterOS logs "identity not found" for the BIG-IP address. | fix: Leave NAT-T off unless a real NAT sits between the peers. Do not rely on this pair on these versions.
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR), F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info crypto-degrade: ESP integrity sha384 is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using sha512.
+info ros-selectors: Lab MikroTik CHR: RouterOS has no route-based IPsec interface. The tunnel is policies (level unique) with source = this side's tunnel address and protected networks and destination = the peer's tunnel address and networks, one child SA each. The peer must accept several child SAs, and a second tunnel to another peer needs different source networks, because RouterOS picks the first matching policy.
+info caps-note: Lab MikroTik CHR: RouterOS IKE (phase 1) offers AES-CBC only, not AES-GCM; ESP supports AES-GCM. ESP integrity for CBC is sha1/sha256/sha512 (no sha384). There is no route-based VTI: the tunnel is a policy whose source is this side's own addresses, so each tunnel to a different peer needs its own source networks.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info f5-bgp: Lab BIG-IP VE: BGP on BIG-IP needs the Routing Bundle licence (tmsh show sys license) and dynamic routing enabled on route domain 0; BGP is configured in imish.

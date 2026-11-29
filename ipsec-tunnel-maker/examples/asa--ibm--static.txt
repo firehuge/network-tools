@@ -1,0 +1,192 @@
+# Cisco ASA (VTI) <-> IBM Cloud VPC VPN gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+! ===== IBM Cloud tunnel 1 of 2 (primary): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-IBM-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-IBM-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-IBM-1-LOCAL
+ network-object object ASA-IBM-1-L1
+object-group network ASA-IBM-1-REMOTE
+ network-object object ASA-IBM-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-IBM-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-IBM-1-PROF
+ set ikev2 ipsec-proposal ASA-IBM-1-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.100.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.10
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-IBM-1-PROF
+ no shutdown
+group-policy ASA-IBM-1-GP internal
+group-policy ASA-IBM-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASA-IBM-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.100.0.0 255.255.0.0 169.254.100.1 1
+! --- Security policy
+access-list ASA-IBM-1-VTI-IN extended permit ip object-group ASA-IBM-1-REMOTE object-group ASA-IBM-1-LOCAL
+access-list ASA-IBM-1-VTI-IN extended permit icmp any any
+access-group ASA-IBM-1-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-IBM-1-LOCAL -> ASA-IBM-1-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-IBM-1-LOCAL ASA-IBM-1-LOCAL destination static ASA-IBM-1-REMOTE ASA-IBM-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== IBM Cloud tunnel 2 of 2 (standby): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-IBM-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASA-IBM-2-LOCAL
+ network-object object ASA-IBM-2-L1
+object-group network ASA-IBM-2-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-IBM-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-IBM-2-PROF
+ set ikev2 ipsec-proposal ASA-IBM-2-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel11
+ nameif vti11
+ ip address 169.254.101.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.11
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-IBM-2-PROF
+ no shutdown
+group-policy ASA-IBM-2-GP internal
+group-policy ASA-IBM-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASA-IBM-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! --- Security policy
+access-list ASA-IBM-2-VTI-IN extended permit ip object-group ASA-IBM-2-REMOTE object-group ASA-IBM-2-LOCAL
+access-list ASA-IBM-2-VTI-IN extended permit icmp any any
+access-group ASA-IBM-2-VTI-IN in interface vti11
+! Traffic from inside to vti11 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-IBM-2-LOCAL -> ASA-IBM-2-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti11) 1 source static ASA-IBM-2-LOCAL ASA-IBM-2-LOCAL destination static ASA-IBM-2-REMOTE ASA-IBM-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Standby routes
+! Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+! ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1360 on Tunnel10, Tunnel11 (IBM Cloud).
+
+## Cisco ASA (VTI) — GUI
+
+--- IBM Cloud tunnel 1 of 2 (primary) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.100.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.10, Source interface outside, IPsec profile ASA-IBM-1-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-IBM-1-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-IBM-1-PROF: IKEv2 proposal ASA-IBM-1-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.10, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.100.0.0/16, gateway 169.254.100.1, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-IBM-1-REMOTE -> ASA-IBM-1-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-IBM-1-LOCAL, original destination ASA-IBM-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+--- IBM Cloud tunnel 2 of 2 (standby) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 11, Interface name vti11, IP 169.254.101.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.11, Source interface outside, IPsec profile ASA-IBM-2-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-IBM-2-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-IBM-2-PROF: IKEv2 proposal ASA-IBM-2-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.11, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti11, networks , gateway 169.254.101.1, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti11 (incoming): ASA-IBM-2-REMOTE -> ASA-IBM-2-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti11, original source ASA-IBM-2-LOCAL, original destination ASA-IBM-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1360 on Tunnel10, Tunnel11 (IBM Cloud).
+
+## Cisco ASA (VTI) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.100.1
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show interface Tunnel11
+show route vti11
+ping vti11 169.254.101.1
+packet-tracer input inside icmp 10.1.0.10 8 0 169.254.101.1 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create asa-ibm-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create asa-ibm-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create asa-ibm-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create asa-ibm-conn asa-ibm-gw 198.51.100.1 "<PSK>" --ike-policy asa-ibm-ike --ipsec-policy asa-ibm-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway asa-ibm-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+ibmcloud is vpc-routing-table-route-create <vpc-id> <routing-table-id> --name asa-ibm-r1 --zone <zone> --destination 10.1.0.0/24 --action deliver --next-hop <vpn-connection-id>
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create asa-ibm-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create asa-ibm-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, static route.
+Add connection asa-ibm-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s.
+VPC > Routing tables > (table) > Create route: 10.1.0.0/24 next hop the VPN connection (action deliver).
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection asa-ibm-gw asa-ibm-conn
+ibmcloud is vpn-gateway asa-ibm-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud is vpc-routing-table-routes <vpc-id> <routing-table-id>

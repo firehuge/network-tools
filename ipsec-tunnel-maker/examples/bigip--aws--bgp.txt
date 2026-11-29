@@ -1,0 +1,232 @@
+# F5 BIG-IP <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## F5 BIG-IP — CLI
+
+# ===== AWS tunnel 1 of 2 (active): F5 BIG-IP 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-AWS-B-1-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-AWS-B-1-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-AWS-B-1-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-AWS-B-1-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-AWS-B-1-PROF defaults-from ipsec traffic-selector F5-AWS-B-1-TS
+tmsh create net tunnels tunnel ITM-TUN1 profile F5-AWS-B-1-PROF local-address 198.51.100.1 remote-address 203.0.113.10 mtu 1400 description "F5-AWS-B-1 to AWS tunnel 1"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-AWS-B-1-PEER remote-address 203.0.113.10 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 203.0.113.10 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-AWS-B-1-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-AWS-B-1-SELF address 169.254.100.2/30 vlan ITM-TUN1 allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.100.2
+ neighbor 169.254.100.1 remote-as 64512
+ neighbor 169.254.100.1 description F5-AWS-B-1
+ neighbor 169.254.100.1 update-source 169.254.100.2
+ neighbor 169.254.100.1 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.1.0.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-AWS-B-1-FWD-OUT1 destination 10.100.0.0:any mask 255.255.0.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-AWS-B-1-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN1 } source 10.100.0.0/16 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 10.100.0.0/16 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-AWS-B-1-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+# ===== AWS tunnel 2 of 2 (active): F5 BIG-IP 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-AWS-B-2-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-AWS-B-2-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-AWS-B-2-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-AWS-B-2-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-AWS-B-2-PROF defaults-from ipsec traffic-selector F5-AWS-B-2-TS
+tmsh create net tunnels tunnel ITM-TUN2 profile F5-AWS-B-2-PROF local-address 198.51.100.1 remote-address 203.0.113.11 mtu 1400 description "F5-AWS-B-2 to AWS tunnel 2"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-AWS-B-2-PEER remote-address 203.0.113.11 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 203.0.113.11 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-AWS-B-2-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-AWS-B-2-SELF address 169.254.101.2/30 vlan ITM-TUN2 allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.100.2
+ neighbor 169.254.101.1 remote-as 64512
+ neighbor 169.254.101.1 description F5-AWS-B-2
+ neighbor 169.254.101.1 update-source 169.254.101.2
+ neighbor 169.254.101.1 soft-reconfiguration inbound
+end
+write memory
+ITM_IMISH
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-AWS-B-2-FWD-OUT1 destination 10.100.0.0:any mask 255.255.0.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-AWS-B-2-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN2 } source 10.100.0.0/16 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 10.100.0.0/16 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-AWS-B-2-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (F5 BIG-IP): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (AWS: MTU 1422, MSS 1382)
+# MTU / MSS (F5 BIG-IP): tunnel interface MTU 1422 and TCP MSS clamp 1382 on ITM-TUN1, ITM-TUN2 (AWS).
+
+## F5 BIG-IP — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-AWS-B-1-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-AWS-B-1-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-AWS-B-1-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-AWS-B-1-PROF; Parent Profile ipsec; Traffic Selector F5-AWS-B-1-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN1; Profile F5-AWS-B-1-PROF; Local Address 198.51.100.1; Remote Address Specify 203.0.113.10; MTU 1400. Network > Self IPs > Create: Name F5-AWS-B-1-SELF; IP Address 169.254.100.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN1; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-AWS-B-1-PEER; Remote Address 203.0.113.10; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 203.0.113.10; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-AWS-B-1-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65001" block from the CLI tab (neighbor 169.254.100.1 remote-as 64512, network 10.1.0.0/24), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-AWS-B-1-FWD-OUT1 destination 10.100.0.0/16, VLAN internal; F5-AWS-B-1-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN1; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.100.0.0/16.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 203.0.113.10. Network > Tunnels > Tunnel List > ITM-TUN1: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+--- AWS tunnel 2 of 2 (active) ---
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-AWS-B-2-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-AWS-B-2-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-AWS-B-2-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-AWS-B-2-PROF; Parent Profile ipsec; Traffic Selector F5-AWS-B-2-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN2; Profile F5-AWS-B-2-PROF; Local Address 198.51.100.1; Remote Address Specify 203.0.113.11; MTU 1400. Network > Self IPs > Create: Name F5-AWS-B-2-SELF; IP Address 169.254.101.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN2; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-AWS-B-2-PEER; Remote Address 203.0.113.11; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 203.0.113.11; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-AWS-B-2-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65001" block from the CLI tab (neighbor 169.254.101.1 remote-as 64512), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-AWS-B-2-FWD-OUT1 destination 10.100.0.0/16, VLAN internal; F5-AWS-B-2-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN2; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.100.0.0/16.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 203.0.113.11. Network > Tunnels > Tunnel List > ITM-TUN2: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+BGP multipath (F5 BIG-IP): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (F5 BIG-IP): tunnel interface MTU 1422 and TCP MSS clamp 1382 on ITM-TUN1, ITM-TUN2 (AWS).
+
+## F5 BIG-IP — API
+
+# tunnel 1
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-AWS-B-1-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-AWS-B-1-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-AWS-B-1-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-AWS-B-1-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-AWS-B-1-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN1","profile":"F5-AWS-B-1-PROF","localAddress":"198.51.100.1","remoteAddress":"203.0.113.10","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-AWS-B-1-PEER","remoteAddress":"203.0.113.10","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"203.0.113.10","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-AWS-B-1-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-AWS-B-1-SELF","address":"169.254.100.2/30","vlan":"ITM-TUN1","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+# tunnel 2
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-AWS-B-2-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-AWS-B-2-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-AWS-B-2-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-AWS-B-2-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-AWS-B-2-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN2","profile":"F5-AWS-B-2-PROF","localAddress":"198.51.100.1","remoteAddress":"203.0.113.11","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-AWS-B-2-PEER","remoteAddress":"203.0.113.11","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"203.0.113.11","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-AWS-B-2-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-AWS-B-2-SELF","address":"169.254.101.2/30","vlan":"ITM-TUN2","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+# tunnel 1
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 203.0.113.10
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN1
+tmsh list net route one-line | grep F5-AWS-B-1
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 169.254.100.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+# tunnel 2
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 203.0.113.11
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN2
+tmsh list net route one-line | grep F5-AWS-B-2
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 169.254.101.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your F5 BIG-IP)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name F5-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=F5-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=F5-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-cbc/sha384/DH20, ESP aes-256-cbc/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name F5-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing F5-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256, Phase 2 integrity SHA2-384, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256, Phase 2 integrity SHA2-384, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > F5-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

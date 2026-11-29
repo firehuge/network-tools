@@ -1,0 +1,381 @@
+# lab-v60-forti-vyos
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+config system interface
+    edit "ITM-LO36"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.36.1 255.255.255.255
+        set allowaccess ping
+        set status up
+    next
+end
+config vpn ipsec phase1-interface
+    edit "ITM-FVY"
+        set interface "internal7"
+        set ike-version 2
+        set local-gw 172.16.60.241
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 172.16.60.246
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ITM-FVY"
+        set phase1name "ITM-FVY"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ITM-FVY"
+        set vdom "root"
+        set ip 10.255.15.1 255.255.255.255
+        set remote-ip 10.255.15.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ITM-FVY-L1"
+        set subnet 10.255.36.0 255.255.255.0
+    next
+    edit "ITM-FVY-R1"
+        set subnet 10.255.111.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.255.111.0 255.255.255.0
+        set device "ITM-FVY"
+        set comment "ITM-FVY"
+    next
+    edit 0
+        set dst 10.255.111.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FVY blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "ITM-FVY-out"
+        set srcintf "ITM-LO36"
+        set dstintf "ITM-FVY"
+        set srcaddr "ITM-FVY-L1"
+        set dstaddr "ITM-FVY-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ITM-FVY-in"
+        set srcintf "ITM-FVY"
+        set dstintf "ITM-LO36"
+        set srcaddr "ITM-FVY-R1"
+        set dstaddr "ITM-FVY-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ITM-FVY. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 172.16.60.246; Interface: internal7; Local gateway: Specify 172.16.60.241; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand internal7 > edit tunnel ITM-FVY: IP 10.255.15.1/32, Remote IP/Netmask 10.255.15.2/30; Administrative access: PING.
+7. Network > Interfaces > Create New > Interface: ITM-LO36, Type Loopback Interface, IP 10.255.36.1/32, Administrative access PING, Status Enabled.
+8. Policy & Objects > Addresses: create ITM-FVY-L1 = 10.255.36.0/24, ITM-FVY-R1 = 10.255.111.0/24.
+9. Network > Static Routes > Create New: 10.255.111.0/24 via interface ITM-FVY. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+10. Policy & Objects > Firewall Policy > Create New: ITM-FVY-out (ITM-LO36 -> ITM-FVY) and ITM-FVY-in (ITM-FVY -> ITM-LO36), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ITM-FVY > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/system/interface
+{
+  "name": "ITM-LO36",
+  "vdom": "root",
+  "type": "loopback",
+  "ip": "10.255.36.1 255.255.255.255",
+  "allowaccess": "ping"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-LO36
+{
+  "status": "up"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ITM-FVY",
+  "interface": "internal7",
+  "ike-version": "2",
+  "local-gw": "172.16.60.241",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "172.16.60.246",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ITM-FVY",
+  "phase1name": "ITM-FVY",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-FVY
+{
+  "ip": "10.255.15.1 255.255.255.255",
+  "remote-ip": "10.255.15.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-FVY-L1",
+  "subnet": "10.255.36.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-FVY-R1",
+  "subnet": "10.255.111.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.111.0 255.255.255.0",
+  "device": "ITM-FVY",
+  "comment": "ITM-FVY"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.111.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FVY blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-FVY-out",
+  "srcintf": [
+    {
+      "name": "ITM-LO36"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-FVY"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-FVY-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-FVY-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-FVY-in",
+  "srcintf": [
+    {
+      "name": "ITM-FVY"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-LO36"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-FVY-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-FVY-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-FVY
+diagnose vpn tunnel list name ITM-FVY
+get router info routing-table static
+execute ping-options source 10.255.36.1
+execute ping 10.255.111.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-FVY" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-FVY ; show firewall policy | grep -B2 ITM-FVY
+config firewall policy
+    delete <id of ITM-FVY-out>
+    delete <id of ITM-FVY-in>
+end
+config router static
+    delete <id(s) with comment ITM-FVY>
+end
+config firewall address
+    delete "ITM-FVY-L1"
+    delete "ITM-FVY-R1"
+end
+config vpn ipsec phase2-interface
+    delete "ITM-FVY"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-FVY"
+end
+config system interface
+    delete "ITM-LO36"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+set interfaces dummy dum111 address '10.255.111.1/32'
+set interfaces dummy dum111 description 'ITM-FVY test loopback'
+set vpn ipsec ike-group ITM-FVY-IKE key-exchange ikev2
+set vpn ipsec ike-group ITM-FVY-IKE lifetime 28800
+set vpn ipsec ike-group ITM-FVY-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ITM-FVY-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ITM-FVY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ITM-FVY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ITM-FVY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ITM-FVY-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ITM-FVY-ESP mode tunnel
+set vpn ipsec esp-group ITM-FVY-ESP lifetime 3600
+set vpn ipsec esp-group ITM-FVY-ESP pfs dh-group20
+set vpn ipsec esp-group ITM-FVY-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk ITM-FVY-PSK id '172.16.60.246'
+set vpn ipsec authentication psk ITM-FVY-PSK id '172.16.60.241'
+set vpn ipsec authentication psk ITM-FVY-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti1 address '10.255.15.2/30'
+set interfaces vti vti1 description 'ITM-FVY to Lab FortiGate 61E'
+set vpn ipsec site-to-site peer ITM-FVY authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ITM-FVY authentication local-id '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-FVY authentication remote-id '172.16.60.241'
+set vpn ipsec site-to-site peer ITM-FVY connection-type initiate
+set vpn ipsec site-to-site peer ITM-FVY ike-group ITM-FVY-IKE
+set vpn ipsec site-to-site peer ITM-FVY default-esp-group ITM-FVY-ESP
+set vpn ipsec site-to-site peer ITM-FVY local-address '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-FVY remote-address '172.16.60.241'
+set vpn ipsec site-to-site peer ITM-FVY vti bind vti1
+set vpn ipsec site-to-site peer ITM-FVY vti esp-group ITM-FVY-ESP
+set system task-scheduler task ITM-up-vti1 interval 1
+set system task-scheduler task ITM-up-vti1 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti1 executable arguments 'link set dev vti1 up'
+set protocols static route 10.255.36.0/24 next-hop 10.255.15.1 interface vti1
+set protocols static route 10.255.36.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 110 action accept
+set firewall ipv4 input filter rule 110 protocol 'udp'
+set firewall ipv4 input filter rule 110 destination port '500,4500'
+set firewall ipv4 input filter rule 110 source address '172.16.60.241'
+set firewall ipv4 input filter rule 110 description 'ITM-FVY ike'
+set firewall ipv4 input filter rule 111 action accept
+set firewall ipv4 input filter rule 111 protocol 'esp'
+set firewall ipv4 input filter rule 111 source address '172.16.60.241'
+set firewall ipv4 input filter rule 111 description 'ITM-FVY esp'
+# Firewall: forwarded traffic through vti1 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti1.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti1 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti1 10.255.15.2/30 ("set interfaces vti vti1 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-FVY-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-FVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-FVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti1".
+5. Routing (static): "set protocols static route <net> next-hop 10.255.15.1 interface vti1" for 10.255.36.0/24, plus distance-254 blackhole routes.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.241.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti1
+show ip route static
+ping 10.255.36.1 source-address 10.255.111.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.241   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols static route 10.255.36.0/24
+delete firewall ipv4 input filter rule 110
+delete firewall ipv4 input filter rule 111
+delete firewall ipv4 input filter rule 112
+delete vpn ipsec site-to-site peer ITM-FVY
+delete interfaces vti vti1
+delete system task-scheduler task ITM-up-vti1
+delete vpn ipsec authentication psk ITM-FVY-PSK
+delete vpn ipsec esp-group ITM-FVY-ESP
+delete vpn ipsec ike-group ITM-FVY-IKE
+delete interfaces dummy dum111
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).

@@ -1,0 +1,65 @@
+{
+  "_comment": "Lab: switch the existing ITM-FIPS tunnel (FortiGate 61E <-> PA-440) from static routes to eBGP; routing part only (existingTunnel). AS 65101 / 65102, loopback test nets only.",
+  "version": 1,
+  "name": "ITM-FIPS",
+  "profile": "fips",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65101,
+      "asB": 65102,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Lab FortiGate 61E",
+      "caps": "fortigate-74-strong",
+      "underlayIf": "internal7",
+      "underlayIp": "172.16.60.241/24",
+      "tunnelIf": "ITM-FIPS",
+      "tunnelIp": "10.255.2.1/30",
+      "localNets": [
+        "10.255.30.0/24"
+      ],
+      "lanIf": "ITM-LO30",
+      "vdom": "root",
+      "testLoopback": {
+        "name": "ITM-LO30",
+        "ip": "10.255.30.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.30.1"
+    },
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.12",
+      "tunnelIp": "10.255.2.2/30",
+      "localNets": [
+        "10.255.40.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.12",
+        "ip": "10.255.40.1/32"
+      }
+    }
+  ],
+  "existingTunnel": true
+}

@@ -1,0 +1,64 @@
+{
+  "_comment": "Lab: Panorama-managed PA-VM <-> VyOS, 10.255.17.0/30.",
+  "version": 1,
+  "name": "ITM-VVY",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65601,
+      "asB": 65106,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.15",
+      "tunnelIp": "10.255.17.1/30",
+      "localNets": [
+        "10.255.106.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.15",
+        "ip": "10.255.106.1/32"
+      }
+    },
+    {
+      "vendor": "vyos",
+      "label": "Lab VyOS",
+      "caps": "vyos-rolling",
+      "underlayIf": "eth1",
+      "underlayIp": "172.16.60.246/24",
+      "tunnelIf": "vti3",
+      "tunnelIp": "10.255.17.2/30",
+      "localNets": [
+        "10.255.113.0/24"
+      ],
+      "testLoopback": {
+        "name": "dum113",
+        "ip": "10.255.113.1/32"
+      },
+      "blackhole": true
+    }
+  ]
+}

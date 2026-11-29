@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "name": "SIM-EDGEROU",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65114,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Sim FortiGate",
+      "caps": "fortigate-74",
+      "underlayIf": "port1",
+      "underlayIp": "203.0.113.57/30",
+      "tunnelIf": "SIM-T14",
+      "tunnelIp": "169.254.114.1/30",
+      "localNets": [
+        "10.114.1.0/24"
+      ],
+      "vdom": "root",
+      "lanIf": "port2",
+      "blackhole": true
+    },
+    {
+      "vendor": "edgerouter",
+      "label": "Sim EdgeRouter",
+      "caps": "edgeos",
+      "underlayIf": "eth0",
+      "tunnelIf": "vti0",
+      "underlayIp": "203.0.113.58/30",
+      "tunnelIp": "169.254.114.2/30",
+      "localNets": [
+        "10.114.2.0/24"
+      ],
+      "blackhole": true
+    }
+  ],
+  "_comment": "SYNTHETIC (simulated only): FortiGate <-> Sim EdgeRouter, static. Documentation addresses only."
+}

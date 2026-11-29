@@ -1,0 +1,156 @@
+# PAN-OS via Strata Cloud Manager <-> UniFi Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-UF to UniFi Gateway (UDM / UXG / UCG)"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-UF-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-UF-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-UF-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles SCM-UF-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-UF-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-UF-IPSEC esp encryption aes-256-cbc
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-UF-IPSEC esp authentication sha384
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-UF-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-UF-IPSEC lifetime hours 1
+# set network ike gateway SCM-UF-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-UF-GW protocol version ikev2
+# set network ike gateway SCM-UF-GW protocol ikev2 ike-crypto-profile SCM-UF-IKE
+# set network ike gateway SCM-UF-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-UF-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-UF-GW local-address interface ethernet1/1
+# set network ike gateway SCM-UF-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-UF-GW peer-address ip 198.51.100.2
+# set network tunnel ipsec SCM-UF-TUN auto-key ike-gateway SCM-UF-GW
+# set network tunnel ipsec SCM-UF-TUN auto-key ipsec-crypto-profile SCM-UF-IPSEC
+# set network tunnel ipsec SCM-UF-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-UF-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-UF-RT1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route SCM-UF-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-UF-RT1 nexthop ip-address 169.254.10.2
+# set rulebase security rules SCM-UF-out from trust
+# set rulebase security rules SCM-UF-out to SCM-UF-VPN
+# set rulebase security rules SCM-UF-out source 10.1.0.0/24
+# set rulebase security rules SCM-UF-out destination 10.2.0.0/24
+# set rulebase security rules SCM-UF-out source-user any
+# set rulebase security rules SCM-UF-out category any
+# set rulebase security rules SCM-UF-out application any
+# set rulebase security rules SCM-UF-out service any
+# set rulebase security rules SCM-UF-out action allow
+# set rulebase security rules SCM-UF-out log-end yes
+# set rulebase security rules SCM-UF-out description "SCM-UF (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-UF-in from SCM-UF-VPN
+# set rulebase security rules SCM-UF-in to trust
+# set rulebase security rules SCM-UF-in source 10.2.0.0/24
+# set rulebase security rules SCM-UF-in destination 10.1.0.0/24
+# set rulebase security rules SCM-UF-in source-user any
+# set rulebase security rules SCM-UF-in category any
+# set rulebase security rules SCM-UF-in application any
+# set rulebase security rules SCM-UF-in service any
+# set rulebase security rules SCM-UF-in action allow
+# set rulebase security rules SCM-UF-in log-end yes
+# set rulebase security rules SCM-UF-in description "SCM-UF (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.1/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-UF-VPN.
+Device Settings > Zones > Add "SCM-UF-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-UF-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-UF-IPSEC": ESP aes-256-cbc; Authentication sha384; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-UF-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 198.51.100.2; Pre-shared key (paste twice); IKE crypto SCM-UF-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-UF-TUN": Tunnel interface tunnel.10; IKE gateway SCM-UF-GW; IPSec crypto SCM-UF-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-UF-RT1 10.2.0.0/24 via tunnel.10 next hop 169.254.10.2.
+Security Services > Security Policy > Add pre-rules "SCM-UF-out" (trust -> SCM-UF-VPN) and "SCM-UF-in" (SCM-UF-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-UF-nonat" (trust -> SCM-UF-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-UF-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-UF-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-cbc"],"authentication":["sha384"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.1/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-UF-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-UF-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.2"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-UF-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-UF-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-UF-GW"}],"ipsec_crypto_profile":"SCM-UF-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-UF-RT1","destination":"10.2.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.2"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-UF-out","folder":"All Firewalls","from":["trust"],"to":["SCM-UF-VPN"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-UF-in","folder":"All Firewalls","from":["SCM-UF-VPN"],"to":["trust"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-UF"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-UF-GW
+show vpn ipsec-sa tunnel SCM-UF-TUN
+test vpn ike-sa gateway SCM-UF-GW
+test vpn ipsec-sa tunnel SCM-UF-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## UniFi Gateway — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name SCM-UF, VPN Method Route Based, Tunnel IP 169.254.10.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- Static routes: GUI only (Remote Networks: 10.1.0.0/24, which UniFi turns into static routes via the VTI; or Settings > Policy Table / Routing > Create New > Static Route, destination 10.1.0.0/24, next hop the VPN / vti64).
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: SCM-UF. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.10.2/30. Remote Networks: 10.1.0.0/24.
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[Static routes] Remote Networks on the VPN form (10.1.0.0/24) creates the routes automatically. To add or change them later: Settings > Policy Table (Network 9) or Settings > Routing (Network 8) > Create New > Static Route. Destination: each of 10.1.0.0/24. Type: Interface / VPN, interface vti64 (or next hop 169.254.10.1).
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: SCM-UF Status Online (or Connected). Settings > Routing: remote prefixes via vti64. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, SCM-UF should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+ip route | grep -E '10\.1\.0\.0/24|vti64'
+ip route
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

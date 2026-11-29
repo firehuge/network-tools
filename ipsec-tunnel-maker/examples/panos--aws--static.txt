@@ -1,0 +1,227 @@
+# PAN-OS (standalone) <-> AWS Site-to-Site VPN — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+# ===== AWS tunnel 1 of 2 (primary): Palo Alto PAN-OS 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.100.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-AWS-1 to AWS primary"
+set network virtual-router default interface tunnel.10
+set zone PA-AWS-1-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-1-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-1-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-1-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-1-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-1-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-1-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-1-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-1-IPSEC lifetime hours 1
+set network ike gateway PA-AWS-1-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-AWS-1-GW protocol version ikev2
+set network ike gateway PA-AWS-1-GW protocol ikev2 ike-crypto-profile PA-AWS-1-IKE
+set network ike gateway PA-AWS-1-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-AWS-1-GW protocol-common nat-traversal enable no
+set network ike gateway PA-AWS-1-GW local-address interface ethernet1/1
+set network ike gateway PA-AWS-1-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-AWS-1-GW peer-address ip 203.0.113.10
+set network tunnel ipsec PA-AWS-1-TUN auto-key ike-gateway PA-AWS-1-GW
+set network tunnel ipsec PA-AWS-1-TUN auto-key ipsec-crypto-profile PA-AWS-1-IPSEC
+set network tunnel ipsec PA-AWS-1-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-AWS-1-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-AWS-1-RT1 destination 10.100.0.0/16
+set network virtual-router default routing-table ip static-route PA-AWS-1-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route PA-AWS-1-RT1 nexthop ip-address 169.254.100.1
+set rulebase security rules PA-AWS-1-out from trust
+set rulebase security rules PA-AWS-1-out to PA-AWS-1-VPN
+set rulebase security rules PA-AWS-1-out source 10.1.0.0/24
+set rulebase security rules PA-AWS-1-out destination 10.100.0.0/16
+set rulebase security rules PA-AWS-1-out source-user any
+set rulebase security rules PA-AWS-1-out category any
+set rulebase security rules PA-AWS-1-out application any
+set rulebase security rules PA-AWS-1-out service any
+set rulebase security rules PA-AWS-1-out action allow
+set rulebase security rules PA-AWS-1-out log-end yes
+set rulebase security rules PA-AWS-1-out description "PA-AWS-1 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-AWS-1-in from PA-AWS-1-VPN
+set rulebase security rules PA-AWS-1-in to trust
+set rulebase security rules PA-AWS-1-in source 10.100.0.0/16
+set rulebase security rules PA-AWS-1-in destination 10.1.0.0/24
+set rulebase security rules PA-AWS-1-in source-user any
+set rulebase security rules PA-AWS-1-in category any
+set rulebase security rules PA-AWS-1-in application any
+set rulebase security rules PA-AWS-1-in service any
+set rulebase security rules PA-AWS-1-in action allow
+set rulebase security rules PA-AWS-1-in log-end yes
+set rulebase security rules PA-AWS-1-in description "PA-AWS-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== AWS tunnel 2 of 2 (standby): Palo Alto PAN-OS 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.11 ip 169.254.101.2/30
+set network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.11 comment "PA-AWS-2 to AWS standby"
+set network virtual-router default interface tunnel.11
+set zone PA-AWS-2-VPN network layer3 tunnel.11
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-2-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-2-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-2-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-AWS-2-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-2-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-2-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-2-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-AWS-2-IPSEC lifetime hours 1
+set network ike gateway PA-AWS-2-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-AWS-2-GW protocol version ikev2
+set network ike gateway PA-AWS-2-GW protocol ikev2 ike-crypto-profile PA-AWS-2-IKE
+set network ike gateway PA-AWS-2-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-AWS-2-GW protocol-common nat-traversal enable no
+set network ike gateway PA-AWS-2-GW local-address interface ethernet1/1
+set network ike gateway PA-AWS-2-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-AWS-2-GW peer-address ip 203.0.113.11
+set network tunnel ipsec PA-AWS-2-TUN auto-key ike-gateway PA-AWS-2-GW
+set network tunnel ipsec PA-AWS-2-TUN auto-key ipsec-crypto-profile PA-AWS-2-IPSEC
+set network tunnel ipsec PA-AWS-2-TUN tunnel-interface tunnel.11
+set network tunnel ipsec PA-AWS-2-TUN anti-replay yes
+set rulebase security rules PA-AWS-2-out from trust
+set rulebase security rules PA-AWS-2-out to PA-AWS-2-VPN
+set rulebase security rules PA-AWS-2-out source 10.1.0.0/24
+set rulebase security rules PA-AWS-2-out destination any
+set rulebase security rules PA-AWS-2-out source-user any
+set rulebase security rules PA-AWS-2-out category any
+set rulebase security rules PA-AWS-2-out application any
+set rulebase security rules PA-AWS-2-out service any
+set rulebase security rules PA-AWS-2-out action allow
+set rulebase security rules PA-AWS-2-out log-end yes
+set rulebase security rules PA-AWS-2-out description "PA-AWS-2 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-AWS-2-in from PA-AWS-2-VPN
+set rulebase security rules PA-AWS-2-in to trust
+set rulebase security rules PA-AWS-2-in source any
+set rulebase security rules PA-AWS-2-in destination 10.1.0.0/24
+set rulebase security rules PA-AWS-2-in source-user any
+set rulebase security rules PA-AWS-2-in category any
+set rulebase security rules PA-AWS-2-in application any
+set rulebase security rules PA-AWS-2-in service any
+set rulebase security rules PA-AWS-2-in action allow
+set rulebase security rules PA-AWS-2-in log-end yes
+set rulebase security rules PA-AWS-2-in description "PA-AWS-2 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== Standby routes via tunnel 2 (distance 20)
+set network virtual-router default routing-table ip static-route PA-AWS-2-RT1 destination 10.100.0.0/16
+set network virtual-router default routing-table ip static-route PA-AWS-2-RT1 interface tunnel.11
+set network virtual-router default routing-table ip static-route PA-AWS-2-RT1 metric 200
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+set network interface tunnel units tunnel.10 mtu 1446
+set network interface tunnel units tunnel.11 mtu 1446
+# PAN-OS: also set Adjust TCP MSS on the LAN-facing Layer3 interface (Advanced > Other Info) so MSS <= 1406.
+commit
+
+## PAN-OS (standalone) — GUI
+
+--- AWS tunnel 1 of 2 (primary) ---
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-AWS-1-VPN (create it, Layer3); IPv4 169.254.100.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-AWS-1-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-AWS-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-AWS-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.10; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-AWS-1-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-AWS-1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-AWS-1-GW; IPSec Crypto Profile PA-AWS-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PA-AWS-1-RT1 10.100.0.0/16; Interface tunnel.10; Next Hop IP Address 169.254.100.1.
+Policies > NAT > Add "PA-AWS-1-nonat" (trust -> PA-AWS-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-AWS-1-out" (trust -> PA-AWS-1-VPN) and "PA-AWS-1-in" (PA-AWS-1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+--- AWS tunnel 2 of 2 (standby) ---
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.11: Virtual Router default, Security Zone PA-AWS-2-VPN (create it, Layer3); IPv4 169.254.101.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-AWS-2-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-AWS-2-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-AWS-2-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.11; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-AWS-2-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-AWS-2-TUN": Tunnel Interface tunnel.11; Type Auto Key; IKE Gateway PA-AWS-2-GW; IPSec Crypto Profile PA-AWS-2-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: ; Interface tunnel.11; Next Hop IP Address 169.254.101.1.
+Policies > NAT > Add "PA-AWS-2-nonat" (trust -> PA-AWS-2-VPN), source 10.1.0.0/24, destination , service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-AWS-2-out" (trust -> PA-AWS-2-VPN) and "PA-AWS-2-in" (PA-AWS-2-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+Network > Virtual Routers > default > Static Routes > Add: 10.100.0.0/16, Interface tunnel.11, Metric 200; enable Path Monitoring (or Tunnel Monitor on the IPSec tunnel) so the primary route is withdrawn when tunnel 1 fails.
+AWS MTU/MSS: tunnel MTU 1446, TCP MSS 1406 (provider guidance for aes-256-gcm).
+
+## PAN-OS (standalone) — API
+
+# tunnel 1
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.100.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-AWS-1 to AWS primary</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-AWS-1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-AWS-1-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-AWS-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-AWS-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-AWS-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.10</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-AWS-1-TUN"><auto-key><ike-gateway><entry name="PA-AWS-1-GW"/></ike-gateway><ipsec-crypto-profile>PA-AWS-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-AWS-1-RT1"><destination>10.100.0.0/16</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.100.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AWS-1-out"><from><member>trust</member></from><to><member>PA-AWS-1-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AWS-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AWS-1-in"><from><member>PA-AWS-1-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AWS-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+# tunnel 2
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.11"><ip><entry name="169.254.101.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-AWS-2 to AWS standby</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.11</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-AWS-2-VPN"><network><layer3><member>tunnel.11</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-AWS-2-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-AWS-2-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-AWS-2-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-AWS-2-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.11</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-AWS-2-TUN"><auto-key><ike-gateway><entry name="PA-AWS-2-GW"/></ike-gateway><ipsec-crypto-profile>PA-AWS-2-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.11</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AWS-2-out"><from><member>trust</member></from><to><member>PA-AWS-2-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AWS-2 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AWS-2-in"><from><member>PA-AWS-2-VPN</member></from><to><member>trust</member></to><source><member>any</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AWS-2 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+# tunnel 1
+show vpn ike-sa gateway PA-AWS-1-GW
+show vpn ipsec-sa tunnel PA-AWS-1-TUN
+test vpn ike-sa gateway PA-AWS-1-GW
+test vpn ipsec-sa tunnel PA-AWS-1-TUN
+show routing route type static
+# tunnel 2
+show vpn ike-sa gateway PA-AWS-2-GW
+show vpn ipsec-sa tunnel PA-AWS-2-TUN
+test vpn ike-sa gateway PA-AWS-2-GW
+test vpn ipsec-sa tunnel PA-AWS-2-TUN
+show routing route type static
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Palo Alto PAN-OS)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --device-name PA-AWS-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=PA-AWS-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=PA-AWS-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-gcm/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":true,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. Static routes to your networks
+aws ec2 create-vpn-connection-route --vpn-connection-id <vpn-id-1> --destination-cidr-block 10.1.0.0/24
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name PA-AWS-CGW1, IP address 198.51.100.1.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing PA-AWS-CGW1, Routing options Static (Static IP prefixes: 10.1.0.0/24).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > PA-AWS > Tunnel details: both tunnels UP; Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

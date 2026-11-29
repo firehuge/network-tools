@@ -1,0 +1,50 @@
+{
+  "_comment": "SYNTHETIC (simulated only): FortiGate <-> Sim Barracuda, static. Documentation addresses only.",
+  "version": 1,
+  "name": "SIM-BARRACUD",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65109,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Sim FortiGate",
+      "caps": "fortigate-74",
+      "underlayIf": "port1",
+      "underlayIp": "203.0.113.37/30",
+      "tunnelIf": "SIM-T9",
+      "tunnelIp": "169.254.109.1/30",
+      "localNets": [
+        "10.109.1.0/24"
+      ],
+      "vdom": "root",
+      "lanIf": "port2",
+      "blackhole": true
+    },
+    {
+      "vendor": "barracuda",
+      "label": "Sim Barracuda",
+      "caps": "barracuda-cgf",
+      "underlayIf": "port1",
+      "tunnelIf": "vpnr10",
+      "underlayIp": "203.0.113.38/30",
+      "tunnelIp": "169.254.109.2/30",
+      "localNets": [
+        "10.109.2.0/24"
+      ]
+    }
+  ]
+}

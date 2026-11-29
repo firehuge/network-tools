@@ -1,0 +1,43 @@
+! Amazon Web Services - Virtual Private Cloud
+! SYNTHETIC EXAMPLE in the layout of AWS's "Cisco Systems, Inc. / ISR / IOS 12.4+" download (static routing):
+! documentation addresses and made-up keys only.
+! Your VPN Connection ID : vpn-0e0a000000000004
+!
+! IPSec Tunnel #1
+crypto keyring keyring-vpn-0e0a000000000004-0
+  local-address 198.51.100.1
+  pre-shared-key address 203.0.113.10 key EXAMPLE_ONLY_t1_key_1
+exit
+crypto isakmp profile isakmp-vpn-0e0a000000000004-0
+  local-address 198.51.100.1
+  match identity address 203.0.113.10
+  keyring keyring-vpn-0e0a000000000004-0
+exit
+interface Tunnel1
+  ip address 169.254.100.2 255.255.255.252
+  ip virtual-reassembly
+  tunnel source 198.51.100.1
+  tunnel destination 203.0.113.10
+  tunnel mode ipsec ipv4
+  tunnel protection ipsec profile ipsec-vpn-0e0a000000000004-0
+  ip tcp adjust-mss 1379
+  no shutdown
+exit
+!
+! IPSec Tunnel #2
+crypto keyring keyring-vpn-0e0a000000000004-1
+  local-address 198.51.100.1
+  pre-shared-key address 203.0.113.11 key EXAMPLE_ONLY_t2_key_2
+exit
+interface Tunnel2
+  ip address 169.254.101.2 255.255.255.252
+  ip virtual-reassembly
+  tunnel source 198.51.100.1
+  tunnel destination 203.0.113.11
+  tunnel mode ipsec ipv4
+  tunnel protection ipsec profile ipsec-vpn-0e0a000000000004-1
+  ip tcp adjust-mss 1379
+  no shutdown
+exit
+ip route 10.100.0.0 255.255.0.0 Tunnel1 track 100
+ip route 10.100.0.0 255.255.0.0 Tunnel2 track 200

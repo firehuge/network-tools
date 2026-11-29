@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--CSP-->
+<title>IPSEC Tunnel Maker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Offline generator for site-to-site IPsec tunnels between FortiGate, Palo Alto, Cisco FTD and Cisco IOS XE: CLI and GUI steps for both ends. Nothing is uploaded.">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <h1>🔐 IPSEC Tunnel Maker</h1>
+  <span class="tip">Runs offline in this browser. Nothing is uploaded, and the pre-shared key is never saved.</span>
+  <button id="btn-examples" type="button" title="Browse and load a synthetic example design">Examples</button>
+  <button id="btn-save" type="button" title="Download this design as JSON (the PSK is never included)">💾 Save design</button>
+  <button id="btn-load" type="button" title="Load a design JSON file">📂 Load design</button>
+  <input id="fi-design" type="file" accept=".json,application/json" hidden>
+  <button id="btn-help" type="button" title="How to use this tool">❔ Help</button>
+  <button id="btn-dark" type="button" title="Toggle dark mode">🌓 Dark</button>
+</header>
+<main>
+  <section class="card" id="card-tunnel">
+    <h2>Shared values</h2>
+    <div class="grid">
+      <label class="f">Tunnel name (stem for every object)<input id="t-name"></label>
+      <label class="f">Crypto profile<select id="t-profile"><option value="best-practice">Best practice</option><option value="fips">FIPS 140-3 aligned</option><option value="custom">Custom</option></select></label>
+      <label class="f">IKE version<select id="t-ike"><option value="ikev2">IKEv2 (recommended)</option><option value="ikev1">IKEv1 (legacy)</option></select></label>
+      <label class="f"><span>CIS benchmark alignment (Best practice only)</span><select id="t-cis"><option value="off">Off</option><option value="l1">CIS Level 1</option><option value="l2">CIS Level 2 (includes Level 1)</option></select></label>
+      <label class="f">Routing<select id="t-routing"><option value="static">Static routes</option><option value="bgp">BGP over the tunnel</option></select></label>
+      <label class="f">Protected management networks (never overlap)<input id="t-mgmt" placeholder="172.16.1.0/24, ..."></label>
+      <label class="f"><span>NAT traversal</span><select id="t-natt"><option value="false">Off (no NAT between peers)</option><option value="true">On</option></select></label>
+      <label class="f"><span>Dead peer detection / liveness</span><select id="t-dpd"><option value="true">On</option><option value="false">Off</option></select></label>
+      <label class="f"><span>Tunnel already exists (render only the routing part)</span><select id="t-exist"><option value="false">No, build the whole tunnel</option><option value="true">Yes, only routes / BGP</option></select></label>
+      <label class="f"><span>Prefix object names with ITM-</span><select id="t-prefix"><option value="true">Yes (ITM-&lt;site&gt;-&lt;site&gt;)</option><option value="false">No</option></select></label>
+      <label class="f"><span>Name objects after the site names</span><select id="t-sitenaming"><option value="true">Yes, when site names are set</option><option value="false">No, use the tunnel name</option></select></label>
+      <label class="f"><span>NAT exemption (render no-NAT rules for the tunnel traffic)</span><select id="t-nat"><option value="false">No (note only)</option><option value="true">Yes, render it</option></select></label>
+    </div>
+    <div class="grid" id="custom-crypto" hidden>
+      <label class="f">IKE encryption<span class="term" data-term="ike"></span><select id="c-ike-enc"></select></label>
+      <label class="f">IKE integrity / PRF<select id="c-ike-integ"></select></label>
+      <label class="f">IKE DH group<select id="c-ike-dh"></select></label>
+      <label class="f">IKE lifetime (s)<input id="c-ike-life" type="number" min="300"></label>
+      <label class="f">ESP encryption<span class="term" data-term="esp"></span><select id="c-esp-enc"></select></label>
+      <label class="f">ESP integrity (ignored for GCM)<select id="c-esp-integ"></select></label>
+      <label class="f">PFS DH group<span class="term" data-term="pfs"></span><select id="c-esp-pfs"></select></label>
+      <label class="f">ESP lifetime (s)<input id="c-esp-life" type="number" min="300"></label>
+    </div>
+    <div class="grid" id="bgp-fields" hidden>
+      <label class="f"><span id="b-asa-l">BGP AS, first device</span><input id="b-asa" type="number"></label>
+      <label class="f"><span id="b-asb-l">BGP AS, peer</span><input id="b-asb" type="number"></label>
+      <label class="f">Advertise protected networks<select id="b-adv"><option value="true">Yes</option><option value="false">No</option></select></label>
+    </div>
+    <div class="row" id="psk-row">
+      <label class="f">Pre-shared key (kept in memory only)<input id="t-psk" type="password" autocomplete="off" spellcheck="false"></label>
+      <button id="btn-genpsk" type="button">🎲 Generate 40-character PSK</button>
+      <button id="btn-showpsk" type="button">👁 Show</button>
+      <label class="muted"><input type="checkbox" id="t-pskout"> Put the PSK into the output (otherwise &lt;PSK&gt;)</label>
+    </div>
+    <div class="summary" id="crypto-summary"></div>
+  </section>
+
+  <div class="cols">
+    <section class="card" id="side-0"></section>
+    <section class="card" id="side-1"></section>
+  </div>
+
+  <section class="card">
+    <h2>Pre-checks <span id="chk-badges"></span></h2>
+    <div id="checks"></div>
+  </section>
+
+  <section class="card">
+    <h2>Output</h2>
+    <div class="tabs" id="side-tabs"></div>
+    <div class="tabs" id="kind-tabs"></div>
+    <div class="row"><button id="btn-copy" type="button">📋 Copy</button><button id="btn-dl" type="button">⬇ Download .txt</button><button id="btn-xlsx" type="button" title="Excel workbook of the whole design: parameters, pre-checks, both sides' CLI and GUI steps, version and date">📊 Export .xlsx</button><label class="muted"><input type="checkbox" id="x-psk"> Include the PSK in the workbook</label><span class="muted" id="out-note"></span></div>
+    <div id="out"></div>
+  </section>
+
+  <section class="card">
+    <h2>Terminology for these devices</h2>
+    <div id="terms"></div>
+  </section>
+
+  <section class="card">
+    <h2>Optional: import a backup per side to pre-fill interfaces, zones and virtual routers</h2>
+    <p class="muted">Parsed in this tab only; secrets are skipped; nothing is stored. Closing the tab forgets it.</p>
+    <div class="cols">
+      <div class="drop" id="drop-0" tabindex="0"><b id="drop-h0">Side A</b><div class="guide" id="drop-g0"></div><small>Drop the file here or click to browse.</small>
+        <input id="fi-backup-0" type="file" multiple hidden accept=".conf,.txt,.xml"></div>
+      <div class="drop" id="drop-1" tabindex="0"><b id="drop-h1">Side B</b><div class="guide" id="drop-g1"></div><small>Drop the file here or click to browse.</small>
+        <input id="fi-backup-1" type="file" multiple hidden accept=".conf,.txt,.xml"></div>
+    </div>
+    <div id="imports"></div>
+    <div id="cloud-import"></div>
+    <button id="btn-clear" type="button" hidden>🧹 Clear loaded data</button>
+  </section>
+</main>
+<footer>
+  <span data-version></span> · <a data-latest href="#" target="_blank" rel="noopener noreferrer">Get the latest version</a> · runs offline; it never checks for updates.
+</footer>
+
+<dialog id="help">
+  <div class="hd"><b>IPSEC Tunnel Maker: help</b><button id="btn-help-close" type="button">✖ Close</button></div>
+  <div class="bd">
+    <h3>What it does</h3>
+    <p>Describe one site-to-site tunnel (or a set of redundant cloud tunnels) once. The tool prints matching configuration for both ends: CLI, GUI click-steps, an API form (FortiOS REST, PAN-OS XML API or Cisco FDM REST), verification commands and a rollback. Supported: FortiGate (FortiOS 7.4), PAN-OS firewall, PAN-OS through Panorama (template + device group) Cisco FTD managed by FDM, and Cisco IOS XE routers such as the Catalyst 8000V (IKEv2 + VTI).</p>
+    <h3>Steps</h3>
+    <ol>
+      <li>Pick an example or fill in <b>Shared values</b>: tunnel name, crypto profile, routing.</li>
+      <li>For each side choose the vendor and its <b>capability</b> (what that device class accepts). The tool degrades the profile when a device cannot do an algorithm (for example a FortiGate in strong-crypto mode only offers AES-256-CBC for the IKE SA) and tells you.</li>
+      <li>Fill in the underlay interface and address, the tunnel interface and its /30, and the protected networks. Optional test loopbacks make a ping test easy.</li>
+      <li>Read the <b>Pre-checks</b>. Errors must be fixed. They cover: licence crypto gate (Cisco FTD evaluation mode), the FortiGate rule that a tunnel needs an enabled firewall policy, management-network overlap, crypto support per device, and phase-2 selector / proxy-ID mirroring.</li>
+      <li>Copy the output for each device (one output tab per device, named after its site name, label or vendor). Apply the first device, then its peer. Run the Verify commands.</li>
+      <li>Cloud and SASE peers: set the second device's vendor to <b>Cloud / SASE provider</b> and pick AWS, Azure, Google Cloud, Oracle Cloud, IBM Cloud, Zscaler ZIA or Prisma Access. The tool renders every redundant tunnel on your device, plus the provider side as console steps (Console GUI), the provider CLI (Native CLI) and Terraform. Drop an AWS "Download configuration" file on the cloud side's upload box below to fill in the tunnels; its pre-shared keys stay in this tab only.</li>
+      <li>Optional backups: each side has its own upload box, with what file to export from that vendor and how. FortiGate .conf and PAN-OS / Panorama XML are parsed; other vendors show the export steps but are typed by hand.</li>
+      <li><b>Export .xlsx</b> saves the whole design for records (SharePoint or a file share): parameters, effective crypto, pre-checks, both sides' CLI and GUI steps (Terraform and CIS when present), with the tool version and the date. The PSK is &lt;PSK&gt; unless you tick "Include the PSK in the workbook".</li>
+    </ol>
+    <h3>Profiles</h3>
+    <p><b>Best practice</b>: IKEv2, AES-256-GCM (falls back to AES-256-CBC + SHA-384 where needed), DH 20, PFS 20, IKE 8 h, ESP 1 h. <b>IKEv1</b> is a legacy option of any profile: the IKE SA cannot use AES-GCM (RFC 5282 is IKEv2-only) and is degraded to AES-256-CBC with the same integrity hash. <b>FIPS 140-3 aligned</b>: IKEv2, AES-256-CBC + SHA-384, DH 20, ESP AES-256-GCM, PFS 20. The FIPS profile only aligns the algorithms; each device must also run in its FIPS-CC mode. Sources: NIST SP 800-77r1, SP 800-56A r3, RFC 8247, vendor FIPS-CC cipher lists (see docs/DESIGN.md).</p>
+    <p><b>AES-GCM or AES-CBC + SHA-2?</b> For IPsec (ESP) AES-GCM is preferred: RFC 8221 makes AES-GCM a MUST and NIST SP 800-77r1 recommends AEAD. For IKE, RFC 8247 keeps AES-CBC as the MUST and AES-GCM as SHOULD; the tool uses AES-256-GCM when both ends support it and AES-256-CBC with SHA-384 otherwise.</p>
+    <p><b>CIS Level 1 / Level 2</b> (Best practice only; FIPS stays its own standard): the CIS FortiGate, Palo Alto and Cisco IOS XE benchmarks do not prescribe IPsec algorithms, so the crypto is the same. The CIS tab maps the benchmark items that touch the tunnel (PSK policy, the tunnel rules' services, logging, threat profiles; Level 2 adds strong-crypto, antivirus, event logging, post-quantum IKEv2 PPK on PAN-OS and an underlay ACL on IOS XE), cites each item and prints the commands. Other vendors get the benchmark name (or "none published") and the same themes. See docs/CIS.md.</p>
+    <h3>Vendor words</h3>
+    <p>FortiGate "Phase 1" = PAN-OS "IKE Gateway + IKE Crypto profile" = FTD "IKEv2 Policy" = IOS XE "crypto ikev2 proposal/policy/profile" = RouterOS "IPsec profile + peer + identity" = VyOS "ike-group + site-to-site peer". FortiGate "Phase 2" = PAN-OS "IPSec Tunnel + IPSec Crypto profile" = FTD "IPsec Proposal" = IOS XE "transform-set + ipsec profile". FortiGate "phase 2 selectors" = PAN-OS "Proxy IDs" = FTD "protected networks" (crypto map). Route-based on all four: tunnel interface / tunnel.N / VTI / interface TunnelN. The full table (every vendor, with GUI menu paths) is in the Terminology card under "All vendors".</p>
+    <h3>About</h3>
+    <p><span data-version></span>. <a data-latest href="#" target="_blank" rel="noopener noreferrer">Get the latest version</a> (opens the download page; the tool itself never checks for updates).</p>
+    <h3>Privacy</h3>
+    <p>The page has a strict Content Security Policy that blocks every network connection. Backups are parsed in memory; secrets in them are skipped. The PSK lives only in the field above; "Save design" never writes it. Dark mode is the only thing remembered (in this browser).</p>
+    <h3>Known device behaviour (from the lab)</h3>
+    <ul>
+      <li>Click <b>Examples</b> in the header for a searchable gallery of every supported vendor pair and common scenarios (static/BGP, IKEv1, CIS L1/L2, cloud/SASE, PAN management modes, Ubiquiti, BIG-IP). Each card shows whether the pair was lab-tested or simulated, and any vendor limitations. Picking one fills the form.</li>
+      <li>FortiOS ignores IKE for a route-based tunnel until an <b>enabled</b> firewall policy uses the tunnel interface; the peer then logs "peer SA proposal not match local policy".</li>
+      <li>PAN-OS drops pings to its own tunnel and loopback addresses without an interface management profile; the output adds a ping-only one.</li>
+      <li>PAN-OS with an AES-GCM IKE crypto profile needs hash "non-auth".</li>
+      <li>Cisco FTD in evaluation mode refuses strong crypto for VPN; register it with Export-Controlled Features first.</li>
+      <li>FortiOS 7.4 asks "Please enter psksecret again:" after <code>set psksecret</code> in an SSH session. Type the key again, or create phase 1 with the FortiOS REST body from the API tab.</li>
+      <li>Cisco IOS XE selects <b>one</b> IKEv2 policy per local address (first match wins). For a second tunnel from the same address use "Existing IKEv2 policy to join" so the new proposal is added to it.</li>
+      <li>Cisco Catalyst 8000V has no <code>crypto ikev2</code> / <code>crypto ipsec</code> commands until <code>license boot level network-essentials addon dna-essentials</code>, <code>write memory</code> and a reload.</li>
+      <li>FortiOS refuses a second phase 1 with the same remote gateway. To add BGP to a tunnel that already exists, set "Tunnel already exists" to Yes: the tool then prints only the routing (BGP) part.</li>
+      <li>FortiOS REST: a loopback created by POST comes up admin-down; the output adds a PUT that sets it up.</li>
+      <li>MikroTik RouterOS has no route-based IPsec interface: the tunnel is policies with this side's networks as source and 0.0.0.0/0 as destination. Each tunnel to a different peer needs its own source networks. RouterOS IKE has no AES-GCM (ESP does); routes use the peer's underlay address as gateway so the router starts IKE by itself.</li>
+      <li>VyOS: apply the CLI tab in configure mode, then commit and save (use commit-confirm when you manage it over the same network). It uses a VTI (vtiN) and FRR for routing.</li>
+      <li>PAN-OS XML API: send each object as one set call (a static route set without its interface/next hop is rejected at commit).</li>
+    </ul>
+  </div>
+</dialog>
+
+<dialog id="gallery">
+  <div class="hd">
+    <h2>Examples</h2>
+    <button id="btn-gallery-close" type="button" title="Close">Close</button>
+  </div>
+  <div class="bd" id="gallery-bd">
+    <p class="muted">One-click presets fill the form with a synthetic design (documentation addresses only). Search or filter by device. Sorted alphabetically by the first device.</p>
+    <div class="grid" id="gallery-filters">
+      <label class="f">Search<input id="gallery-q" placeholder="Vendor, scenario, CIS, BGP, IKEv1…"></label>
+      <label class="f">First device<select id="gallery-first"><option value="">All</option></select></label>
+      <label class="f">Second device<select id="gallery-second"><option value="">All</option></select></label>
+    </div>
+    <p class="muted" id="gallery-count"></p>
+    <div id="gallery-list"></div>
+  </div>
+</dialog>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

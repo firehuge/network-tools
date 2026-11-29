@@ -1,0 +1,195 @@
+# sample-palo-iosxe
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Palo Alto PAN-OS (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.40 ip 169.254.50.1/30
+set network interface tunnel units tunnel.40 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.40 comment "PA-C8K to Cisco IOS XE"
+set network virtual-router default interface tunnel.40
+set zone VPN network layer3 tunnel.40
+set network ike crypto-profiles ike-crypto-profiles PA-C8K-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-C8K-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-C8K-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-C8K-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-C8K-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-C8K-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-C8K-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-C8K-IPSEC lifetime hours 1
+set network ike gateway PA-C8K-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-C8K-GW protocol version ikev2
+set network ike gateway PA-C8K-GW protocol ikev2 ike-crypto-profile PA-C8K-IKE
+set network ike gateway PA-C8K-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-C8K-GW protocol-common nat-traversal enable no
+set network ike gateway PA-C8K-GW local-address interface ethernet1/1
+set network ike gateway PA-C8K-GW local-address ip 198.51.100.17/29
+set network ike gateway PA-C8K-GW peer-address ip 198.51.100.18
+set network tunnel ipsec PA-C8K-TUN auto-key ike-gateway PA-C8K-GW
+set network tunnel ipsec PA-C8K-TUN auto-key ipsec-crypto-profile PA-C8K-IPSEC
+set network tunnel ipsec PA-C8K-TUN tunnel-interface tunnel.40
+set network tunnel ipsec PA-C8K-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-C8K-RT1 destination 10.80.0.0/24
+set network virtual-router default routing-table ip static-route PA-C8K-RT1 interface tunnel.40
+set network virtual-router default routing-table ip static-route PA-C8K-RT1 nexthop ip-address 169.254.50.2
+set rulebase security rules PA-C8K-out from trust
+set rulebase security rules PA-C8K-out to VPN
+set rulebase security rules PA-C8K-out source 10.70.0.0/24
+set rulebase security rules PA-C8K-out destination 10.80.0.0/24
+set rulebase security rules PA-C8K-out source-user any
+set rulebase security rules PA-C8K-out category any
+set rulebase security rules PA-C8K-out application any
+set rulebase security rules PA-C8K-out service any
+set rulebase security rules PA-C8K-out action allow
+set rulebase security rules PA-C8K-out log-end yes
+set rulebase security rules PA-C8K-out description "PA-C8K (IPSEC Tunnel Maker)"
+set rulebase security rules PA-C8K-in from VPN
+set rulebase security rules PA-C8K-in to trust
+set rulebase security rules PA-C8K-in source 10.80.0.0/24
+set rulebase security rules PA-C8K-in destination 10.70.0.0/24
+set rulebase security rules PA-C8K-in source-user any
+set rulebase security rules PA-C8K-in category any
+set rulebase security rules PA-C8K-in application any
+set rulebase security rules PA-C8K-in service any
+set rulebase security rules PA-C8K-in action allow
+set rulebase security rules PA-C8K-in log-end yes
+set rulebase security rules PA-C8K-in description "PA-C8K (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.40: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 169.254.50.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "PA-C8K-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "PA-C8K-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "PA-C8K-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.17/29; Peer IP Address Type IP, Peer Address 198.51.100.18; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-C8K-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "PA-C8K-TUN": Tunnel Interface tunnel.40; Type Auto Key; IKE Gateway PA-C8K-GW; IPSec Crypto Profile PA-C8K-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+7. Network > Virtual Routers > default > Static Routes > Add: PA-C8K-RT1 10.80.0.0/24; Interface tunnel.40; Next Hop IP Address 169.254.50.2.
+8. Policies > NAT > Add "PA-C8K-nonat" (trust -> VPN), source 10.70.0.0/24, destination 10.80.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+9. Policies > Security > Add "PA-C8K-out" (trust -> VPN) and "PA-C8K-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+10. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.40"><ip><entry name="169.254.50.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-C8K to Cisco IOS XE</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.40</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.40</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-C8K-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-C8K-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-C8K-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-C8K-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.17/29</ip></local-address><peer-address><ip>198.51.100.18</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-C8K-TUN"><auto-key><ike-gateway><entry name="PA-C8K-GW"/></ike-gateway><ipsec-crypto-profile>PA-C8K-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.40</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-C8K-RT1"><destination>10.80.0.0/24</destination><interface>tunnel.40</interface><nexthop><ip-address>169.254.50.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-C8K-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.70.0.0/24</member></source><destination><member>10.80.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-C8K (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-C8K-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.80.0.0/24</member></source><destination><member>10.70.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-C8K (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway PA-C8K-GW
+show vpn ipsec-sa tunnel PA-C8K-TUN
+test vpn ike-sa gateway PA-C8K-GW
+test vpn ipsec-sa tunnel PA-C8K-TUN
+show routing route type static
+---- rollback
+configure
+delete rulebase security rules PA-C8K-out
+delete rulebase security rules PA-C8K-in
+delete network virtual-router default routing-table ip static-route PA-C8K-RT1
+delete network tunnel ipsec PA-C8K-TUN
+delete network ike gateway PA-C8K-GW
+delete network ike crypto-profiles ipsec-crypto-profiles PA-C8K-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles PA-C8K-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.40
+delete network interface tunnel units tunnel.40
+commit
+---- notes
+
+==================== side 1: Cisco IOS XE (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal PA-C8K-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy PA-C8K-POL
+ match address local 198.51.100.18
+ proposal PA-C8K-IKE
+!
+crypto ikev2 keyring PA-C8K-KR
+ peer PA-C8K-PEER
+  address 198.51.100.17
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile PA-C8K-PROF
+ match identity remote address 198.51.100.17 255.255.255.255
+ identity local address 198.51.100.18
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local PA-C8K-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set PA-C8K-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile PA-C8K-IPSEC-PROF
+ set transform-set PA-C8K-IPSEC
+ set ikev2-profile PA-C8K-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel40
+ description PA-C8K to Palo Alto PAN-OS
+ ip address 169.254.50.2 255.255.255.252
+ tunnel source 198.51.100.18
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.17
+ tunnel protection ipsec profile PA-C8K-IPSEC-PROF
+ no shutdown
+!
+ip route 10.70.0.0 255.255.255.0 Tunnel40 169.254.50.1 name PA-C8K
+ip route 10.70.0.0 255.255.255.0 Null0 254 name PA-C8K-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel40 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.17 to the self zone.
+! Networks to allow: 10.80.0.0/24 <-> 10.70.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel40: 169.254.50.2/30, tunnel source 198.51.100.18 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.17, mode ipsec ipv4, tunnel protection ipsec profile PA-C8K-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel40" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal PA-C8K-IKE, match local address 198.51.100.18, remote 198.51.100.17, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set PA-C8K-IPSEC" and "crypto ipsec profile PA-C8K-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.70.0.0/24 via Tunnel40 169.254.50.1, plus the distance-254 Null0 backups.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel40 to a zone and permit 10.80.0.0/24 <-> 10.70.0.0/24 plus udp 500/4500 and esp from 198.51.100.17 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel40
+show crypto session remote 198.51.100.17 detail
+show interfaces Tunnel40
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no ip route 10.70.0.0 255.255.255.0 Tunnel40 169.254.50.1
+no ip route 10.70.0.0 255.255.255.0 Null0 254
+no interface Tunnel40
+no crypto ipsec profile PA-C8K-IPSEC-PROF
+no crypto ipsec transform-set PA-C8K-IPSEC
+no crypto ikev2 profile PA-C8K-PROF
+no crypto ikev2 keyring PA-C8K-KR
+no crypto ikev2 policy PA-C8K-POL
+no crypto ikev2 proposal PA-C8K-IKE
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== pre-checks
+info pan-mgmt-profile: Palo Alto PAN-OS: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info ios-policy: Cisco IOS XE: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Cisco IOS XE: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Cisco IOS XE: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.

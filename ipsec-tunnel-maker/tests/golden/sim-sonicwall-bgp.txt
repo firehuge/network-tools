@@ -1,0 +1,426 @@
+# sim-sonicwall-bgp
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by SonicWall SonicOS 7.x (Gen 7 TZ / NSa / NSv); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T7"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.29
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.30
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T7"
+        set phase1name "SIM-T7"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T7"
+        set vdom "root"
+        set ip 169.254.107.1 255.255.255.255
+        set remote-ip 169.254.107.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-SONICWAL-L1"
+        set subnet 10.107.1.0 255.255.255.0
+    next
+    edit "SIM-SONICWAL-R1"
+        set subnet 10.107.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.107.1.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-SONICWAL bgp anchor"
+    next
+    edit 0
+        set dst 10.107.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-SONICWAL blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.107.1
+    config neighbor
+        edit "169.254.107.2"
+            set remote-as 65107
+            set soft-reconfiguration enable
+            set description "SIM-SONICWAL"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.107.1.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "SIM-SONICWAL-out"
+        set srcintf "port2"
+        set dstintf "SIM-T7"
+        set srcaddr "SIM-SONICWAL-L1"
+        set dstaddr "SIM-SONICWAL-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-SONICWAL-in"
+        set srcintf "SIM-T7"
+        set dstintf "port2"
+        set srcaddr "SIM-SONICWAL-R1"
+        set dstaddr "SIM-SONICWAL-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T7. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.30; Interface: port1; Local gateway: Specify 203.0.113.29; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T7: IP 169.254.107.1/32, Remote IP/Netmask 169.254.107.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-SONICWAL-L1 = 10.107.1.0/24, SIM-SONICWAL-R1 = 10.107.2.0/24.
+8. Network > Static Routes > Create New (anchors): 10.107.1.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.107.2.0/24.
+9. Network > BGP > Local AS 65001, Router ID 169.254.107.1; Neighbors > Create New: IP 169.254.107.2, Remote AS 65107, Soft reconfiguration on; Networks > Create New: 10.107.1.0/24. Apply.
+10. Policy & Objects > Firewall Policy > Create New: SIM-SONICWAL-out (port2 -> SIM-T7) and SIM-SONICWAL-in (SIM-T7 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T7 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T7",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.29",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.30",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T7",
+  "phase1name": "SIM-T7",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T7
+{
+  "ip": "169.254.107.1 255.255.255.255",
+  "remote-ip": "169.254.107.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-SONICWAL-L1",
+  "subnet": "10.107.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-SONICWAL-R1",
+  "subnet": "10.107.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.107.1.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-SONICWAL bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.107.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-SONICWAL blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.107.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.107.2",
+  "remote-as": 65107,
+  "soft-reconfiguration": "enable",
+  "description": "SIM-SONICWAL"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.107.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-SONICWAL-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T7"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-SONICWAL-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-SONICWAL-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-SONICWAL-in",
+  "srcintf": [
+    {
+      "name": "SIM-T7"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-SONICWAL-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-SONICWAL-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T7
+diagnose vpn tunnel list name SIM-T7
+get router info bgp summary
+get router info bgp neighbors 169.254.107.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T7" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-SONICWAL ; show firewall policy | grep -B2 SIM-SONICWAL
+config firewall policy
+    delete <id of SIM-SONICWAL-out>
+    delete <id of SIM-SONICWAL-in>
+end
+config router static
+    delete <id(s) with comment SIM-SONICWAL>
+end
+config firewall address
+    delete "SIM-SONICWAL-L1"
+    delete "SIM-SONICWAL-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.107.2"
+    end
+    # delete the network entries for 10.107.1.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "SIM-T7"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T7"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim SonicWall (SonicWall, SonicOS 7)
+---- cli
+configure
+! --- Address objects and groups
+address-object ipv4 SIM_SONICWAL_L1 network 10.107.2.0 255.255.255.0 zone LAN
+address-object ipv4 SIM_SONICWAL_R1 network 10.107.1.0 255.255.255.0 zone VPN
+address-group ipv4 SIM_SONICWAL_LOCAL
+ address-object ipv4 SIM_SONICWAL_L1
+ exit
+address-group ipv4 SIM_SONICWAL_REMOTE
+ address-object ipv4 SIM_SONICWAL_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SIM_SONICWAL_VPN
+ gateway primary 203.0.113.29
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 203.0.113.30
+  ike-id peer ip 203.0.113.29
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn SIM_TI
+ policy SIM_SONICWAL_VPN
+ ip 169.254.107.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- BGP (needs Network > System > Dynamic Routing > Routing Mode = Advanced Routing, BGP enabled; then the ARS CLI)
+routing
+bgp
+configure terminal
+router bgp 65107
+bgp router-id 169.254.107.2
+neighbor 169.254.107.1 remote-as 65001
+neighbor 169.254.107.1 update-source 169.254.107.2
+neighbor 169.254.107.1 soft-reconfiguration inbound
+network 10.107.2.0/24
+end
+write
+exit
+exit
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SIM_SONICWAL_LOCAL service any destination address group-or-object SIM_SONICWAL_REMOTE name SIM_SONICWAL_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SIM_SONICWAL_REMOTE service any destination address group-or-object SIM_SONICWAL_LOCAL name SIM_SONICWAL_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+---- gui
+1. [IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SIM_SONICWAL_VPN, IPsec primary gateway 203.0.113.29, Shared secret (paste twice), Local IKE ID IPv4 203.0.113.30, Peer IKE ID IPv4 203.0.113.29. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+2. [IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+3. [Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SIM_SONICWAL_VPN, Name SIM_TI (letters, digits, dot, underscore only), IP 169.254.107.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+4. [BGP] Network > System > Dynamic Routing: Routing Mode Advanced Routing, BGP Enabled (configure through CLI). Then the CLI tab "routing > bgp" block: router bgp 65107, neighbor 169.254.107.1 remote-as 65001, network 10.107.2.0/24.
+5. [Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SIM_SONICWAL_LOCAL -> SIM_SONICWAL_REMOTE Allow, and VPN -> LAN reverse.
+6. [NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SIM_SONICWAL_LOCAL, Translated source Original, Original destination SIM_SONICWAL_REMOTE, Translated destination Original, Outbound interface SIM_TI.) when a source NAT / PAT rule covers 10.107.2.0/24 -> 10.107.1.0/24.
+7. [Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+---- api
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+---- verify
+show vpn policy SIM_SONICWAL_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface SIM_TI
+routing
+bgp
+show ip bgp summary
+show ip bgp neighbors 169.254.107.1 received-routes
+exit
+exit
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.29); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+---- rollback
+configure
+routing
+bgp
+configure terminal
+router bgp 65107
+no neighbor 169.254.107.1
+no network 10.107.2.0/24
+end
+write
+exit
+exit
+no route-policy ipv4 name SIM_SONICWAL_RT1
+no access-rule ipv4 name SIM_SONICWAL_out
+no access-rule ipv4 name SIM_SONICWAL_in
+no tunnel-interface vpn SIM_TI
+no vpn policy tunnel-interface SIM_SONICWAL_VPN
+no address-group ipv4 SIM_SONICWAL_LOCAL
+no address-group ipv4 SIM_SONICWAL_REMOTE
+no address-object ipv4 SIM_SONICWAL_L1
+no address-object ipv4 SIM_SONICWAL_R1
+commit
+end
+---- notes
+SonicWall output is built from the SonicOS 7 IPsec VPN and System administration guides and the SonicOS CLI reference; simulated only. The tunnel-interface, route-policy and access-rule CLI forms vary between SonicOS 7.0 and 7.1: the GUI steps are authoritative. IKE phase 1 uses AES-CBC in this tool.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by SonicWall SonicOS 7.x (Gen 7 TZ / NSa / NSv); using aes-256-cbc with sha384 instead.
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim SonicWall: SonicOS IKE proposals use AES-CBC + SHA-2 in this tool; ESP AES-GCM is AESGCM16. DH 15/16 are not used. BGP needs Advanced Routing mode and the ARS CLI.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info sw-bgp: Sim SonicWall: SonicOS BGP runs only in Advanced Routing mode, over a numbered VPN tunnel interface, configured in the ARS CLI.
+info sim-only: Sim SonicWall: SonicWall (SonicOS 7) output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

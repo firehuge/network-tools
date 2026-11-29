@@ -1,0 +1,73 @@
+! Amazon Web Services
+! Virtual Private Cloud
+! SYNTHETIC EXAMPLE in the layout of AWS's "Fortinet" download: documentation addresses and made-up keys only.
+! Your VPN Connection ID                  : vpn-0e0a000000000002
+! Your Virtual Private Gateway ID         : vgw-0e0a000000000002
+! Your Customer Gateway ID                : cgw-0e0a000000000002
+!
+! IPSec Tunnel #1
+! #1: Internet Key Exchange (IKE) Configuration
+config vpn ipsec phase1-interface
+  edit vpn-0e0a000000000002-0
+    set interface "wan1"
+    set local-gw 198.51.100.1
+    set dhgrp 2
+    set proposal aes128-sha1
+    set keylife 28800
+    set remote-gw 203.0.113.10
+    set psksecret EXAMPLE_ONLY_t1_key_1
+    set dpd-retryinterval 10
+  next
+end
+config system interface
+  edit "vpn-0e0a000000000002-0"
+    set vdom "root"
+    set ip 169.254.100.2 255.255.255.255
+    set allowaccess ping
+    set type tunnel
+    set tcp-mss 1379
+    set remote-ip 169.254.100.1 255.255.255.252
+    set mtu 1427
+    set interface "wan1"
+  next
+end
+config router bgp
+  set as 65001
+  config neighbor
+    edit 169.254.100.1
+      set remote-as 64512
+    end
+end
+!
+! IPSec Tunnel #2
+config vpn ipsec phase1-interface
+  edit vpn-0e0a000000000002-1
+    set interface "wan1"
+    set local-gw 198.51.100.1
+    set dhgrp 2
+    set proposal aes128-sha1
+    set keylife 28800
+    set remote-gw 203.0.113.11
+    set psksecret EXAMPLE_ONLY_t2_key_2
+    set dpd-retryinterval 10
+  next
+end
+config system interface
+  edit "vpn-0e0a000000000002-1"
+    set vdom "root"
+    set ip 169.254.101.2 255.255.255.255
+    set allowaccess ping
+    set type tunnel
+    set tcp-mss 1379
+    set remote-ip 169.254.101.1 255.255.255.252
+    set mtu 1427
+    set interface "wan1"
+  next
+end
+config router bgp
+  set as 65001
+  config neighbor
+    edit 169.254.101.1
+      set remote-as 64512
+    end
+end

@@ -1,0 +1,173 @@
+# Forcepoint NGFW <-> PAN-OS via Strata Cloud Manager — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.1/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.1", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile FP-SCM-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-SCM-EXT-GW")
+gw.external_endpoint.create(name="FP-SCM-EP", address="198.51.100.2")
+Network.create(name="FP-SCM-R1", ipv4_network="10.2.0.0/24")
+gw.vpn_site.create(name="FP-SCM-SITE", site_element=[Network("FP-SCM-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-SCM", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-SCM-VPN-PROFILE"))
+# --- Static routes: 10.2.0.0/24 via tunnel interface 1000 (next hop 169.254.10.2); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-SCM-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-SCM-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.1/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-SCM-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-SCM-EXT-GW": Endpoints tab: IP 198.51.100.2 (Phase-1 ID: IP address); Sites tab: 10.2.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-SCM": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-SCM-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-SCM-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add 10.2.0.0/24 (Network elements) via Tunnel Interface 1000, next hop 169.254.10.2. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-SCM-out source 10.1.0.0/24 -> destination 10.2.0.0/24, Allow; FP-SCM-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.2.0.0/24, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 198.51.100.2.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-SCM-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-SCM-EP","address":"198.51.100.2"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 10.2.0.0
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "FP-SCM to Forcepoint NGFW"
+# set network virtual-router default interface tunnel.10
+# set zone FP-SCM-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles FP-SCM-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles FP-SCM-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles FP-SCM-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles FP-SCM-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles FP-SCM-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles FP-SCM-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles FP-SCM-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles FP-SCM-IPSEC lifetime hours 1
+# set network ike gateway FP-SCM-GW authentication pre-shared-key key <PSK>
+# set network ike gateway FP-SCM-GW protocol version ikev2
+# set network ike gateway FP-SCM-GW protocol ikev2 ike-crypto-profile FP-SCM-IKE
+# set network ike gateway FP-SCM-GW protocol ikev2 dpd enable yes
+# set network ike gateway FP-SCM-GW protocol-common nat-traversal enable no
+# set network ike gateway FP-SCM-GW local-address interface ethernet1/1
+# set network ike gateway FP-SCM-GW local-address ip 198.51.100.2/30
+# set network ike gateway FP-SCM-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec FP-SCM-TUN auto-key ike-gateway FP-SCM-GW
+# set network tunnel ipsec FP-SCM-TUN auto-key ipsec-crypto-profile FP-SCM-IPSEC
+# set network tunnel ipsec FP-SCM-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec FP-SCM-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route FP-SCM-RT1 destination 10.1.0.0/24
+# set network virtual-router default routing-table ip static-route FP-SCM-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route FP-SCM-RT1 nexthop ip-address 169.254.10.1
+# set rulebase security rules FP-SCM-out from trust
+# set rulebase security rules FP-SCM-out to FP-SCM-VPN
+# set rulebase security rules FP-SCM-out source 10.2.0.0/24
+# set rulebase security rules FP-SCM-out destination 10.1.0.0/24
+# set rulebase security rules FP-SCM-out source-user any
+# set rulebase security rules FP-SCM-out category any
+# set rulebase security rules FP-SCM-out application any
+# set rulebase security rules FP-SCM-out service any
+# set rulebase security rules FP-SCM-out action allow
+# set rulebase security rules FP-SCM-out log-end yes
+# set rulebase security rules FP-SCM-out description "FP-SCM (IPSEC Tunnel Maker)"
+# set rulebase security rules FP-SCM-in from FP-SCM-VPN
+# set rulebase security rules FP-SCM-in to trust
+# set rulebase security rules FP-SCM-in source 10.1.0.0/24
+# set rulebase security rules FP-SCM-in destination 10.2.0.0/24
+# set rulebase security rules FP-SCM-in source-user any
+# set rulebase security rules FP-SCM-in category any
+# set rulebase security rules FP-SCM-in application any
+# set rulebase security rules FP-SCM-in service any
+# set rulebase security rules FP-SCM-in action allow
+# set rulebase security rules FP-SCM-in log-end yes
+# set rulebase security rules FP-SCM-in description "FP-SCM (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone FP-SCM-VPN.
+Device Settings > Zones > Add "FP-SCM-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "FP-SCM-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "FP-SCM-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "FP-SCM-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto FP-SCM-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "FP-SCM-TUN": Tunnel interface tunnel.10; IKE gateway FP-SCM-GW; IPSec crypto FP-SCM-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: FP-SCM-RT1 10.1.0.0/24 via tunnel.10 next hop 169.254.10.1.
+Security Services > Security Policy > Add pre-rules "FP-SCM-out" (trust -> FP-SCM-VPN) and "FP-SCM-in" (FP-SCM-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "FP-SCM-nonat" (trust -> FP-SCM-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"FP-SCM-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"FP-SCM-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"FP-SCM-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"FP-SCM-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"FP-SCM-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"FP-SCM-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"FP-SCM-GW"}],"ipsec_crypto_profile":"FP-SCM-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"FP-SCM-RT1","destination":"10.1.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.1"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"FP-SCM-out","folder":"All Firewalls","from":["trust"],"to":["FP-SCM-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"FP-SCM-in","folder":"All Firewalls","from":["FP-SCM-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM FP-SCM"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway FP-SCM-GW
+show vpn ipsec-sa tunnel FP-SCM-TUN
+test vpn ike-sa gateway FP-SCM-GW
+test vpn ipsec-sa tunnel FP-SCM-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
