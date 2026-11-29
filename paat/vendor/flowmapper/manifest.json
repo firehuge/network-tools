@@ -1,9 +1,9 @@
 {
   "source_repo": "flowmapper/ (this repository)",
   "source_commit": null,
-  "engine_version": "1.9.4",
+  "engine_version": "1.9.5",
   "file": "core.js",
-  "sha256": "220c1b5c349c8018a0c51ab1ac4f606879426fea1330311a318e45f59d29ab09",
+  "sha256": "34cbfdb0f77c6592ab590e8ba692a120223a8a34181f5eb7dd1129f555f15d38",
   "bytes": 449095,
   "render": {
     "file": "render.js",
@@ -16,6 +16,6 @@
     "bytes": 71451,
     "version": "1.0.0"
   },
-  "synced": "2026-11-28T13:49:41-06:00",
+  "synced": "2026-11-29T14:01:22-06:00",
   "note": "Vendored single source for path tracing, diagrams and decommission plans. Do not edit these copies; run tools/sync-flowmapper.py."
 }

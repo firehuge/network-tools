@@ -191,6 +191,7 @@ def _navlink(label: str, href: str, cur: bool, icon_name: str) -> str:
 
 
 LATEST_VERSION_URL = "https://github.com/firehuge/network-tools/tree/main/paat"
+LEGAL_URL = "https://github.com/firehuge/network-tools/blob/main/LEGAL.md"
 
 
 def _latest_link() -> str:
@@ -198,10 +199,15 @@ def _latest_link() -> str:
             "Get the latest version</a>")
 
 
+def _legal_link() -> str:
+    return (f"<a href='{LEGAL_URL}' rel='noopener noreferrer' target='_blank'>Legal</a>")
+
+
 def _version_stamp(version: str, extra: str = "") -> str:
     """Visible, offline-safe version line used in the sidebar and page footers."""
     from panlab import __build_date__
-    parts = [f"v{e(version)}", f"built {e(__build_date__)}", _latest_link()]
+    parts = [f"v{e(version)}", f"built {e(__build_date__)}", _latest_link(),
+             "Provided AS IS, without warranty. Use at your own risk.", _legal_link()]
     if extra:
         parts.append(extra)
     return " · ".join(parts)

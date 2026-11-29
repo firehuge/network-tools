@@ -11,3 +11,5 @@ table.report td:first-child{text-align:left}.c-exact td:first-child{color:var(--
 table.grid{border-collapse:collapse;font-size:13px}table.grid td,table.grid th{border:1px solid #d0d7de;padding:2px 6px}
 .warnrow td{background:#fff1e5}.warn{color:var(--bad)}#tabs{margin-top:8px}#tabs button.on{font-weight:700;border-bottom:2px solid var(--acc)}
 .cf-approximate{color:var(--warn)}.cf-manual,.cf-unsupported{color:var(--bad)}
+footer{margin-top:24px;padding:12px 18px;border-top:1px solid #d0d7de;font-size:12px;color:var(--mut)}
+footer a{color:inherit}

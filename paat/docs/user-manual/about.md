@@ -5,9 +5,15 @@ application (with a matching command line) for **Palo Alto Networks PAN-OS
 firewalls and Panorama**. It helps a team turn firewall change requests into
 safe, reviewed, audited rule changes.
 
-> PAAT is an independent tool. It is not made, endorsed or supported by Palo
-> Alto Networks. "Palo Alto Networks", "PAN-OS" and "Panorama" are trademarks
-> of Palo Alto Networks, Inc., used here only to say what PAAT works with.
+> **Read [LEGAL.md](../../../LEGAL.md) first** (in the public network-tools
+> repository: [LEGAL.md](https://github.com/firehuge/network-tools/blob/main/LEGAL.md)).
+> Provided AS IS, without warranty; use at your own risk. Review generated plans
+> and test in a lab before production. PAAT is an independent, personal project
+> and is not affiliated with, endorsed, sponsored or supported by any vendor.
+> It does not represent any employer. Vendor and product names (including Palo
+> Alto Networks, PAN-OS, Panorama and GlobalProtect) are trademarks of their
+> owners, used only nominatively to describe what PAAT works with. See LEGAL.md
+> section 7 for the full list.
 
 ## What it does, in one minute
 

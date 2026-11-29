@@ -12,8 +12,15 @@ this document is unenforceable, the rest remain in effect.
 
 THE TOOLS, DOCUMENTATION, SAMPLES AND EVERYTHING ELSE IN THIS REPOSITORY ARE PROVIDED **"AS IS", WITHOUT WARRANTY OF ANY KIND**,
 EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY,
-NON-INFRINGEMENT AND SECURITY. You use them **at your own risk**. Output (traces, plans, change plans, diagnoses, upgrade
-plans) can be wrong or incomplete. Review everything before acting on it.
+NON-INFRINGEMENT AND SECURITY. You use them **at your own risk**. Output (configurations, traces, plans, change plans,
+diagnoses, upgrade plans, conversion reports and any other result) can be wrong or incomplete.
+
+**Review every generated configuration, plan, diagnosis or report before you apply or rely on it. Test in a lab or other
+non-production environment before using anything in production.** The authors are not responsible for outages, security
+incidents, data loss, misconfiguration, or other consequences of use.
+
+The "AS IS" warranty disclaimer and the limitation of liability in this document are consistent with sections 7 and 8 of
+the [Apache License 2.0](LICENSE) and do not replace that license.
 
 ## 2. No liability
 
@@ -61,10 +68,58 @@ production or customer network until that approval is in writing.
 
 ## 7. Not affiliated; trademarks
 
-These tools are independent projects. They are **not affiliated with, endorsed by, sponsored by or supported by Palo Alto Networks**,
-Inc. or any other vendor named in them. "Palo Alto Networks", "PAN-OS", "Panorama", "GlobalProtect", "VM-Series", "App-ID"
-and other product names are trademarks or registered trademarks of their respective owners. Names are used only to describe
-what the tools work with.
+These tools are independent, personal projects. They are **not affiliated with, endorsed by, sponsored by, certified by or
+supported by** any vendor or trademark owner named in this repository, including (without limitation) the companies listed
+below. **No vendor provides support for these tools.**
+
+Vendor and product names are used only **nominatively**, to identify products, formats, APIs and features the tools can
+work with or refer to. That use does not imply any partnership, certification, sponsorship or approval.
+
+**All trademarks, service marks, trade names and product names are the property of their respective owners.** The list
+below covers marks actually used or referenced in this repository's tools, documentation, presets or examples. Omission of
+a mark is not a waiver. Names that appear only in third-party license texts are covered in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+and also belong to their owners.
+
+### 7.1 Vendors and marks referenced
+
+- **Palo Alto Networks, Inc.:** Palo Alto Networks, PAN-OS, Panorama, GlobalProtect (including the PanGPA and PanGPS
+  clients), Prisma, Prisma Access, Strata, Strata Cloud Manager (SCM), VM-Series, Cloud NGFW, App-ID, User-ID, WildFire,
+  URL Filtering, DNS Security, Threat Prevention, Applipedia, Cortex.
+- **Fortinet, Inc.:** Fortinet, FortiGate, FortiOS, FortiManager, FortiAnalyzer, FortiClient, FortiGuard.
+- **Cisco Systems, Inc.:** Cisco, Cisco ASA, ASAv, ASDM, Cisco Secure Firewall, Firepower, Firepower Threat Defense (FTD),
+  Firepower Device Manager (FDM), Firepower Management Center (FMC), Cisco IOS, IOS XE, Catalyst (including Catalyst 8000V /
+  C8000V, ISR and ASR), AnyConnect.
+- **F5, Inc.:** F5, F5 BIG-IP, TMOS.
+- **Juniper Networks, Inc.:** Juniper, Junos, SRX, vSRX, J-Web.
+- **Check Point Software Technologies Ltd.:** Check Point, Gaia, SmartConsole.
+- **SonicWall Inc.:** SonicWall, SonicOS.
+- **Sophos Ltd.:** Sophos, Sophos Firewall, SFOS.
+- **Forcepoint LLC:** Forcepoint, Forcepoint NGFW, Security Management Center (SMC).
+- **Barracuda Networks, Inc.:** Barracuda, Barracuda CloudGen.
+- **Netgate:** Netgate, pfSense.
+- **Ubiquiti Inc.:** Ubiquiti, UniFi, UniFi Gateway, UniFi Network, UniFi OS, Dream Machine (UDM, UDM-Pro, UDM-SE), UXG,
+  UCG, EdgeRouter, EdgeOS.
+- **MikroTik:** MikroTik, RouterOS, Winbox.
+- **VyOS project:** VyOS; Vyatta appears in historical or compatibility notes.
+- **Amazon Web Services, Inc.:** Amazon Web Services (AWS).
+- **Microsoft Corporation:** Microsoft, Microsoft Azure, Microsoft Windows, Microsoft Excel, PowerShell, Hyper-V, Active
+  Directory, Microsoft Edge.
+- **Google LLC:** Google Cloud (GCP), Google Chrome.
+- **Oracle Corporation:** Oracle Cloud, Oracle Cloud Infrastructure (OCI).
+- **International Business Machines Corporation:** IBM, IBM Cloud.
+- **Zscaler, Inc.:** Zscaler, Zscaler Internet Access (ZIA).
+- **HashiCorp, Inc.:** HashiCorp, Terraform.
+- **VMware, Inc.:** VMware, ESXi.
+- **The strongSwan Project:** strongSwan.
+- **WireGuard:** WireGuard (referenced; not a supported VPN type in these tools).
+- **Center for Internet Security, Inc.:** CIS, CIS Benchmarks (used in IPsec Tunnel Maker alignment notes).
+- **U.S. National Institute of Standards and Technology:** NIST, FIPS, FIPS 140-3.
+- **DigitalOcean, LLC:** DigitalOcean is mentioned only to state that it is not a supported cloud provider.
+- **Other platforms and tools referenced in install, runtime or documentation:** Linux, Ubuntu, Rocky Linux, Red Hat
+  Enterprise Linux (RHEL), Debian, macOS, Safari, Firefox, Docker, Podman, GitHub, nginx, Python, Node.js, Playwright,
+  Ansible, KVM, Citrix, ServiceNow, Splunk, Okta, Snort, Suricata, RADIUS, LDAP.
+
+Section 6 still applies: use only legitimately licensed products and do not use these tools to violate any vendor's terms.
 
 ## 8. Data in this repository
 
@@ -219,3 +274,19 @@ repository. Its own bundled third-party notices ship inside the npm package as `
 Palo Alto Networks documentation links (for example Applipedia) are links only. No Palo Alto Networks content is copied into the
 repository.
 
+
+## 10. Lab-tested, simulated, and doc-inferred results
+
+Where a tool labels a result **lab-tested**, that means the authors tested it on specific product versions in a personal
+lab. It is **not** a certification, qualification, or statement of support from the vendor, and it is not a guarantee that
+the same result will work in your environment, on other versions, or under a vendor support contract.
+
+Where a tool labels a result **simulated only**, **doc-inferred**, **inferred**, or similar, that work was built from public
+documentation, schemas or synthetic tests and was **not** verified on a live device, or was only partly verified. Those
+items are more likely to need correction. The tools flag these labels so you can treat them accordingly. **No vendor
+support is implied** for lab-tested, simulated or inferred results.
+
+## 11. Not legal advice; personal project
+
+This document is not legal advice and does not create an attorney-client relationship. These tools are a personal project.
+They do not represent any employer, customer or other organization.

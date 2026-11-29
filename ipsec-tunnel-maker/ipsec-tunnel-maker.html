@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RUnTeBYYWFUeO2VHbMY/8i3DeLj8dvSncs6Bc6yJ/s4='; style-src 'sha256-fOUrRGlLHLKPQZKP06bz4ajooF3vZ4ZtKTrohsjcVF4='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HS3JF5CAJLEkapysNx5O797gNAJ8GX1V/AGzsrRTDp0='; style-src 'sha256-fOUrRGlLHLKPQZKP06bz4ajooF3vZ4ZtKTrohsjcVF4='; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'">
 <title>IPSEC Tunnel Maker</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Offline generator for site-to-site IPsec tunnels between FortiGate, Palo Alto, Cisco FTD and Cisco IOS XE: CLI and GUI steps for both ends. Nothing is uploaded.">
@@ -164,6 +164,8 @@ dialog .hd h2{margin:0;font-size:18px}
 </main>
 <footer>
   <span data-version></span> · <a data-latest href="#" target="_blank" rel="noopener noreferrer">Get the latest version</a> · runs offline; it never checks for updates.
+  · Provided AS IS, without warranty. Use at your own risk.
+  · <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md" target="_blank" rel="noopener noreferrer">Legal</a>
 </footer>
 
 <dialog id="help">
@@ -189,7 +191,9 @@ dialog .hd h2{margin:0;font-size:18px}
     <h3>Vendor words</h3>
     <p>FortiGate "Phase 1" = PAN-OS "IKE Gateway + IKE Crypto profile" = FTD "IKEv2 Policy" = IOS XE "crypto ikev2 proposal/policy/profile" = RouterOS "IPsec profile + peer + identity" = VyOS "ike-group + site-to-site peer". FortiGate "Phase 2" = PAN-OS "IPSec Tunnel + IPSec Crypto profile" = FTD "IPsec Proposal" = IOS XE "transform-set + ipsec profile". FortiGate "phase 2 selectors" = PAN-OS "Proxy IDs" = FTD "protected networks" (crypto map). Route-based on all four: tunnel interface / tunnel.N / VTI / interface TunnelN. The full table (every vendor, with GUI menu paths) is in the Terminology card under "All vendors".</p>
     <h3>About</h3>
-    <p><span data-version></span>. <a data-latest href="#" target="_blank" rel="noopener noreferrer">Get the latest version</a> (opens the download page; the tool itself never checks for updates).</p>
+    <p><span data-version></span>. <a data-latest href="#" target="_blank" rel="noopener noreferrer">Get the latest version</a> (opens the download page; the tool itself never checks for updates).
+    Provided AS IS, without warranty. Use at your own risk. Review generated configuration and test in a lab before production.
+    <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md" target="_blank" rel="noopener noreferrer">Legal terms and vendor trademarks</a>.</p>
     <h3>Privacy</h3>
     <p>The page has a strict Content Security Policy that blocks every network connection. Backups are parsed in memory; secrets in them are skipped. The PSK lives only in the field above; "Save design" never writes it. Dark mode is the only thing remembered (in this browser).</p>
     <h3>Known device behaviour (from the lab)</h3>
@@ -237,7 +241,7 @@ dialog .hd h2{margin:0;font-size:18px}
   else root.ITM = ITM; // the browser build loads vendors.js, panmgmt.js and cloud.js after this file; each installs itself on window.ITM
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  const VERSION = "0.5.4";
+  const VERSION = "0.5.5";
   const BUILD_DATE = "2026-11-29"; // bump with VERSION when cutting a build
   // The one place the "Get the latest version" link lives (placeholder until the public mirror is approved).
   const LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/ipsec-tunnel-maker";

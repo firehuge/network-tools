@@ -1,6 +1,6 @@
 {
   "name": "firewall-conversion-tool",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "buildDate": "2026-11-29",
   "private": true,
   "description": "Offline single-page firewall configuration converter (vendor parser -> neutral model -> vendor emitter)",

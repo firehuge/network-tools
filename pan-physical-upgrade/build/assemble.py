@@ -26,6 +26,10 @@ def stamp_tool_meta(html, name, url, version=None, date=None):
         f"<span>{name} v{version} · built {date}</span>"
         ' <span aria-hidden="true">·</span> '
         f'<a href="{url}">Get the latest version</a>'
+        ' <span aria-hidden="true">·</span> '
+        "<span>Provided AS IS, without warranty. Use at your own risk.</span>"
+        ' <span aria-hidden="true">·</span> '
+        '<a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a>'
         "</footer>\n"
         "<!-- /tool-meta -->"
     )

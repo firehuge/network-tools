@@ -1,6 +1,10 @@
 # PAN Tech-Support Triage Viewer (tsf-reader)
 
-> **Read [../LEGAL.md](../LEGAL.md) first.** Provided AS IS, no warranty; use only legally licensed Palo Alto Networks products and do not use it to violate any vendor terms; organizations must have their security team approve it before use. Not affiliated with Palo Alto Networks.
+> **Read [../LEGAL.md](../LEGAL.md) first.** Provided AS IS, without warranty; use at your own risk. Review any generated
+> configuration or report and test in a lab before production. Not affiliated with, endorsed, sponsored or supported by any
+> vendor. All trademarks belong to their owners ([LEGAL.md section 7](../LEGAL.md#7-not-affiliated-trademarks)).
+> "Lab-tested" means tested on specific versions in a personal lab, not vendor-certified; simulated and doc-inferred items
+> are flagged. This is a personal project and does not represent any employer.
 
 A single HTML page that reads a Palo Alto Networks **tech support file** (TSF) from a firewall or Panorama and highlights problems in plain English.
 

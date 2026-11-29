@@ -9,9 +9,12 @@ and a read-only API.
 PAAT is the server companion of [FlowMapper](../flowmapper/README.md), the offline single-page tracer: both run the same
 path-tracing engine (`vendor/flowmapper/`, synced from `../flowmapper/build`).
 
-> **Read [`../LEGAL.md`](../LEGAL.md) first.** Provided AS IS, no warranty. Use only legally licensed Palo Alto Networks
-> products and do not use PAAT to violate any vendor terms. If you use it for a business or a government body, your
-> security team must review and approve it before you install or use it. PAAT is not affiliated with or endorsed by Palo Alto Networks.
+> **Read [`../LEGAL.md`](../LEGAL.md) first.** Provided AS IS, without warranty; use at your own risk. Review any generated
+> plan or change and test in a lab before production. Use only legally licensed products and do not use PAAT to violate any
+> vendor terms. If you use it for a business or a government body, your security team must review and approve it before you
+> install or use it. Not affiliated with, endorsed, sponsored or supported by any vendor. All trademarks belong to their
+> owners ([LEGAL.md section 7](../LEGAL.md#7-not-affiliated-trademarks)). This is a personal project and does not represent
+> any employer.
 
 ## What it does
 
