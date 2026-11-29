@@ -1,0 +1,15 @@
+{
+  "name": "firewall-conversion-tool",
+  "version": "0.14.1",
+  "buildDate": "2026-11-29",
+  "private": true,
+  "description": "Offline single-page firewall configuration converter (vendor parser -> neutral model -> vendor emitter)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/assemble.mjs",
+    "test": "node tools/assemble.mjs && node --test tests/*.test.mjs",
+    "test:core": "node --test tests/*.test.mjs",
+    "golden:update": "UPDATE_GOLDEN=1 node --test tests/golden.test.mjs"
+  }
+}

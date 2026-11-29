@@ -1,0 +1,2211 @@
+{
+ "fct-checkpoint-bundle": 1,
+ "comment": "SYNTHETIC test data: documentation (RFC 5737) and private addresses only. Not a real configuration.",
+ "management-version": "R81.20",
+ "gateway": "SYNTH-CP-GW1",
+ "policy-package": {
+  "name": "Standard",
+  "access-layers": [
+   "Network"
+  ]
+ },
+ "objects": [
+  {
+   "name": "H_WEB",
+   "type": "host",
+   "ipv4-address": "172.16.30.10",
+   "comments": "web server",
+   "nat-settings": {
+    "auto-rule": true,
+    "method": "static",
+    "ipv4-address": "203.0.113.10",
+    "install-on": "All"
+   },
+   "uid": "00000000-0000-4000-8000-000000000010"
+  },
+  {
+   "name": "H_MAIL",
+   "type": "host",
+   "ipv4-address": "172.16.30.25",
+   "nat-settings": {
+    "auto-rule": true,
+    "method": "static",
+    "ipv4-address": "203.0.113.25",
+    "install-on": "All"
+   },
+   "uid": "00000000-0000-4000-8000-000000000011"
+  },
+  {
+   "name": "H_DNS1",
+   "type": "host",
+   "ipv4-address": "10.10.0.53",
+   "uid": "00000000-0000-4000-8000-000000000012"
+  },
+  {
+   "name": "H_SYSLOG",
+   "type": "host",
+   "ipv4-address": "192.0.2.10",
+   "uid": "00000000-0000-4000-8000-000000000013"
+  },
+  {
+   "name": "H_ADMIN",
+   "type": "host",
+   "ipv4-address": "10.10.0.100",
+   "uid": "00000000-0000-4000-8000-000000000014"
+  },
+  {
+   "name": "H_PUB_SSH",
+   "type": "host",
+   "ipv4-address": "203.0.113.22",
+   "uid": "00000000-0000-4000-8000-000000000015"
+  },
+  {
+   "name": "H_NAT_SERVERS",
+   "type": "host",
+   "ipv4-address": "203.0.113.40",
+   "uid": "00000000-0000-4000-8000-000000000016"
+  },
+  {
+   "name": "Net_LAN",
+   "type": "network",
+   "subnet4": "10.10.0.0",
+   "mask-length4": 24,
+   "nat-settings": {
+    "auto-rule": true,
+    "method": "hide",
+    "hide-behind": "gateway",
+    "install-on": "All"
+   },
+   "uid": "00000000-0000-4000-8000-000000000017"
+  },
+  {
+   "name": "Net_VOICE",
+   "type": "network",
+   "subnet4": "10.20.0.0",
+   "mask-length4": 24,
+   "nat-settings": {
+    "auto-rule": true,
+    "method": "hide",
+    "hide-behind": "ip-address",
+    "ipv4-address": "203.0.113.50",
+    "install-on": "All"
+   },
+   "uid": "00000000-0000-4000-8000-000000000018"
+  },
+  {
+   "name": "Net_DMZ",
+   "type": "network",
+   "subnet4": "172.16.30.0",
+   "mask-length4": 24,
+   "uid": "00000000-0000-4000-8000-000000000019"
+  },
+  {
+   "name": "Net_SERVERS",
+   "type": "network",
+   "subnet4": "10.40.0.0",
+   "subnet-mask": "255.255.255.0",
+   "uid": "00000000-0000-4000-8000-00000000001a"
+  },
+  {
+   "name": "Net_BRANCH",
+   "type": "network",
+   "subnet4": "10.70.0.0",
+   "mask-length4": 24,
+   "uid": "00000000-0000-4000-8000-00000000001b"
+  },
+  {
+   "name": "Net_PARTNER",
+   "type": "network",
+   "subnet4": "10.80.0.0",
+   "mask-length4": 24,
+   "uid": "00000000-0000-4000-8000-00000000001c"
+  },
+  {
+   "name": "Net_PARTNER2",
+   "type": "network",
+   "subnet4": "10.81.0.0",
+   "mask-length4": 24,
+   "uid": "00000000-0000-4000-8000-00000000001d"
+  },
+  {
+   "name": "Net_V6",
+   "type": "network",
+   "subnet6": "2001:db8:10::",
+   "mask-length6": 64,
+   "uid": "00000000-0000-4000-8000-00000000001e"
+  },
+  {
+   "name": "R_PRINTERS",
+   "type": "address-range",
+   "ipv4-address-first": "10.10.0.200",
+   "ipv4-address-last": "10.10.0.220",
+   "uid": "00000000-0000-4000-8000-00000000001f"
+  },
+  {
+   "name": "G_INTERNAL",
+   "type": "group",
+   "members": [
+    "00000000-0000-4000-8000-000000000017",
+    "00000000-0000-4000-8000-000000000018",
+    "00000000-0000-4000-8000-00000000001a"
+   ],
+   "uid": "00000000-0000-4000-8000-000000000023"
+  },
+  {
+   "name": "GW1-VPN-DOMAIN",
+   "type": "group",
+   "members": [
+    "00000000-0000-4000-8000-000000000017",
+    "00000000-0000-4000-8000-00000000001a"
+   ],
+   "uid": "00000000-0000-4000-8000-000000000024"
+  },
+  {
+   "name": "BRANCH-DOMAIN",
+   "type": "group",
+   "members": [
+    "00000000-0000-4000-8000-00000000001b"
+   ],
+   "uid": "00000000-0000-4000-8000-000000000025"
+  },
+  {
+   "name": "G_PARTNER",
+   "type": "group",
+   "members": [
+    "00000000-0000-4000-8000-00000000001c",
+    "00000000-0000-4000-8000-00000000001d"
+   ],
+   "uid": "00000000-0000-4000-8000-000000000026"
+  },
+  {
+   "name": "SYNTH-CP-GW1",
+   "type": "simple-gateway",
+   "ipv4-address": "198.51.100.2",
+   "version": "R81.20",
+   "os-name": "Gaia",
+   "interfaces": [
+    {
+     "name": "eth0",
+     "ipv4-address": "198.51.100.2",
+     "ipv4-mask-length": 24,
+     "topology": "external",
+     "security-zone-settings": {
+      "auto-calculated": true
+     }
+    },
+    {
+     "name": "eth1",
+     "ipv4-address": "10.10.0.1",
+     "ipv4-mask-length": 24,
+     "topology": "internal",
+     "topology-settings": {
+      "ip-address-behind-this-interface": "network defined by the interface ip and net mask",
+      "interface-leads-to-dmz": false
+     },
+     "security-zone-settings": {
+      "auto-calculated": true
+     }
+    },
+    {
+     "name": "eth2.20",
+     "ipv4-address": "10.20.0.1",
+     "ipv4-mask-length": 24,
+     "topology": "internal",
+     "topology-settings": {
+      "ip-address-behind-this-interface": "network defined by the interface ip and net mask",
+      "interface-leads-to-dmz": false
+     },
+     "security-zone-settings": {
+      "auto-calculated": false,
+      "specific-zone": "VoiceZone"
+     }
+    },
+    {
+     "name": "eth3",
+     "ipv4-address": "172.16.30.1",
+     "ipv4-mask-length": 24,
+     "topology": "internal",
+     "topology-settings": {
+      "ip-address-behind-this-interface": "network defined by the interface ip and net mask",
+      "interface-leads-to-dmz": true
+     },
+     "security-zone-settings": {
+      "auto-calculated": true
+     }
+    },
+    {
+     "name": "bond1",
+     "ipv4-address": "10.40.0.1",
+     "ipv4-mask-length": 24,
+     "topology": "internal",
+     "topology-settings": {
+      "ip-address-behind-this-interface": "specific",
+      "specific-network": "Net_SERVERS",
+      "interface-leads-to-dmz": false
+     },
+     "security-zone-settings": {
+      "auto-calculated": true
+     }
+    }
+   ],
+   "vpn-settings": {
+    "vpn-domain-type": "manual",
+    "vpn-domain": "00000000-0000-4000-8000-000000000024"
+   },
+   "uid": "00000000-0000-4000-8000-000000000040"
+  },
+  {
+   "name": "OTHER-GW",
+   "type": "simple-gateway",
+   "ipv4-address": "198.51.100.200",
+   "interfaces": [],
+   "uid": "00000000-0000-4000-8000-000000000041"
+  },
+  {
+   "name": "BRANCH-GW",
+   "type": "interoperable-device",
+   "ipv4-address": "198.51.100.30",
+   "vpn-settings": {
+    "vpn-domain-type": "manual",
+    "vpn-domain": "00000000-0000-4000-8000-000000000025"
+   },
+   "uid": "00000000-0000-4000-8000-000000000042"
+  },
+  {
+   "name": "PARTNER-GW",
+   "type": "interoperable-device",
+   "ipv4-address": "198.51.100.60",
+   "vpn-settings": {
+    "vpn-domain-type": "manual",
+    "vpn-domain": "00000000-0000-4000-8000-000000000026"
+   },
+   "uid": "00000000-0000-4000-8000-000000000043"
+  },
+  {
+   "name": "STAR-BRANCH",
+   "type": "vpn-community-star",
+   "center-gateways": [
+    "00000000-0000-4000-8000-000000000040"
+   ],
+   "satellite-gateways": [
+    "00000000-0000-4000-8000-000000000042"
+   ],
+   "encryption-method": "ikev2 only",
+   "tunnel-granularity": "per-subnet",
+   "use-shared-secret": true,
+   "ike-phase-1": {
+    "encryption-algorithm": "aes-256",
+    "data-integrity": "sha256",
+    "diffie-hellman-group": "group-14",
+    "ike-p1-rekey-time": 1440
+   },
+   "ike-phase-2": {
+    "encryption-algorithm": "aes-gcm-256",
+    "data-integrity": "sha256",
+    "ike-p2-use-pfs": true,
+    "ike-p2-pfs-dh-grp": "group-14",
+    "ike-p2-rekey-time": 3600
+   },
+   "uid": "00000000-0000-4000-8000-000000000044"
+  },
+  {
+   "name": "MESH-PARTNER",
+   "type": "vpn-community-meshed",
+   "gateways": [
+    "00000000-0000-4000-8000-000000000040",
+    "00000000-0000-4000-8000-000000000043"
+   ],
+   "encryption-method": "ikev1 for ipv4 and ikev2 for ipv6 only",
+   "tunnel-granularity": "per-subnet",
+   "use-shared-secret": true,
+   "ike-phase-1": {
+    "encryption-algorithm": "aes-128",
+    "data-integrity": "sha1",
+    "diffie-hellman-group": "group-2"
+   },
+   "ike-phase-2": {
+    "encryption-algorithm": "aes-128",
+    "data-integrity": "sha1",
+    "ike-p2-use-pfs": false
+   },
+   "uid": "00000000-0000-4000-8000-000000000045"
+  },
+  {
+   "name": "RemoteAccess",
+   "type": "vpn-community-remote-access",
+   "uid": "00000000-0000-4000-8000-000000000046"
+  }
+ ],
+ "access-layers": [
+  {
+   "name": "Network",
+   "uid": "00000000-0000-4000-8000-000000000047",
+   "implicit-cleanup-action": "drop",
+   "rulebase": [
+    {
+     "uid": "00000000-0000-4000-8000-00000000004b",
+     "type": "access-section",
+     "name": "Management",
+     "rulebase": [
+      {
+       "uid": "00000000-0000-4000-8000-000000000049",
+       "type": "access-rule",
+       "name": "admin-access",
+       "rule-number": 1,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000014"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000040"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-00000000002a",
+        "00000000-0000-4000-8000-000000000029"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-00000000004a",
+       "type": "access-rule",
+       "name": "stealth",
+       "rule-number": 2,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000040"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000006",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      }
+     ]
+    },
+    {
+     "uid": "00000000-0000-4000-8000-00000000004e",
+     "type": "access-section",
+     "name": "Inbound",
+     "rulebase": [
+      {
+       "uid": "00000000-0000-4000-8000-00000000004c",
+       "type": "access-rule",
+       "name": "web-in",
+       "rule-number": 3,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000000c"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000010"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000039",
+        "00000000-0000-4000-8000-00000000002d"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-00000000004d",
+       "type": "access-rule",
+       "name": "mail-in",
+       "rule-number": 4,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000011"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-00000000002b"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      }
+     ]
+    },
+    {
+     "uid": "00000000-0000-4000-8000-00000000005b",
+     "type": "access-section",
+     "name": "Outbound",
+     "rulebase": [
+      {
+       "uid": "00000000-0000-4000-8000-00000000004f",
+       "type": "access-rule",
+       "name": "lan-out",
+       "rule-number": 5,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000023"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-00000000000c"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000050",
+       "type": "access-rule",
+       "name": "voice-business",
+       "rule-number": 6,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000018"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000035"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-00000000003d"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000051",
+       "type": "access-rule",
+       "name": "voice-split",
+       "rule-number": 7,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000018"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000030"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-00000000003e"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000052",
+       "type": "access-rule",
+       "name": "social",
+       "rule-number": 8,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000017"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-00000000003b"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000006",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000053",
+       "type": "access-rule",
+       "name": "admins-only",
+       "rule-number": 9,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000003c"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-00000000002a"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000054",
+       "type": "access-rule",
+       "name": "dns",
+       "rule-number": 10,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000023"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000012"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000031",
+        "00000000-0000-4000-8000-000000000032"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000b",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000055",
+       "type": "access-rule",
+       "name": "syslog-reject",
+       "rule-number": 11,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000013"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000034"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000007",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000056",
+       "type": "access-rule",
+       "name": "not-printers",
+       "rule-number": 12,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000001f"
+       ],
+       "source-negate": true,
+       "destination": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000029"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000057",
+       "type": "access-rule",
+       "name": "lan-no-printers",
+       "rule-number": 13,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000027"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000019"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000029",
+        "00000000-0000-4000-8000-000000000036"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000058",
+       "type": "access-rule",
+       "name": "updates",
+       "rule-number": 14,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000020",
+        "00000000-0000-4000-8000-000000000021"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000029"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000059",
+       "type": "access-rule",
+       "name": "wild",
+       "rule-number": 15,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000017"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000022"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-00000000002f"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-00000000005a",
+       "type": "access-rule",
+       "name": "gre-dcerpc",
+       "rule-number": 16,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000019"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000037",
+        "00000000-0000-4000-8000-000000000038"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      }
+     ]
+    },
+    {
+     "uid": "00000000-0000-4000-8000-00000000005f",
+     "type": "access-section",
+     "name": "VPN",
+     "rulebase": [
+      {
+       "uid": "00000000-0000-4000-8000-00000000005c",
+       "type": "access-rule",
+       "name": "branch-in",
+       "rule-number": 17,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000025"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000017"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000044"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-00000000005d",
+       "type": "access-rule",
+       "name": "partner",
+       "rule-number": 18,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000026"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000029"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000045"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-00000000005e",
+       "type": "access-rule",
+       "name": "remote-users",
+       "rule-number": 19,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000017"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000046"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      }
+     ]
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000066",
+     "type": "access-section",
+     "name": "Other",
+     "rulebase": [
+      {
+       "uid": "00000000-0000-4000-8000-000000000060",
+       "type": "access-rule",
+       "name": "maint",
+       "rule-number": 20,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000014"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-00000000001a"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-00000000002a"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-00000000003f"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000061",
+       "type": "access-rule",
+       "name": "old-rule",
+       "rule-number": 21,
+       "enabled": false,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000019"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000017"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000062",
+       "type": "access-rule",
+       "name": "guest",
+       "rule-number": 22,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000000f"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-00000000000c"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000009",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ],
+       "inline-layer": "00000000-0000-4000-8000-000000000048"
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000063",
+       "type": "access-rule",
+       "name": "other-gateway-only",
+       "rule-number": 23,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000017"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000019"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000041"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000064",
+       "type": "access-rule",
+       "name": "v6-only",
+       "rule-number": 24,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-00000000001e"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000019"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000005",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000065",
+       "type": "access-rule",
+       "name": "Cleanup rule",
+       "rule-number": 25,
+       "enabled": true,
+       "comments": "",
+       "source": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "source-negate": false,
+       "destination": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "destination-negate": false,
+       "service": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "service-negate": false,
+       "action": "00000000-0000-4000-8000-000000000006",
+       "track": {
+        "type": "00000000-0000-4000-8000-00000000000a",
+        "per-session": false
+       },
+       "time": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "vpn": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "content": [
+        "00000000-0000-4000-8000-000000000001"
+       ],
+       "install-on": [
+        "00000000-0000-4000-8000-000000000002"
+       ]
+      }
+     ]
+    }
+   ],
+   "objects-dictionary": [
+    {
+     "name": "Any",
+     "type": "CpmiAnyObject",
+     "uid": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+     "name": "Policy Targets",
+     "type": "Global",
+     "uid": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+     "name": "Accept",
+     "type": "RulebaseAction",
+     "uid": "00000000-0000-4000-8000-000000000005"
+    },
+    {
+     "name": "Drop",
+     "type": "RulebaseAction",
+     "uid": "00000000-0000-4000-8000-000000000006"
+    },
+    {
+     "name": "Reject",
+     "type": "RulebaseAction",
+     "uid": "00000000-0000-4000-8000-000000000007"
+    },
+    {
+     "name": "Apply Layer",
+     "type": "RulebaseAction",
+     "uid": "00000000-0000-4000-8000-000000000009"
+    },
+    {
+     "name": "Log",
+     "type": "Track",
+     "uid": "00000000-0000-4000-8000-00000000000a"
+    },
+    {
+     "name": "None",
+     "type": "Track",
+     "uid": "00000000-0000-4000-8000-00000000000b"
+    },
+    {
+     "name": "ExternalZone",
+     "type": "security-zone",
+     "uid": "00000000-0000-4000-8000-00000000000c"
+    },
+    {
+     "name": "VoiceZone",
+     "type": "security-zone",
+     "uid": "00000000-0000-4000-8000-00000000000f"
+    },
+    {
+     "name": "H_WEB",
+     "type": "host",
+     "ipv4-address": "172.16.30.10",
+     "comments": "web server",
+     "nat-settings": {
+      "auto-rule": true,
+      "method": "static",
+      "ipv4-address": "203.0.113.10",
+      "install-on": "All"
+     },
+     "uid": "00000000-0000-4000-8000-000000000010"
+    },
+    {
+     "name": "H_MAIL",
+     "type": "host",
+     "ipv4-address": "172.16.30.25",
+     "nat-settings": {
+      "auto-rule": true,
+      "method": "static",
+      "ipv4-address": "203.0.113.25",
+      "install-on": "All"
+     },
+     "uid": "00000000-0000-4000-8000-000000000011"
+    },
+    {
+     "name": "H_DNS1",
+     "type": "host",
+     "ipv4-address": "10.10.0.53",
+     "uid": "00000000-0000-4000-8000-000000000012"
+    },
+    {
+     "name": "H_SYSLOG",
+     "type": "host",
+     "ipv4-address": "192.0.2.10",
+     "uid": "00000000-0000-4000-8000-000000000013"
+    },
+    {
+     "name": "H_ADMIN",
+     "type": "host",
+     "ipv4-address": "10.10.0.100",
+     "uid": "00000000-0000-4000-8000-000000000014"
+    },
+    {
+     "name": "Net_LAN",
+     "type": "network",
+     "subnet4": "10.10.0.0",
+     "mask-length4": 24,
+     "nat-settings": {
+      "auto-rule": true,
+      "method": "hide",
+      "hide-behind": "gateway",
+      "install-on": "All"
+     },
+     "uid": "00000000-0000-4000-8000-000000000017"
+    },
+    {
+     "name": "Net_VOICE",
+     "type": "network",
+     "subnet4": "10.20.0.0",
+     "mask-length4": 24,
+     "nat-settings": {
+      "auto-rule": true,
+      "method": "hide",
+      "hide-behind": "ip-address",
+      "ipv4-address": "203.0.113.50",
+      "install-on": "All"
+     },
+     "uid": "00000000-0000-4000-8000-000000000018"
+    },
+    {
+     "name": "Net_DMZ",
+     "type": "network",
+     "subnet4": "172.16.30.0",
+     "mask-length4": 24,
+     "uid": "00000000-0000-4000-8000-000000000019"
+    },
+    {
+     "name": "Net_SERVERS",
+     "type": "network",
+     "subnet4": "10.40.0.0",
+     "subnet-mask": "255.255.255.0",
+     "uid": "00000000-0000-4000-8000-00000000001a"
+    },
+    {
+     "name": "Net_V6",
+     "type": "network",
+     "subnet6": "2001:db8:10::",
+     "mask-length6": 64,
+     "uid": "00000000-0000-4000-8000-00000000001e"
+    },
+    {
+     "name": "R_PRINTERS",
+     "type": "address-range",
+     "ipv4-address-first": "10.10.0.200",
+     "ipv4-address-last": "10.10.0.220",
+     "uid": "00000000-0000-4000-8000-00000000001f"
+    },
+    {
+     "name": ".updates.example.com",
+     "type": "dns-domain",
+     "is-sub-domain": false,
+     "uid": "00000000-0000-4000-8000-000000000020"
+    },
+    {
+     "name": ".cdn.example.net",
+     "type": "dns-domain",
+     "is-sub-domain": true,
+     "uid": "00000000-0000-4000-8000-000000000021"
+    },
+    {
+     "name": "W_EVEN",
+     "type": "wildcard",
+     "ipv4-address": "10.30.0.0",
+     "ipv4-mask-wildcard": "0.0.254.255",
+     "uid": "00000000-0000-4000-8000-000000000022"
+    },
+    {
+     "name": "G_INTERNAL",
+     "type": "group",
+     "members": [
+      "00000000-0000-4000-8000-000000000017",
+      "00000000-0000-4000-8000-000000000018",
+      "00000000-0000-4000-8000-00000000001a"
+     ],
+     "uid": "00000000-0000-4000-8000-000000000023"
+    },
+    {
+     "name": "BRANCH-DOMAIN",
+     "type": "group",
+     "members": [
+      "00000000-0000-4000-8000-00000000001b"
+     ],
+     "uid": "00000000-0000-4000-8000-000000000025"
+    },
+    {
+     "name": "G_PARTNER",
+     "type": "group",
+     "members": [
+      "00000000-0000-4000-8000-00000000001c",
+      "00000000-0000-4000-8000-00000000001d"
+     ],
+     "uid": "00000000-0000-4000-8000-000000000026"
+    },
+    {
+     "name": "G_LAN_NO_PRINTERS",
+     "type": "group-with-exclusion",
+     "include": "00000000-0000-4000-8000-000000000017",
+     "except": "00000000-0000-4000-8000-00000000001f",
+     "uid": "00000000-0000-4000-8000-000000000027"
+    },
+    {
+     "name": "https",
+     "type": "service-tcp",
+     "port": "443",
+     "uid": "00000000-0000-4000-8000-000000000029"
+    },
+    {
+     "name": "ssh",
+     "type": "service-tcp",
+     "port": "22",
+     "uid": "00000000-0000-4000-8000-00000000002a"
+    },
+    {
+     "name": "smtp",
+     "type": "service-tcp",
+     "port": "25",
+     "uid": "00000000-0000-4000-8000-00000000002b"
+    },
+    {
+     "name": "tcp-8443",
+     "type": "service-tcp",
+     "port": "8443",
+     "uid": "00000000-0000-4000-8000-00000000002d"
+    },
+    {
+     "name": "tcp-high",
+     "type": "service-tcp",
+     "port": ">1023",
+     "uid": "00000000-0000-4000-8000-00000000002f"
+    },
+    {
+     "name": "tcp-range",
+     "type": "service-tcp",
+     "port": "5000-5010",
+     "source-port": "1024-65535",
+     "uid": "00000000-0000-4000-8000-000000000030"
+    },
+    {
+     "name": "domain-udp",
+     "type": "service-udp",
+     "port": "53",
+     "uid": "00000000-0000-4000-8000-000000000031"
+    },
+    {
+     "name": "domain-tcp",
+     "type": "service-tcp",
+     "port": "53",
+     "uid": "00000000-0000-4000-8000-000000000032"
+    },
+    {
+     "name": "syslog",
+     "type": "service-udp",
+     "port": "514",
+     "uid": "00000000-0000-4000-8000-000000000034"
+    },
+    {
+     "name": "sip",
+     "type": "service-udp",
+     "port": "5060",
+     "uid": "00000000-0000-4000-8000-000000000035"
+    },
+    {
+     "name": "echo-request",
+     "type": "service-icmp",
+     "icmp-type": 8,
+     "uid": "00000000-0000-4000-8000-000000000036"
+    },
+    {
+     "name": "gre",
+     "type": "service-other",
+     "ip-protocol": 47,
+     "uid": "00000000-0000-4000-8000-000000000037"
+    },
+    {
+     "name": "ALL_DCE_RPC",
+     "type": "service-dce-rpc",
+     "interface-uuid": "00000000-0000-0000-0000-000000000000",
+     "uid": "00000000-0000-4000-8000-000000000038"
+    },
+    {
+     "name": "SG_WEB",
+     "type": "service-group",
+     "members": [
+      "00000000-0000-4000-8000-000000000028",
+      "00000000-0000-4000-8000-000000000029"
+     ],
+     "uid": "00000000-0000-4000-8000-000000000039"
+    },
+    {
+     "name": "Facebook",
+     "type": "application-site",
+     "primary-category": "Social Networking",
+     "uid": "00000000-0000-4000-8000-00000000003b"
+    },
+    {
+     "name": "AR_Admins",
+     "type": "access-role",
+     "uid": "00000000-0000-4000-8000-00000000003c"
+    },
+    {
+     "name": "T_BUSINESS",
+     "type": "time",
+     "start-now": true,
+     "end-never": true,
+     "hours-ranges": [
+      {
+       "index": 1,
+       "enabled": true,
+       "from": "08:00",
+       "to": "18:00"
+      }
+     ],
+     "recurrence": {
+      "pattern": "Weekly",
+      "weekdays": [
+       "Mon",
+       "Tue",
+       "Wed",
+       "Thu",
+       "Fri"
+      ]
+     },
+     "uid": "00000000-0000-4000-8000-00000000003d"
+    },
+    {
+     "name": "T_SPLIT",
+     "type": "time",
+     "start-now": true,
+     "end-never": true,
+     "hours-ranges": [
+      {
+       "index": 1,
+       "enabled": true,
+       "from": "06:00",
+       "to": "09:00"
+      },
+      {
+       "index": 2,
+       "enabled": true,
+       "from": "17:00",
+       "to": "20:00"
+      }
+     ],
+     "recurrence": {
+      "pattern": "Daily"
+     },
+     "uid": "00000000-0000-4000-8000-00000000003e"
+    },
+    {
+     "name": "T_MAINT",
+     "type": "time",
+     "start-now": false,
+     "start": {
+      "date": "10-Jan-2027",
+      "time": "22:00"
+     },
+     "end-never": false,
+     "end": {
+      "date": "11-Jan-2027",
+      "time": "04:00"
+     },
+     "hours-ranges": [],
+     "uid": "00000000-0000-4000-8000-00000000003f"
+    },
+    {
+     "name": "SYNTH-CP-GW1",
+     "type": "simple-gateway",
+     "ipv4-address": "198.51.100.2",
+     "version": "R81.20",
+     "os-name": "Gaia",
+     "interfaces": [
+      {
+       "name": "eth0",
+       "ipv4-address": "198.51.100.2",
+       "ipv4-mask-length": 24,
+       "topology": "external",
+       "security-zone-settings": {
+        "auto-calculated": true
+       }
+      },
+      {
+       "name": "eth1",
+       "ipv4-address": "10.10.0.1",
+       "ipv4-mask-length": 24,
+       "topology": "internal",
+       "topology-settings": {
+        "ip-address-behind-this-interface": "network defined by the interface ip and net mask",
+        "interface-leads-to-dmz": false
+       },
+       "security-zone-settings": {
+        "auto-calculated": true
+       }
+      },
+      {
+       "name": "eth2.20",
+       "ipv4-address": "10.20.0.1",
+       "ipv4-mask-length": 24,
+       "topology": "internal",
+       "topology-settings": {
+        "ip-address-behind-this-interface": "network defined by the interface ip and net mask",
+        "interface-leads-to-dmz": false
+       },
+       "security-zone-settings": {
+        "auto-calculated": false,
+        "specific-zone": "VoiceZone"
+       }
+      },
+      {
+       "name": "eth3",
+       "ipv4-address": "172.16.30.1",
+       "ipv4-mask-length": 24,
+       "topology": "internal",
+       "topology-settings": {
+        "ip-address-behind-this-interface": "network defined by the interface ip and net mask",
+        "interface-leads-to-dmz": true
+       },
+       "security-zone-settings": {
+        "auto-calculated": true
+       }
+      },
+      {
+       "name": "bond1",
+       "ipv4-address": "10.40.0.1",
+       "ipv4-mask-length": 24,
+       "topology": "internal",
+       "topology-settings": {
+        "ip-address-behind-this-interface": "specific",
+        "specific-network": "Net_SERVERS",
+        "interface-leads-to-dmz": false
+       },
+       "security-zone-settings": {
+        "auto-calculated": true
+       }
+      }
+     ],
+     "vpn-settings": {
+      "vpn-domain-type": "manual",
+      "vpn-domain": "00000000-0000-4000-8000-000000000024"
+     },
+     "uid": "00000000-0000-4000-8000-000000000040"
+    },
+    {
+     "name": "OTHER-GW",
+     "type": "simple-gateway",
+     "ipv4-address": "198.51.100.200",
+     "interfaces": [],
+     "uid": "00000000-0000-4000-8000-000000000041"
+    },
+    {
+     "name": "STAR-BRANCH",
+     "type": "vpn-community-star",
+     "center-gateways": [
+      "00000000-0000-4000-8000-000000000040"
+     ],
+     "satellite-gateways": [
+      "00000000-0000-4000-8000-000000000042"
+     ],
+     "encryption-method": "ikev2 only",
+     "tunnel-granularity": "per-subnet",
+     "use-shared-secret": true,
+     "ike-phase-1": {
+      "encryption-algorithm": "aes-256",
+      "data-integrity": "sha256",
+      "diffie-hellman-group": "group-14",
+      "ike-p1-rekey-time": 1440
+     },
+     "ike-phase-2": {
+      "encryption-algorithm": "aes-gcm-256",
+      "data-integrity": "sha256",
+      "ike-p2-use-pfs": true,
+      "ike-p2-pfs-dh-grp": "group-14",
+      "ike-p2-rekey-time": 3600
+     },
+     "uid": "00000000-0000-4000-8000-000000000044"
+    },
+    {
+     "name": "MESH-PARTNER",
+     "type": "vpn-community-meshed",
+     "gateways": [
+      "00000000-0000-4000-8000-000000000040",
+      "00000000-0000-4000-8000-000000000043"
+     ],
+     "encryption-method": "ikev1 for ipv4 and ikev2 for ipv6 only",
+     "tunnel-granularity": "per-subnet",
+     "use-shared-secret": true,
+     "ike-phase-1": {
+      "encryption-algorithm": "aes-128",
+      "data-integrity": "sha1",
+      "diffie-hellman-group": "group-2"
+     },
+     "ike-phase-2": {
+      "encryption-algorithm": "aes-128",
+      "data-integrity": "sha1",
+      "ike-p2-use-pfs": false
+     },
+     "uid": "00000000-0000-4000-8000-000000000045"
+    },
+    {
+     "name": "RemoteAccess",
+     "type": "vpn-community-remote-access",
+     "uid": "00000000-0000-4000-8000-000000000046"
+    },
+    {
+     "name": "Guest-Layer",
+     "type": "access-layer",
+     "uid": "00000000-0000-4000-8000-000000000048"
+    }
+   ]
+  },
+  {
+   "name": "Guest-Layer",
+   "uid": "00000000-0000-4000-8000-000000000048",
+   "implicit-cleanup-action": "drop",
+   "rulebase": [
+    {
+     "uid": "00000000-0000-4000-8000-000000000067",
+     "type": "access-rule",
+     "name": "guest-web",
+     "rule-number": 1,
+     "enabled": true,
+     "comments": "",
+     "source": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "source-negate": false,
+     "destination": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "destination-negate": false,
+     "service": [
+      "00000000-0000-4000-8000-000000000028",
+      "00000000-0000-4000-8000-000000000029"
+     ],
+     "service-negate": false,
+     "action": "00000000-0000-4000-8000-000000000005",
+     "track": {
+      "type": "00000000-0000-4000-8000-00000000000a",
+      "per-session": false
+     },
+     "time": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "vpn": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "content": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "install-on": [
+      "00000000-0000-4000-8000-000000000002"
+     ]
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000068",
+     "type": "access-rule",
+     "name": "guest-dns",
+     "rule-number": 2,
+     "enabled": true,
+     "comments": "",
+     "source": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "source-negate": false,
+     "destination": [
+      "00000000-0000-4000-8000-000000000012"
+     ],
+     "destination-negate": false,
+     "service": [
+      "00000000-0000-4000-8000-000000000031"
+     ],
+     "service-negate": false,
+     "action": "00000000-0000-4000-8000-000000000005",
+     "track": {
+      "type": "00000000-0000-4000-8000-00000000000a",
+      "per-session": false
+     },
+     "time": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "vpn": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "content": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "install-on": [
+      "00000000-0000-4000-8000-000000000002"
+     ]
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000069",
+     "type": "access-rule",
+     "name": "guest-cleanup",
+     "rule-number": 3,
+     "enabled": true,
+     "comments": "",
+     "source": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "source-negate": false,
+     "destination": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "destination-negate": false,
+     "service": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "service-negate": false,
+     "action": "00000000-0000-4000-8000-000000000006",
+     "track": {
+      "type": "00000000-0000-4000-8000-00000000000a",
+      "per-session": false
+     },
+     "time": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "vpn": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "content": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "install-on": [
+      "00000000-0000-4000-8000-000000000002"
+     ]
+    }
+   ],
+   "objects-dictionary": [
+    {
+     "name": "Any",
+     "type": "CpmiAnyObject",
+     "uid": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+     "name": "Policy Targets",
+     "type": "Global",
+     "uid": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+     "name": "Accept",
+     "type": "RulebaseAction",
+     "uid": "00000000-0000-4000-8000-000000000005"
+    },
+    {
+     "name": "Drop",
+     "type": "RulebaseAction",
+     "uid": "00000000-0000-4000-8000-000000000006"
+    },
+    {
+     "name": "Log",
+     "type": "Track",
+     "uid": "00000000-0000-4000-8000-00000000000a"
+    },
+    {
+     "name": "H_DNS1",
+     "type": "host",
+     "ipv4-address": "10.10.0.53",
+     "uid": "00000000-0000-4000-8000-000000000012"
+    },
+    {
+     "name": "http",
+     "type": "service-tcp",
+     "port": "80",
+     "uid": "00000000-0000-4000-8000-000000000028"
+    },
+    {
+     "name": "https",
+     "type": "service-tcp",
+     "port": "443",
+     "uid": "00000000-0000-4000-8000-000000000029"
+    },
+    {
+     "name": "domain-udp",
+     "type": "service-udp",
+     "port": "53",
+     "uid": "00000000-0000-4000-8000-000000000031"
+    }
+   ]
+  }
+ ],
+ "nat-rulebase": {
+  "rulebase": [
+   {
+    "uid": "00000000-0000-4000-8000-00000000006a",
+    "type": "nat-section",
+    "name": "Manual Lower",
+    "rulebase": []
+   },
+   {
+    "uid": "00000000-0000-4000-8000-00000000006b",
+    "type": "nat-rule",
+    "name": "no-nat-partner",
+    "rule-number": 1,
+    "enabled": true,
+    "method": "static",
+    "comments": "",
+    "auto-generated": false,
+    "original-source": "00000000-0000-4000-8000-000000000017",
+    "original-destination": "00000000-0000-4000-8000-000000000026",
+    "original-service": "00000000-0000-4000-8000-000000000001",
+    "translated-source": "00000000-0000-4000-8000-000000000003",
+    "translated-destination": "00000000-0000-4000-8000-000000000003",
+    "translated-service": "00000000-0000-4000-8000-000000000003",
+    "install-on": [
+     "00000000-0000-4000-8000-000000000002"
+    ]
+   },
+   {
+    "uid": "00000000-0000-4000-8000-00000000006c",
+    "type": "nat-rule",
+    "name": "ssh-forward",
+    "rule-number": 2,
+    "enabled": true,
+    "method": "static",
+    "comments": "",
+    "auto-generated": false,
+    "original-source": "00000000-0000-4000-8000-000000000001",
+    "original-destination": "00000000-0000-4000-8000-000000000015",
+    "original-service": "00000000-0000-4000-8000-00000000002e",
+    "translated-source": "00000000-0000-4000-8000-000000000003",
+    "translated-destination": "00000000-0000-4000-8000-000000000014",
+    "translated-service": "00000000-0000-4000-8000-00000000002a",
+    "install-on": [
+     "00000000-0000-4000-8000-000000000002"
+    ]
+   },
+   {
+    "uid": "00000000-0000-4000-8000-00000000006d",
+    "type": "nat-rule",
+    "name": "servers-hide",
+    "rule-number": 3,
+    "enabled": true,
+    "method": "hide",
+    "comments": "",
+    "auto-generated": false,
+    "original-source": "00000000-0000-4000-8000-00000000001a",
+    "original-destination": "00000000-0000-4000-8000-000000000001",
+    "original-service": "00000000-0000-4000-8000-000000000001",
+    "translated-source": "00000000-0000-4000-8000-000000000016",
+    "translated-destination": "00000000-0000-4000-8000-000000000003",
+    "translated-service": "00000000-0000-4000-8000-000000000003",
+    "install-on": [
+     "00000000-0000-4000-8000-000000000002"
+    ]
+   },
+   {
+    "uid": "00000000-0000-4000-8000-00000000006e",
+    "type": "nat-section",
+    "name": "Automatic Generated Rules : Machine Static NAT",
+    "rulebase": [
+     {
+      "uid": "00000000-0000-4000-8000-00000000006f",
+      "type": "nat-rule",
+      "name": "",
+      "rule-number": 4,
+      "enabled": true,
+      "method": "static",
+      "comments": "",
+      "auto-generated": true,
+      "original-source": "00000000-0000-4000-8000-000000000010",
+      "original-destination": "00000000-0000-4000-8000-000000000001",
+      "original-service": "00000000-0000-4000-8000-000000000001",
+      "translated-source": "00000000-0000-4000-8000-000000000010",
+      "translated-destination": "00000000-0000-4000-8000-000000000003",
+      "translated-service": "00000000-0000-4000-8000-000000000003",
+      "install-on": [
+       "00000000-0000-4000-8000-000000000002"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "00000000-0000-4000-8000-000000000070",
+    "type": "nat-rule",
+    "name": "dmz-hide-other",
+    "rule-number": 5,
+    "enabled": true,
+    "method": "hide",
+    "comments": "",
+    "auto-generated": false,
+    "original-source": "00000000-0000-4000-8000-000000000019",
+    "original-destination": "00000000-0000-4000-8000-000000000001",
+    "original-service": "00000000-0000-4000-8000-000000000001",
+    "translated-source": "00000000-0000-4000-8000-000000000016",
+    "translated-destination": "00000000-0000-4000-8000-000000000003",
+    "translated-service": "00000000-0000-4000-8000-000000000003",
+    "install-on": [
+     "00000000-0000-4000-8000-000000000041"
+    ]
+   }
+  ],
+  "objects-dictionary": [
+   {
+    "name": "Any",
+    "type": "CpmiAnyObject",
+    "uid": "00000000-0000-4000-8000-000000000001"
+   },
+   {
+    "name": "Policy Targets",
+    "type": "Global",
+    "uid": "00000000-0000-4000-8000-000000000002"
+   },
+   {
+    "name": "Original",
+    "type": "Global",
+    "uid": "00000000-0000-4000-8000-000000000003"
+   },
+   {
+    "name": "H_WEB",
+    "type": "host",
+    "ipv4-address": "172.16.30.10",
+    "comments": "web server",
+    "nat-settings": {
+     "auto-rule": true,
+     "method": "static",
+     "ipv4-address": "203.0.113.10",
+     "install-on": "All"
+    },
+    "uid": "00000000-0000-4000-8000-000000000010"
+   },
+   {
+    "name": "H_ADMIN",
+    "type": "host",
+    "ipv4-address": "10.10.0.100",
+    "uid": "00000000-0000-4000-8000-000000000014"
+   },
+   {
+    "name": "H_PUB_SSH",
+    "type": "host",
+    "ipv4-address": "203.0.113.22",
+    "uid": "00000000-0000-4000-8000-000000000015"
+   },
+   {
+    "name": "H_NAT_SERVERS",
+    "type": "host",
+    "ipv4-address": "203.0.113.40",
+    "uid": "00000000-0000-4000-8000-000000000016"
+   },
+   {
+    "name": "Net_LAN",
+    "type": "network",
+    "subnet4": "10.10.0.0",
+    "mask-length4": 24,
+    "nat-settings": {
+     "auto-rule": true,
+     "method": "hide",
+     "hide-behind": "gateway",
+     "install-on": "All"
+    },
+    "uid": "00000000-0000-4000-8000-000000000017"
+   },
+   {
+    "name": "Net_DMZ",
+    "type": "network",
+    "subnet4": "172.16.30.0",
+    "mask-length4": 24,
+    "uid": "00000000-0000-4000-8000-000000000019"
+   },
+   {
+    "name": "Net_SERVERS",
+    "type": "network",
+    "subnet4": "10.40.0.0",
+    "subnet-mask": "255.255.255.0",
+    "uid": "00000000-0000-4000-8000-00000000001a"
+   },
+   {
+    "name": "G_PARTNER",
+    "type": "group",
+    "members": [
+     "00000000-0000-4000-8000-00000000001c",
+     "00000000-0000-4000-8000-00000000001d"
+    ],
+    "uid": "00000000-0000-4000-8000-000000000026"
+   },
+   {
+    "name": "ssh",
+    "type": "service-tcp",
+    "port": "22",
+    "uid": "00000000-0000-4000-8000-00000000002a"
+   },
+   {
+    "name": "tcp-2222",
+    "type": "service-tcp",
+    "port": "2222",
+    "uid": "00000000-0000-4000-8000-00000000002e"
+   },
+   {
+    "name": "OTHER-GW",
+    "type": "simple-gateway",
+    "ipv4-address": "198.51.100.200",
+    "interfaces": [],
+    "uid": "00000000-0000-4000-8000-000000000041"
+   }
+  ]
+ },
+ "gaia": "# SYNTHETIC Gaia clish \"show configuration\" excerpt\nset hostname SYNTH-CP-GW1\nset timezone America/Chicago\nset dns primary 192.0.2.53\nset dns suffix example.test\nset ntp active on\nset ntp server primary 192.0.2.123 version 4\nadd syslog log-remote-address 192.0.2.10 level info\nset interface Mgmt ipv4-address 192.0.2.5 mask-length 28\nset interface Mgmt state on\nset interface eth0 ipv4-address 198.51.100.2 mask-length 24\nset interface eth0 state on\nset interface eth0 comments \"Internet\"\nset interface eth1 ipv4-address 10.10.0.1 mask-length 24\nset interface eth1 state on\nset interface eth1 comments \"LAN\"\nadd interface eth2 vlan 20\nset interface eth2 state on\nset interface eth2.20 ipv4-address 10.20.0.1 mask-length 24\nset interface eth2.20 state on\nset interface eth3 ipv4-address 172.16.30.1 mask-length 24\nset interface eth3 state on\nset interface eth3 mtu 1400\nadd bonding group 1\nadd bonding group 1 interface eth4\nadd bonding group 1 interface eth5\nset bonding group 1 mode 8023AD\nset interface bond1 ipv4-address 10.40.0.1 mask-length 24\nset interface bond1 state on\nset interface eth6 state off\nset static-route default nexthop gateway address 198.51.100.1 on\nset static-route 10.50.0.0/16 nexthop gateway address 10.10.0.254 on\nset static-route 10.60.0.0/16 nexthop blackhole\nset static-route 192.0.2.128/25 nexthop gateway logical eth1 on\nset static-route 10.90.0.0/16 nexthop gateway address 10.40.0.254 priority 2 on\nset as 65010\nset router-id 10.255.0.1\nset bgp external remote-as 65020 on\nset bgp external remote-as 65020 peer 198.51.100.20 on\nset bgp external remote-as 65020 export-routemap EXPORT-ISP preference 1 on\nset routemap EXPORT-ISP id 10 on\nset routemap EXPORT-ISP id 10 allow\nset routemap EXPORT-ISP id 10 match network 10.10.0.0/16 all\nset ospf area backbone on\nset ospf interface eth1 area backbone on\n"
+}

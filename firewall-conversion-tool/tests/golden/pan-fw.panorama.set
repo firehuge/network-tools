@@ -1,0 +1,288 @@
+set template FCT-TPL settings default-vsys vsys1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 ip 203.0.113.2/29
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-ping ping yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 comment "internet uplink"
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 ip 10.10.1.1/24
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-ssh https yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-ssh ping yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-ssh ssh yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 interface-management-profile FCT-MGMT-https-ping-ssh
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 tag 20
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 ip 10.10.20.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 comment voice
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 ip 172.16.5.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 dhcp-client enable yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 comment "backup ISP"
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 lacp enable yes
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 lacp mode active
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/5 aggregate-group ae1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/6 aggregate-group ae1
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 ip 10.10.30.1/24
+set template FCT-TPL config devices localhost.localdomain network interface loopback units loopback.1 ip 10.255.255.1
+set template FCT-TPL config devices localhost.localdomain network interface loopback units loopback.1 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 ip 169.254.10.1/30
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 comment "to branch"
+set template FCT-TPL config devices localhost.localdomain network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/2.20 ethernet1/3 ethernet1/4 ae1 loopback.1 tunnel.1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 import network interface [ ethernet1/1 ethernet1/2 ethernet1/2.20 ethernet1/3 ethernet1/4 ae1 loopback.1 tunnel.1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone untrust network layer3 [ ethernet1/1 ethernet1/4 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone trust network layer3 [ ethernet1/2 ethernet1/2.20 ae1 loopback.1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone dmz network layer3 [ ethernet1/3 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone vpn network layer3 [ tunnel.1 ]
+set device-group FCT-DG address SH_DNS1 ip-netmask 192.0.2.53/32
+set device-group FCT-DG address SH_DNS1 description "shared resolver"
+set device-group FCT-DG address H_WEB ip-netmask 172.16.5.10/32
+set device-group FCT-DG address H_WEB description "web server"
+set device-group FCT-DG address H_WEB_PUB ip-netmask 203.0.113.3/32
+set device-group FCT-DG address H_MAIL ip-netmask 172.16.5.25/32
+set device-group FCT-DG address H_MAIL_PUB ip-netmask 203.0.113.4/32
+set device-group FCT-DG address N_TRUST ip-netmask 10.10.1.0/24
+set device-group FCT-DG address N_VOICE ip-netmask 10.10.20.0/24
+set device-group FCT-DG address N_BRANCH ip-netmask 10.200.0.0/16
+set device-group FCT-DG address R_DHCP ip-range 10.10.1.100-10.10.1.199
+set device-group FCT-DG address F_UPDATES fqdn updates.example.com
+set device-group FCT-DG address W_EVEN ip-wildcard 10.10.0.0/0.0.254.255
+set device-group FCT-DG address POOL_OUT ip-range 203.0.113.5-203.0.113.6
+set device-group FCT-DG address-group G_INSIDE static [ N_TRUST N_VOICE ]
+set device-group FCT-DG address-group G_SERVERS static [ H_WEB H_MAIL ]
+set device-group FCT-DG address-group G_SERVERS description "dmz servers"
+set device-group FCT-DG service TCP-8443 protocol tcp port 8443
+set device-group FCT-DG service SMTP protocol tcp port 25
+set device-group FCT-DG service UDP-SYSLOG protocol udp port 514
+set device-group FCT-DG service UDP-SYSLOG protocol udp source-port 1024-65535
+set device-group FCT-DG service TCP-RANGE protocol tcp port 8000-8010,9000
+set device-group FCT-DG service-group SG_WEB members [ service-https TCP-8443 ]
+set device-group FCT-DG schedule BUSINESS schedule-type recurring weekly monday [ 08:00-18:00 ]
+set device-group FCT-DG schedule BUSINESS schedule-type recurring weekly tuesday [ 08:00-18:00 ]
+set device-group FCT-DG schedule BUSINESS schedule-type recurring weekly wednesday [ 08:00-18:00 ]
+set device-group FCT-DG schedule BUSINESS schedule-type recurring weekly thursday [ 08:00-18:00 ]
+set device-group FCT-DG schedule BUSINESS schedule-type recurring weekly friday [ 08:00-17:00 ]
+set device-group FCT-DG schedule MAINT-2027 schedule-type non-recurring [ 2027/01/10@01:00-2027/01/10@05:00 ]
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet from [ trust ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet to [ untrust ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet source [ G_INSIDE ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet destination [ any ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet category [ any ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet application [ any ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet service [ any ]
+set device-group FCT-DG pre-rulebase security rules inside-to-internet action allow
+set device-group FCT-DG pre-rulebase security rules inside-to-internet log-end yes
+set device-group FCT-DG pre-rulebase security rules inside-to-internet log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules inside-to-internet description "PAN-OS policy inside-to-internet | outbound"
+set device-group FCT-DG pre-rulebase security rules web-in from [ untrust ]
+set device-group FCT-DG pre-rulebase security rules web-in to [ dmz ]
+set device-group FCT-DG pre-rulebase security rules web-in source [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in destination [ H_WEB_PUB ]
+set device-group FCT-DG pre-rulebase security rules web-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in service [ SG_WEB service-http ]
+set device-group FCT-DG pre-rulebase security rules web-in action allow
+set device-group FCT-DG pre-rulebase security rules web-in log-end yes
+set device-group FCT-DG pre-rulebase security rules web-in log-start yes
+set device-group FCT-DG pre-rulebase security rules web-in log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules web-in description "PAN-OS policy web-in"
+set device-group FCT-DG pre-rulebase security rules mail-in from [ untrust ]
+set device-group FCT-DG pre-rulebase security rules mail-in to [ dmz ]
+set device-group FCT-DG pre-rulebase security rules mail-in source [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in destination [ H_MAIL_PUB ]
+set device-group FCT-DG pre-rulebase security rules mail-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in service [ SMTP ]
+set device-group FCT-DG pre-rulebase security rules mail-in action allow
+set device-group FCT-DG pre-rulebase security rules mail-in log-end yes
+set device-group FCT-DG pre-rulebase security rules mail-in log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules mail-in description "PAN-OS policy mail-in"
+set device-group FCT-DG pre-rulebase security rules apps-out from [ trust ]
+set device-group FCT-DG pre-rulebase security rules apps-out to [ untrust ]
+set device-group FCT-DG pre-rulebase security rules apps-out source [ N_TRUST ]
+set device-group FCT-DG pre-rulebase security rules apps-out destination [ any ]
+set device-group FCT-DG pre-rulebase security rules apps-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules apps-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules apps-out application [ ssl web-browsing ]
+set device-group FCT-DG pre-rulebase security rules apps-out service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules apps-out action allow
+set device-group FCT-DG pre-rulebase security rules apps-out log-end yes
+set device-group FCT-DG pre-rulebase security rules apps-out log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules apps-out schedule BUSINESS
+set device-group FCT-DG pre-rulebase security rules apps-out description "PAN-OS policy apps-out"
+set device-group FCT-DG pre-rulebase security rules branch-vpn from [ trust vpn ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn to [ vpn trust ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn source [ N_TRUST N_BRANCH ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn destination [ N_BRANCH N_TRUST ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn category [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn application [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn service [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn action allow
+set device-group FCT-DG pre-rulebase security rules branch-vpn log-end yes
+set device-group FCT-DG pre-rulebase security rules branch-vpn log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules branch-vpn description "PAN-OS policy branch-vpn"
+set device-group FCT-DG pre-rulebase security rules no-quarantine from [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine to [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine source [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine destination [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine category [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine application [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine service [ any ]
+set device-group FCT-DG pre-rulebase security rules no-quarantine action drop
+set device-group FCT-DG pre-rulebase security rules no-quarantine log-end yes
+set device-group FCT-DG pre-rulebase security rules no-quarantine log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules no-quarantine disabled yes
+set device-group FCT-DG pre-rulebase security rules no-quarantine description "FCT-REVIEW: DG_QUARANTINE: empty group | PAN-OS policy no-quarantine"
+set device-group FCT-DG pre-rulebase security rules not-servers from [ dmz ]
+set device-group FCT-DG pre-rulebase security rules not-servers to [ untrust ]
+set device-group FCT-DG pre-rulebase security rules not-servers source [ G_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules not-servers destination [ any ]
+set device-group FCT-DG pre-rulebase security rules not-servers source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules not-servers category [ any ]
+set device-group FCT-DG pre-rulebase security rules not-servers application [ any ]
+set device-group FCT-DG pre-rulebase security rules not-servers service [ any ]
+set device-group FCT-DG pre-rulebase security rules not-servers action reset-both
+set device-group FCT-DG pre-rulebase security rules not-servers negate-source yes
+set device-group FCT-DG pre-rulebase security rules not-servers log-end yes
+set device-group FCT-DG pre-rulebase security rules not-servers log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules not-servers description "PAN-OS policy not-servers"
+set device-group FCT-DG pre-rulebase security rules admins-ssh from [ trust ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh to [ dmz ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh source [ any ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh destination [ G_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh source-user [ example\netadmins ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh category [ any ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh application [ ssh ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh action allow
+set device-group FCT-DG pre-rulebase security rules admins-ssh log-end yes
+set device-group FCT-DG pre-rulebase security rules admins-ssh log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules admins-ssh description "PAN-OS policy admins-ssh"
+set device-group FCT-DG pre-rulebase security rules old-rule from [ trust ]
+set device-group FCT-DG pre-rulebase security rules old-rule to [ dmz ]
+set device-group FCT-DG pre-rulebase security rules old-rule source [ R_DHCP ]
+set device-group FCT-DG pre-rulebase security rules old-rule destination [ H_WEB ]
+set device-group FCT-DG pre-rulebase security rules old-rule source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule category [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule application [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule service [ TCP-RANGE ]
+set device-group FCT-DG pre-rulebase security rules old-rule action allow
+set device-group FCT-DG pre-rulebase security rules old-rule log-end yes
+set device-group FCT-DG pre-rulebase security rules old-rule log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules old-rule disabled yes
+set device-group FCT-DG pre-rulebase security rules old-rule description "PAN-OS policy old-rule"
+set device-group FCT-DG pre-rulebase security rules syslog-out from [ dmz ]
+set device-group FCT-DG pre-rulebase security rules syslog-out to [ trust ]
+set device-group FCT-DG pre-rulebase security rules syslog-out source [ G_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules syslog-out destination [ SH_DNS1 ]
+set device-group FCT-DG pre-rulebase security rules syslog-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules syslog-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules syslog-out application [ any ]
+set device-group FCT-DG pre-rulebase security rules syslog-out service [ UDP-SYSLOG ]
+set device-group FCT-DG pre-rulebase security rules syslog-out action allow
+set device-group FCT-DG pre-rulebase security rules syslog-out log-end yes
+set device-group FCT-DG pre-rulebase security rules syslog-out log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules syslog-out schedule MAINT-2027
+set device-group FCT-DG pre-rulebase security rules syslog-out description "PAN-OS policy syslog-out"
+set device-group FCT-DG pre-rulebase nat rules web-dnat from [ untrust ]
+set device-group FCT-DG pre-rulebase nat rules web-dnat to [ untrust ]
+set device-group FCT-DG pre-rulebase nat rules web-dnat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules web-dnat destination [ H_WEB_PUB ]
+set device-group FCT-DG pre-rulebase nat rules web-dnat service TCP-8443
+set device-group FCT-DG pre-rulebase nat rules web-dnat destination-translation translated-address H_WEB
+set device-group FCT-DG pre-rulebase nat rules web-dnat destination-translation translated-port 443
+set device-group FCT-DG pre-rulebase nat rules web-dnat description "PAN-OS NAT rule web-dnat"
+set device-group FCT-DG pre-rulebase nat rules mail-static from [ dmz ]
+set device-group FCT-DG pre-rulebase nat rules mail-static to [ untrust ]
+set device-group FCT-DG pre-rulebase nat rules mail-static source [ H_MAIL ]
+set device-group FCT-DG pre-rulebase nat rules mail-static destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules mail-static service any
+set device-group FCT-DG pre-rulebase nat rules mail-static source-translation static-ip translated-address H_MAIL_PUB
+set device-group FCT-DG pre-rulebase nat rules mail-static source-translation static-ip bi-directional yes
+set device-group FCT-DG pre-rulebase nat rules mail-static description "PAN-OS NAT rule mail-static"
+set device-group FCT-DG pre-rulebase nat rules voice-pool from [ trust ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool to [ untrust ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool source [ N_VOICE ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool service any
+set device-group FCT-DG pre-rulebase nat rules voice-pool source-translation dynamic-ip-and-port translated-address [ POOL_OUT ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool description "PAN-OS NAT rule voice-pool"
+set device-group FCT-DG pre-rulebase nat rules inside-pat from [ trust ]
+set device-group FCT-DG pre-rulebase nat rules inside-pat to [ untrust ]
+set device-group FCT-DG pre-rulebase nat rules inside-pat source [ G_INSIDE ]
+set device-group FCT-DG pre-rulebase nat rules inside-pat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules inside-pat service any
+set device-group FCT-DG pre-rulebase nat rules inside-pat to-interface ethernet1/1
+set device-group FCT-DG pre-rulebase nat rules inside-pat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set device-group FCT-DG pre-rulebase nat rules inside-pat source-translation dynamic-ip-and-port interface-address ip 203.0.113.2/29
+set device-group FCT-DG pre-rulebase nat rules inside-pat description "PAN-OS NAT rule inside-pat"
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 destination 0.0.0.0/0
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 nexthop ip-address 203.0.113.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route branch destination 10.200.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route branch interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route branch nexthop ip-address 169.254.10.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route branch admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route branch metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route sinkhole destination 10.99.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route sinkhole nexthop discard
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route sinkhole admin-dist 200
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route sinkhole metric 20
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp router-id 10.255.255.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp local-as 65010
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp install-route yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 peer-as 65020
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 peer-address ip 169.254.10.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 local-address interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 local-address ip 169.254.10.1/30
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp remove-private-as no
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp import-nexthop original
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp export-nexthop resolve
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS priority 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS filter type [ connect static ]
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS filter destination [ 10.10.1.0/24 ]
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS action redist
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp redist-rules FCT-BGP-NETWORKS enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp redist-rules FCT-BGP-NETWORKS address-family-identifier ipv4
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles GW-BRANCH-ike encryption [ aes-256-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles GW-BRANCH-ike hash [ sha256 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles GW-BRANCH-ike dh-group [ group14 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles GW-BRANCH-ike lifetime hours 8
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH authentication pre-shared-key key "<<SET-PSK:GW-BRANCH>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH protocol version ikev2
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH protocol ikev2 ike-crypto-profile GW-BRANCH-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH protocol ikev2 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH local-address interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH local-address ip 203.0.113.2/29
+set template FCT-TPL config devices localhost.localdomain network ike gateway GW-BRANCH peer-address ip 198.51.100.20
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles GW-BRANCH-esp esp encryption [ aes-256-gcm ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles GW-BRANCH-esp esp authentication [ none ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles GW-BRANCH-esp dh-group group14
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles GW-BRANCH-esp lifetime hours 1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH auto-key ike-gateway GW-BRANCH
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH auto-key ipsec-crypto-profile GW-BRANCH-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH tunnel-interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH anti-replay yes
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH auto-key proxy-id IPSEC-BRANCH-p1 local 10.10.1.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH auto-key proxy-id IPSEC-BRANCH-p1 remote 10.200.0.0/16
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec GW-BRANCH auto-key proxy-id IPSEC-BRANCH-p1 protocol any
+set template FCT-TPL config devices localhost.localdomain deviceconfig system hostname SYNTH-PA-01
+set template FCT-TPL config devices localhost.localdomain deviceconfig system timezone America/Chicago
+set template FCT-TPL config devices localhost.localdomain deviceconfig system dns-setting servers primary 192.0.2.53
+set template FCT-TPL config devices localhost.localdomain deviceconfig system dns-setting servers secondary 198.51.100.53
+set template FCT-TPL config devices localhost.localdomain deviceconfig system domain lab.example
+set template FCT-TPL config devices localhost.localdomain deviceconfig system ntp-servers primary-ntp-server ntp-server-address 192.0.2.123
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 server 192.0.2.10
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_USER

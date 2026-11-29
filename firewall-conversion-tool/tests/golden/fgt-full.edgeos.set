@@ -1,0 +1,308 @@
+# Firewall Conversion Tool: fortigate -> EdgeOS 2.x. Paste in configure mode, review rules marked FCT-REVIEW (disabled), then commit and save.
+set system host-name 'FCT_SYNTH_BRANCH'
+set system time-zone 'America/Chicago'
+set system name-server '192.0.2.53'
+set system name-server '198.51.100.53'
+set system domain-name 'branch.example.com'
+set system ntp server '192.0.2.123'
+set system ntp server '198.51.100.123'
+set interfaces ethernet eth0 address '192.0.2.250/24'
+set interfaces ethernet eth1 address '203.0.113.2/29'
+set interfaces ethernet eth2 address 'dhcp'
+set interfaces ethernet eth2 address '198.51.100.77/24'
+set interfaces ethernet eth3 description 'LAN core'
+set interfaces ethernet eth3 address '10.20.0.1/24'
+set interfaces ethernet eth3 address '10.20.1.1/24'
+set interfaces ethernet eth7 disable
+set interfaces bonding bond0 address '10.40.0.1/24'
+set interfaces ethernet eth5 bond-group bond0
+set interfaces ethernet eth6 bond-group bond0
+set interfaces bonding bond0 mode '802.3ad'
+set interfaces ethernet eth4 vif 10 address '10.30.10.1/24'
+set interfaces ethernet eth4 vif 20 address '10.30.20.1/24'
+set interfaces ethernet eth4 vif 20 mtu '1400'
+set interfaces loopback lo address '10.255.0.1/32'
+set interfaces bonding bond1 mode '802.3ad'
+set firewall group network-group all network '0.0.0.0/0'
+set firewall group network-group LAN_NET network '10.20.0.0/24'
+set firewall group network-group VLAN10_NET network '10.30.10.0/24'
+set firewall group network-group HQ_NET network '172.16.0.0/16'
+set firewall group network-group WEB01 network '10.20.0.10/32'
+# FCT-REVIEW EdgeOS has no FQDN groups: set firewall group domain-group DNS_GOOGLE_STYLE address 'dns.example.net'
+set firewall group network-group PRINTERS network '10.20.0.200/29'
+set firewall group network-group PRINTERS network '10.20.0.208/29'
+set firewall group network-group PRINTERS network '10.20.0.216/30'
+set firewall group network-group PRINTERS network '10.20.0.220/32'
+set firewall group network-group Server_Farm__old_ network '10.20.5.0/24'
+set firewall group network-group BRANCH2_A network '10.70.1.0/24'
+set firewall group network-group BRANCH2_RANGE network '10.70.2.0/23'
+set firewall group network-group VIP_WEB network '203.0.113.3/32'
+set firewall group network-group VIP_MAIL network '203.0.113.4/32'
+set firewall group network-group VIP_TWO_WANS network '100.64.0.50/32'
+set firewall group network-group VIP_ORPHAN network '100.64.0.60/32'
+set firewall group network-group POOL_OUT network '203.0.113.5/32'
+set firewall group network-group POOL_OUT network '203.0.113.6/32'
+set firewall group network-group INSIDE_NETS network '10.20.0.0/24'
+set firewall group network-group INSIDE_NETS network '10.30.10.0/24'
+set firewall group network-group ALL_INSIDE network '10.20.0.0/24'
+set firewall group network-group ALL_INSIDE network '10.30.10.0/24'
+set firewall group network-group ALL_INSIDE network '10.20.0.200/29'
+set firewall group network-group ALL_INSIDE network '10.20.0.208/29'
+set firewall group network-group ALL_INSIDE network '10.20.0.216/30'
+set firewall group network-group ALL_INSIDE network '10.20.0.220/32'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.0/29'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.8/31'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.11/32'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.12/30'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.16/28'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.32/27'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.64/26'
+set firewall group network-group LAN_EXCEPT_WEB network '10.20.0.128/25'
+set firewall group network-group BRANCH2_NETS network '10.70.1.0/24'
+set firewall group network-group BRANCH2_NETS network '10.70.2.0/23'
+set firewall name 'LAN-WAN1' rule 1 action accept
+set firewall name 'LAN-WAN1' rule 1 state established enable
+set firewall name 'LAN-WAN1' rule 1 state related enable
+set firewall name 'LAN-WAN1' rule 2 action drop
+set firewall name 'LAN-WAN1' rule 2 state invalid enable
+set firewall name 'LAN-WAN1' default-action drop
+set firewall name 'LAN-WAN1' rule 10 action accept
+set firewall name 'LAN-WAN1' rule 10 description LAN-to-Internet
+set firewall name 'LAN-WAN1' rule 10 source group network-group INSIDE_NETS
+set firewall name 'LAN-WAN1' rule 10 protocol tcp
+set firewall name 'LAN-WAN1' rule 10 destination port 80,443,53
+set firewall name 'LAN-WAN1' rule 10 log enable
+set firewall name 'LAN-WAN1' rule 20 action accept
+set firewall name 'LAN-WAN1' rule 20 description LAN-to-Internet
+set firewall name 'LAN-WAN1' rule 20 source group network-group INSIDE_NETS
+set firewall name 'LAN-WAN1' rule 20 protocol udp
+set firewall name 'LAN-WAN1' rule 20 destination port 53
+set firewall name 'LAN-WAN1' rule 20 log enable
+set firewall name 'WAN1-LAN' rule 1 action accept
+set firewall name 'WAN1-LAN' rule 1 state established enable
+set firewall name 'WAN1-LAN' rule 1 state related enable
+set firewall name 'WAN1-LAN' rule 2 action drop
+set firewall name 'WAN1-LAN' rule 2 state invalid enable
+set firewall name 'WAN1-LAN' default-action drop
+set firewall name 'WAN1-LAN' rule 10 action accept
+set firewall name 'WAN1-LAN' rule 10 description Web-publish
+set firewall name 'WAN1-LAN' rule 10 destination address 10.20.0.10
+set firewall name 'WAN1-LAN' rule 10 protocol tcp
+set firewall name 'WAN1-LAN' rule 10 destination port 8443
+set firewall name 'GUEST-WAN1' rule 1 action accept
+set firewall name 'GUEST-WAN1' rule 1 state established enable
+set firewall name 'GUEST-WAN1' rule 1 state related enable
+set firewall name 'GUEST-WAN1' rule 2 action drop
+set firewall name 'GUEST-WAN1' rule 2 state invalid enable
+set firewall name 'GUEST-WAN1' default-action drop
+set firewall name 'GUEST-WAN1' rule 10 action accept
+set firewall name 'GUEST-WAN1' rule 10 description Guest-out-pool
+set firewall name 'GUEST-WAN1' rule 10 protocol tcp
+set firewall name 'GUEST-WAN1' rule 10 destination port 80,443
+set firewall name 'GUEST-WAN1' rule 10 time starttime 08:00:00
+set firewall name 'GUEST-WAN1' rule 10 time stoptime 17:00:00
+set firewall name 'GUEST-WAN1' rule 10 time weekdays Mon,Tue,Wed,Thu,Fri
+set firewall name 'GUEST-WAN1' rule 20 action accept
+set firewall name 'GUEST-WAN1' rule 20 description Guest-out-pool
+set firewall name 'GUEST-WAN1' rule 20 protocol icmp
+set firewall name 'GUEST-WAN1' rule 20 icmp type-name echo-request
+set firewall name 'GUEST-WAN1' rule 20 time starttime 08:00:00
+set firewall name 'GUEST-WAN1' rule 20 time stoptime 17:00:00
+set firewall name 'GUEST-WAN1' rule 20 time weekdays Mon,Tue,Wed,Thu,Fri
+set firewall name 'GUEST-WAN2' rule 1 action accept
+set firewall name 'GUEST-WAN2' rule 1 state established enable
+set firewall name 'GUEST-WAN2' rule 1 state related enable
+set firewall name 'GUEST-WAN2' rule 2 action drop
+set firewall name 'GUEST-WAN2' rule 2 state invalid enable
+set firewall name 'GUEST-WAN2' default-action drop
+set firewall name 'GUEST-WAN2' rule 10 action accept
+set firewall name 'GUEST-WAN2' rule 10 description Guest-out-pool
+set firewall name 'GUEST-WAN2' rule 10 protocol tcp
+set firewall name 'GUEST-WAN2' rule 10 destination port 80,443
+set firewall name 'GUEST-WAN2' rule 10 time starttime 08:00:00
+set firewall name 'GUEST-WAN2' rule 10 time stoptime 17:00:00
+set firewall name 'GUEST-WAN2' rule 10 time weekdays Mon,Tue,Wed,Thu,Fri
+set firewall name 'GUEST-WAN2' rule 20 action accept
+set firewall name 'GUEST-WAN2' rule 20 description Guest-out-pool
+set firewall name 'GUEST-WAN2' rule 20 protocol icmp
+set firewall name 'GUEST-WAN2' rule 20 icmp type-name echo-request
+set firewall name 'GUEST-WAN2' rule 20 time starttime 08:00:00
+set firewall name 'GUEST-WAN2' rule 20 time stoptime 17:00:00
+set firewall name 'GUEST-WAN2' rule 20 time weekdays Mon,Tue,Wed,Thu,Fri
+set firewall name 'WAN1-LAN' rule 20 action drop
+set firewall name 'WAN1-LAN' rule 20 description 'Block-CN FCT-REVIEW: geo address BLOCK_CN'
+set firewall name 'WAN1-LAN' rule 20 log enable
+set firewall name 'WAN1-LAN' rule 20 disable
+set firewall name 'TO-HQ-LAN' rule 1 action accept
+set firewall name 'TO-HQ-LAN' rule 1 state established enable
+set firewall name 'TO-HQ-LAN' rule 1 state related enable
+set firewall name 'TO-HQ-LAN' rule 2 action drop
+set firewall name 'TO-HQ-LAN' rule 2 state invalid enable
+set firewall name 'TO-HQ-LAN' default-action drop
+set firewall name 'TO-HQ-LAN' rule 10 action accept
+set firewall name 'TO-HQ-LAN' rule 10 description HQ-VPN-in
+set firewall name 'TO-HQ-LAN' rule 10 source address 172.16.0.0/16
+set firewall name 'TO-HQ-LAN' rule 10 destination group network-group INSIDE_NETS
+set firewall name 'LAN-WAN1' rule 30 action accept
+set firewall name 'LAN-WAN1' rule 30 description 'Users-only FCT-REVIEW: user match SSO_Staff'
+set firewall name 'LAN-WAN1' rule 30 source address 10.20.0.0/24
+set firewall name 'LAN-WAN1' rule 30 protocol tcp
+set firewall name 'LAN-WAN1' rule 30 destination port 443
+set firewall name 'LAN-WAN1' rule 30 disable
+set firewall name 'LAN-WAN1' rule 40 action accept
+set firewall name 'LAN-WAN1' rule 40 description 'App-control FCT-REVIEW: App-ID 15832,16354'
+set firewall name 'LAN-WAN1' rule 40 source address 10.20.0.0/24
+set firewall name 'LAN-WAN1' rule 40 disable
+set firewall name 'LAN-WAN1' rule 50 action accept
+set firewall name 'LAN-WAN1' rule 50 description Old-disabled
+set firewall name 'LAN-WAN1' rule 50 source address 10.20.5.0/24
+set firewall name 'LAN-WAN1' rule 50 protocol tcp
+set firewall name 'LAN-WAN1' rule 50 destination port 8080-8081
+set firewall name 'LAN-WAN1' rule 50 source port 1024-65535
+set firewall name 'LAN-WAN1' rule 50 disable
+set firewall name 'LAN-WAN1' rule 60 disable
+set firewall name 'LAN-WAN1' rule 60 action drop
+set firewall name 'LAN-WAN1' rule 60 description 'Negated FCT-REVIEW: schedule maint-window not convertible'
+set firewall name 'LAN-WAN1' rule 60 source address '!10.20.0.10'
+# FCT-REVIEW EdgeOS has no FQDN groups: set firewall ipv4 name LAN-WAN1 rule 60 destination group domain-group 'DNS_GOOGLE_STYLE'
+set firewall name 'LAN-WAN1' rule 60 protocol tcp_udp
+set firewall name 'LAN-WAN1' rule 60 destination port 53
+set firewall name 'LAN-WAN1' rule 60 disable
+set firewall name 'LAN-WAN1' rule 70 action accept
+set firewall name 'LAN-WAN1' rule 70 description Excluded-group
+set firewall name 'LAN-WAN1' rule 70 source group network-group LAN_EXCEPT_WEB
+set firewall name 'LAN-WAN1' rule 70 protocol 50
+set firewall name 'LAN-WAN1' rule 80 action accept
+set firewall name 'LAN-WAN1' rule 80 description Excluded-group
+set firewall name 'LAN-WAN1' rule 80 source group network-group LAN_EXCEPT_WEB
+set firewall name 'LAN-WAN1' rule 80 protocol 253
+set firewall name 'LAN-WAN1' rule 90 action accept
+set firewall name 'LAN-WAN1' rule 90 description 'Svc-negate FCT-REVIEW: negated service'
+set firewall name 'LAN-WAN1' rule 90 protocol tcp
+set firewall name 'LAN-WAN1' rule 90 destination port 80
+set firewall name 'LAN-WAN1' rule 90 disable
+set firewall name 'LAG1-WAN1' rule 1 action accept
+set firewall name 'LAG1-WAN1' rule 1 state established enable
+set firewall name 'LAG1-WAN1' rule 1 state related enable
+set firewall name 'LAG1-WAN1' rule 2 action drop
+set firewall name 'LAG1-WAN1' rule 2 state invalid enable
+set firewall name 'LAG1-WAN1' default-action drop
+set firewall name 'LAG1-WAN1' rule 10 action accept
+set firewall name 'LAG1-WAN1' rule 10 description LAG-to-wan
+set firewall name 'LAG1-WAN1' rule 10 protocol tcp
+set firewall name 'LAG1-WAN1' rule 10 destination port 443
+set firewall name 'LAG1-WAN1' rule 20 action accept
+set firewall name 'LAG1-WAN1' rule 20 description LAG-to-wan
+set firewall name 'LAG1-WAN1' rule 20 protocol icmp
+set firewall name 'LAG1-WAN1' rule 20 icmp type-name echo-request
+set firewall name 'WAN1-LAN' rule 30 action accept
+set firewall name 'WAN1-LAN' rule 30 description Two-WANs-to-App
+set firewall name 'WAN1-LAN' rule 30 destination address 10.20.0.30
+set firewall name 'WAN1-LAN' rule 30 protocol tcp
+set firewall name 'WAN1-LAN' rule 30 destination port 443
+set firewall name 'WAN2-LAN' rule 1 action accept
+set firewall name 'WAN2-LAN' rule 1 state established enable
+set firewall name 'WAN2-LAN' rule 1 state related enable
+set firewall name 'WAN2-LAN' rule 2 action drop
+set firewall name 'WAN2-LAN' rule 2 state invalid enable
+set firewall name 'WAN2-LAN' default-action drop
+set firewall name 'WAN2-LAN' rule 10 action accept
+set firewall name 'WAN2-LAN' rule 10 description Two-WANs-to-App
+set firewall name 'WAN2-LAN' rule 10 destination address 10.20.0.30
+set firewall name 'WAN2-LAN' rule 10 protocol tcp
+set firewall name 'WAN2-LAN' rule 10 destination port 443
+set firewall name 'LAN-WAN1' rule 100 action accept
+set firewall name 'LAN-WAN1' rule 100 description 'No-CN-egress FCT-REVIEW: geo address BLOCK_CN'
+set firewall name 'LAN-WAN1' rule 100 source group network-group INSIDE_NETS
+set firewall name 'LAN-WAN1' rule 100 protocol tcp
+set firewall name 'LAN-WAN1' rule 100 destination port 443
+set firewall name 'LAN-WAN1' rule 100 disable
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 1 action accept
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 1 state established enable
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 1 state related enable
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 2 action drop
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 2 state invalid enable
+set firewall name 'LAN-BRANCH_OFFICE_2' default-action drop
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 10 action accept
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 10 description LAN-to-Branch2-NAT
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 10 source group network-group INSIDE_NETS
+set firewall name 'LAN-BRANCH_OFFICE_2' rule 10 destination group network-group BRANCH2_NETS
+set zone-policy zone LAN interface 'eth3'
+set zone-policy zone LAN interface 'eth4.10'
+set zone-policy zone LAN default-action 'drop'
+set zone-policy zone GUEST interface 'eth4.20'
+set zone-policy zone GUEST default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone GUEST intra-zone-filtering action 'accept'
+set zone-policy zone WAN1 interface 'eth1'
+set zone-policy zone WAN1 default-action 'drop'
+set zone-policy zone WAN2 interface 'eth2'
+set zone-policy zone WAN2 default-action 'drop'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone TO-HQ default-action 'drop'
+set zone-policy zone LAG1 interface 'bond0'
+set zone-policy zone LAG1 default-action 'drop'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone BRANCH_OFFICE_2 default-action 'drop'
+set zone-policy zone WAN1 from LAN firewall name 'LAN-WAN1'
+set zone-policy zone LAN from WAN1 firewall name 'WAN1-LAN'
+set zone-policy zone WAN1 from GUEST firewall name 'GUEST-WAN1'
+set zone-policy zone WAN2 from GUEST firewall name 'GUEST-WAN2'
+# FCT-REVIEW from-zone without an interface: set firewall zone LAN from TO-HQ firewall name 'TO-HQ-LAN'
+set zone-policy zone WAN1 from LAG1 firewall name 'LAG1-WAN1'
+set zone-policy zone LAN from WAN2 firewall name 'WAN2-LAN'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone BRANCH_OFFICE_2 from LAN firewall name 'LAN-BRANCH_OFFICE_2'
+set service nat rule 10 type destination
+set service nat rule 10 description VIP_WEB
+set service nat rule 10 inbound-interface 'eth1'
+set service nat rule 10 destination address 203.0.113.3
+set service nat rule 10 protocol tcp
+set service nat rule 10 destination port 443
+set service nat rule 10 inside-address address '10.20.0.10'
+set service nat rule 10 inside-address port '8443'
+set service nat rule 20 type destination
+set service nat rule 20 description VIP_MAIL
+set service nat rule 20 inbound-interface 'eth1'
+set service nat rule 20 destination address 203.0.113.4
+set service nat rule 20 inside-address address '10.20.0.25'
+set service nat rule 5000 type source
+set service nat rule 5000 description VIP_MAIL-snat
+set service nat rule 5000 outbound-interface 'eth1'
+set service nat rule 5000 source address 10.20.0.25
+set service nat rule 5000 outside-address address '203.0.113.4'
+set service nat rule 30 type destination
+set service nat rule 30 description VIP_TWO_WANS
+set service nat rule 30 destination address 100.64.0.50
+set service nat rule 30 inside-address address '10.20.0.30'
+set service nat rule 40 type destination
+set service nat rule 40 description VIP_ORPHAN
+set service nat rule 40 inbound-interface 'eth1'
+set service nat rule 40 destination address 100.64.0.60
+set service nat rule 40 inside-address address '10.20.0.31'
+set service nat rule 5010 type masquerade
+set service nat rule 5010 description LAN-to-Internet-nat
+set service nat rule 5010 outbound-interface 'eth1'
+set service nat rule 5010 source group network-group INSIDE_NETS
+set service nat rule 5010 destination address 0.0.0.0/0
+set service nat rule 5020 type source
+set service nat rule 5020 description Guest-out-pool-nat
+set service nat rule 5020 source address 0.0.0.0/0
+set service nat rule 5020 destination address 0.0.0.0/0
+set service nat rule 5020 outside-address address '203.0.113.5-203.0.113.6'
+set service nat rule 5020 disable
+set service nat rule 5030 type masquerade
+set service nat rule 5030 description LAG-to-wan-nat
+set service nat rule 5030 outbound-interface 'eth1'
+set service nat rule 5030 source address 0.0.0.0/0
+set service nat rule 5030 destination address 0.0.0.0/0
+set service nat rule 5040 type masquerade
+set service nat rule 5040 description No-CN-egress-nat
+set service nat rule 5040 outbound-interface 'eth1'
+set service nat rule 5040 source group network-group INSIDE_NETS
+set service nat rule 5040 disable
+set service nat rule 5050 type masquerade
+set service nat rule 5050 description LAN-to-Branch2-NAT-nat
+set service nat rule 5050 source group network-group INSIDE_NETS
+set service nat rule 5050 destination group network-group BRANCH2_NETS
+set service nat rule 5050 disable
+set protocols static route 0.0.0.0/0 next-hop 203.0.113.1 distance '10'
+set protocols static route 10.99.0.0/16 blackhole distance '254'
+set protocols static route 172.16.0.0/16 next-hop 203.0.113.9 distance '10'
+set system syslog host 192.0.2.514 facility all level info

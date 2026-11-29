@@ -1,0 +1,318 @@
+set network interface ethernet ethernet1/1 layer3 ip 203.0.113.20/29
+set network interface ethernet ethernet1/1 comment WAN
+set network interface ethernet ethernet1/2 comment "Switch uplink"
+set network interface ethernet ethernet1/2 layer3
+set network interface ethernet ethernet1/3 comment "Switch member"
+set network interface ethernet ethernet1/3 layer3
+set network interface ethernet ethernet1/4 layer3 ip 10.60.30.1/24
+set network interface ethernet ethernet1/4 comment Guest
+set network interface aggregate-ethernet ae1 layer3 lacp enable yes
+set network interface aggregate-ethernet ae1 layer3 lacp mode active
+set network interface aggregate-ethernet ae1 layer3 ip 10.60.40.1/24
+set network interface aggregate-ethernet ae1 comment "Server LAG"
+set network interface ethernet ethernet1/5 layer3 ip 10.60.1.1/24
+set network interface ethernet ethernet1/5 comment LAN
+set network interface ethernet ethernet1/5 layer3 units ethernet1/5.20 tag 20
+set network interface ethernet ethernet1/5 layer3 units ethernet1/5.20 ip 10.60.20.1/24
+set network interface ethernet ethernet1/5 layer3 units ethernet1/5.20 comment Cameras
+set network interface loopback units loopback.1
+set network interface tunnel units tunnel.1 comment "VyOS policy-based peer 198.51.100.60"
+set network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4 ae1 ethernet1/5 ethernet1/5.20 loopback.1 tunnel.1 ]
+set zone eth0 network layer3 [ ethernet1/1 ]
+set zone eth3 network layer3 [ ethernet1/4 ]
+set zone bond0 network layer3 [ ae1 ]
+set zone switch0 network layer3 [ ethernet1/5 ]
+set zone switch0.20 network layer3 [ ethernet1/5.20 ]
+set zone ipsec-198.51.10 network layer3 [ tunnel.1 ]
+set zone eth1 network layer3 [ ethernet1/2 ]
+set zone eth2 network layer3 [ ethernet1/3 ]
+set zone lo network layer3 [ loopback.1 ]
+set address H-10.60.1.20 ip-netmask 10.60.1.20/32
+set address H-10.60.1.21 ip-netmask 10.60.1.21/32
+set address R-10.60.20.50-10.60.20.59 ip-range 10.60.20.50-10.60.20.59
+set address N-10.60.1.0_24 ip-netmask 10.60.1.0/24
+set address N-10.60.20.0_24 ip-netmask 10.60.20.0/24
+set address H-192.0.2.53 ip-netmask 192.0.2.53/32
+set address H-10.60.1.99 ip-netmask 10.60.1.99/32
+set address N-10.60.30.0_24 ip-netmask 10.60.30.0/24
+set address H-203.0.113.21 ip-netmask 203.0.113.21/32
+set address H-203.0.113.20 ip-netmask 203.0.113.20/32
+set address-group NAS-HOSTS static [ H-10.60.1.20 H-10.60.1.21 ]
+set address-group CAMERAS static [ R-10.60.20.50-10.60.20.59 ]
+set address-group LAN-NETS static [ N-10.60.1.0_24 N-10.60.20.0_24 ]
+set service tcp-8443 protocol tcp port 8443
+set service udp-53 protocol udp port 53
+set service tcp-80_443 protocol tcp port 80,443
+set service tcp-80 protocol tcp port 80
+set service tcp-443 protocol tcp port 443
+set service tcp-8080-8081 protocol tcp port 8080-8081
+set service tcp_udp-9100-tcp protocol tcp port 9100
+set service tcp_udp-9100-udp protocol udp port 9100
+set service-group tcp_udp-9100 members [ tcp_udp-9100-tcp tcp_udp-9100-udp ]
+set service-group WEB-PORTS-tcp members [ tcp-80 tcp-443 tcp-8080-8081 ]
+set log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set rulebase security rules FCT-intrazone-eth0 from [ eth0 ]
+set rulebase security rules FCT-intrazone-eth0 to [ eth0 ]
+set rulebase security rules FCT-intrazone-eth0 source [ any ]
+set rulebase security rules FCT-intrazone-eth0 destination [ any ]
+set rulebase security rules FCT-intrazone-eth0 source-user [ any ]
+set rulebase security rules FCT-intrazone-eth0 category [ any ]
+set rulebase security rules FCT-intrazone-eth0 application [ any ]
+set rulebase security rules FCT-intrazone-eth0 service [ any ]
+set rulebase security rules FCT-intrazone-eth0 action allow
+set rulebase security rules FCT-intrazone-eth0 description "FortiGate zone eth0 intrazone allow"
+set rulebase security rules FCT-intrazone-eth3 from [ eth3 ]
+set rulebase security rules FCT-intrazone-eth3 to [ eth3 ]
+set rulebase security rules FCT-intrazone-eth3 source [ any ]
+set rulebase security rules FCT-intrazone-eth3 destination [ any ]
+set rulebase security rules FCT-intrazone-eth3 source-user [ any ]
+set rulebase security rules FCT-intrazone-eth3 category [ any ]
+set rulebase security rules FCT-intrazone-eth3 application [ any ]
+set rulebase security rules FCT-intrazone-eth3 service [ any ]
+set rulebase security rules FCT-intrazone-eth3 action allow
+set rulebase security rules FCT-intrazone-eth3 description "FortiGate zone eth3 intrazone allow"
+set rulebase security rules FCT-intrazone-bond0 from [ bond0 ]
+set rulebase security rules FCT-intrazone-bond0 to [ bond0 ]
+set rulebase security rules FCT-intrazone-bond0 source [ any ]
+set rulebase security rules FCT-intrazone-bond0 destination [ any ]
+set rulebase security rules FCT-intrazone-bond0 source-user [ any ]
+set rulebase security rules FCT-intrazone-bond0 category [ any ]
+set rulebase security rules FCT-intrazone-bond0 application [ any ]
+set rulebase security rules FCT-intrazone-bond0 service [ any ]
+set rulebase security rules FCT-intrazone-bond0 action allow
+set rulebase security rules FCT-intrazone-bond0 description "FortiGate zone bond0 intrazone allow"
+set rulebase security rules FCT-intrazone-switch0 from [ switch0 ]
+set rulebase security rules FCT-intrazone-switch0 to [ switch0 ]
+set rulebase security rules FCT-intrazone-switch0 source [ any ]
+set rulebase security rules FCT-intrazone-switch0 destination [ any ]
+set rulebase security rules FCT-intrazone-switch0 source-user [ any ]
+set rulebase security rules FCT-intrazone-switch0 category [ any ]
+set rulebase security rules FCT-intrazone-switch0 application [ any ]
+set rulebase security rules FCT-intrazone-switch0 service [ any ]
+set rulebase security rules FCT-intrazone-switch0 action allow
+set rulebase security rules FCT-intrazone-switch0 description "FortiGate zone switch0 intrazone allow"
+set rulebase security rules FCT-intrazone-switch0.20 from [ switch0.20 ]
+set rulebase security rules FCT-intrazone-switch0.20 to [ switch0.20 ]
+set rulebase security rules FCT-intrazone-switch0.20 source [ any ]
+set rulebase security rules FCT-intrazone-switch0.20 destination [ any ]
+set rulebase security rules FCT-intrazone-switch0.20 source-user [ any ]
+set rulebase security rules FCT-intrazone-switch0.20 category [ any ]
+set rulebase security rules FCT-intrazone-switch0.20 application [ any ]
+set rulebase security rules FCT-intrazone-switch0.20 service [ any ]
+set rulebase security rules FCT-intrazone-switch0.20 action allow
+set rulebase security rules FCT-intrazone-switch0.20 description "FortiGate zone switch0.20 intrazone allow"
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 from [ ipsec-198.51.10 ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 to [ ipsec-198.51.10 ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 source [ any ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 destination [ any ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 source-user [ any ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 category [ any ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 application [ any ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 service [ any ]
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 action allow
+set rulebase security rules FCT-intrazone-ipsec-198.51.10 description "FortiGate zone ipsec-198.51.10 intrazone allow"
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules WAN_IN-30 from [ eth0 ]
+set rulebase security rules WAN_IN-30 to [ switch0 ]
+set rulebase security rules WAN_IN-30 source [ any ]
+set rulebase security rules WAN_IN-30 destination [ H-203.0.113.20 ]
+set rulebase security rules WAN_IN-30 source-user [ any ]
+set rulebase security rules WAN_IN-30 category [ any ]
+set rulebase security rules WAN_IN-30 application [ any ]
+set rulebase security rules WAN_IN-30 service [ tcp-443 ]
+set rulebase security rules WAN_IN-30 action allow
+set rulebase security rules WAN_IN-30 log-end yes
+set rulebase security rules WAN_IN-30 log-setting FCT-LOGFWD
+set rulebase security rules WAN_IN-30 description "EdgeOS policy WAN_IN-30 | Web to NAS (port forward) | destination H-10.60.1.20 -> pre-NAT H-203.0.113.20 (VyOS forward rules match the translated address)"
+set rulebase security rules GUEST_IN-10 from [ eth3 ]
+set rulebase security rules GUEST_IN-10 to [ eth0 ]
+set rulebase security rules GUEST_IN-10 source [ any ]
+set rulebase security rules GUEST_IN-10 destination [ H-192.0.2.53 ]
+set rulebase security rules GUEST_IN-10 source-user [ any ]
+set rulebase security rules GUEST_IN-10 category [ any ]
+set rulebase security rules GUEST_IN-10 application [ any ]
+set rulebase security rules GUEST_IN-10 service [ udp-53 ]
+set rulebase security rules GUEST_IN-10 action allow
+set rulebase security rules GUEST_IN-10 log-end no
+set rulebase security rules GUEST_IN-10 description "EdgeOS policy GUEST_IN-10 | Guest DNS"
+set rulebase security rules GUEST_IN-20 from [ eth3 ]
+set rulebase security rules GUEST_IN-20 to [ any ]
+set rulebase security rules GUEST_IN-20 source [ any ]
+set rulebase security rules GUEST_IN-20 destination [ any ]
+set rulebase security rules GUEST_IN-20 source-user [ any ]
+set rulebase security rules GUEST_IN-20 category [ any ]
+set rulebase security rules GUEST_IN-20 application [ any ]
+set rulebase security rules GUEST_IN-20 service [ tcp-80_443 ]
+set rulebase security rules GUEST_IN-20 action allow
+set rulebase security rules GUEST_IN-20 log-end no
+set rulebase security rules GUEST_IN-20 description "EdgeOS policy GUEST_IN-20 | Guest web"
+set rulebase security rules LAN_IN-10 from [ switch0 ]
+set rulebase security rules LAN_IN-10 to [ any ]
+set rulebase security rules LAN_IN-10 source [ CAMERAS ]
+set rulebase security rules LAN_IN-10 destination [ LAN-NETS ]
+set rulebase security rules LAN_IN-10 source-user [ any ]
+set rulebase security rules LAN_IN-10 category [ any ]
+set rulebase security rules LAN_IN-10 application [ any ]
+set rulebase security rules LAN_IN-10 service [ any ]
+set rulebase security rules LAN_IN-10 action drop
+set rulebase security rules LAN_IN-10 negate-destination yes
+set rulebase security rules LAN_IN-10 log-end no
+set rulebase security rules LAN_IN-10 description "EdgeOS policy LAN_IN-10 | Cameras no internet"
+set rulebase security rules LAN_IN-20 from [ switch0 ]
+set rulebase security rules LAN_IN-20 to [ any ]
+set rulebase security rules LAN_IN-20 source [ LAN-NETS ]
+set rulebase security rules LAN_IN-20 destination [ any ]
+set rulebase security rules LAN_IN-20 source-user [ any ]
+set rulebase security rules LAN_IN-20 category [ any ]
+set rulebase security rules LAN_IN-20 application [ any ]
+set rulebase security rules LAN_IN-20 service [ WEB-PORTS-tcp ]
+set rulebase security rules LAN_IN-20 action allow
+set rulebase security rules LAN_IN-20 log-end no
+set rulebase security rules LAN_IN-20 description "EdgeOS policy LAN_IN-20 | LAN web out"
+set rulebase security rules LAN_IN-30 from [ switch0 ]
+set rulebase security rules LAN_IN-30 to [ switch0 ]
+set rulebase security rules LAN_IN-30 source [ any ]
+set rulebase security rules LAN_IN-30 destination [ H-10.60.1.99 ]
+set rulebase security rules LAN_IN-30 source-user [ any ]
+set rulebase security rules LAN_IN-30 category [ any ]
+set rulebase security rules LAN_IN-30 application [ any ]
+set rulebase security rules LAN_IN-30 service [ tcp_udp-9100 ]
+set rulebase security rules LAN_IN-30 action reset-both
+set rulebase security rules LAN_IN-30 log-end no
+set rulebase security rules LAN_IN-30 disabled yes
+set rulebase security rules LAN_IN-30 description "EdgeOS policy LAN_IN-30 | Old printer rule"
+set rulebase security rules LAN_IN-default from [ switch0 ]
+set rulebase security rules LAN_IN-default to [ any ]
+set rulebase security rules LAN_IN-default source [ any ]
+set rulebase security rules LAN_IN-default destination [ any ]
+set rulebase security rules LAN_IN-default source-user [ any ]
+set rulebase security rules LAN_IN-default category [ any ]
+set rulebase security rules LAN_IN-default application [ any ]
+set rulebase security rules LAN_IN-default service [ any ]
+set rulebase security rules LAN_IN-default action allow
+set rulebase security rules LAN_IN-default log-end no
+set rulebase security rules LAN_IN-default description "EdgeOS policy LAN_IN-default | chain LAN_IN default-action accept"
+set rulebase security rules LAN_IN-10-2 from [ switch0.20 ]
+set rulebase security rules LAN_IN-10-2 to [ any ]
+set rulebase security rules LAN_IN-10-2 source [ CAMERAS ]
+set rulebase security rules LAN_IN-10-2 destination [ LAN-NETS ]
+set rulebase security rules LAN_IN-10-2 source-user [ any ]
+set rulebase security rules LAN_IN-10-2 category [ any ]
+set rulebase security rules LAN_IN-10-2 application [ any ]
+set rulebase security rules LAN_IN-10-2 service [ any ]
+set rulebase security rules LAN_IN-10-2 action drop
+set rulebase security rules LAN_IN-10-2 negate-destination yes
+set rulebase security rules LAN_IN-10-2 log-end no
+set rulebase security rules LAN_IN-10-2 description "EdgeOS policy LAN_IN-10-2 | Cameras no internet"
+set rulebase security rules LAN_IN-20-2 from [ switch0.20 ]
+set rulebase security rules LAN_IN-20-2 to [ any ]
+set rulebase security rules LAN_IN-20-2 source [ LAN-NETS ]
+set rulebase security rules LAN_IN-20-2 destination [ any ]
+set rulebase security rules LAN_IN-20-2 source-user [ any ]
+set rulebase security rules LAN_IN-20-2 category [ any ]
+set rulebase security rules LAN_IN-20-2 application [ any ]
+set rulebase security rules LAN_IN-20-2 service [ WEB-PORTS-tcp ]
+set rulebase security rules LAN_IN-20-2 action allow
+set rulebase security rules LAN_IN-20-2 log-end no
+set rulebase security rules LAN_IN-20-2 description "EdgeOS policy LAN_IN-20-2 | LAN web out"
+set rulebase security rules LAN_IN-30-2 from [ switch0.20 ]
+set rulebase security rules LAN_IN-30-2 to [ switch0 ]
+set rulebase security rules LAN_IN-30-2 source [ any ]
+set rulebase security rules LAN_IN-30-2 destination [ H-10.60.1.99 ]
+set rulebase security rules LAN_IN-30-2 source-user [ any ]
+set rulebase security rules LAN_IN-30-2 category [ any ]
+set rulebase security rules LAN_IN-30-2 application [ any ]
+set rulebase security rules LAN_IN-30-2 service [ tcp_udp-9100 ]
+set rulebase security rules LAN_IN-30-2 action reset-both
+set rulebase security rules LAN_IN-30-2 log-end no
+set rulebase security rules LAN_IN-30-2 disabled yes
+set rulebase security rules LAN_IN-30-2 description "EdgeOS policy LAN_IN-30-2 | Old printer rule"
+set rulebase security rules LAN_IN-default from [ switch0.20 ]
+set rulebase security rules LAN_IN-default to [ any ]
+set rulebase security rules LAN_IN-default source [ any ]
+set rulebase security rules LAN_IN-default destination [ any ]
+set rulebase security rules LAN_IN-default source-user [ any ]
+set rulebase security rules LAN_IN-default category [ any ]
+set rulebase security rules LAN_IN-default application [ any ]
+set rulebase security rules LAN_IN-default service [ any ]
+set rulebase security rules LAN_IN-default action allow
+set rulebase security rules LAN_IN-default log-end no
+set rulebase security rules LAN_IN-default description "EdgeOS policy LAN_IN-default | chain LAN_IN default-action accept"
+set rulebase nat rules snat-5010 from [ switch0 switch0.20 ]
+set rulebase nat rules snat-5010 to [ eth0 ]
+set rulebase nat rules snat-5010 source [ LAN-NETS ]
+set rulebase nat rules snat-5010 destination [ any ]
+set rulebase nat rules snat-5010 service any
+set rulebase nat rules snat-5010 to-interface ethernet1/1
+set rulebase nat rules snat-5010 source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules snat-5010 description "Masquerade LAN"
+set rulebase nat rules snat-5020 from [ eth3 ]
+set rulebase nat rules snat-5020 to [ eth0 ]
+set rulebase nat rules snat-5020 source [ N-10.60.30.0_24 ]
+set rulebase nat rules snat-5020 destination [ any ]
+set rulebase nat rules snat-5020 service any
+set rulebase nat rules snat-5020 to-interface ethernet1/1
+set rulebase nat rules snat-5020 source-translation dynamic-ip-and-port translated-address [ H-203.0.113.21 ]
+set rulebase nat rules snat-5020 description "Guest via pool"
+set rulebase nat rules dnat-1 from [ eth0 ]
+set rulebase nat rules dnat-1 to [ eth0 ]
+set rulebase nat rules dnat-1 source [ any ]
+set rulebase nat rules dnat-1 destination [ H-203.0.113.20 ]
+set rulebase nat rules dnat-1 service tcp-443
+set rulebase nat rules dnat-1 destination-translation translated-address H-10.60.1.20
+set rulebase nat rules dnat-1 destination-translation translated-port 8443
+set rulebase nat rules dnat-1 description "NAS web"
+set network virtual-router default routing-table ip static-route default_2 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default_2 interface ethernet1/1
+set network virtual-router default routing-table ip static-route default_2 nexthop ip-address 203.0.113.17
+set network virtual-router default routing-table ip static-route default_2 admin-dist 10
+set network virtual-router default routing-table ip static-route default_2 metric 10
+set network virtual-router default routing-table ip static-route route-172.16.60.0_24 destination 172.16.60.0/24
+set network virtual-router default routing-table ip static-route route-172.16.60.0_24 interface ae1
+set network virtual-router default routing-table ip static-route route-172.16.60.0_24 nexthop ip-address 10.60.40.254
+set network virtual-router default routing-table ip static-route route-172.16.60.0_24 admin-dist 10
+set network virtual-router default routing-table ip static-route route-172.16.60.0_24 metric 10
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole destination 10.99.0.0/16
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole nexthop discard
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole metric 10
+set network virtual-router default routing-table ip static-route vpn-198.51.100.60-172.16.60.0_2 destination 172.16.60.0/24
+set network virtual-router default routing-table ip static-route vpn-198.51.100.60-172.16.60.0_2 interface tunnel.1
+set network virtual-router default routing-table ip static-route vpn-198.51.100.60-172.16.60.0_2 admin-dist 10
+set network virtual-router default routing-table ip static-route vpn-198.51.100.60-172.16.60.0_2 metric 11
+set network ike crypto-profiles ike-crypto-profiles 198.51.100.60-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles 198.51.100.60-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles 198.51.100.60-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles 198.51.100.60-ike lifetime hours 8
+set network ike gateway 198.51.100.60 authentication pre-shared-key key "<<SET-PSK:198.51.100.60>>"
+set network ike gateway 198.51.100.60 protocol version ikev2
+set network ike gateway 198.51.100.60 protocol ikev2 ike-crypto-profile 198.51.100.60-ike
+set network ike gateway 198.51.100.60 protocol ikev2 dpd enable yes
+set network ike gateway 198.51.100.60 protocol-common nat-traversal enable yes
+set network ike gateway 198.51.100.60 local-address interface ethernet1/1
+set network ike gateway 198.51.100.60 local-address ip 203.0.113.20/29
+set network ike gateway 198.51.100.60 peer-address dynamic
+set network ike crypto-profiles ipsec-crypto-profiles 198.51.100.60-esp esp encryption [ aes-256-cbc ]
+set network ike crypto-profiles ipsec-crypto-profiles 198.51.100.60-esp esp authentication [ sha256 ]
+set network ike crypto-profiles ipsec-crypto-profiles 198.51.100.60-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles 198.51.100.60-esp lifetime hours 1
+set network tunnel ipsec 198.51.100.60 auto-key ike-gateway 198.51.100.60
+set network tunnel ipsec 198.51.100.60 auto-key ipsec-crypto-profile 198.51.100.60-esp
+set network tunnel ipsec 198.51.100.60 tunnel-interface tunnel.1
+set network tunnel ipsec 198.51.100.60 anti-replay yes
+set network tunnel ipsec 198.51.100.60 auto-key proxy-id 198.51.100.60-1 local 10.60.1.0/24
+set network tunnel ipsec 198.51.100.60 auto-key proxy-id 198.51.100.60-1 remote 172.16.60.0/24
+set network tunnel ipsec 198.51.100.60 auto-key proxy-id 198.51.100.60-1 protocol any
+set deviceconfig system hostname fct-er-synthetic
+set deviceconfig system dns-setting servers primary 192.0.2.53
+set deviceconfig system domain lab.example.com
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 0.ubnt.pool.ntp.org
+set deviceconfig system timezone America/Chicago
+set shared log-settings syslog FCT-SYSLOG server syslog-1 server 192.0.2.10
+set shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_USER

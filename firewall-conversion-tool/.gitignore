@@ -1,0 +1,7 @@
+node_modules/
+# Never commit real configs. Synthetic fixtures live in tests/fixtures/ and must say SYNTHETIC in their first lines.
+real-configs/
+*.conf.real
+*.xml.real
+uploads/
+mapping.csv

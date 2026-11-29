@@ -1,0 +1,378 @@
+set network interface ethernet ethernet1/1 layer3 ip 10.10.0.1/24
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh https yes
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh ping yes
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh ssh yes
+set network interface ethernet ethernet1/1 layer3 interface-management-profile FCT-MGMT-https-ping-ssh
+set network interface ethernet ethernet1/1 comment LAN
+set network interface ethernet ethernet1/2 layer3 ip 198.51.100.2/24
+set network interface ethernet ethernet1/2 comment ISP
+set network interface ethernet ethernet1/3 layer3 ip 10.30.0.1/24
+set network interface ethernet ethernet1/3 layer3 mtu 1400
+set network interface ethernet ethernet1/4 layer3
+set network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 tag 20
+set network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 ip 10.20.0.1/24
+set network interface ethernet ethernet1/5 layer3 ip 10.40.0.1/24
+set network interface ethernet ethernet1/5 comment "servers, no zone"
+set network interface tunnel units tunnel.1 ip 169.254.20.1/30
+set network interface tunnel units tunnel.1 comment "route-based VPN to partner"
+set network interface tunnel units tunnel.2 comment "Forcepoint policy-based VPN Branch VPN to Branch GW"
+set network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4.20 ethernet1/5 tunnel.1 tunnel.2 ]
+set zone Internal network layer3 [ ethernet1/1 ]
+set zone External network layer3 [ ethernet1/2 ]
+set zone DMZ network layer3 [ ethernet1/3 ]
+set zone Voice network layer3 [ ethernet1/4.20 ]
+set zone "Interface 4" network layer3 [ ethernet1/5 ]
+set zone VPN network layer3 [ tunnel.1 tunnel.2 ]
+set address "Web Server" ip-netmask 10.30.0.10/32
+set address "Web Server" description "DMZ web"
+set address "Web Public" ip-netmask 198.51.100.10/32
+set address "Mail Server_10.30.0.25" ip-netmask 10.30.0.25/32
+set address "Mail Server_10.30.0.25" description "Mail Server address"
+set address "Mail Server_10.30.0.26" ip-netmask 10.30.0.26/32
+set address "Mail Server_10.30.0.26" description "Mail Server address"
+set address "Admin PC" ip-netmask 10.10.0.50/32
+set address "DNS Server" ip-netmask 10.40.0.53/32
+set address "ISP Router" ip-netmask 198.51.100.1/32
+set address "Core Router" ip-netmask 10.10.0.254/32
+set address "Net LAN" ip-netmask 10.10.0.0/24
+set address "Net Servers" ip-netmask 10.40.0.0/24
+set address "Net Voice" ip-netmask 10.20.0.0/24
+set address "Net Campus" ip-netmask 10.50.0.0/16
+set address "Net Branch" ip-netmask 10.70.0.0/24
+set address "Net Partner" ip-netmask 10.80.0.0/24
+set address Printers ip-range 10.10.0.200-10.10.0.220
+set address "NAT Pool" ip-range 198.51.100.50-198.51.100.51
+set address updates.example.com fqdn updates.example.com
+set address o_.cdn.example.net fqdn cdn.example.net
+set address o_.cdn.example.net description "Forcepoint wildcard domain *.cdn.example.net: converted to cdn.example.net (sub-domains not matched)"
+set address-group "Mail Server" static [ "Mail Server_10.30.0.25" "Mail Server_10.30.0.26" ]
+set address-group "Mail Server" description "host with secondary addresses"
+set address-group "Mail Servers" static [ "Mail Server" ]
+set address-group "Inside Nets" static [ "Net LAN" "Net Servers" Printers ]
+set address-group "Inside Nets" description "LAN and servers"
+set address-group "LAN except Admin" static [ "Net LAN" ]
+set address-group "LAN except Admin" description "negation | Forcepoint expression (exclusion)"
+set service TCP-8443 protocol tcp port 8443
+set service "App Range" protocol tcp port 9000-9010
+set service "App Range" description "app ports"
+set service "SSH from high port" protocol tcp port 22
+set service "SSH from high port" protocol tcp source-port 1024-65535
+set service RTP protocol udp port 10000-20000
+set service SIP-UDP protocol udp port 5060
+set service HTTP protocol tcp port 80
+set service HTTP description "Forcepoint default service"
+set service HTTPS protocol tcp port 443
+set service HTTPS description "Forcepoint default service"
+set service SMTP protocol tcp port 25
+set service SMTP description "Forcepoint default service"
+set service "DNS _UDP_" protocol udp port 53
+set service "DNS _UDP_" description "Forcepoint default service"
+set service SSH protocol tcp port 22
+set service SSH description "Forcepoint default service"
+set service-group "Web Ports" members [ HTTP HTTPS TCP-8443 ]
+set service-group "Voice Services" members [ RTP SIP-UDP ]
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules web-in from [ External ]
+set rulebase security rules web-in to [ External ]
+set rulebase security rules web-in source [ any ]
+set rulebase security rules web-in destination [ "Web Public" ]
+set rulebase security rules web-in source-user [ any ]
+set rulebase security rules web-in category [ any ]
+set rulebase security rules web-in application [ any ]
+set rulebase security rules web-in service [ "Web Ports" ]
+set rulebase security rules web-in action allow
+set rulebase security rules web-in log-end yes
+set rulebase security rules web-in description "Forcepoint policy web-in | publish web server | destination is published by a NAT rule: zone of the pre-NAT destination"
+set rulebase security rules dmz-web from [ Internal ]
+set rulebase security rules dmz-web to [ DMZ ]
+set rulebase security rules dmz-web source [ "Net LAN" ]
+set rulebase security rules dmz-web destination [ "Web Server" ]
+set rulebase security rules dmz-web source-user [ any ]
+set rulebase security rules dmz-web category [ any ]
+set rulebase security rules dmz-web application [ any ]
+set rulebase security rules dmz-web service [ "Web Ports" ]
+set rulebase security rules dmz-web action allow
+set rulebase security rules dmz-web log-end yes
+set rulebase security rules dmz-web description "Forcepoint policy dmz-web | from sub-policy DMZ Services (Jump rule to-dmz)"
+set rulebase security rules dmz-mail from [ Internal ]
+set rulebase security rules dmz-mail to [ DMZ ]
+set rulebase security rules dmz-mail source [ "Net LAN" ]
+set rulebase security rules dmz-mail destination [ "Mail Servers" ]
+set rulebase security rules dmz-mail source-user [ any ]
+set rulebase security rules dmz-mail category [ any ]
+set rulebase security rules dmz-mail application [ any ]
+set rulebase security rules dmz-mail service [ SMTP ]
+set rulebase security rules dmz-mail action allow
+set rulebase security rules dmz-mail log-end no
+set rulebase security rules dmz-mail description "Forcepoint policy dmz-mail | from sub-policy DMZ Services (Jump rule to-dmz)"
+set rulebase security rules voice from [ Voice ]
+set rulebase security rules voice to [ any ]
+set rulebase security rules voice source [ "Net Voice" ]
+set rulebase security rules voice destination [ any ]
+set rulebase security rules voice source-user [ any ]
+set rulebase security rules voice category [ any ]
+set rulebase security rules voice application [ any ]
+set rulebase security rules voice service [ "Voice Services" ]
+set rulebase security rules voice action allow
+set rulebase security rules voice log-end no
+set rulebase security rules voice description "Forcepoint policy voice"
+set rulebase security rules voice-apps from [ Voice ]
+set rulebase security rules voice-apps to [ any ]
+set rulebase security rules voice-apps source [ "Net Voice" ]
+set rulebase security rules voice-apps destination [ any ]
+set rulebase security rules voice-apps source-user [ any ]
+set rulebase security rules voice-apps category [ any ]
+set rulebase security rules voice-apps application [ ping ]
+set rulebase security rules voice-apps service [ application-default ]
+set rulebase security rules voice-apps action allow
+set rulebase security rules voice-apps log-end no
+set rulebase security rules voice-apps description "Forcepoint policy voice"
+set rulebase security rules branch-vpn from [ Internal "Interface 4" ]
+set rulebase security rules branch-vpn to [ VPN ]
+set rulebase security rules branch-vpn source [ "Inside Nets" ]
+set rulebase security rules branch-vpn destination [ "Net Branch" ]
+set rulebase security rules branch-vpn source-user [ any ]
+set rulebase security rules branch-vpn category [ any ]
+set rulebase security rules branch-vpn application [ any ]
+set rulebase security rules branch-vpn service [ any ]
+set rulebase security rules branch-vpn action allow
+set rulebase security rules branch-vpn log-end yes
+set rulebase security rules branch-vpn description "Forcepoint policy branch-vpn | VPN action enforce Branch VPN: allowed into zone VPN"
+set rulebase security rules partner from [ "Interface 4" ]
+set rulebase security rules partner to [ VPN ]
+set rulebase security rules partner source [ "Net Servers" ]
+set rulebase security rules partner destination [ "Net Partner" ]
+set rulebase security rules partner source-user [ any ]
+set rulebase security rules partner category [ any ]
+set rulebase security rules partner application [ any ]
+set rulebase security rules partner service [ HTTPS "App Range" ]
+set rulebase security rules partner action allow
+set rulebase security rules partner log-end no
+set rulebase security rules partner description "Forcepoint policy partner"
+set rulebase security rules lan-out from [ Internal ]
+set rulebase security rules lan-out to [ External ]
+set rulebase security rules lan-out source [ "LAN except Admin" ]
+set rulebase security rules lan-out destination [ any ]
+set rulebase security rules lan-out source-user [ any ]
+set rulebase security rules lan-out category [ any ]
+set rulebase security rules lan-out application [ any ]
+set rulebase security rules lan-out service [ "Web Ports" "DNS _UDP_" ]
+set rulebase security rules lan-out action allow
+set rulebase security rules lan-out log-end yes
+set rulebase security rules lan-out disabled yes
+set rulebase security rules lan-out description "FCT-REVIEW: LAN except Admin: exclude-member Admin PC (PAN-OS groups have no exclusions; the group would be broader) | Forcepoint policy lan-out"
+set rulebase security rules admins-ssh from [ Internal ]
+set rulebase security rules admins-ssh to [ "Interface 4" ]
+set rulebase security rules admins-ssh source [ "Admin PC" ]
+set rulebase security rules admins-ssh destination [ "Net Servers" ]
+set rulebase security rules admins-ssh source-user [ any ]
+set rulebase security rules admins-ssh category [ any ]
+set rulebase security rules admins-ssh application [ any ]
+set rulebase security rules admins-ssh service [ SSH ]
+set rulebase security rules admins-ssh action allow
+set rulebase security rules admins-ssh log-end no
+set rulebase security rules admins-ssh disabled yes
+set rulebase security rules admins-ssh description "FCT-REVIEW: user/group match (Netadmins) needs a PAN-OS User-ID source | Forcepoint policy admins-ssh | FCT-REVIEW: user match Netadmins not converted"
+set rulebase security rules gre-printers from [ Internal ]
+set rulebase security rules gre-printers to [ "Interface 4" ]
+set rulebase security rules gre-printers source [ Printers ]
+set rulebase security rules gre-printers destination [ "Net Servers" ]
+set rulebase security rules gre-printers source-user [ any ]
+set rulebase security rules gre-printers category [ any ]
+set rulebase security rules gre-printers application [ gre icmp ]
+set rulebase security rules gre-printers service [ application-default ]
+set rulebase security rules gre-printers action allow
+set rulebase security rules gre-printers log-end no
+set rulebase security rules gre-printers description "Forcepoint policy gre-printers"
+set rulebase security rules fqdn-updates from [ "Interface 4" ]
+set rulebase security rules fqdn-updates to [ any ]
+set rulebase security rules fqdn-updates source [ "Net Servers" ]
+set rulebase security rules fqdn-updates destination [ updates.example.com o_.cdn.example.net ]
+set rulebase security rules fqdn-updates source-user [ any ]
+set rulebase security rules fqdn-updates category [ any ]
+set rulebase security rules fqdn-updates application [ any ]
+set rulebase security rules fqdn-updates service [ HTTPS ]
+set rulebase security rules fqdn-updates action allow
+set rulebase security rules fqdn-updates log-end no
+set rulebase security rules fqdn-updates description "Forcepoint policy fqdn-updates"
+set rulebase security rules geo-block from [ any ]
+set rulebase security rules geo-block to [ any ]
+set rulebase security rules geo-block source [ KP ]
+set rulebase security rules geo-block destination [ any ]
+set rulebase security rules geo-block source-user [ any ]
+set rulebase security rules geo-block category [ any ]
+set rulebase security rules geo-block application [ any ]
+set rulebase security rules geo-block service [ any ]
+set rulebase security rules geo-block action drop
+set rulebase security rules geo-block log-end yes
+set rulebase security rules geo-block description "Forcepoint policy geo-block"
+set rulebase security rules proto-253 from [ Internal ]
+set rulebase security rules proto-253 to [ "Interface 4" ]
+set rulebase security rules proto-253 source [ "Net LAN" ]
+set rulebase security rules proto-253 destination [ "Net Servers" ]
+set rulebase security rules proto-253 source-user [ any ]
+set rulebase security rules proto-253 category [ any ]
+set rulebase security rules proto-253 application [ any ]
+set rulebase security rules proto-253 service [ any ]
+set rulebase security rules proto-253 action allow
+set rulebase security rules proto-253 log-end no
+set rulebase security rules proto-253 disabled yes
+set rulebase security rules proto-253 description "FCT-REVIEW: Proto 253: IP protocol 253 has no PAN-OS mapping | Forcepoint policy proto-253"
+set rulebase security rules v6-web from [ any ]
+set rulebase security rules v6-web to [ any ]
+set rulebase security rules v6-web source [ any ]
+set rulebase security rules v6-web destination [ any ]
+set rulebase security rules v6-web source-user [ any ]
+set rulebase security rules v6-web category [ any ]
+set rulebase security rules v6-web application [ any ]
+set rulebase security rules v6-web service [ HTTP ]
+set rulebase security rules v6-web action allow
+set rulebase security rules v6-web log-end no
+set rulebase security rules v6-web disabled yes
+set rulebase security rules v6-web description "FCT-REVIEW: Net V6: address type not convertible | Forcepoint policy v6-web | FCT-REVIEW: Net V6 is IPv6 network (IPv6 is not converted)"
+set rulebase security rules ssh-srcport from [ Internal ]
+set rulebase security rules ssh-srcport to [ "Interface 4" ]
+set rulebase security rules ssh-srcport source [ "Net LAN" ]
+set rulebase security rules ssh-srcport destination [ "DNS Server" ]
+set rulebase security rules ssh-srcport source-user [ any ]
+set rulebase security rules ssh-srcport category [ any ]
+set rulebase security rules ssh-srcport application [ any ]
+set rulebase security rules ssh-srcport service [ "SSH from high port" ]
+set rulebase security rules ssh-srcport action reset-both
+set rulebase security rules ssh-srcport log-end no
+set rulebase security rules ssh-srcport description "Forcepoint policy ssh-srcport | service SSH from high port has a source port match"
+set rulebase security rules old-rule from [ Internal ]
+set rulebase security rules old-rule to [ DMZ ]
+set rulebase security rules old-rule source [ "Admin PC" ]
+set rulebase security rules old-rule destination [ "Web Server" ]
+set rulebase security rules old-rule source-user [ any ]
+set rulebase security rules old-rule category [ any ]
+set rulebase security rules old-rule application [ any ]
+set rulebase security rules old-rule service [ TCP-8443 ]
+set rulebase security rules old-rule action allow
+set rulebase security rules old-rule log-end no
+set rulebase security rules old-rule disabled yes
+set rulebase security rules old-rule description "Forcepoint policy old-rule | kept for reference"
+set rulebase security rules deny-all from [ any ]
+set rulebase security rules deny-all to [ any ]
+set rulebase security rules deny-all source [ any ]
+set rulebase security rules deny-all destination [ any ]
+set rulebase security rules deny-all source-user [ any ]
+set rulebase security rules deny-all category [ any ]
+set rulebase security rules deny-all application [ any ]
+set rulebase security rules deny-all service [ any ]
+set rulebase security rules deny-all action drop
+set rulebase security rules deny-all log-end yes
+set rulebase security rules deny-all description "Forcepoint policy deny-all"
+set rulebase nat rules dnat-web from [ any ]
+set rulebase nat rules dnat-web to [ External ]
+set rulebase nat rules dnat-web source [ any ]
+set rulebase nat rules dnat-web destination [ "Web Public" ]
+set rulebase nat rules dnat-web service HTTPS
+set rulebase nat rules dnat-web destination-translation translated-address "Web Server"
+set rulebase nat rules dnat-web destination-translation translated-port 443
+set rulebase nat rules dnat-web description "Forcepoint NAT rule dnat-web"
+set rulebase nat rules no-nat-branch from [ Internal "Interface 4" ]
+set rulebase nat rules no-nat-branch to [ VPN ]
+set rulebase nat rules no-nat-branch source [ "Inside Nets" ]
+set rulebase nat rules no-nat-branch destination [ "Net Branch" ]
+set rulebase nat rules no-nat-branch service any
+set rulebase nat rules no-nat-branch description "Forcepoint NAT rule no-nat-branch"
+set rulebase nat rules web-static-out from [ DMZ ]
+set rulebase nat rules web-static-out to [ External ]
+set rulebase nat rules web-static-out source [ "Web Server" ]
+set rulebase nat rules web-static-out destination [ any ]
+set rulebase nat rules web-static-out service any
+set rulebase nat rules web-static-out source-translation static-ip translated-address "Web Public"
+set rulebase nat rules web-static-out description "Forcepoint NAT rule web-static-out"
+set rulebase nat rules voice-pool from [ Voice ]
+set rulebase nat rules voice-pool to [ External ]
+set rulebase nat rules voice-pool source [ "Net Voice" ]
+set rulebase nat rules voice-pool destination [ any ]
+set rulebase nat rules voice-pool service any
+set rulebase nat rules voice-pool source-translation dynamic-ip-and-port translated-address [ "NAT Pool" ]
+set rulebase nat rules voice-pool description "FCT-REVIEW: destination zone External taken from the default route | Forcepoint NAT rule voice-pool"
+set rulebase nat rules default-outbound from [ Internal "Interface 4" ]
+set rulebase nat rules default-outbound to [ External ]
+set rulebase nat rules default-outbound source [ "Inside Nets" ]
+set rulebase nat rules default-outbound destination [ any ]
+set rulebase nat rules default-outbound service any
+set rulebase nat rules default-outbound to-interface ethernet1/2
+set rulebase nat rules default-outbound source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set rulebase nat rules default-outbound description "Forcepoint NAT rule default-outbound"
+set rulebase nat rules old-nat from [ Internal ]
+set rulebase nat rules old-nat to [ External ]
+set rulebase nat rules old-nat source [ "Admin PC" ]
+set rulebase nat rules old-nat destination [ any ]
+set rulebase nat rules old-nat service any
+set rulebase nat rules old-nat source-translation static-ip translated-address "Web Public"
+set rulebase nat rules old-nat disabled yes
+set rulebase nat rules old-nat description "FCT-REVIEW: destination zone External taken from the default route | Forcepoint NAT rule old-nat"
+set network virtual-router default routing-table ip static-route default-Interface1 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default-Interface1 interface ethernet1/2
+set network virtual-router default routing-table ip static-route default-Interface1 nexthop ip-address 198.51.100.1
+set network virtual-router default routing-table ip static-route default-Interface1 admin-dist 10
+set network virtual-router default routing-table ip static-route default-Interface1 metric 10
+set network virtual-router default routing-table ip static-route Net-Campus destination 10.50.0.0/16
+set network virtual-router default routing-table ip static-route Net-Campus interface ethernet1/1
+set network virtual-router default routing-table ip static-route Net-Campus nexthop ip-address 10.10.0.254
+set network virtual-router default routing-table ip static-route Net-Campus admin-dist 10
+set network virtual-router default routing-table ip static-route Net-Campus metric 10
+set network virtual-router default routing-table ip static-route Net-Partner destination 10.80.0.0/24
+set network virtual-router default routing-table ip static-route Net-Partner interface tunnel.1
+set network virtual-router default routing-table ip static-route Net-Partner nexthop ip-address 169.254.20.2
+set network virtual-router default routing-table ip static-route Net-Partner admin-dist 10
+set network virtual-router default routing-table ip static-route Net-Partner metric 10
+set network virtual-router default routing-table ip static-route vpn-Branch-VPN-10.70.0.0_24 destination 10.70.0.0/24
+set network virtual-router default routing-table ip static-route vpn-Branch-VPN-10.70.0.0_24 interface tunnel.2
+set network virtual-router default routing-table ip static-route vpn-Branch-VPN-10.70.0.0_24 admin-dist 10
+set network virtual-router default routing-table ip static-route vpn-Branch-VPN-10.70.0.0_24 metric 10
+set network ike crypto-profiles ike-crypto-profiles Branch-VPN-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles Branch-VPN-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles Branch-VPN-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles Branch-VPN-ike lifetime hours 24
+set network ike gateway Branch-VPN authentication pre-shared-key key "<<SET-PSK:Branch-VPN>>"
+set network ike gateway Branch-VPN protocol version ikev2
+set network ike gateway Branch-VPN protocol ikev2 ike-crypto-profile Branch-VPN-ike
+set network ike gateway Branch-VPN protocol ikev2 dpd enable yes
+set network ike gateway Branch-VPN protocol-common nat-traversal enable yes
+set network ike gateway Branch-VPN local-address interface ethernet1/2
+set network ike gateway Branch-VPN local-address ip 198.51.100.2/24
+set network ike gateway Branch-VPN peer-address ip 203.0.113.10
+set network ike crypto-profiles ipsec-crypto-profiles Branch-VPN-esp esp encryption [ aes-256-gcm ]
+set network ike crypto-profiles ipsec-crypto-profiles Branch-VPN-esp esp authentication [ none ]
+set network ike crypto-profiles ipsec-crypto-profiles Branch-VPN-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles Branch-VPN-esp lifetime hours 1
+set network tunnel ipsec Branch-VPN auto-key ike-gateway Branch-VPN
+set network tunnel ipsec Branch-VPN auto-key ipsec-crypto-profile Branch-VPN-esp
+set network tunnel ipsec Branch-VPN tunnel-interface tunnel.2
+set network tunnel ipsec Branch-VPN anti-replay yes
+set network tunnel ipsec Branch-VPN auto-key proxy-id Branch-VPN-1 local 10.10.0.0/24
+set network tunnel ipsec Branch-VPN auto-key proxy-id Branch-VPN-1 remote 10.70.0.0/24
+set network tunnel ipsec Branch-VPN auto-key proxy-id Branch-VPN-1 protocol any
+set network tunnel ipsec Branch-VPN auto-key proxy-id Branch-VPN-2 local 10.40.0.0/24
+set network tunnel ipsec Branch-VPN auto-key proxy-id Branch-VPN-2 remote 10.70.0.0/24
+set network tunnel ipsec Branch-VPN auto-key proxy-id Branch-VPN-2 protocol any
+set network ike crypto-profiles ike-crypto-profiles Partner-ike encryption [ aes-128-cbc ]
+set network ike crypto-profiles ike-crypto-profiles Partner-ike hash [ sha1 ]
+set network ike crypto-profiles ike-crypto-profiles Partner-ike dh-group [ group2 ]
+set network ike crypto-profiles ike-crypto-profiles Partner-ike lifetime hours 8
+set network ike gateway Partner authentication pre-shared-key key "<<SET-PSK:Partner>>"
+set network ike gateway Partner protocol version ikev1
+set network ike gateway Partner protocol ikev1 ike-crypto-profile Partner-ike
+set network ike gateway Partner protocol ikev1 exchange-mode main
+set network ike gateway Partner protocol ikev1 dpd enable yes
+set network ike gateway Partner protocol-common nat-traversal enable yes
+set network ike gateway Partner local-address interface ethernet1/2
+set network ike gateway Partner local-address ip 198.51.100.2/24
+set network ike gateway Partner peer-address ip 203.0.113.20
+set network ike crypto-profiles ipsec-crypto-profiles Partner-esp esp encryption [ aes-128-cbc ]
+set network ike crypto-profiles ipsec-crypto-profiles Partner-esp esp authentication [ sha1 ]
+set network ike crypto-profiles ipsec-crypto-profiles Partner-esp dh-group no-pfs
+set network ike crypto-profiles ipsec-crypto-profiles Partner-esp lifetime hours 1
+set network tunnel ipsec Partner auto-key ike-gateway Partner
+set network tunnel ipsec Partner auto-key ipsec-crypto-profile Partner-esp
+set network tunnel ipsec Partner tunnel-interface tunnel.1
+set network tunnel ipsec Partner anti-replay yes
+set deviceconfig system hostname SYNTH-FP-1

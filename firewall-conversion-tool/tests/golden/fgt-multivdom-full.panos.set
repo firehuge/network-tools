@@ -1,0 +1,140 @@
+set vsys vsys1 display-name root
+set network interface ethernet ethernet1/1 layer3 ip 203.0.113.10/29
+set network profiles interface-management-profile FCT-MGMT-ping ping yes
+set network interface ethernet ethernet1/1 layer3 interface-management-profile FCT-MGMT-ping
+set network interface ethernet ethernet1/2 layer3 ip 10.40.1.1/24
+set network profiles interface-management-profile FCT-MGMT-https-ping https yes
+set network profiles interface-management-profile FCT-MGMT-https-ping ping yes
+set network interface ethernet ethernet1/2 layer3 interface-management-profile FCT-MGMT-https-ping
+set network virtual-router vr-root interface [ ethernet1/1 ethernet1/2 ]
+set vsys vsys1 import network interface [ ethernet1/1 ethernet1/2 ]
+set vsys vsys1 import network virtual-router [ vr-root ]
+set vsys vsys1 zone wan1 network layer3 [ ethernet1/1 ]
+set vsys vsys1 zone port1 network layer3 [ ethernet1/2 ]
+set vsys vsys2 display-name TENANT2
+set network interface ethernet ethernet1/3 layer3 ip 198.51.100.10/29
+set network interface ethernet ethernet1/4 layer3 ip 10.50.1.1/24
+set network interface tunnel units tunnel.1 ip 169.254.50.1/30
+set network virtual-router vr-TENANT2 interface [ ethernet1/3 ethernet1/4 tunnel.1 ]
+set vsys vsys2 import network interface [ ethernet1/3 ethernet1/4 tunnel.1 ]
+set vsys vsys2 import network virtual-router [ vr-TENANT2 ]
+set vsys vsys2 zone wan2 network layer3 [ ethernet1/3 ]
+set vsys vsys2 zone port2 network layer3 [ ethernet1/4 ]
+set vsys vsys2 zone t2-vpn network layer3 [ tunnel.1 ]
+set vsys vsys1 address R_LAN ip-netmask 10.40.1.0/24
+set vsys vsys1 address R_WEB ip-netmask 203.0.113.11/32
+set vsys vsys1 address R_WEB description "FortiGate VIP R_WEB external address"
+set vsys vsys1 service HTTPS protocol tcp port 443
+set vsys vsys1 address R_WEB-mapped ip-netmask 10.40.1.20/32
+set vsys vsys1 rulebase default-security-rules rules intrazone-default action deny
+set vsys vsys1 rulebase default-security-rules rules intrazone-default log-end yes
+set vsys vsys1 rulebase security rules R-out from [ port1 ]
+set vsys vsys1 rulebase security rules R-out to [ wan1 ]
+set vsys vsys1 rulebase security rules R-out source [ R_LAN ]
+set vsys vsys1 rulebase security rules R-out destination [ any ]
+set vsys vsys1 rulebase security rules R-out source-user [ any ]
+set vsys vsys1 rulebase security rules R-out category [ any ]
+set vsys vsys1 rulebase security rules R-out application [ any ]
+set vsys vsys1 rulebase security rules R-out service [ any ]
+set vsys vsys1 rulebase security rules R-out action allow
+set vsys vsys1 rulebase security rules R-out log-end yes
+set vsys vsys1 rulebase security rules R-out description "FortiGate policy 1"
+set vsys vsys1 rulebase security rules R-web-in from [ wan1 ]
+set vsys vsys1 rulebase security rules R-web-in to [ port1 ]
+set vsys vsys1 rulebase security rules R-web-in source [ any ]
+set vsys vsys1 rulebase security rules R-web-in destination [ R_WEB ]
+set vsys vsys1 rulebase security rules R-web-in source-user [ any ]
+set vsys vsys1 rulebase security rules R-web-in category [ any ]
+set vsys vsys1 rulebase security rules R-web-in application [ any ]
+set vsys vsys1 rulebase security rules R-web-in service [ HTTPS ]
+set vsys vsys1 rulebase security rules R-web-in action allow
+set vsys vsys1 rulebase security rules R-web-in log-end yes
+set vsys vsys1 rulebase security rules R-web-in description "FortiGate policy 2"
+set vsys vsys1 rulebase nat rules R_WEB-dnat from [ wan1 ]
+set vsys vsys1 rulebase nat rules R_WEB-dnat to [ wan1 ]
+set vsys vsys1 rulebase nat rules R_WEB-dnat source [ any ]
+set vsys vsys1 rulebase nat rules R_WEB-dnat destination [ R_WEB ]
+set vsys vsys1 rulebase nat rules R_WEB-dnat service any
+set vsys vsys1 rulebase nat rules R_WEB-dnat destination-translation translated-address R_WEB-mapped
+set vsys vsys1 rulebase nat rules R_WEB-dnat description "FortiGate VIP R_WEB"
+set vsys vsys1 rulebase nat rules R-out-snat from [ port1 ]
+set vsys vsys1 rulebase nat rules R-out-snat to [ wan1 ]
+set vsys vsys1 rulebase nat rules R-out-snat source [ R_LAN ]
+set vsys vsys1 rulebase nat rules R-out-snat destination [ any ]
+set vsys vsys1 rulebase nat rules R-out-snat service any
+set vsys vsys1 rulebase nat rules R-out-snat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set vsys vsys1 rulebase nat rules R-out-snat source-translation dynamic-ip-and-port interface-address ip 203.0.113.10/29
+set vsys vsys1 rulebase nat rules R-out-snat description "FortiGate policy 1 NAT"
+set vsys vsys2 address T2_LAN ip-netmask 10.50.1.0/24
+set vsys vsys2 address T2_REMOTE ip-netmask 10.60.0.0/16
+set vsys vsys2 rulebase default-security-rules rules intrazone-default action deny
+set vsys vsys2 rulebase default-security-rules rules intrazone-default log-end yes
+set vsys vsys2 rulebase security rules T2-to-remote from [ port2 ]
+set vsys vsys2 rulebase security rules T2-to-remote to [ t2-vpn ]
+set vsys vsys2 rulebase security rules T2-to-remote source [ T2_LAN ]
+set vsys vsys2 rulebase security rules T2-to-remote destination [ T2_REMOTE ]
+set vsys vsys2 rulebase security rules T2-to-remote source-user [ any ]
+set vsys vsys2 rulebase security rules T2-to-remote category [ any ]
+set vsys vsys2 rulebase security rules T2-to-remote application [ any ]
+set vsys vsys2 rulebase security rules T2-to-remote service [ any ]
+set vsys vsys2 rulebase security rules T2-to-remote action allow
+set vsys vsys2 rulebase security rules T2-to-remote log-end yes
+set vsys vsys2 rulebase security rules T2-to-remote description "FortiGate policy 1"
+set vsys vsys2 rulebase security rules T2-out from [ port2 ]
+set vsys vsys2 rulebase security rules T2-out to [ wan2 ]
+set vsys vsys2 rulebase security rules T2-out source [ T2_LAN ]
+set vsys vsys2 rulebase security rules T2-out destination [ any ]
+set vsys vsys2 rulebase security rules T2-out source-user [ any ]
+set vsys vsys2 rulebase security rules T2-out category [ any ]
+set vsys vsys2 rulebase security rules T2-out application [ any ]
+set vsys vsys2 rulebase security rules T2-out service [ any ]
+set vsys vsys2 rulebase security rules T2-out action allow
+set vsys vsys2 rulebase security rules T2-out log-end yes
+set vsys vsys2 rulebase security rules T2-out description "FortiGate policy 2"
+set vsys vsys2 rulebase nat rules T2-out-snat from [ port2 ]
+set vsys vsys2 rulebase nat rules T2-out-snat to [ wan2 ]
+set vsys vsys2 rulebase nat rules T2-out-snat source [ T2_LAN ]
+set vsys vsys2 rulebase nat rules T2-out-snat destination [ any ]
+set vsys vsys2 rulebase nat rules T2-out-snat service any
+set vsys vsys2 rulebase nat rules T2-out-snat source-translation dynamic-ip-and-port interface-address interface ethernet1/3
+set vsys vsys2 rulebase nat rules T2-out-snat source-translation dynamic-ip-and-port interface-address ip 198.51.100.10/29
+set vsys vsys2 rulebase nat rules T2-out-snat description "FortiGate policy 2 NAT"
+set network virtual-router vr-root routing-table ip static-route static-1 destination 0.0.0.0/0
+set network virtual-router vr-root routing-table ip static-route static-1 interface ethernet1/1
+set network virtual-router vr-root routing-table ip static-route static-1 nexthop ip-address 203.0.113.9
+set network virtual-router vr-root routing-table ip static-route static-1 admin-dist 10
+set network virtual-router vr-root routing-table ip static-route static-1 metric 10
+set network virtual-router vr-TENANT2 routing-table ip static-route static-1 destination 0.0.0.0/0
+set network virtual-router vr-TENANT2 routing-table ip static-route static-1 interface ethernet1/3
+set network virtual-router vr-TENANT2 routing-table ip static-route static-1 nexthop ip-address 198.51.100.9
+set network virtual-router vr-TENANT2 routing-table ip static-route static-1 admin-dist 10
+set network virtual-router vr-TENANT2 routing-table ip static-route static-1 metric 10
+set network virtual-router vr-TENANT2 routing-table ip static-route static-2 destination 10.60.0.0/16
+set network virtual-router vr-TENANT2 routing-table ip static-route static-2 interface tunnel.1
+set network virtual-router vr-TENANT2 routing-table ip static-route static-2 admin-dist 10
+set network virtual-router vr-TENANT2 routing-table ip static-route static-2 metric 10
+set network ike crypto-profiles ike-crypto-profiles t2-vpn-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles t2-vpn-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles t2-vpn-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles t2-vpn-ike lifetime hours 24
+set network ike gateway t2-vpn authentication pre-shared-key key "<<SET-PSK:t2-vpn>>"
+set network ike gateway t2-vpn protocol version ikev2
+set network ike gateway t2-vpn protocol ikev2 ike-crypto-profile t2-vpn-ike
+set network ike gateway t2-vpn protocol ikev2 dpd enable yes
+set network ike gateway t2-vpn protocol-common nat-traversal enable yes
+set network ike gateway t2-vpn local-address interface ethernet1/3
+set network ike gateway t2-vpn local-address ip 198.51.100.10/29
+set network ike gateway t2-vpn peer-address ip 198.51.100.40
+set network ike crypto-profiles ipsec-crypto-profiles t2-vpn-esp esp encryption [ aes-256-cbc ]
+set network ike crypto-profiles ipsec-crypto-profiles t2-vpn-esp esp authentication [ sha256 ]
+set network ike crypto-profiles ipsec-crypto-profiles t2-vpn-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles t2-vpn-esp lifetime hours 12
+set network tunnel ipsec t2-vpn auto-key ike-gateway t2-vpn
+set network tunnel ipsec t2-vpn auto-key ipsec-crypto-profile t2-vpn-esp
+set network tunnel ipsec t2-vpn tunnel-interface tunnel.1
+set network tunnel ipsec t2-vpn anti-replay yes
+set network tunnel ipsec t2-vpn auto-key proxy-id t2-vpn-p2 local 10.50.1.0/24
+set network tunnel ipsec t2-vpn auto-key proxy-id t2-vpn-p2 remote 10.60.0.0/16
+set network tunnel ipsec t2-vpn auto-key proxy-id t2-vpn-p2 protocol any
+set deviceconfig system hostname FCT-SYNTH-MV
+set deviceconfig system timezone America/Chicago

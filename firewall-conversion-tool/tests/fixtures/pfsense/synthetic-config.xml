@@ -1,0 +1,86 @@
+<?xml version="1.0"?>
+<!-- SYNTHETIC lab fixture for the Firewall Conversion Tool (pfSense CE 2.9 config.xml layout). Invented names, documentation / private addresses only, no secrets. -->
+<pfsense>
+	<version>24.0</version>
+	<system>
+		<hostname>fct-pfsense-synthetic</hostname>
+		<domain>example.internal</domain>
+		<dnsserver>10.60.1.53</dnsserver>
+		<timezone>America/Chicago</timezone>
+		<timeservers>10.60.1.53</timeservers>
+		<webgui><protocol>https</protocol><port>8443</port></webgui>
+		<ssh><enable>enabled</enable></ssh>
+	</system>
+	<interfaces>
+		<wan><enable></enable><if>vtnet0</if><descr>WAN</descr><ipaddr>198.51.100.34</ipaddr><subnet>29</subnet><gateway>WANGW</gateway><blockpriv></blockpriv></wan>
+		<lan><enable></enable><if>vtnet1</if><descr>LAN</descr><ipaddr>10.60.1.1</ipaddr><subnet>24</subnet></lan>
+		<opt1><enable></enable><if>vtnet2</if><descr>DMZ</descr><ipaddr>172.16.60.1</ipaddr><subnet>24</subnet></opt1>
+		<opt2><enable></enable><if>vtnet1.30</if><descr>GUEST</descr><ipaddr>10.60.30.1</ipaddr><subnet>24</subnet></opt2>
+		<opt3><enable></enable><if>ipsec1</if><descr>BRANCH_VTI</descr><ipaddr>10.255.61.1</ipaddr><subnet>30</subnet></opt3>
+	</interfaces>
+	<vlans><vlan><if>vtnet1</if><tag>30</tag><vlanif>vtnet1.30</vlanif><descr>guest</descr></vlan></vlans>
+	<virtualip><vip><mode>ipalias</mode><interface>wan</interface><subnet>198.51.100.35</subnet><subnet_bits>29</subnet_bits><descr>web public</descr></vip></virtualip>
+	<gateways>
+		<gateway_item><interface>wan</interface><gateway>198.51.100.33</gateway><name>WANGW</name><ipprotocol>inet</ipprotocol></gateway_item>
+		<gateway_item><interface>lan</interface><gateway>10.60.1.254</gateway><name>LANGW</name><ipprotocol>inet</ipprotocol></gateway_item>
+		<gateway_item><interface>opt3</interface><gateway>10.255.61.2</gateway><name>BRANCH_VTIGW</name><ipprotocol>inet</ipprotocol></gateway_item>
+		<defaultgw4>WANGW</defaultgw4>
+	</gateways>
+	<staticroutes>
+		<route><network>10.70.0.0/16</network><gateway>LANGW</gateway><descr>core</descr></route>
+		<route><network>10.80.0.0/16</network><gateway>BRANCH_VTIGW</gateway><descr>branch</descr></route>
+		<route><network>10.99.0.0/16</network><gateway>Null4</gateway><descr>sinkhole</descr></route>
+	</staticroutes>
+	<aliases>
+		<alias><name>LAN_NETS</name><type>network</type><address>10.60.1.0/24 10.60.30.0/24</address><descr>internal</descr></alias>
+		<alias><name>WEB_SERVERS</name><type>host</type><address>172.16.60.10 172.16.60.11</address><descr>web</descr></alias>
+		<alias><name>PRINTERS</name><type>host</type><address>10.60.1.20-10.60.1.29</address></alias>
+		<alias><name>UPDATE_HOSTS</name><type>host</type><address>updates.example.com</address></alias>
+		<alias><name>BRANCH_NETS</name><type>network</type><address>10.80.0.0/16</address></alias>
+		<alias><name>ALL_INTERNAL</name><type>network</type><address>LAN_NETS 172.16.60.0/24</address></alias>
+		<alias><name>WEB_PORTS</name><type>port</type><address>80 443 8000:8080</address></alias>
+		<alias><name>BLOCKLIST</name><type>urltable</type><url>https://lists.example.com/block.txt</url><address></address></alias>
+	</aliases>
+	<filter>
+		<rule><tracker>1001</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><source><network>lan</network></source><destination><any></any></destination><descr>Default allow LAN to any rule</descr></rule>
+		<rule><tracker>1002</tracker><type>block</type><interface>lan</interface><ipprotocol>inet</ipprotocol><source><any></any></source><destination><address>192.0.2.0/24</address></destination><descr>block bad nets</descr></rule>
+		<rule><tracker>1003</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><any></any></source><destination><network>lanip</network><port>8443</port></destination><descr>anti-lockout</descr></rule>
+		<rule><tracker>1004</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><address>LAN_NETS</address></source><destination><address>172.16.60.0/24</address><port>22</port></destination><descr>lan to dmz ssh</descr></rule>
+		<rule><tracker>1005</tracker><type>pass</type><interface>wan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><any></any></source><destination><address>172.16.60.10</address><port>443</port></destination><descr>NAT web in</descr></rule>
+		<rule><tracker>1006</tracker><type>pass</type><interface>wan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><any></any></source><destination><address>WEB_SERVERS</address><port>80</port></destination><descr>web alt in</descr></rule>
+		<rule><tracker>1007</tracker><type>pass</type><interface>opt1</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><network>opt1</network></source><destination><address>UPDATE_HOSTS</address><port>443</port></destination><descr>dmz updates</descr></rule>
+		<rule><tracker>1008</tracker><type>pass</type><interface>opt1</interface><ipprotocol>inet</ipprotocol><protocol>icmp</protocol><icmptype>echoreq</icmptype><source><any></any></source><destination><any></any></destination><descr>dmz ping</descr></rule>
+		<rule><tracker>1009</tracker><type>reject</type><interface>opt1</interface><ipprotocol>inet</ipprotocol><source><any></any></source><destination><address>PRINTERS</address></destination><descr>no printers from dmz</descr></rule>
+		<rule><tracker>1010</tracker><type>pass</type><interface>opt2</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><network>opt2</network></source><destination><address>ALL_INTERNAL</address><not></not><port>WEB_PORTS</port></destination><descr>guest web</descr></rule>
+		<rule><tracker>1011</tracker><type>pass</type><interface>opt2</interface><ipprotocol>inet</ipprotocol><protocol>udp</protocol><source><any></any></source><destination><address>10.60.1.53</address><port>53</port></destination><descr>guest dns</descr></rule>
+		<rule><tracker>1012</tracker><type>pass</type><interface>opt3</interface><ipprotocol>inet</ipprotocol><source><address>BRANCH_NETS</address></source><destination><address>LAN_NETS</address></destination><descr>branch to lan</descr></rule>
+		<rule><tracker>1013</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><protocol>gre</protocol><source><any></any></source><destination><address>BRANCH_NETS</address></destination><descr>gre to branch</descr></rule>
+		<rule><tracker>1014</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><any></any></source><destination><any></any><port>3389</port></destination><disabled></disabled><descr>old rule</descr></rule>
+		<rule><tracker>1015</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><source><any></any></source><destination><any></any></destination><sched>WORKHOURS</sched><descr>work hours only</descr></rule>
+		<rule><tracker>1016</tracker><type>block</type><interface>wan,lan</interface><floating>yes</floating><direction>any</direction><ipprotocol>inet</ipprotocol><source><address>BLOCKLIST</address></source><destination><any></any></destination><descr>floating block</descr></rule>
+		<rule><tracker>1017</tracker><type>pass</type><interface>lan</interface><ipprotocol>inet6</ipprotocol><source><network>lan</network></source><destination><any></any></destination><descr>Default allow LAN IPv6 to any rule</descr></rule>
+	</filter>
+	<nat>
+		<outbound>
+			<mode>hybrid</mode>
+			<rule><source><network>172.16.60.0/24</network></source><sourceport></sourceport><descr>dmz snat</descr><target>198.51.100.35</target><interface>wan</interface><destination><any></any></destination></rule>
+			<rule><source><network>10.60.1.0/24</network></source><destination><address>10.80.0.0/16</address></destination><nonat></nonat><interface>wan</interface><descr>no nat to branch</descr></rule>
+		</outbound>
+		<rule><source><any></any></source><destination><address>198.51.100.35</address><port>443</port></destination><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><target>172.16.60.10</target><local-port>443</local-port><interface>wan</interface><descr>web dnat</descr></rule>
+		<rule><source><any></any></source><destination><network>wanip</network><port>8080</port></destination><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><target>172.16.60.11</target><local-port>80</local-port><interface>wan</interface><descr>web alt dnat</descr></rule>
+	</nat>
+	<ipsec>
+		<phase1>
+			<ikeid>1</ikeid><iketype>ikev2</iketype><interface>wan</interface><remote-gateway>203.0.113.70</remote-gateway><protocol>inet</protocol>
+			<encryption><item><encryption-algorithm><name>aes</name><keylen>256</keylen></encryption-algorithm><hash-algorithm>sha256</hash-algorithm><dhgroup>14</dhgroup></item></encryption>
+			<lifetime>28800</lifetime><authentication_method>pre_shared_key</authentication_method><descr>BRANCH</descr><nat_traversal>on</nat_traversal>
+		</phase1>
+		<phase2>
+			<ikeid>1</ikeid><uniqid>fct000000001</uniqid><mode>vti</mode><reqid>1</reqid>
+			<localid><type>network</type><address>10.255.61.1</address><netbits>30</netbits></localid>
+			<remoteid><type>address</type><address>10.255.61.2</address></remoteid>
+			<protocol>esp</protocol><encryption-algorithm-option><name>aes256gcm</name><keylen>128</keylen></encryption-algorithm-option><pfsgroup>14</pfsgroup><lifetime>3600</lifetime><descr>branch vti</descr>
+		</phase2>
+	</ipsec>
+	<syslog><enable></enable><remoteserver>10.60.1.60:514</remoteserver></syslog>
+</pfsense>

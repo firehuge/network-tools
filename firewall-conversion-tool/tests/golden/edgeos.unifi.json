@@ -1,0 +1,1287 @@
+{
+ "_comment": "Firewall Conversion Tool: edgeos -> UniFi Network 9.x import plan. Objects reference each other by name. Review every entry with _fct_review, then create them in the UniFi Network application (Settings > Networks / Policy Engine / Routing) or through its API. Doc-inferred: no UniFi lab.",
+ "_fct_format": "unifi-network-import-plan",
+ "networkconf": [
+  {
+   "name": "eth3",
+   "purpose": "corporate",
+   "vlan_enabled": false,
+   "ip_subnet": "10.60.30.1/24",
+   "enabled": true,
+   "_fct_source": "eth3"
+  },
+  {
+   "name": "bond0",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 100,
+   "ip_subnet": "10.60.40.1/24",
+   "enabled": true,
+   "_fct_source": "bond0",
+   "_fct_review": "separate untagged port on the source: VLAN 100 assigned (or give the network its own gateway port)"
+  },
+  {
+   "name": "switch0",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 101,
+   "ip_subnet": "10.60.1.1/24",
+   "enabled": true,
+   "_fct_source": "switch0",
+   "_fct_review": "separate untagged port on the source: VLAN 101 assigned (or give the network its own gateway port)"
+  },
+  {
+   "name": "switch0.20",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 20,
+   "ip_subnet": "10.60.20.1/24",
+   "enabled": true,
+   "_fct_source": "switch0.20"
+  }
+ ],
+ "firewallgroup": [
+  {
+   "name": "NAS-HOSTS",
+   "group_type": "address-group",
+   "group_members": [
+    "10.60.1.20",
+    "10.60.1.21"
+   ]
+  },
+  {
+   "name": "CAMERAS",
+   "group_type": "address-group",
+   "group_members": [
+    "10.60.20.50-10.60.20.59"
+   ]
+  },
+  {
+   "name": "LAN-NETS",
+   "group_type": "address-group",
+   "group_members": [
+    "10.60.1.0/24",
+    "10.60.20.0/24"
+   ]
+  },
+  {
+   "name": "FCT_GUEST_IN-20-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "80",
+    "443"
+   ]
+  },
+  {
+   "name": "FCT_LAN_IN-20-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "80",
+    "443",
+    "8080-8081"
+   ]
+  },
+  {
+   "name": "FCT_LAN_IN-20-2-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "80",
+    "443",
+    "8080-8081"
+   ]
+  }
+ ],
+ "firewall_zone": [
+  {
+   "name": "eth3",
+   "network_names": [
+    "eth3"
+   ]
+  },
+  {
+   "name": "bond0",
+   "network_names": [
+    "bond0"
+   ]
+  },
+  {
+   "name": "switch0",
+   "network_names": [
+    "switch0"
+   ]
+  },
+  {
+   "name": "switch0.20",
+   "network_names": [
+    "switch0.20"
+   ]
+  }
+ ],
+ "firewall_policy": [
+  {
+   "name": "WAN_IN-30",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10010,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.60.1.20"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "8443"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Web to NAS (port forward) | destination H-10.60.1.20 -> pre-NAT H-203.0.113.20 (VyOS forward rules match the translated address) | destination H-203.0.113.20 -> real H-10.60.1.20 (the target filters after destination NAT) | service tcp-443 -> real po"
+  },
+  {
+   "name": "GUEST_IN-10",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10020,
+   "protocol": "udp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "192.0.2.53"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "53"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest DNS"
+  },
+  {
+   "name": "GUEST_IN-20-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10030,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_GUEST_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest web | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "GUEST_IN-20-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10040,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_GUEST_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest web | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "GUEST_IN-20-3",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10050,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_GUEST_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest web | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "GUEST_IN-20-4",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10060,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_GUEST_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest web | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "GUEST_IN-20-5",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10070,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_GUEST_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest web | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "GUEST_IN-20-6",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10080,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_GUEST_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Guest web | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-1",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10090,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10100,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-3",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10110,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-4",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10120,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-5",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10130,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-6",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10140,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10150,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10160,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-3",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10170,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-4",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10180,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-5",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10190,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-6",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10200,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-30",
+   "enabled": false,
+   "action": "REJECT",
+   "index": 10210,
+   "protocol": "tcp_udp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.60.1.99"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "9100"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Old printer rule"
+  },
+  {
+   "name": "LAN_IN-default-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10220,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10230,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-3",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10240,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-4",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10250,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-5",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10260,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-6",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10270,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2-1",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10280,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2-2",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10290,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2-3",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10300,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2-4",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10310,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2-5",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10320,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-10-2-6",
+   "enabled": true,
+   "action": "BLOCK",
+   "index": 10330,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "CAMERAS"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS",
+    "match_opposite_ips": true
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Cameras no internet | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10340,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-2-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10350,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-2-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2-3",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10360,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-2-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2-4",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10370,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-2-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2-5",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10380,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-2-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-20-2-6",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10390,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN-NETS"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN_IN-20-2-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "LAN web out | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-30-2",
+   "enabled": false,
+   "action": "REJECT",
+   "index": 10400,
+   "protocol": "tcp_udp",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.60.1.99"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "9100"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "Old printer rule"
+  },
+  {
+   "name": "LAN_IN-default-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10410,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10420,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "eth3",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-3",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10430,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "bond0",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-4",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10440,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-5",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10450,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  },
+  {
+   "name": "LAN_IN-default-6",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10460,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": false,
+   "source": {
+    "zone": "switch0.20",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "chain LAN_IN default-action accept | zone any -> one policy per UniFi zone pair"
+  }
+ ],
+ "portforward": [
+  {
+   "name": "dnat-1",
+   "enabled": true,
+   "pfwd_interface": "wan",
+   "src": "any",
+   "destination_ip": "203.0.113.20",
+   "dst_port": "443",
+   "fwd": "10.60.1.20",
+   "fwd_port": "8443",
+   "proto": "tcp"
+  }
+ ],
+ "nat": [
+  {
+   "description": "snat-5010",
+   "enabled": true,
+   "type": "MASQUERADE",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.60.1.0/24,10.60.20.0/24"
+   },
+   "protocol": "all"
+  },
+  {
+   "description": "snat-5020",
+   "enabled": true,
+   "type": "SNAT",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.60.30.0/24"
+   },
+   "ip_address": "203.0.113.21",
+   "protocol": "all"
+  }
+ ],
+ "routing": [
+  {
+   "name": "route-172.16.60.0_24",
+   "enabled": true,
+   "type": "static-route",
+   "static-route_network": "172.16.60.0/24",
+   "static-route_distance": 5,
+   "static-route_type": "nexthop-route",
+   "static-route_nexthop": "10.60.40.254"
+  },
+  {
+   "name": "route-10.99.0.0_16-blackhole",
+   "enabled": true,
+   "type": "static-route",
+   "static-route_network": "10.99.0.0/16",
+   "static-route_distance": 1,
+   "static-route_type": "blackhole"
+  }
+ ]
+}
