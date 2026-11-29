@@ -20,6 +20,17 @@ It runs entirely in your browser. It works offline, has no server and uploads no
 
 To try it, load `samples/GlobalProtectLogs.tgz` (synthetic data).
 
+
+## Get the latest version
+
+This tool is often passed around as a file. The in-page footer shows the tool name, version and
+build date, and a **Get the latest version** link to this folder (no account needed):
+
+https://github.com/firehuge/network-tools/tree/main/gp-log-viewer
+
+The link is a plain address. The page does not check for updates by itself.
+
+
 ## Documentation
 - [Install](INSTALL.md)
 - [Usage and problem-card reference](USAGE.md)

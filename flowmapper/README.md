@@ -11,6 +11,17 @@ It is built for messy multi-vsys environments. It follows the routing, tells you
 2. Click **Load demo** (or drop in your own firewall backup or Panorama export).
 3. Enter source, destination, protocol and port, then press **Trace**.
 
+
+## Get the latest version
+
+This tool is often passed around as a file. The in-page footer shows the tool name, version and
+build date, and a **Get the latest version** link to this folder (no account needed):
+
+https://github.com/firehuge/network-tools/tree/main/flowmapper
+
+The link is a plain address. The page does not check for updates by itself.
+
+
 ## Documentation
 - [Install](INSTALL.md): download the HTML file, or build it from source.
 - [Usage guide](USAGE.md): tracing, multi-firewall paths, Panorama, decommission, change requests, limitations.

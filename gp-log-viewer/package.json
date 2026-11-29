@@ -5,7 +5,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/test_viewer.mjs && node tests/test_ui.mjs"
+    "test": "node tests/test_latest_version.mjs && node tests/test_viewer.mjs && node tests/test_ui.mjs",
+    "build": "python3 scripts/stamp-version.py"
   },
   "devDependencies": {
     "playwright-core": "^1.65.0"

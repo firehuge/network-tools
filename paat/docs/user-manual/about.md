@@ -81,6 +81,18 @@ could break a running server or an existing script:
 - rule tags and commit comments written to firewalls still say `panlab`, so
   older changes stay easy to find.
 
+
+## Get the latest version
+
+The footer of every PAAT page shows the product name, version and build date, and a
+**Get the latest version** link to the public folder (no account needed):
+
+https://github.com/firehuge/network-tools/tree/main/paat
+
+The link is a plain address. The app does not check for updates by itself. If a
+single-file HTML tool (FlowMapper, TSF Reader, and the others) is passed around,
+use the same link on that page's footer to get a current copy.
+
 ## Get help
 
 - In the app: **Help** in the top bar (this manual), and the

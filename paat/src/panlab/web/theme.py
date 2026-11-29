@@ -189,6 +189,24 @@ def _navlink(label: str, href: str, cur: bool, icon_name: str) -> str:
     return f"<a href='{href}' class='{'cur' if cur else ''}'{aria}>{icon(icon_name)}<span>{e(label)}</span></a>"
 
 
+
+LATEST_VERSION_URL = "https://github.com/firehuge/network-tools/tree/main/paat"
+
+
+def _latest_link() -> str:
+    return (f"<a href='{LATEST_VERSION_URL}' rel='noopener noreferrer' target='_blank'>"
+            "Get the latest version</a>")
+
+
+def _version_stamp(version: str, extra: str = "") -> str:
+    """Visible, offline-safe version line used in the sidebar and page footers."""
+    from panlab import __build_date__
+    parts = [f"v{e(version)}", f"built {e(__build_date__)}", _latest_link()]
+    if extra:
+        parts.append(extra)
+    return " · ".join(parts)
+
+
 def sidebar(user, path: str, push: bool, version: str) -> str:
     """Left navigation grouped by function. Only links the user's permissions allow."""
     links = [_navlink("Home", "/home", path == "/home", "home")]
@@ -207,7 +225,7 @@ def sidebar(user, path: str, push: bool, version: str) -> str:
         sec.append(f"<div class='navsec admin'><div class='navhead'>Administration</div>{items}</div>")
     help_cur = path == "/help" or path.startswith("/help/")
     foot = (f"<div class='sidefoot'>{_navlink('Help & SOP', '/help', help_cur, 'help')}"
-            f"<div class='ver'>{brand.NAME} v{e(version)}</div></div>")
+            f"<div class='ver'>{brand.NAME} {_version_stamp(version)}</div></div>")
     return ("<aside class='sidebar' id='pl-sidebar' aria-label='Main navigation'>"
             "<a class='brand' href='/home' title='Home'>" + LOGO +
             f"<span><b>{brand.NAME}</b><small>{e(brand.TAGLINE)}</small></span></a>"
@@ -254,7 +272,7 @@ def document(title: str, body: str, user, path: str, push: bool, version: str, r
             f"<script>{HEAD_JS}</script><style>{CSS}</style></head>")
     if not user:
         return (head + "<body class='bare'><main class='baremain'>" + body + "</main>"
-                f"<div class='foot'>{brand.FULL_NAME} · v{e(version)}</div><div id='pl-toasts' aria-live='polite'></div>"
+                f"<div class='foot'>{brand.FULL_NAME} · {_version_stamp(version)}</div><div id='pl-toasts' aria-live='polite'></div>"
                 f"<script>{JS}</script></body></html>")
     crumb = crumbs(path, title)
     return (head + f"<body class='app{' push' if push else ''}'>"
@@ -262,7 +280,7 @@ def document(title: str, body: str, user, path: str, push: bool, version: str, r
             + sidebar(user, path, push, version) +
             "<label for='pl-navtoggle' class='scrim' aria-hidden='true'></label>"
             "<div class='shell'>" + topbar(user, path, push, version, crumb) + redbar +
-            f"<main id='main'>{body}</main><div class='foot'>{brand.FULL_NAME} · v{e(version)} · {e(brand.FOR)}</div></div>"
+            f"<main id='main'>{body}</main><div class='foot'>{brand.FULL_NAME} · {_version_stamp(version, e(brand.FOR))}</div></div>"
             "<div id='pl-toasts' aria-live='polite'></div>"
             f"<script>{JS}</script></body></html>")
 
@@ -432,7 +450,7 @@ details.usermenu .drop{position:absolute;right:0;top:calc(100% + 6px);min-width:
 details.usermenu .drop a{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:var(--fs-sm)}
 details.usermenu .drop a:hover{background:var(--surface-3);text-decoration:none}
 main{padding:var(--sp-5) var(--sp-6) 40px;width:100%;max-width:1400px;margin:0 auto;flex:1}
-.foot{max-width:1400px;width:100%;margin:0 auto;padding:0 var(--sp-6) 20px;color:var(--faint);font-size:11.5px}
+.foot{max-width:1400px;width:100%;margin:0 auto;padding:0 var(--sp-6) 20px;color:var(--faint);font-size:11.5px}.foot a,.sidefoot .ver a{color:inherit;text-decoration:underline}.foot a:hover,.sidefoot .ver a:hover{color:var(--text,inherit)}
 .navtoggle,.burger,.scrim{display:none}
 .burger{color:var(--text-2);cursor:pointer;padding:6px;border-radius:var(--r-sm);margin-left:-6px}.burger:hover{background:var(--surface-3)}.burger .ic{width:22px;height:22px}
 .redbar{display:flex;align-items:center;gap:8px;background:var(--danger);color:#fff;padding:10px var(--sp-6);font-weight:600;font-size:13.5px;position:sticky;top:var(--top-h);z-index:20}

@@ -51,6 +51,17 @@ when the file is masked. Export the running config as a superuser (Device > Setu
 snapshot) and load it under **Real exported config** on the Convert tab to get a config the new firewall will accept. Details in
 [USAGE.md](USAGE.md).
 
+
+## Get the latest version
+
+This tool is often passed around as a file. The in-page footer shows the tool name, version and
+build date, and a **Get the latest version** link to this folder (no account needed):
+
+https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade
+
+The link is a plain address. The page does not check for updates by itself.
+
+
 ## Documentation
 - [INSTALL.md](INSTALL.md): get the file, build from source
 - [USAGE.md](USAGE.md): what to collect, each tab, HA, license review, convert options, loading on the new firewall

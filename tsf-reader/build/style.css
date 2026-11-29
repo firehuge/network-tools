@@ -70,7 +70,7 @@ h2{margin:0 0 12px;font-size:20px}
 .score{font-size:28px;font-weight:700}
 hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 @media print{
-  header button,#drop,.ctl,.tree,.tabs,nav,#exportbar,#help{display:none!important}
+  header button,#drop,.ctl,.tree,.tabs,nav,#exportbar,#help,.tool-meta{display:none!important}
   body{background:#fff;color:#000}
   #log, #rawview{max-height:none}
   .card{break-inside:avoid}
@@ -91,3 +91,7 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 #help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid var(--bd);text-transform:uppercase}.sev.add{background:var(--yb)}.sev.res{background:var(--gb)}
 @media print{#tab-compare label.btn,#cmp-csv,#cmp-clear{display:none!important}}
+
+.tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
+.tool-meta a{color:inherit;text-decoration:underline}
+.tool-meta a:hover{color:var(--tx)}

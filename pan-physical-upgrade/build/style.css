@@ -93,7 +93,7 @@ td.num input,td input[type=number]{padding:4px 6px}
 #catbadge{margin-left:auto}
 @media print{
   :root,.dark{--bg:#fff;--card:#fff;--tx:#000;--mu:#444;--bd:#bbb;--gb:#e7f6ee;--yb:#fff6dc;--rb:#fdeaea;--ib:#e8f0fe}
-  header,#drop,.tabs,.actions,.noprint{display:none!important}
+  header,#drop,.tabs,.actions,.noprint,.tool-meta{display:none!important}
   body{background:#fff!important;color:#000!important}
   .card{break-inside:avoid;border-color:#bbb}
   .tabpanel:not(#tab-report){display:none!important}
@@ -105,3 +105,7 @@ td.num input,td input[type=number]{padding:4px 6px}
 #help details{margin:6px 0;border:1px solid var(--bd);border-radius:8px;padding:6px 10px}#help summary{cursor:pointer}#help li{margin:3px 0}
 #help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
 @media print{#help{display:none!important}}
+
+.tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
+.tool-meta a{color:inherit;text-decoration:underline}
+.tool-meta a:hover{color:var(--tx)}

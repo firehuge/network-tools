@@ -4,6 +4,44 @@
 from pathlib import Path
 import json
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import re
+
+def package_version():
+    return json.loads((ROOT / "package.json").read_text())["version"]
+
+def build_date():
+    return datetime.now(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d")
+
+_META = re.compile(r"<!-- tool-meta -->.*?<!-- /tool-meta -->", re.S)
+
+def stamp_tool_meta(html, name, url, version=None, date=None):
+    """Refresh the footer block and replace @@TOOL_VERSION@@ / @@BUILD_DATE@@ anywhere."""
+    version = version or package_version()
+    date = date or build_date()
+    block = (
+        "<!-- tool-meta -->\n"
+        f'<footer class="tool-meta" id="tool-meta">'
+        f"<span>{name} v{version} · built {date}</span>"
+        ' <span aria-hidden="true">·</span> '
+        f'<a href="{url}">Get the latest version</a>'
+        "</footer>\n"
+        "<!-- /tool-meta -->"
+    )
+    if _META.search(html):
+        html = _META.sub(block, html, count=1)
+    elif "@@TOOL_VERSION@@" in html:
+        html = html.replace("@@TOOL_VERSION@@", version).replace("@@BUILD_DATE@@", date)
+    else:
+        raise SystemExit("missing <!-- tool-meta --> markers or @@TOOL_VERSION@@ placeholder")
+    if "@@TOOL_VERSION@@" in html or "@@BUILD_DATE@@" in html:
+        html = html.replace("@@TOOL_VERSION@@", version).replace("@@BUILD_DATE@@", date)
+    if url not in html or "Get the latest version" not in html:
+        raise SystemExit("latest-version link missing after stamp")
+    return html
+
+
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 html = (ROOT / "pan-tsf-triage.html").read_text()
@@ -25,5 +63,6 @@ if "showsens" not in html:
     raise SystemExit("expected #showsens in assembled HTML")
 if "btn-cancel" not in html:
     raise SystemExit("expected #btn-cancel in assembled HTML")
+html = stamp_tool_meta(html, "PAN Tech-Support Triage", "https://github.com/firehuge/network-tools/tree/main/tsf-reader")
 (ROOT / "pan-tsf-triage.html").write_text(html)
 print("assembled", ROOT / "pan-tsf-triage.html", "bytes", len(html))

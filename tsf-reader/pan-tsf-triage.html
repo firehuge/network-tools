@@ -79,7 +79,7 @@ h2{margin:0 0 12px;font-size:20px}
 .score{font-size:28px;font-weight:700}
 hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 @media print{
-  header button,#drop,.ctl,.tree,.tabs,nav,#exportbar,#help{display:none!important}
+  header button,#drop,.ctl,.tree,.tabs,nav,#exportbar,#help,.tool-meta{display:none!important}
   body{background:#fff;color:#000}
   #log, #rawview{max-height:none}
   .card{break-inside:avoid}
@@ -100,6 +100,10 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 #help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid var(--bd);text-transform:uppercase}.sev.add{background:var(--yb)}.sev.res{background:var(--gb)}
 @media print{#tab-compare label.btn,#cmp-csv,#cmp-clear{display:none!important}}
+
+.tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
+.tool-meta a{color:inherit;text-decoration:underline}
+.tool-meta a:hover{color:var(--tx)}
 
 </style>
 </head>
@@ -153,6 +157,9 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
         <li><b>A value says "Hidden":</b> turn on <i>Show sensitive values</i>.</li>
         <li><b>"Not found":</b> the file does not contain that item (a thin bundle or a different PAN-OS release).</li>
       </ul>
+    </details>
+    <details><summary><b>7. Get the latest version</b></summary>
+      <p>This page is a single HTML file that is often passed around, so the copy you have may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/tsf-reader">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; it only opens when you click it.</p>
     </details>
   </section>
   <div id="drop" class="card">📂 Drop a Palo Alto tech-support file here (.tgz, .tar.gz, .tar, .zip)<br>
@@ -262,6 +269,9 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
     </div>
   </div>
 </main>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>PAN Tech-Support Triage v1.0.0 · built 2026-11-29</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/tsf-reader">Get the latest version</a></footer>
+<!-- /tool-meta -->
 <!--
   Archive support uses only native browser APIs (DecompressionStream for gzip/deflate)
   plus original tar and zip parsers written for this tool (and its GlobalProtect sibling).
