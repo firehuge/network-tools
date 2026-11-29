@@ -1,0 +1,814 @@
+{
+ "_comment": "Firewall Conversion Tool: panos -> UniFi Network 9.x import plan. Objects reference each other by name. Review every entry with _fct_review, then create them in the UniFi Network application (Settings > Networks / Policy Engine / Routing) or through its API. Doc-inferred: no UniFi lab.",
+ "_fct_format": "unifi-network-import-plan",
+ "networkconf": [
+  {
+   "name": "ethernet1_2",
+   "purpose": "corporate",
+   "vlan_enabled": false,
+   "ip_subnet": "10.10.1.1/24",
+   "enabled": true,
+   "_fct_source": "ethernet1/2"
+  },
+  {
+   "name": "ethernet1_2.20",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 20,
+   "ip_subnet": "10.10.20.1/24",
+   "enabled": true,
+   "_fct_source": "ethernet1/2.20"
+  },
+  {
+   "name": "ethernet1_3",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 100,
+   "ip_subnet": "172.16.5.1/24",
+   "enabled": true,
+   "_fct_source": "ethernet1/3",
+   "_fct_review": "separate untagged port on the source: VLAN 100 assigned (or give the network its own gateway port)"
+  },
+  {
+   "name": "ae1",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 101,
+   "ip_subnet": "10.10.30.1/24",
+   "enabled": true,
+   "_fct_source": "ae1",
+   "_fct_review": "separate untagged port on the source: VLAN 101 assigned (or give the network its own gateway port)"
+  },
+  {
+   "name": "loopback.1",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 102,
+   "ip_subnet": "10.255.255.1/32",
+   "enabled": true,
+   "_fct_source": "loopback.1",
+   "_fct_review": "separate untagged port on the source: VLAN 102 assigned (or give the network its own gateway port)"
+  }
+ ],
+ "firewallgroup": [
+  {
+   "name": "G_INSIDE",
+   "group_type": "address-group",
+   "group_members": [
+    "10.10.1.0/24",
+    "10.10.20.0/24"
+   ]
+  },
+  {
+   "name": "G_SERVERS",
+   "group_type": "address-group",
+   "group_members": [
+    "172.16.5.10",
+    "172.16.5.25"
+   ]
+  },
+  {
+   "name": "FCT_web-in-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "443",
+    "8443",
+    "80",
+    "8080"
+   ]
+  },
+  {
+   "name": "FCT_old-rule-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "8000-8010",
+    "9000"
+   ]
+  }
+ ],
+ "firewall_zone": [
+  {
+   "name": "trust",
+   "network_names": [
+    "ethernet1_2",
+    "ethernet1_2.20",
+    "ae1",
+    "loopback.1"
+   ]
+  },
+  {
+   "name": "dmz",
+   "network_names": [
+    "ethernet1_3"
+   ]
+  }
+ ],
+ "firewall_policy": [
+  {
+   "name": "inside-to-internet",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10010,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "G_INSIDE"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "outbound | security profiles not converted (UniFi CyberSecure is per site)"
+  },
+  {
+   "name": "web-in",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10020,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "172.16.5.10"
+    ],
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_web-in-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "destination H_WEB_PUB -> real H_WEB (the target filters after destination NAT)"
+  },
+  {
+   "name": "mail-in",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10030,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "172.16.5.25"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "25"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "destination H_MAIL_PUB -> real H_MAIL (the target filters after destination NAT)"
+  },
+  {
+   "name": "branch-vpn-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10040,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.10.1.0/24",
+     "10.200.0.0/16"
+    ]
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.200.0.0/16",
+     "10.10.1.0/24"
+    ]
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "branch-vpn-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10050,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.10.1.0/24",
+     "10.200.0.0/16"
+    ]
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.200.0.0/16",
+     "10.10.1.0/24"
+    ]
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "branch-vpn-3",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10060,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.10.1.0/24",
+     "10.200.0.0/16"
+    ]
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.200.0.0/16",
+     "10.10.1.0/24"
+    ]
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "branch-vpn-4",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10070,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.10.1.0/24",
+     "10.200.0.0/16"
+    ]
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.200.0.0/16",
+     "10.10.1.0/24"
+    ]
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "no-quarantine-1",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10080,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-2",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10090,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-3",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10100,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-4",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10110,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-5",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10120,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-6",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10130,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-7",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10140,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-8",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10150,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-9",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10160,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-10",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10170,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-11",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10180,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-12",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10190,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-13",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10200,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-14",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10210,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-15",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10220,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "no-quarantine-16",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10230,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "zone any -> one policy per UniFi zone pair",
+   "_fct_review": "emitted DISABLED: dynamic group DG_QUARANTINE"
+  },
+  {
+   "name": "not-servers",
+   "enabled": true,
+   "action": "REJECT",
+   "index": 10240,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "dmz",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "G_SERVERS",
+    "match_opposite_ips": true
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "old-rule",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10250,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.10.1.100-10.10.1.199"
+    ]
+   },
+   "destination": {
+    "zone": "dmz",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "172.16.5.10"
+    ],
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_old-rule-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "syslog-out",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10260,
+   "protocol": "udp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "dmz",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "G_SERVERS"
+   },
+   "destination": {
+    "zone": "trust",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "192.0.2.53"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "514"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "source port match not converted",
+   "_fct_review": "emitted DISABLED: schedule MAINT-2027 not convertible"
+  }
+ ],
+ "portforward": [
+  {
+   "name": "web-dnat",
+   "enabled": true,
+   "pfwd_interface": "wan",
+   "src": "any",
+   "destination_ip": "203.0.113.3",
+   "dst_port": "8443",
+   "fwd": "172.16.5.10",
+   "fwd_port": "443",
+   "proto": "tcp"
+  }
+ ],
+ "nat": [
+  {
+   "description": "mail-static-out",
+   "enabled": true,
+   "type": "SNAT",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "172.16.5.25"
+   },
+   "ip_address": "203.0.113.4",
+   "protocol": "all"
+  },
+  {
+   "description": "mail-static-in",
+   "enabled": true,
+   "type": "DNAT",
+   "in_interface": "wan",
+   "destination_filter": {
+    "address": "203.0.113.4"
+   },
+   "ip_address": "172.16.5.25",
+   "protocol": "all"
+  },
+  {
+   "description": "voice-pool",
+   "enabled": true,
+   "type": "SNAT",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.10.20.0/24"
+   },
+   "ip_address": "203.0.113.5-203.0.113.6",
+   "protocol": "all"
+  },
+  {
+   "description": "inside-pat",
+   "enabled": true,
+   "type": "MASQUERADE",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.10.1.0/24,10.10.20.0/24"
+   },
+   "protocol": "all"
+  }
+ ],
+ "routing": [
+  {
+   "name": "sinkhole",
+   "enabled": true,
+   "type": "static-route",
+   "static-route_network": "10.99.0.0/16",
+   "static-route_distance": 200,
+   "static-route_type": "blackhole"
+  }
+ ]
+}

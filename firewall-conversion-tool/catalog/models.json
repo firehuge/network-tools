@@ -1,0 +1,87 @@
+{
+  "_readme": "Static, hand-maintained target catalog. The tool never fetches this live. Edit, bump lastReviewed, and rebuild. 'verified': false means the entry came from memory/secondary sources and must be checked against the vendor's EOL/EOS page before relying on it. Port layouts are only filled in for models that have been checked; others fall back to manual interface mapping.",
+  "lastReviewed": "2026-11-29",
+  "sources": {
+    "paloalto": "https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates",
+    "fortinet": "https://support.fortinet.com (Product Life Cycle) and fortinet.com/products/next-generation-firewall",
+    "checkpoint": "https://www.checkpoint.com/support-services/support-life-cycle-policy/",
+    "cisco": "https://www.cisco.com/c/en/us/products/security/firewalls/eos-eol-notice-listing.html",
+    "juniper": "https://support.juniper.net/support/eol/",
+    "sophos": "https://www.sophos.com/en-us/legal/sophos-hardware-lifecycle",
+    "sonicwall": "https://www.sonicwall.com/support/product-lifecycle-tables/",
+    "forcepoint": "https://support.forcepoint.com (Product Support Lifecycle)",
+    "barracuda": "https://www.barracuda.com/support/end-of-life",
+    "mikrotik": "https://mikrotik.com/products and help.mikrotik.com user manuals",
+    "vyos": "https://docs.vyos.io (release and platform notes)",
+    "pfsense": "https://docs.netgate.com/manuals (per-appliance manuals) and https://www.netgate.com/supported-pfsense-plus-versions",
+    "ubiquiti": "https://help.ui.com (EdgeRouter and UniFi gateway datasheets / quick start guides); doc-inferred, not lab-verified"
+  },
+  "platforms": {
+    "virtual": ["vmware-esxi", "proxmox-kvm", "kvm", "hyper-v", "nutanix-ahv", "openshift-kubevirt", "xen-citrix"],
+    "cloud": ["aws", "azure", "gcp", "oci", "ibm-cloud"]
+  },
+  "vendors": {
+    "paloalto": {
+      "label": "Palo Alto Networks PAN-OS",
+      "mgmtStyle": "dedicated",
+      "multiTenant": "vsys (hardware-dependent; VM-Series supports multi-vsys on recent releases with license)",
+      "virtual": { "model": "VM-Series", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "nutanix-ahv", "openshift-kubevirt", "xen-citrix"], "cloud": ["aws", "azure", "gcp", "oci", "ibm-cloud"], "verified": false,
+        "interfaces": { "mgmt": "management (first vNIC)", "data": "ethernet1/1..ethernet1/N (vNIC 2..N)" } },
+      "physical": [
+        { "model": "PA-440", "family": "PA-400", "verified": true, "labDevice": true, "mgmt": { "dedicated": "MGT" }, "ports": [ { "name": "ethernet1/1-1/8", "count": 8, "media": "1G RJ45" } ] },
+        { "model": "PA-410", "family": "PA-400", "verified": false },
+        { "model": "PA-415", "family": "PA-400", "verified": false },
+        { "model": "PA-445", "family": "PA-400", "verified": false },
+        { "model": "PA-450", "family": "PA-400", "verified": false },
+        { "model": "PA-460", "family": "PA-400", "verified": false },
+        { "model": "PA-1410", "family": "PA-1400", "verified": false },
+        { "model": "PA-1420", "family": "PA-1400", "verified": false },
+        { "model": "PA-3410", "family": "PA-3400", "verified": false },
+        { "model": "PA-3420", "family": "PA-3400", "verified": false },
+        { "model": "PA-3430", "family": "PA-3400", "verified": false },
+        { "model": "PA-3440", "family": "PA-3400", "verified": false },
+        { "model": "PA-5410", "family": "PA-5400", "verified": false },
+        { "model": "PA-5420", "family": "PA-5400", "verified": false },
+        { "model": "PA-5430", "family": "PA-5400", "verified": false },
+        { "model": "PA-5440", "family": "PA-5400", "verified": false },
+        { "model": "PA-5445", "family": "PA-5400", "verified": false },
+        { "model": "PA-7500", "family": "PA-7500", "verified": false }
+      ]
+    },
+    "fortinet": {
+      "label": "Fortinet FortiGate (FortiOS)",
+      "mgmtStyle": "in-band (most desktop models) or dedicated mgmt port (mid/high-end)",
+      "multiTenant": "VDOMs",
+      "virtual": { "model": "FortiGate-VM", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "nutanix-ahv", "openshift-kubevirt", "xen-citrix"], "cloud": ["aws", "azure", "gcp", "oci", "ibm-cloud"], "verified": false,
+        "interfaces": { "mgmt": "port1 (in-band by default)", "data": "port1..portN" } },
+      "physical": [
+        { "model": "FortiGate-61E", "family": "FG-60E", "verified": true, "labDevice": true, "sourceOnly": true, "note": "Lab source device; check EOL status before offering as a target.", "mgmt": { "inband": true }, "ports": [ { "name": "wan1", "count": 1 }, { "name": "wan2", "count": 1 }, { "name": "dmz", "count": 1 }, { "name": "internal1-internal7", "count": 7 } ] },
+        { "model": "FortiGate-40F", "family": "FG-40F", "verified": false },
+        { "model": "FortiGate-60F", "family": "FG-60F", "verified": false },
+        { "model": "FortiGate-70G", "family": "FG-70G", "verified": false },
+        { "model": "FortiGate-90G", "family": "FG-90G", "verified": false },
+        { "model": "FortiGate-120G", "family": "FG-120G", "verified": false },
+        { "model": "FortiGate-200G", "family": "FG-200G", "verified": false },
+        { "model": "FortiGate-400F", "family": "FG-400F", "verified": false },
+        { "model": "FortiGate-600F", "family": "FG-600F", "verified": false },
+        { "model": "FortiGate-900G", "family": "FG-900G", "verified": false },
+        { "model": "FortiGate-1000F", "family": "FG-1000F", "verified": false },
+        { "model": "FortiGate-2600F", "family": "FG-2600F", "verified": false },
+        { "model": "FortiGate-3000F", "family": "FG-3000F", "verified": false }
+      ]
+    },
+    "checkpoint": { "label": "Check Point (Gaia / SmartConsole)", "mgmtStyle": "dedicated Mgmt port; policy lives on the Management Server", "multiTenant": "Virtual Systems (VSX/VSNext), MDS domains", "virtual": { "model": "CloudGuard Network Security / Security Gateway VE", "platforms": ["vmware-esxi", "kvm", "hyper-v", "nutanix-ahv"], "cloud": ["aws", "azure", "gcp", "oci", "ibm-cloud"], "verified": false }, "physical": [ { "family": "Quantum Spark 1500/1600/1800/1900", "verified": false }, { "family": "Quantum 3000/6000/7000/9000/19000/26000/28000 (Quantum Force)", "verified": false } ] },
+    "cisco-ftd": { "label": "Cisco Secure Firewall Threat Defense (FDM / FMC / cdFMC)", "mgmtStyle": "dedicated Management interface (diagnostic merged in 7.4+)", "multiTenant": "multi-instance (4200/4100/9300/3100), FMC domains", "virtual": { "model": "FTDv", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "nutanix-ahv", "openshift-kubevirt"], "cloud": ["aws", "azure", "gcp", "oci"], "verified": false }, "physical": [ { "family": "Secure Firewall 1200 / 1200C", "verified": false }, { "family": "Secure Firewall 3100", "verified": false }, { "family": "Secure Firewall 4200", "verified": false }, { "family": "Secure Firewall 6100", "verified": false } ] },
+    "cisco-asa": { "label": "Cisco ASA", "mgmtStyle": "Management0/0 (or in-band management-access)", "multiTenant": "security contexts", "virtual": { "model": "ASAv", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "nutanix-ahv"], "cloud": ["aws", "azure", "gcp", "oci"], "verified": false }, "physical": [ { "family": "ASA on Secure Firewall 1200/3100/4200 hardware", "verified": false } ] },
+    "juniper-srx": { "label": "Juniper SRX (Junos)", "mgmtStyle": "fxp0 dedicated on most; in-band on small branch", "multiTenant": "logical systems / tenant systems", "virtual": { "model": "vSRX 3.0", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "nutanix-ahv"], "cloud": ["aws", "azure", "gcp", "oci", "ibm-cloud"], "verified": false }, "physical": [ { "family": "SRX300 line (SRX300/320/340/345/380)", "verified": false }, { "family": "SRX1500/1600/2300/4300/4600/4700", "verified": false } ] },
+    "sophos": { "label": "Sophos Firewall (SFOS)", "mgmtStyle": "in-band (MGMT port on XGS is a LAN-zone port by default)", "multiTenant": "none (one config per device)", "virtual": { "model": "Sophos Firewall Virtual", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "nutanix-ahv", "xen-citrix"], "cloud": ["aws", "azure"], "verified": false }, "physical": [ { "family": "XGS desktop (87/88/107/108/116/126/136)", "verified": false }, { "family": "XGS rack (2100/2300/3100/3300/4300/4500/5500/6500/7500/8500)", "verified": false } ] },
+    "sonicwall": { "label": "SonicWall (SonicOS 7)", "mgmtStyle": "dedicated MGMT port on NSa/NSsp; in-band on TZ", "multiTenant": "tenants on NSsp (SonicOSX)", "virtual": { "model": "NSv", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v"], "cloud": ["aws", "azure"], "verified": false }, "physical": [ { "family": "TZ Gen 7 (TZ270/370/470/570/670)", "verified": false }, { "family": "NSa Gen 7 (2700/3700/4700/5700/6700)", "verified": false }, { "family": "NSsp Gen 7", "verified": false } ] },
+    "forcepoint": { "label": "Forcepoint NGFW (SMC managed)", "mgmtStyle": "control interface chosen per engine", "multiTenant": "Virtual Security Engines, SMC administrative domains", "virtual": { "model": "Forcepoint NGFW virtual", "platforms": ["vmware-esxi", "kvm", "hyper-v"], "cloud": ["aws", "azure", "gcp"], "verified": false }, "physical": [ { "family": "N-series appliances (N60/N120/N1xxx/N2xxx/N3xxx/N6xxx)", "verified": false } ] },
+    "barracuda": { "label": "Barracuda CloudGen Firewall (F-series)", "mgmtStyle": "management IP on box config; managed by Firewall Control Center", "multiTenant": "CC ranges/clusters", "virtual": { "model": "CloudGen Firewall Vx", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v", "xen-citrix"], "cloud": ["aws", "azure", "gcp", "oci"], "verified": false }, "physical": [ { "family": "F-series (F12/F18/F80/F82/F180/F183/F280/F380/F400/F600/F800/F900/F1000)", "verified": false } ] },
+    "mikrotik": { "label": "MikroTik RouterOS", "mgmtStyle": "in-band", "multiTenant": "VRFs only", "virtual": { "model": "CHR", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v"], "cloud": ["aws", "azure", "gcp", "oci"], "verified": false, "interfaces": { "mgmt": "in-band (no dedicated management port)", "data": "ether1..etherN in vNIC order; FCT keeps ether1 for management and maps data from ether2" } }, "physical": [ { "model": "RB5009UG+S+IN", "family": "RB5009", "verified": true, "source": "help.mikrotik.com user manual RB5009UG+S+IN", "mgmt": { "inband": true }, "ports": [ { "name": "ether1", "count": 1, "media": "2.5G RJ45 (PoE-in)" }, { "name": "ether2-ether8", "count": 7, "media": "1G RJ45" }, { "name": "sfp-sfpplus1", "count": 1, "media": "10G SFP+" } ] }, { "model": "CCR2004-16G-2S+", "family": "CCR2004", "verified": false }, { "model": "CCR2116-12G-4S+", "family": "CCR2116", "verified": false }, { "model": "CCR2216-1G-12XS-2XQ", "family": "CCR2216", "verified": false }, { "model": "hEX (RB750Gr3)", "family": "hEX", "verified": false } ] },
+    "vyos": { "label": "VyOS", "mgmtStyle": "in-band (any interface; VRF optional)", "multiTenant": "VRFs", "virtual": { "model": "VyOS", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v"], "cloud": ["aws", "azure", "gcp", "oci"], "verified": false, "interfaces": { "mgmt": "in-band (any interface, optional management VRF)", "data": "eth0..ethN in vNIC order; FCT keeps eth0 for management and maps data from eth1" } }, "physical": [], "physicalNote": "VyOS ships no own hardware; it runs on third-party x86 appliances. Use the virtual / bare-metal choice with the NIC count of the box." },
+    "pfsense": { "label": "Netgate pfSense", "mgmtStyle": "in-band (LAN anti-lockout)", "multiTenant": "none", "virtual": { "model": "pfSense CE / Plus", "platforms": ["vmware-esxi", "kvm", "proxmox-kvm", "hyper-v"], "cloud": ["aws", "azure"], "verified": false, "interfaces": { "mgmt": "in-band (LAN anti-lockout rule)", "data": "vtnet0..N on KVM/Proxmox (vmx0.. on ESXi, hn0.. on Hyper-V); FCT maps WAN/LAN/OPTn onto them" } }, "physical": [ { "model": "Netgate 4200", "family": "Netgate 4200", "verified": true, "source": "docs.netgate.com Netgate 4200 Security Gateway Manual (port 1 WAN = igc3, port 2 LAN = igc2, port 3 = igc1, port 4 = igc0)", "mgmt": { "inband": true }, "ports": [ { "name": "igc3", "count": 1, "media": "2.5G RJ45, label PORT1 WAN" }, { "name": "igc2", "count": 1, "media": "2.5G RJ45, label PORT2 LAN" }, { "name": "igc1", "count": 1, "media": "2.5G RJ45, label PORT3" }, { "name": "igc0", "count": 1, "media": "2.5G RJ45, label PORT4" } ] }, { "model": "Netgate 2100", "family": "Netgate 2100", "verified": false }, { "model": "Netgate 6100", "family": "Netgate 6100", "verified": false }, { "model": "Netgate 8200", "family": "Netgate 8200", "verified": false } ] },
+    "ubiquiti-edgeos": { "label": "Ubiquiti EdgeRouter (EdgeOS)", "mgmtStyle": "in-band (eth0 is the factory setup port)", "multiTenant": "none", "virtual": { "model": "EdgeOS (no supported virtual image)", "platforms": [], "cloud": [], "verified": false, "interfaces": { "mgmt": "in-band", "data": "eth0..ethN" } }, "physical": [ { "model": "EdgeRouter X (ER-X)", "family": "EdgeRouter X", "verified": false, "source": "help.ui.com EdgeRouter X datasheet / quick start (eth0..eth4; eth0 setup / WAN, eth1-eth4 switch0 by default)", "mgmt": { "inband": true }, "ports": [ { "name": "eth0-eth4", "count": 5, "media": "1G RJ45 (eth4 PoE passthrough)" } ] }, { "model": "EdgeRouter 4 (ER-4)", "family": "EdgeRouter 4", "verified": false, "source": "help.ui.com EdgeRouter 4 datasheet (3x 1G RJ45 eth0-eth2, 1x 1G SFP eth3)", "mgmt": { "inband": true }, "ports": [ { "name": "eth0-eth2", "count": 3, "media": "1G RJ45" }, { "name": "eth3", "count": 1, "media": "1G SFP" } ] }, { "model": "EdgeRouter 12 (ER-12)", "family": "EdgeRouter 12", "verified": false } ], "physicalNote": "Doc-inferred port layouts; FCT has no EdgeRouter in the lab." },
+    "ubiquiti-unifi": { "label": "Ubiquiti UniFi gateway (UniFi Network)", "mgmtStyle": "controller-managed (UniFi Network application)", "multiTenant": "UniFi sites", "virtual": { "model": "UniFi Network (no virtual gateway)", "platforms": [], "cloud": [], "verified": false, "interfaces": { "mgmt": "controller", "data": "networks (VLANs) on the gateway ports" } }, "physical": [ { "model": "Cloud Gateway Ultra (UCG-Ultra)", "family": "UCG", "verified": false, "source": "help.ui.com UCG-Ultra datasheet (4x 1G LAN, 1x 2.5G WAN)", "mgmt": { "inband": true }, "ports": [ { "name": "port1-port4", "count": 4, "media": "1G RJ45 LAN" }, { "name": "port5", "count": 1, "media": "2.5G RJ45 WAN" } ] }, { "model": "Dream Machine Pro (UDM-Pro)", "family": "UDM", "verified": false, "source": "help.ui.com UDM-Pro datasheet (8x 1G LAN ports 1-8, port 9 1G WAN, ports 10-11 10G SFP+)", "mgmt": { "inband": true }, "ports": [ { "name": "port1-port8", "count": 8, "media": "1G RJ45 LAN" }, { "name": "port9", "count": 1, "media": "1G RJ45 WAN" }, { "name": "port10-port11", "count": 2, "media": "10G SFP+ (WAN2 / LAN)" } ] }, { "model": "Gateway Pro (UXG-Pro)", "family": "UXG", "verified": false } ], "physicalNote": "UniFi gateways are configured through the UniFi Network application: FCT emits an import plan (networks, zones, policies), not a device config. Doc-inferred." }
+  }
+}

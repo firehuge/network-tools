@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<!-- SYNTHETIC test fixture. Invented names and RFC 5737 / RFC 1918 addresses only. Not from any real device. -->
+<config version="11.1.0" urldb="paloaltonetworks">
+  <mgt-config><users><entry name="admin"><phash>SYNTHETIC-NOT-A-HASH</phash></entry></users></mgt-config>
+  <shared>
+    <address><entry name="SH_DNS1"><ip-netmask>192.0.2.53</ip-netmask><description>shared resolver</description></entry></address>
+    <log-settings><syslog><entry name="SYS-PROF"><server><entry name="s1"><server>192.0.2.10</server><transport>UDP</transport><port>514</port><format>BSD</format><facility>LOG_USER</facility></entry></server></entry></syslog></log-settings>
+  </shared>
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig>
+        <system>
+          <hostname>SYNTH-PA-01</hostname><timezone>America/Chicago</timezone><domain>lab.example</domain>
+          <dns-setting><servers><primary>192.0.2.53</primary><secondary>198.51.100.53</secondary></servers></dns-setting>
+          <ntp-servers><primary-ntp-server><ntp-server-address>192.0.2.123</ntp-server-address></primary-ntp-server></ntp-servers>
+          <login-banner>SYNTHETIC lab banner</login-banner>
+        </system>
+      </deviceconfig>
+      <network>
+        <profiles><interface-management-profile>
+          <entry name="MP-ping"><ping>yes</ping></entry>
+          <entry name="MP-mgmt"><https>yes</https><ssh>yes</ssh><ping>yes</ping></entry>
+        </interface-management-profile></profiles>
+        <interface>
+          <ethernet>
+            <entry name="ethernet1/1"><layer3><ip><entry name="203.0.113.2/29"/></ip><interface-management-profile>MP-ping</interface-management-profile></layer3><comment>internet uplink</comment></entry>
+            <entry name="ethernet1/2"><layer3><ip><entry name="10.10.1.1/24"/></ip><interface-management-profile>MP-mgmt</interface-management-profile>
+              <units><entry name="ethernet1/2.20"><tag>20</tag><ip><entry name="10.10.20.1/24"/></ip><comment>voice</comment></entry></units></layer3></entry>
+            <entry name="ethernet1/3"><layer3><ip><entry name="172.16.5.1/24"/></ip></layer3></entry>
+            <entry name="ethernet1/4"><layer3><dhcp-client><enable>yes</enable></dhcp-client></layer3><comment>backup ISP</comment></entry>
+            <entry name="ethernet1/5"><aggregate-group>ae1</aggregate-group></entry>
+            <entry name="ethernet1/6"><aggregate-group>ae1</aggregate-group></entry>
+            <entry name="ethernet1/8"><virtual-wire/></entry>
+          </ethernet>
+          <aggregate-ethernet><entry name="ae1"><layer3><ip><entry name="10.10.30.1/24"/></ip><lacp><enable>yes</enable><mode>active</mode></lacp></layer3></entry></aggregate-ethernet>
+          <loopback><units><entry name="loopback.1"><ip><entry name="10.255.255.1"/></ip><interface-management-profile>MP-ping</interface-management-profile></entry></units></loopback>
+          <tunnel><units><entry name="tunnel.1"><ip><entry name="169.254.10.1/30"/></ip><comment>to branch</comment></entry></units></tunnel>
+        </interface>
+        <virtual-router><entry name="default">
+          <interface><member>ethernet1/1</member><member>ethernet1/2</member><member>ethernet1/2.20</member><member>ethernet1/3</member><member>ethernet1/4</member><member>ae1</member><member>loopback.1</member><member>tunnel.1</member></interface>
+          <routing-table><ip><static-route>
+            <entry name="default"><nexthop><ip-address>203.0.113.1</ip-address></nexthop><interface>ethernet1/1</interface><destination>0.0.0.0/0</destination><metric>10</metric></entry>
+            <entry name="branch"><nexthop><ip-address>169.254.10.2</ip-address></nexthop><interface>tunnel.1</interface><destination>10.200.0.0/16</destination><metric>10</metric></entry>
+            <entry name="sinkhole"><nexthop><discard/></nexthop><destination>10.99.0.0/16</destination><admin-dist>200</admin-dist><metric>20</metric></entry>
+          </static-route></ip></routing-table>
+          <protocol><bgp><enable>yes</enable><router-id>10.255.255.1</router-id><local-as>65010</local-as>
+            <peer-group><entry name="BRANCH"><peer><entry name="br1"><peer-as>65020</peer-as><peer-address><ip>169.254.10.2</ip></peer-address><local-address><interface>tunnel.1</interface><ip>169.254.10.1/30</ip></local-address><enable>yes</enable></entry></peer></entry></peer-group>
+            <redist-rules><entry name="10.10.1.0/24"><enable>yes</enable></entry><entry name="connected"><enable>yes</enable></entry></redist-rules>
+          </bgp></protocol>
+        </entry></virtual-router>
+        <ike>
+          <crypto-profiles>
+            <ike-crypto-profiles><entry name="IKE-BR"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha256</member></hash><dh-group><member>group14</member></dh-group><lifetime><hours>8</hours></lifetime></entry></ike-crypto-profiles>
+            <ipsec-crypto-profiles><entry name="ESP-BR"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group14</dh-group><lifetime><hours>1</hours></lifetime></entry></ipsec-crypto-profiles>
+          </crypto-profiles>
+          <gateway><entry name="GW-BRANCH"><authentication><pre-shared-key><key>-AQ==SYNTHETIC-NOT-A-KEY</key></pre-shared-key></authentication>
+            <protocol><version>ikev2</version><ikev2><ike-crypto-profile>IKE-BR</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol>
+            <local-address><interface>ethernet1/1</interface><ip>203.0.113.2/29</ip></local-address><peer-address><ip>198.51.100.20</ip></peer-address>
+            <protocol-common><nat-traversal><enable>yes</enable></nat-traversal></protocol-common></entry></gateway>
+        </ike>
+        <tunnel><ipsec><entry name="IPSEC-BRANCH"><auto-key><ike-gateway><entry name="GW-BRANCH"/></ike-gateway><ipsec-crypto-profile>ESP-BR</ipsec-crypto-profile>
+          <proxy-id><entry name="p1"><local>10.10.1.0/24</local><remote>10.200.0.0/16</remote><protocol><any/></protocol></entry></proxy-id></auto-key><tunnel-interface>tunnel.1</tunnel-interface></entry></ipsec></tunnel>
+      </network>
+      <vsys><entry name="vsys1">
+        <import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member><member>ethernet1/2.20</member><member>ethernet1/3</member><member>ethernet1/4</member><member>ae1</member><member>loopback.1</member><member>tunnel.1</member></interface></network></import>
+        <zone>
+          <entry name="untrust"><network><layer3><member>ethernet1/1</member><member>ethernet1/4</member></layer3></network></entry>
+          <entry name="trust"><network><layer3><member>ethernet1/2</member><member>ethernet1/2.20</member><member>ae1</member><member>loopback.1</member></layer3></network></entry>
+          <entry name="dmz"><network><layer3><member>ethernet1/3</member></layer3></network></entry>
+          <entry name="vpn"><network><layer3><member>tunnel.1</member></layer3></network></entry>
+        </zone>
+        <address>
+          <entry name="H_WEB"><ip-netmask>172.16.5.10</ip-netmask><description>web server</description></entry>
+          <entry name="H_WEB_PUB"><ip-netmask>203.0.113.3/32</ip-netmask></entry>
+          <entry name="H_MAIL"><ip-netmask>172.16.5.25/32</ip-netmask></entry>
+          <entry name="H_MAIL_PUB"><ip-netmask>203.0.113.4/32</ip-netmask></entry>
+          <entry name="N_TRUST"><ip-netmask>10.10.1.0/24</ip-netmask><tag><member>lan</member></tag></entry>
+          <entry name="N_VOICE"><ip-netmask>10.10.20.0/24</ip-netmask></entry>
+          <entry name="N_BRANCH"><ip-netmask>10.200.0.0/16</ip-netmask></entry>
+          <entry name="R_DHCP"><ip-range>10.10.1.100-10.10.1.199</ip-range></entry>
+          <entry name="F_UPDATES"><fqdn>updates.example.com</fqdn></entry>
+          <entry name="W_EVEN"><ip-wildcard>10.10.0.0/0.0.254.255</ip-wildcard></entry>
+          <entry name="POOL_OUT"><ip-range>203.0.113.5-203.0.113.6</ip-range></entry>
+        </address>
+        <address-group>
+          <entry name="G_INSIDE"><static><member>N_TRUST</member><member>N_VOICE</member></static></entry>
+          <entry name="G_SERVERS"><static><member>H_WEB</member><member>H_MAIL</member></static><description>dmz servers</description></entry>
+          <entry name="DG_QUARANTINE"><dynamic><filter>'quarantine'</filter></dynamic></entry>
+        </address-group>
+        <service>
+          <entry name="TCP-8443"><protocol><tcp><port>8443</port></tcp></protocol></entry>
+          <entry name="SMTP"><protocol><tcp><port>25</port></tcp></protocol></entry>
+          <entry name="UDP-SYSLOG"><protocol><udp><port>514</port><source-port>1024-65535</source-port></udp></protocol></entry>
+          <entry name="TCP-RANGE"><protocol><tcp><port>8000-8010,9000</port></tcp></protocol></entry>
+        </service>
+        <service-group><entry name="SG_WEB"><members><member>service-https</member><member>TCP-8443</member></members></entry></service-group>
+        <schedule>
+          <entry name="BUSINESS"><schedule-type><recurring><weekly><monday><member>08:00-18:00</member></monday><tuesday><member>08:00-18:00</member></tuesday><wednesday><member>08:00-18:00</member></wednesday><thursday><member>08:00-18:00</member></thursday><friday><member>08:00-17:00</member></friday></weekly></recurring></schedule-type></entry>
+          <entry name="MAINT-2027"><schedule-type><non-recurring><member>2027/01/10@01:00-2027/01/10@05:00</member></non-recurring></schedule-type></entry>
+        </schedule>
+        <rulebase>
+          <security><rules>
+            <entry name="inside-to-internet"><from><member>trust</member></from><to><member>untrust</member></to><source><member>G_INSIDE</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action>
+              <profile-setting><group><member>default</member></group></profile-setting><log-end>yes</log-end><description>outbound</description></entry>
+            <entry name="web-in"><from><member>untrust</member></from><to><member>dmz</member></to><source><member>any</member></source><destination><member>H_WEB_PUB</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>SG_WEB</member><member>service-http</member></service><action>allow</action><log-start>yes</log-start></entry>
+            <entry name="mail-in"><from><member>untrust</member></from><to><member>dmz</member></to><source><member>any</member></source><destination><member>H_MAIL_PUB</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>SMTP</member></service><action>allow</action></entry>
+            <entry name="apps-out"><from><member>trust</member></from><to><member>untrust</member></to><source><member>N_TRUST</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>ssl</member><member>web-browsing</member></application><service><member>application-default</member></service><action>allow</action><schedule>BUSINESS</schedule></entry>
+            <entry name="branch-vpn"><from><member>trust</member><member>vpn</member></from><to><member>vpn</member><member>trust</member></to><source><member>N_TRUST</member><member>N_BRANCH</member></source><destination><member>N_BRANCH</member><member>N_TRUST</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action></entry>
+            <entry name="no-quarantine"><from><member>any</member></from><to><member>any</member></to><source><member>DG_QUARANTINE</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>drop</action></entry>
+            <entry name="not-servers"><from><member>dmz</member></from><to><member>untrust</member></to><source><member>G_SERVERS</member></source><negate-source>yes</negate-source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>reset-both</action></entry>
+            <entry name="admins-ssh"><from><member>trust</member></from><to><member>dmz</member></to><source><member>any</member></source><destination><member>G_SERVERS</member></destination>
+              <source-user><member>example\netadmins</member></source-user><category><member>any</member></category><application><member>ssh</member></application><service><member>application-default</member></service><action>allow</action></entry>
+            <entry name="old-rule"><from><member>trust</member></from><to><member>dmz</member></to><source><member>R_DHCP</member></source><destination><member>H_WEB</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>TCP-RANGE</member></service><action>allow</action><disabled>yes</disabled></entry>
+            <entry name="syslog-out"><from><member>dmz</member></from><to><member>trust</member></to><source><member>G_SERVERS</member></source><destination><member>SH_DNS1</member></destination>
+              <source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>UDP-SYSLOG</member></service><action>allow</action><schedule>MAINT-2027</schedule></entry>
+          </rules></security>
+          <nat><rules>
+            <entry name="web-dnat"><source-translation/><destination-translation><translated-address>H_WEB</translated-address><translated-port>443</translated-port></destination-translation>
+              <to><member>untrust</member></to><from><member>untrust</member></from><source><member>any</member></source><destination><member>H_WEB_PUB</member></destination><service>TCP-8443</service></entry>
+            <entry name="mail-static"><source-translation><static-ip><translated-address>H_MAIL_PUB</translated-address><bi-directional>yes</bi-directional></static-ip></source-translation>
+              <to><member>untrust</member></to><from><member>dmz</member></from><source><member>H_MAIL</member></source><destination><member>any</member></destination><service>any</service></entry>
+            <entry name="voice-pool"><source-translation><dynamic-ip-and-port><translated-address><member>POOL_OUT</member></translated-address></dynamic-ip-and-port></source-translation>
+              <to><member>untrust</member></to><from><member>trust</member></from><source><member>N_VOICE</member></source><destination><member>any</member></destination><service>any</service></entry>
+            <entry name="inside-pat"><source-translation><dynamic-ip-and-port><interface-address><interface>ethernet1/1</interface><ip>203.0.113.2/29</ip></interface-address></dynamic-ip-and-port></source-translation>
+              <to><member>untrust</member></to><from><member>trust</member></from><source><member>G_INSIDE</member></source><destination><member>any</member></destination><service>any</service><to-interface>ethernet1/1</to-interface></entry>
+          </rules></nat>
+          <pbf><rules><entry name="pbf-backup"><from><zone><member>trust</member></zone></from></entry></rules></pbf>
+        </rulebase>
+      </entry></vsys>
+    </entry>
+  </devices>
+</config>

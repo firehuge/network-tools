@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC Forcepoint NGFW (SMC 6.10/7.x "Export elements" exported_data.xml) for FCT tests. No customer data. -->
+<generic_import_export build="10512" update_package_version="1500">
+  <interface_zone name="Internal" comment="inside users"/>
+  <interface_zone name="External"/>
+  <interface_zone name="DMZ"/>
+  <interface_zone name="Voice"/>
+  <interface_zone name="VPN"/>
+  <interface_zone name="Unused Zone"/>
+
+  <single_fw name="SYNTH-FP-1" log_server_ref="Log Server" location_ref="Default">
+    <physical_interface interface_id="0" zone_ref="Internal" comment="LAN">
+      <single_node_interface address="10.10.0.1" network_value="10.10.0.0/24" nicid="0" primary_mgt="true"/>
+    </physical_interface>
+    <physical_interface interface_id="1" zone_ref="External" comment="ISP">
+      <single_node_interface address="198.51.100.2" network_value="198.51.100.0/24" nicid="1"/>
+    </physical_interface>
+    <physical_interface interface_id="2" zone_ref="DMZ" mtu="1400">
+      <single_node_interface address="10.30.0.1" network_value="10.30.0.0/24" nicid="2"/>
+    </physical_interface>
+    <physical_interface interface_id="3">
+      <vlan_interface vlan_id="3.20" zone_ref="Voice">
+        <single_node_interface address="10.20.0.1" network_value="10.20.0.0/24" nicid="3.20"/>
+      </vlan_interface>
+    </physical_interface>
+    <physical_interface interface_id="4" comment="servers, no zone">
+      <single_node_interface address="10.40.0.1" network_value="10.40.0.0/24" nicid="4"/>
+    </physical_interface>
+    <tunnel_interface interface_id="1000" zone_ref="VPN" comment="route-based VPN to partner">
+      <single_node_interface address="169.254.20.1" network_value="169.254.20.0/30" nicid="1000"/>
+    </tunnel_interface>
+    <internal_gateway name="SYNTH-FP-1 - Primary">
+      <internal_endpoint name="ISP endpoint" nicid="1" address="198.51.100.2" enabled="true"/>
+      <vpn_site name="Local Site">
+        <site_element ne_ref="Net LAN"/>
+        <site_element ne_ref="Net Servers"/>
+      </vpn_site>
+    </internal_gateway>
+  </single_fw>
+
+  <routing_node name="SYNTH-FP-1">
+    <interface_rn_level nicid="1">
+      <network_rn_level ne_ref="network-198.51.100.0/24">
+        <gateway_rn_level ipaddress="198.51.100.1" ne_ref="ISP Router">
+          <any_rn_level ne_ref="Any network"/>
+        </gateway_rn_level>
+      </network_rn_level>
+    </interface_rn_level>
+    <interface_rn_level nicid="0">
+      <network_rn_level ne_ref="Net LAN">
+        <gateway_rn_level ipaddress="10.10.0.254" ne_ref="Core Router">
+          <any_rn_level ne_ref="Net Campus"/>
+        </gateway_rn_level>
+      </network_rn_level>
+    </interface_rn_level>
+    <interface_rn_level nicid="1000">
+      <network_rn_level ne_ref="network-169.254.20.0/30">
+        <gateway_rn_level ipaddress="169.254.20.2" ne_ref="Partner tunnel peer">
+          <any_rn_level ne_ref="Net Partner"/>
+        </gateway_rn_level>
+      </network_rn_level>
+    </interface_rn_level>
+  </routing_node>
+
+  <host name="Web Server" comment="DMZ web"><mvia_address address="10.30.0.10"/></host>
+  <host name="Web Public"><mvia_address address="198.51.100.10"/></host>
+  <host name="Mail Server"><mvia_address address="10.30.0.25"/><secondary value="10.30.0.26"/></host>
+  <host name="Admin PC"><mvia_address address="10.10.0.50"/></host>
+  <host name="DNS Server"><mvia_address address="10.40.0.53"/></host>
+  <router name="ISP Router"><mvia_address address="198.51.100.1"/></router>
+  <router name="Core Router"><mvia_address address="10.10.0.254"/></router>
+  <network name="Net LAN" ipv4_network="10.10.0.0/24"/>
+  <network name="Net Servers" ipv4_network="10.40.0.0/24"/>
+  <network name="Net Voice" ipv4_network="10.20.0.0/24"/>
+  <network name="Net Campus" ipv4_network="10.50.0.0/16"/>
+  <network name="Net Branch" ipv4_network="10.70.0.0/24"/>
+  <network name="Net Partner" ipv4_network="10.80.0.0/24"/>
+  <network name="Net V6" ipv6_network="2001:db8:10::/64"/>
+  <address_range name="Printers" ip_range="10.10.0.200-10.10.0.220"/>
+  <address_range name="NAT Pool" ip_range="198.51.100.50-198.51.100.51"/>
+  <domain_name name="updates.example.com"/>
+  <domain_name name="*.cdn.example.net"/>
+  <country name="Blocked Country" country_code="KP"/>
+  <group name="Mail Servers"><ne_list ref="Mail Server"/></group>
+  <group name="Inside Nets" comment="LAN and servers"><ne_list ref="Net LAN"/><ne_list ref="Net Servers"/><ne_list ref="Printers"/></group>
+  <expression name="LAN except Admin" operator="exclusion" comment="negation">
+    <expression_value ne_ref="Net LAN"/>
+    <expression_value ne_ref="Admin PC"/>
+  </expression>
+
+  <service_tcp name="TCP-8443" min_dst_port="8443"/>
+  <service_tcp name="App Range" min_dst_port="9000" max_dst_port="9010" comment="app ports"/>
+  <service_tcp name="SSH from high port" min_dst_port="22" min_src_port="1024" max_src_port="65535"/>
+  <service_udp name="RTP" min_dst_port="10000" max_dst_port="20000"/>
+  <service_udp name="SIP-UDP" min_dst_port="5060"/>
+  <service_ip name="GRE" protocol_number="47"/>
+  <service_ip name="Proto 253" protocol_number="253"/>
+  <icmp_service name="Echo Request" icmp_type="8"/>
+  <icmp_service name="Port Unreachable" icmp_type="3" icmp_code="3"/>
+  <tcp_service_group name="Web Ports"><service_ref ref="HTTP"/><service_ref ref="HTTPS"/><service_ref ref="TCP-8443"/></tcp_service_group>
+  <service_group name="Voice Services"><service_ref ref="RTP"/><service_ref ref="SIP-UDP"/><service_ref ref="Echo Request"/></service_group>
+
+  <vpn_profile name="Suite B GCM" ike_version="2" comment="IKEv2 profile">
+    <ike_settings encryption="aes256" integrity="sha2-256" dh_group="14" lifetime="86400"/>
+    <ipsec_settings encryption="aes-gcm-256" integrity="" pfs_dh_group="14" lifetime="3600"/>
+  </vpn_profile>
+  <vpn_profile name="Legacy Partner" ike_version="1">
+    <ike_settings encryption="aes128" integrity="sha1" dh_group="2" lifetime="28800"/>
+    <ipsec_settings encryption="aes128" integrity="sha1" pfs_dh_group="" lifetime="3600"/>
+  </vpn_profile>
+  <external_gateway name="Branch GW">
+    <external_endpoint name="Branch endpoint" address="203.0.113.10" enabled="true" preshared_key_ref="SYNTHETIC-PLACEHOLDER"/>
+    <vpn_site name="Branch Site"><site_element ne_ref="Net Branch"/></vpn_site>
+  </external_gateway>
+  <external_gateway name="Partner GW">
+    <external_endpoint name="Partner endpoint" address="203.0.113.20" enabled="true" preshared_key_ref="SYNTHETIC-PLACEHOLDER"/>
+  </external_gateway>
+  <vpn name="Branch VPN" vpn_profile_ref="Suite B GCM">
+    <gateway_tree_node gateway_ref="SYNTH-FP-1 - Primary" node_type="central"/>
+    <gateway_tree_node gateway_ref="Branch GW" node_type="satellite"/>
+  </vpn>
+  <rbvpn_tunnel name="Partner" enabled="true" vpn_profile_ref="Legacy Partner">
+    <tunnel_side_a gateway_ref="SYNTH-FP-1 - Primary" tunnel_interface_ref="1000"/>
+    <tunnel_side_b gateway_ref="Partner GW"/>
+  </rbvpn_tunnel>
+  <client_gateway name="Mobile VPN"/>
+
+  <sub_ipv4_fw_policy name="DMZ Services">
+    <access_entry>
+      <rule_entry tag="@201.1" rank="1.0" name="dmz-web" is_disabled="false">
+        <access_rule><match_part><match_sources/><match_destinations><match_destination_ref type="host" value="Web Server"/></match_destinations><match_services><match_service_ref type="tcp_service_group" value="Web Ports"/></match_services></match_part>
+          <action type="allow"/><option><log_policy log_level="stored"/></option></access_rule>
+      </rule_entry>
+      <rule_entry tag="@201.2" rank="2.0" name="dmz-mail" is_disabled="false">
+        <access_rule><match_part><match_sources/><match_destinations><match_destination_ref type="group" value="Mail Servers"/></match_destinations><match_services><match_service_ref type="service_tcp" value="SMTP"/></match_services></match_part>
+          <action type="allow"/><option><log_policy log_level="none"/></option></access_rule>
+      </rule_entry>
+    </access_entry>
+  </sub_ipv4_fw_policy>
+
+  <fw_policy name="Synthetic Policy" template_ref="Firewall Template">
+    <access_entry>
+      <rule_entry tag="@100.0" rank="0.0" comment="Inbound"><comment_rule/></rule_entry>
+      <rule_entry tag="@101.0" rank="1.0" name="web-in" comment="publish web server" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="interface_zone" value="External"/></match_sources>
+          <match_destinations><match_destination_ref type="host" value="Web Public"/></match_destinations>
+          <match_services><match_service_ref type="tcp_service_group" value="Web Ports"/></match_services>
+        </match_part><action type="allow"/><option><log_policy log_level="stored"/></option></access_rule>
+      </rule_entry>
+      <rule_entry tag="@102.0" rank="2.0" name="to-dmz" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net LAN"/></match_sources>
+          <match_destinations><match_destination_ref type="interface_zone" value="DMZ"/></match_destinations>
+          <match_services/>
+        </match_part><action type="jump"><jump_policy ref="DMZ Services"/></action></access_rule>
+      </rule_entry>
+      <rule_entry tag="@103.0" rank="3.0" name="voice" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net Voice"/></match_sources>
+          <match_destinations><match_destination_ref type="any" value="ANY"/></match_destinations>
+          <match_services><match_service_ref type="service_group" value="Voice Services"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@104.0" rank="4.0" name="branch-vpn" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="group" value="Inside Nets"/></match_sources>
+          <match_destinations><match_destination_ref type="network" value="Net Branch"/></match_destinations>
+          <match_services/>
+        </match_part><action type="allow"/><vpn_action type="enforce"><vpn_ref ref="Branch VPN"/></vpn_action><option><log_policy log_level="stored"/></option></access_rule>
+      </rule_entry>
+      <rule_entry tag="@105.0" rank="5.0" name="partner" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net Servers"/></match_sources>
+          <match_destinations><match_destination_ref type="network" value="Net Partner"/></match_destinations>
+          <match_services><match_service_ref type="service_tcp" value="HTTPS"/><match_service_ref type="service_tcp" value="App Range"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@106.0" rank="6.0" name="lan-out" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="expression" value="LAN except Admin"/></match_sources>
+          <match_destinations><match_destination_ref type="interface_zone" value="External"/></match_destinations>
+          <match_services><match_service_ref type="tcp_service_group" value="Web Ports"/><match_service_ref type="service_udp" value="DNS (UDP)"/></match_services>
+        </match_part><action type="allow"/><option><log_policy log_level="transient"/></option></access_rule>
+      </rule_entry>
+      <rule_entry tag="@107.0" rank="7.0" name="admins-ssh" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="ldap_user_group" value="Netadmins"/><match_source_ref type="host" value="Admin PC"/></match_sources>
+          <match_destinations><match_destination_ref type="network" value="Net Servers"/></match_destinations>
+          <match_services><match_service_ref type="service_tcp" value="SSH"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@108.0" rank="8.0" name="gre-printers" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="address_range" value="Printers"/></match_sources>
+          <match_destinations><match_destination_ref type="network" value="Net Servers"/></match_destinations>
+          <match_services><match_service_ref type="service_ip" value="GRE"/><match_service_ref type="icmp_service" value="Port Unreachable"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@109.0" rank="9.0" name="fqdn-updates" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net Servers"/></match_sources>
+          <match_destinations><match_destination_ref type="domain_name" value="updates.example.com"/><match_destination_ref type="domain_name" value="*.cdn.example.net"/></match_destinations>
+          <match_services><match_service_ref type="service_tcp" value="HTTPS"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@110.0" rank="10.0" name="geo-block" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="country" value="Blocked Country"/></match_sources>
+          <match_destinations/>
+          <match_services/>
+        </match_part><action type="discard"/><option><log_policy log_level="alert"/></option></access_rule>
+      </rule_entry>
+      <rule_entry tag="@111.0" rank="11.0" name="proto-253" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net LAN"/></match_sources>
+          <match_destinations><match_destination_ref type="network" value="Net Servers"/></match_destinations>
+          <match_services><match_service_ref type="service_ip" value="Proto 253"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@112.0" rank="12.0" name="v6-web" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net V6"/></match_sources>
+          <match_destinations/>
+          <match_services><match_service_ref type="service_tcp" value="HTTP"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@113.0" rank="13.0" name="ssh-srcport" is_disabled="false">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net LAN"/></match_sources>
+          <match_destinations><match_destination_ref type="host" value="DNS Server"/></match_destinations>
+          <match_services><match_service_ref type="service_tcp" value="SSH from high port"/></match_services>
+        </match_part><action type="refuse"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@114.0" rank="14.0" name="old-rule" is_disabled="true" comment="kept for reference">
+        <access_rule><match_part>
+          <match_sources><match_source_ref type="host" value="Admin PC"/></match_sources>
+          <match_destinations><match_destination_ref type="host" value="Web Server"/></match_destinations>
+          <match_services><match_service_ref type="service_tcp" value="TCP-8443"/></match_services>
+        </match_part><action type="allow"/></access_rule>
+      </rule_entry>
+      <rule_entry tag="@115.0" rank="15.0" name="logging-defaults"><access_rule><match_part><match_sources/><match_destinations/><match_services/></match_part><action type="continue"/><option><log_policy log_level="stored"/></option></access_rule></rule_entry>
+      <rule_entry tag="@116.0" rank="16.0" name="deny-all" is_disabled="false">
+        <access_rule><match_part><match_sources/><match_destinations/><match_services/></match_part><action type="discard"/><option><log_policy log_level="stored"/></option></access_rule>
+      </rule_entry>
+    </access_entry>
+    <nat_entry>
+      <rule_entry tag="@301.0" rank="1.0" name="dnat-web" is_disabled="false">
+        <nat_rule><match_part>
+          <match_sources/>
+          <match_destinations><match_destination_ref type="host" value="Web Public"/></match_destinations>
+          <match_services><match_service_ref type="service_tcp" value="HTTPS"/></match_services>
+        </match_part><option><static_dst_nat><translation_values ne_ref="Web Server" port="443"/></static_dst_nat></option></nat_rule>
+      </rule_entry>
+      <rule_entry tag="@302.0" rank="2.0" name="no-nat-branch" is_disabled="false">
+        <nat_rule><match_part>
+          <match_sources><match_source_ref type="group" value="Inside Nets"/></match_sources>
+          <match_destinations><match_destination_ref type="network" value="Net Branch"/></match_destinations>
+          <match_services/>
+        </match_part></nat_rule>
+      </rule_entry>
+      <rule_entry tag="@303.0" rank="3.0" name="web-static-out" is_disabled="false">
+        <nat_rule><match_part>
+          <match_sources><match_source_ref type="host" value="Web Server"/></match_sources>
+          <match_destinations><match_destination_ref type="interface_zone" value="External"/></match_destinations>
+          <match_services/>
+        </match_part><option><static_src_nat><translation_values ne_ref="Web Public"/></static_src_nat></option></nat_rule>
+      </rule_entry>
+      <rule_entry tag="@304.0" rank="4.0" name="voice-pool" is_disabled="false">
+        <nat_rule><match_part>
+          <match_sources><match_source_ref type="network" value="Net Voice"/></match_sources>
+          <match_destinations/>
+          <match_services/>
+        </match_part><option><dynamic_src_nat><translation_values ne_ref="NAT Pool" min_port="1024" max_port="65535"/></dynamic_src_nat></option></nat_rule>
+      </rule_entry>
+      <rule_entry tag="@305.0" rank="5.0" name="default-outbound" is_disabled="false">
+        <nat_rule><match_part>
+          <match_sources><match_source_ref type="group" value="Inside Nets"/></match_sources>
+          <match_destinations><match_destination_ref type="interface_zone" value="External"/></match_destinations>
+          <match_services/>
+        </match_part><option><dynamic_src_nat><translation_values ne_ref="$$ Interface ID 1.ip" min_port="1024" max_port="65535"/></dynamic_src_nat></option></nat_rule>
+      </rule_entry>
+      <rule_entry tag="@306.0" rank="6.0" name="old-nat" is_disabled="true">
+        <nat_rule><match_part><match_sources><match_source_ref type="host" value="Admin PC"/></match_sources><match_destinations/><match_services/></match_part>
+          <option><static_src_nat><translation_values ne_ref="Web Public"/></static_src_nat></option></nat_rule>
+      </rule_entry>
+    </nat_entry>
+  </fw_policy>
+</generic_import_export>

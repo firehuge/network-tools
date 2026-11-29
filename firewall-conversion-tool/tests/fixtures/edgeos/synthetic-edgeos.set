@@ -1,0 +1,134 @@
+# SYNTHETIC lab fixture for the Firewall Conversion Tool (Ubiquiti EdgeOS 2.0 EdgeRouter, show configuration commands).
+# Invented names, documentation / private addresses only. No secrets. Simulated: never taken from real Ubiquiti gear.
+set firewall all-ping enable
+set firewall broadcast-ping disable
+set firewall group address-group NAS-HOSTS address 10.60.1.20
+set firewall group address-group NAS-HOSTS address 10.60.1.21
+set firewall group address-group CAMERAS address 10.60.20.50-10.60.20.59
+set firewall group network-group LAN-NETS network 10.60.1.0/24
+set firewall group network-group LAN-NETS network 10.60.20.0/24
+set firewall group port-group WEB-PORTS port 80
+set firewall group port-group WEB-PORTS port 443
+set firewall group port-group WEB-PORTS port 8080-8081
+set firewall name WAN_IN default-action drop
+set firewall name WAN_IN description 'WAN to internal'
+set firewall name WAN_IN rule 10 action accept
+set firewall name WAN_IN rule 10 description 'Allow established/related'
+set firewall name WAN_IN rule 10 state established enable
+set firewall name WAN_IN rule 10 state related enable
+set firewall name WAN_IN rule 20 action drop
+set firewall name WAN_IN rule 20 description 'Drop invalid state'
+set firewall name WAN_IN rule 20 state invalid enable
+set firewall name WAN_IN rule 30 action accept
+set firewall name WAN_IN rule 30 description 'Web to NAS (port forward)'
+set firewall name WAN_IN rule 30 destination address 10.60.1.20
+set firewall name WAN_IN rule 30 destination port 8443
+set firewall name WAN_IN rule 30 protocol tcp
+set firewall name WAN_IN rule 30 log enable
+set firewall name WAN_LOCAL default-action drop
+set firewall name WAN_LOCAL rule 10 action accept
+set firewall name WAN_LOCAL rule 10 state established enable
+set firewall name WAN_LOCAL rule 10 state related enable
+set firewall name LAN_IN default-action accept
+set firewall name LAN_IN rule 10 action drop
+set firewall name LAN_IN rule 10 description 'Cameras no internet'
+set firewall name LAN_IN rule 10 source group address-group CAMERAS
+set firewall name LAN_IN rule 10 destination group network-group '!LAN-NETS'
+set firewall name LAN_IN rule 20 action accept
+set firewall name LAN_IN rule 20 description 'LAN web out'
+set firewall name LAN_IN rule 20 source group network-group LAN-NETS
+set firewall name LAN_IN rule 20 destination group port-group WEB-PORTS
+set firewall name LAN_IN rule 20 protocol tcp
+set firewall name LAN_IN rule 30 action reject
+set firewall name LAN_IN rule 30 description 'Old printer rule'
+set firewall name LAN_IN rule 30 disable
+set firewall name LAN_IN rule 30 destination address 10.60.1.99
+set firewall name LAN_IN rule 30 protocol tcp_udp
+set firewall name LAN_IN rule 30 destination port 9100
+set firewall name GUEST_IN default-action drop
+set firewall name GUEST_IN rule 10 action accept
+set firewall name GUEST_IN rule 10 description 'Guest DNS'
+set firewall name GUEST_IN rule 10 destination address 192.0.2.53
+set firewall name GUEST_IN rule 10 destination port 53
+set firewall name GUEST_IN rule 10 protocol udp
+set firewall name GUEST_IN rule 20 action accept
+set firewall name GUEST_IN rule 20 description 'Guest web'
+set firewall name GUEST_IN rule 20 destination port 80,443
+set firewall name GUEST_IN rule 20 protocol tcp
+set interfaces ethernet eth0 address 203.0.113.20/29
+set interfaces ethernet eth0 description WAN
+set interfaces ethernet eth0 firewall in name WAN_IN
+set interfaces ethernet eth0 firewall local name WAN_LOCAL
+set interfaces ethernet eth1 description 'Switch uplink'
+set interfaces ethernet eth2 description 'Switch member'
+set interfaces ethernet eth3 address 10.60.30.1/24
+set interfaces ethernet eth3 description Guest
+set interfaces ethernet eth3 firewall in name GUEST_IN
+set interfaces ethernet eth4 bond-group bond0
+set interfaces ethernet eth5 bond-group bond0
+set interfaces bonding bond0 address 10.60.40.1/24
+set interfaces bonding bond0 mode 802.3ad
+set interfaces bonding bond0 description 'Server LAG'
+set interfaces switch switch0 address 10.60.1.1/24
+set interfaces switch switch0 description LAN
+set interfaces switch switch0 firewall in name LAN_IN
+set interfaces switch switch0 switch-port interface eth1
+set interfaces switch switch0 switch-port interface eth2
+set interfaces switch switch0 vif 20 address 10.60.20.1/24
+set interfaces switch switch0 vif 20 description Cameras
+set interfaces switch switch0 vif 20 firewall in name LAN_IN
+set interfaces loopback lo
+set protocols static route 0.0.0.0/0 next-hop 203.0.113.17
+set protocols static route 172.16.60.0/24 next-hop 10.60.40.254 distance 5
+set protocols static route 10.99.0.0/16 blackhole
+set service gui https-port 443
+set service nat rule 1 description 'NAS web'
+set service nat rule 1 destination address 203.0.113.20
+set service nat rule 1 destination port 443
+set service nat rule 1 inbound-interface eth0
+set service nat rule 1 inside-address address 10.60.1.20
+set service nat rule 1 inside-address port 8443
+set service nat rule 1 log disable
+set service nat rule 1 protocol tcp
+set service nat rule 1 type destination
+set service nat rule 5000 description 'No NAT to branch'
+set service nat rule 5000 destination address 172.16.60.0/24
+set service nat rule 5000 exclude
+set service nat rule 5000 outbound-interface eth0
+set service nat rule 5000 type masquerade
+set service nat rule 5010 description 'Masquerade LAN'
+set service nat rule 5010 outbound-interface eth0
+set service nat rule 5010 source group network-group LAN-NETS
+set service nat rule 5010 type masquerade
+set service nat rule 5020 description 'Guest via pool'
+set service nat rule 5020 outbound-interface eth0
+set service nat rule 5020 outside-address address 203.0.113.21
+set service nat rule 5020 source address 10.60.30.0/24
+set service nat rule 5020 type source
+set service ubnt-discover disable
+set system host-name fct-er-synthetic
+set system domain-name lab.example.com
+set system name-server 192.0.2.53
+set system ntp server 0.ubnt.pool.ntp.org
+set system offload hwnat enable
+set system syslog host 192.0.2.10 facility all level notice
+set system time-zone America/Chicago
+set vpn ipsec esp-group FOO0 compression disable
+set vpn ipsec esp-group FOO0 lifetime 3600
+set vpn ipsec esp-group FOO0 mode tunnel
+set vpn ipsec esp-group FOO0 pfs enable
+set vpn ipsec esp-group FOO0 proposal 1 encryption aes256
+set vpn ipsec esp-group FOO0 proposal 1 hash sha256
+set vpn ipsec ike-group FOO0 key-exchange ikev2
+set vpn ipsec ike-group FOO0 lifetime 28800
+set vpn ipsec ike-group FOO0 proposal 1 dh-group 14
+set vpn ipsec ike-group FOO0 proposal 1 encryption aes256
+set vpn ipsec ike-group FOO0 proposal 1 hash sha256
+set vpn ipsec ipsec-interfaces interface eth0
+set vpn ipsec site-to-site peer 198.51.100.60 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.60 description 'Branch office'
+set vpn ipsec site-to-site peer 198.51.100.60 ike-group FOO0
+set vpn ipsec site-to-site peer 198.51.100.60 local-address 203.0.113.20
+set vpn ipsec site-to-site peer 198.51.100.60 tunnel 1 esp-group FOO0
+set vpn ipsec site-to-site peer 198.51.100.60 tunnel 1 local prefix 10.60.1.0/24
+set vpn ipsec site-to-site peer 198.51.100.60 tunnel 1 remote prefix 172.16.60.0/24

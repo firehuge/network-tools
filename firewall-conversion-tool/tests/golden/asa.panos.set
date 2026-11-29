@@ -1,0 +1,481 @@
+set network interface ethernet ethernet1/1 layer3 ip 203.0.113.2/29
+set network interface ethernet ethernet1/1 comment "outside - internet uplink"
+set network interface ethernet ethernet1/2 layer3
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 tag 10
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 ip 10.10.1.1/24
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh https yes
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh ping yes
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh ssh yes
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 interface-management-profile FCT-MGMT-https-ping-ssh
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 comment inside
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 tag 20
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 ip 10.10.20.1/24
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 comment "voice - voice"
+set network interface ethernet ethernet1/3 layer3 ip 172.16.5.1/24
+set network interface ethernet ethernet1/3 comment dmz
+set network interface aggregate-ethernet ae1 layer3 lacp enable yes
+set network interface aggregate-ethernet ae1 layer3 lacp mode active
+set network interface ethernet ethernet1/4 aggregate-group ae1
+set network interface ethernet ethernet1/5 aggregate-group ae1
+set network interface aggregate-ethernet ae1 layer3 ip 10.10.30.1/24
+set network interface aggregate-ethernet ae1 comment servers
+set network interface ethernet ethernet1/6 layer3 dhcp-client enable yes
+set network interface ethernet ethernet1/6 comment "backup - backup ISP"
+set network interface ethernet ethernet1/7 layer3 ip 192.0.2.250/24
+set network interface ethernet ethernet1/7 comment management
+set network interface tunnel units tunnel.1 ip 169.254.20.1/30
+set network interface tunnel units tunnel.1 comment vti-branch
+set network interface tunnel units tunnel.2 comment "ASA crypto map OUTSIDE_MAP 10 peer 198.51.100.20"
+set network virtual-router default interface [ ethernet1/1 ethernet1/2.10 ethernet1/2.20 ethernet1/3 ae1 ethernet1/6 ethernet1/7 tunnel.1 tunnel.2 ]
+set zone outside network layer3 [ ethernet1/1 ]
+set zone inside network layer3 [ ethernet1/2.10 ]
+set zone voice network layer3 [ ethernet1/2.20 ]
+set zone dmz network layer3 [ ethernet1/3 ]
+set zone servers network layer3 [ ae1 ]
+set zone backup network layer3 [ ethernet1/6 ]
+set zone management network layer3 [ ethernet1/7 ]
+set zone vti-branch network layer3 [ tunnel.1 ]
+set zone vpn network layer3 [ tunnel.2 ]
+set address DNS1 ip-netmask 192.0.2.53/32
+set address H_WEB ip-netmask 172.16.5.10/32
+set address H_WEB description "web server"
+set address H_WEB2 ip-netmask 172.16.5.11/32
+set address H_MAIL ip-netmask 172.16.5.25/32
+set address N_INSIDE ip-netmask 10.10.1.0/24
+set address N_VOICE ip-netmask 10.10.20.0/24
+set address N_BRANCH ip-netmask 10.200.0.0/16
+set address N_BRANCH2 ip-netmask 10.201.0.0/16
+set address R_DHCP ip-range 10.10.1.100-10.10.1.199
+set address F_UPDATES fqdn updates.example.com
+set address POOL_OUT ip-range 203.0.113.5-203.0.113.6
+set address H-172.16.5.10 ip-netmask 172.16.5.10/32
+set address N-10.10.30.0-24 ip-netmask 10.10.30.0/24
+set address H_WEB2-mapped ip-netmask 203.0.113.3/32
+set address H_MAIL-mapped ip-netmask 203.0.113.4/32
+set address H-192.0.2.53 ip-netmask 192.0.2.53/32
+set address N-172.16.5.0-24 ip-netmask 172.16.5.0/24
+set address IF-outside ip-netmask 203.0.113.2/32
+set address-group G_INSIDE static [ N_INSIDE N_VOICE ]
+set address-group G_SERVERS static [ H-172.16.5.10 H_MAIL ]
+set address-group G_SERVERS description servers
+set address-group G_ALL_INT static [ G_INSIDE N-10.10.30.0-24 ]
+set service TCP-8443 protocol tcp port 8443
+set service SYSLOG protocol udp port 514
+set service SYSLOG protocol udp source-port 1024-65535
+set service SYSLOG description "syslog from high ports"
+set service SG_WEB protocol tcp port 80,443
+set service TCP-22 protocol tcp port 22
+set service UDP-53 protocol udp port 53
+set service TCP-443 protocol tcp port 443
+set service TCP-25 protocol tcp port 25
+set service TCP-53 protocol tcp port 53
+set service TCP-8000-8010 protocol tcp port 8000-8010
+set service TCP-8080 protocol tcp port 8080
+set service UDP-123 protocol udp port 123
+set service-group SG_MIXED members [ TCP-22 UDP-53 TCP-8443 ]
+set schedule BUSINESS schedule-type recurring weekly monday [ 08:00-18:00 ]
+set schedule BUSINESS schedule-type recurring weekly tuesday [ 08:00-18:00 ]
+set schedule BUSINESS schedule-type recurring weekly wednesday [ 08:00-18:00 ]
+set schedule BUSINESS schedule-type recurring weekly thursday [ 08:00-18:00 ]
+set schedule BUSINESS schedule-type recurring weekly friday [ 08:00-18:00 ]
+set schedule MAINT-2027 schedule-type non-recurring [ 2027/01/10@01:00-2027/01/10@05:00 ]
+set log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules OUTSIDE_MAP-10-vpn-in from [ vpn ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in to [ inside voice ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in source [ N_BRANCH ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in destination [ G_INSIDE ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in source-user [ any ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in category [ any ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in application [ any ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in service [ any ]
+set rulebase security rules OUTSIDE_MAP-10-vpn-in action allow
+set rulebase security rules OUTSIDE_MAP-10-vpn-in log-end yes
+set rulebase security rules OUTSIDE_MAP-10-vpn-in log-setting FCT-LOGFWD
+set rulebase security rules OUTSIDE_MAP-10-vpn-in description "ASA policy OUTSIDE_MAP-10-vpn-in | sysopt connection permit-vpn: decrypted traffic from the peer bypassed the ASA interface ACLs"
+set rulebase security rules OUTSIDE_IN-1 from [ outside ]
+set rulebase security rules OUTSIDE_IN-1 to [ dmz ]
+set rulebase security rules OUTSIDE_IN-1 source [ any ]
+set rulebase security rules OUTSIDE_IN-1 destination [ H_WEB ]
+set rulebase security rules OUTSIDE_IN-1 source-user [ any ]
+set rulebase security rules OUTSIDE_IN-1 category [ any ]
+set rulebase security rules OUTSIDE_IN-1 application [ any ]
+set rulebase security rules OUTSIDE_IN-1 service [ SG_WEB ]
+set rulebase security rules OUTSIDE_IN-1 action allow
+set rulebase security rules OUTSIDE_IN-1 log-end yes
+set rulebase security rules OUTSIDE_IN-1 log-setting FCT-LOGFWD
+set rulebase security rules OUTSIDE_IN-1 description "ASA policy OUTSIDE_IN-1 | inbound web and mail"
+set rulebase security rules OUTSIDE_IN-2 from [ outside ]
+set rulebase security rules OUTSIDE_IN-2 to [ dmz ]
+set rulebase security rules OUTSIDE_IN-2 source [ any ]
+set rulebase security rules OUTSIDE_IN-2 destination [ H_WEB2-mapped ]
+set rulebase security rules OUTSIDE_IN-2 source-user [ any ]
+set rulebase security rules OUTSIDE_IN-2 category [ any ]
+set rulebase security rules OUTSIDE_IN-2 application [ any ]
+set rulebase security rules OUTSIDE_IN-2 service [ TCP-8443 ]
+set rulebase security rules OUTSIDE_IN-2 action allow
+set rulebase security rules OUTSIDE_IN-2 log-end yes
+set rulebase security rules OUTSIDE_IN-2 log-setting FCT-LOGFWD
+set rulebase security rules OUTSIDE_IN-2 description "ASA policy OUTSIDE_IN-2 | port 443 -> mapped port TCP-8443 (static PAT) | destination H_WEB2 -> NAT mapped H_WEB2-mapped (ASA ACLs use real addresses)"
+set rulebase security rules OUTSIDE_IN-3 from [ outside ]
+set rulebase security rules OUTSIDE_IN-3 to [ dmz ]
+set rulebase security rules OUTSIDE_IN-3 source [ any ]
+set rulebase security rules OUTSIDE_IN-3 destination [ H_MAIL-mapped ]
+set rulebase security rules OUTSIDE_IN-3 source-user [ any ]
+set rulebase security rules OUTSIDE_IN-3 category [ any ]
+set rulebase security rules OUTSIDE_IN-3 application [ any ]
+set rulebase security rules OUTSIDE_IN-3 service [ TCP-25 ]
+set rulebase security rules OUTSIDE_IN-3 action allow
+set rulebase security rules OUTSIDE_IN-3 log-end yes
+set rulebase security rules OUTSIDE_IN-3 log-setting FCT-LOGFWD
+set rulebase security rules OUTSIDE_IN-3 description "ASA policy OUTSIDE_IN-3 | destination H_MAIL -> NAT mapped H_MAIL-mapped (ASA ACLs use real addresses)"
+set rulebase security rules OUTSIDE_IN-4 from [ outside ]
+set rulebase security rules OUTSIDE_IN-4 to [ any ]
+set rulebase security rules OUTSIDE_IN-4 source [ any ]
+set rulebase security rules OUTSIDE_IN-4 destination [ any ]
+set rulebase security rules OUTSIDE_IN-4 source-user [ any ]
+set rulebase security rules OUTSIDE_IN-4 category [ any ]
+set rulebase security rules OUTSIDE_IN-4 application [ any ]
+set rulebase security rules OUTSIDE_IN-4 service [ any ]
+set rulebase security rules OUTSIDE_IN-4 action deny
+set rulebase security rules OUTSIDE_IN-4 log-end yes
+set rulebase security rules OUTSIDE_IN-4 log-setting FCT-LOGFWD
+set rulebase security rules OUTSIDE_IN-4 description "ASA policy OUTSIDE_IN-4"
+set rulebase security rules INSIDE_IN-1 from [ inside ]
+set rulebase security rules INSIDE_IN-1 to [ dmz ]
+set rulebase security rules INSIDE_IN-1 source [ G_INSIDE ]
+set rulebase security rules INSIDE_IN-1 destination [ G_SERVERS ]
+set rulebase security rules INSIDE_IN-1 source-user [ any ]
+set rulebase security rules INSIDE_IN-1 category [ any ]
+set rulebase security rules INSIDE_IN-1 application [ any ]
+set rulebase security rules INSIDE_IN-1 service [ SG_MIXED ]
+set rulebase security rules INSIDE_IN-1 action allow
+set rulebase security rules INSIDE_IN-1 log-end yes
+set rulebase security rules INSIDE_IN-1 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-1 description "ASA policy INSIDE_IN-1"
+set rulebase security rules INSIDE_IN-1-apps from [ inside ]
+set rulebase security rules INSIDE_IN-1-apps to [ dmz ]
+set rulebase security rules INSIDE_IN-1-apps source [ G_INSIDE ]
+set rulebase security rules INSIDE_IN-1-apps destination [ G_SERVERS ]
+set rulebase security rules INSIDE_IN-1-apps source-user [ any ]
+set rulebase security rules INSIDE_IN-1-apps category [ any ]
+set rulebase security rules INSIDE_IN-1-apps application [ ping ]
+set rulebase security rules INSIDE_IN-1-apps service [ application-default ]
+set rulebase security rules INSIDE_IN-1-apps action allow
+set rulebase security rules INSIDE_IN-1-apps log-end yes
+set rulebase security rules INSIDE_IN-1-apps log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-1-apps description "ASA policy INSIDE_IN-1"
+set rulebase security rules INSIDE_IN-2 from [ inside ]
+set rulebase security rules INSIDE_IN-2 to [ any ]
+set rulebase security rules INSIDE_IN-2 source [ G_INSIDE ]
+set rulebase security rules INSIDE_IN-2 destination [ any ]
+set rulebase security rules INSIDE_IN-2 source-user [ any ]
+set rulebase security rules INSIDE_IN-2 category [ any ]
+set rulebase security rules INSIDE_IN-2 application [ any ]
+set rulebase security rules INSIDE_IN-2 service [ SG_WEB ]
+set rulebase security rules INSIDE_IN-2 action allow
+set rulebase security rules INSIDE_IN-2 log-end yes
+set rulebase security rules INSIDE_IN-2 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-2 schedule BUSINESS
+set rulebase security rules INSIDE_IN-2 description "ASA policy INSIDE_IN-2"
+set rulebase security rules INSIDE_IN-3 from [ inside ]
+set rulebase security rules INSIDE_IN-3 to [ outside ]
+set rulebase security rules INSIDE_IN-3 source [ N_INSIDE ]
+set rulebase security rules INSIDE_IN-3 destination [ H-192.0.2.53 ]
+set rulebase security rules INSIDE_IN-3 source-user [ any ]
+set rulebase security rules INSIDE_IN-3 category [ any ]
+set rulebase security rules INSIDE_IN-3 application [ any ]
+set rulebase security rules INSIDE_IN-3 service [ TCP-53 UDP-53 ]
+set rulebase security rules INSIDE_IN-3 action allow
+set rulebase security rules INSIDE_IN-3 log-end yes
+set rulebase security rules INSIDE_IN-3 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-3 description "ASA policy INSIDE_IN-3"
+set rulebase security rules INSIDE_IN-4 from [ inside ]
+set rulebase security rules INSIDE_IN-4 to [ any ]
+set rulebase security rules INSIDE_IN-4 source [ any ]
+set rulebase security rules INSIDE_IN-4 destination [ any ]
+set rulebase security rules INSIDE_IN-4 source-user [ any ]
+set rulebase security rules INSIDE_IN-4 category [ any ]
+set rulebase security rules INSIDE_IN-4 application [ ping ]
+set rulebase security rules INSIDE_IN-4 service [ application-default ]
+set rulebase security rules INSIDE_IN-4 action allow
+set rulebase security rules INSIDE_IN-4 log-end yes
+set rulebase security rules INSIDE_IN-4 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-4 description "ASA policy INSIDE_IN-4"
+set rulebase security rules INSIDE_IN-5 from [ inside ]
+set rulebase security rules INSIDE_IN-5 to [ dmz ]
+set rulebase security rules INSIDE_IN-5 source [ N_INSIDE ]
+set rulebase security rules INSIDE_IN-5 destination [ H_WEB ]
+set rulebase security rules INSIDE_IN-5 source-user [ any ]
+set rulebase security rules INSIDE_IN-5 category [ any ]
+set rulebase security rules INSIDE_IN-5 application [ any ]
+set rulebase security rules INSIDE_IN-5 service [ TCP-8000-8010 ]
+set rulebase security rules INSIDE_IN-5 action allow
+set rulebase security rules INSIDE_IN-5 log-end yes
+set rulebase security rules INSIDE_IN-5 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-5 disabled yes
+set rulebase security rules INSIDE_IN-5 description "ASA policy INSIDE_IN-5"
+set rulebase security rules INSIDE_IN-6 from [ inside ]
+set rulebase security rules INSIDE_IN-6 to [ vpn ]
+set rulebase security rules INSIDE_IN-6 source [ G_INSIDE ]
+set rulebase security rules INSIDE_IN-6 destination [ N_BRANCH ]
+set rulebase security rules INSIDE_IN-6 source-user [ any ]
+set rulebase security rules INSIDE_IN-6 category [ any ]
+set rulebase security rules INSIDE_IN-6 application [ any ]
+set rulebase security rules INSIDE_IN-6 service [ any ]
+set rulebase security rules INSIDE_IN-6 action allow
+set rulebase security rules INSIDE_IN-6 log-end yes
+set rulebase security rules INSIDE_IN-6 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-6 description "ASA policy INSIDE_IN-6"
+set rulebase security rules INSIDE_IN-7 from [ inside ]
+set rulebase security rules INSIDE_IN-7 to [ any ]
+set rulebase security rules INSIDE_IN-7 source [ any ]
+set rulebase security rules INSIDE_IN-7 destination [ any ]
+set rulebase security rules INSIDE_IN-7 source-user [ any ]
+set rulebase security rules INSIDE_IN-7 category [ any ]
+set rulebase security rules INSIDE_IN-7 application [ any ]
+set rulebase security rules INSIDE_IN-7 service [ any ]
+set rulebase security rules INSIDE_IN-7 action allow
+set rulebase security rules INSIDE_IN-7 log-end yes
+set rulebase security rules INSIDE_IN-7 log-setting FCT-LOGFWD
+set rulebase security rules INSIDE_IN-7 description "ASA policy INSIDE_IN-7"
+set rulebase security rules DMZ_IN-1 from [ dmz ]
+set rulebase security rules DMZ_IN-1 to [ outside ]
+set rulebase security rules DMZ_IN-1 source [ G_SERVERS ]
+set rulebase security rules DMZ_IN-1 destination [ DNS1 ]
+set rulebase security rules DMZ_IN-1 source-user [ any ]
+set rulebase security rules DMZ_IN-1 category [ any ]
+set rulebase security rules DMZ_IN-1 application [ any ]
+set rulebase security rules DMZ_IN-1 service [ SYSLOG ]
+set rulebase security rules DMZ_IN-1 action allow
+set rulebase security rules DMZ_IN-1 log-end yes
+set rulebase security rules DMZ_IN-1 log-setting FCT-LOGFWD
+set rulebase security rules DMZ_IN-1 schedule MAINT-2027
+set rulebase security rules DMZ_IN-1 description "ASA policy DMZ_IN-1"
+set rulebase security rules DMZ_IN-2 from [ dmz ]
+set rulebase security rules DMZ_IN-2 to [ inside voice servers ]
+set rulebase security rules DMZ_IN-2 source [ G_SERVERS ]
+set rulebase security rules DMZ_IN-2 destination [ G_ALL_INT ]
+set rulebase security rules DMZ_IN-2 source-user [ any ]
+set rulebase security rules DMZ_IN-2 category [ any ]
+set rulebase security rules DMZ_IN-2 application [ any ]
+set rulebase security rules DMZ_IN-2 service [ any ]
+set rulebase security rules DMZ_IN-2 action deny
+set rulebase security rules DMZ_IN-2 log-end yes
+set rulebase security rules DMZ_IN-2 log-setting FCT-LOGFWD
+set rulebase security rules DMZ_IN-2 description "ASA policy DMZ_IN-2"
+set rulebase security rules DMZ_IN-3 from [ dmz ]
+set rulebase security rules DMZ_IN-3 to [ any ]
+set rulebase security rules DMZ_IN-3 source [ N-172.16.5.0-24 ]
+set rulebase security rules DMZ_IN-3 destination [ any ]
+set rulebase security rules DMZ_IN-3 source-user [ any ]
+set rulebase security rules DMZ_IN-3 category [ any ]
+set rulebase security rules DMZ_IN-3 application [ any ]
+set rulebase security rules DMZ_IN-3 service [ TCP-8080 ]
+set rulebase security rules DMZ_IN-3 action allow
+set rulebase security rules DMZ_IN-3 log-end yes
+set rulebase security rules DMZ_IN-3 log-setting FCT-LOGFWD
+set rulebase security rules DMZ_IN-3 description "ASA policy DMZ_IN-3"
+set rulebase security rules DMZ_IN-4 from [ dmz ]
+set rulebase security rules DMZ_IN-4 to [ outside ]
+set rulebase security rules DMZ_IN-4 source [ H-172.16.5.10 ]
+set rulebase security rules DMZ_IN-4 destination [ IF-outside ]
+set rulebase security rules DMZ_IN-4 source-user [ any ]
+set rulebase security rules DMZ_IN-4 category [ any ]
+set rulebase security rules DMZ_IN-4 application [ any ]
+set rulebase security rules DMZ_IN-4 service [ UDP-123 ]
+set rulebase security rules DMZ_IN-4 action allow
+set rulebase security rules DMZ_IN-4 log-end yes
+set rulebase security rules DMZ_IN-4 log-setting FCT-LOGFWD
+set rulebase security rules DMZ_IN-4 description "ASA policy DMZ_IN-4"
+set rulebase security rules seclevel-voice from [ voice ]
+set rulebase security rules seclevel-voice to [ outside dmz servers backup vti-branch vpn ]
+set rulebase security rules seclevel-voice source [ any ]
+set rulebase security rules seclevel-voice destination [ any ]
+set rulebase security rules seclevel-voice source-user [ any ]
+set rulebase security rules seclevel-voice category [ any ]
+set rulebase security rules seclevel-voice application [ any ]
+set rulebase security rules seclevel-voice service [ any ]
+set rulebase security rules seclevel-voice action allow
+set rulebase security rules seclevel-voice log-end yes
+set rulebase security rules seclevel-voice log-setting FCT-LOGFWD
+set rulebase security rules seclevel-voice description "ASA policy seclevel-voice | ASA implicit permit: voice (level 90) has no inbound ACL, so it reaches lower or equal security levels"
+set rulebase security rules seclevel-servers from [ servers ]
+set rulebase security rules seclevel-servers to [ outside dmz backup vti-branch vpn ]
+set rulebase security rules seclevel-servers source [ any ]
+set rulebase security rules seclevel-servers destination [ any ]
+set rulebase security rules seclevel-servers source-user [ any ]
+set rulebase security rules seclevel-servers category [ any ]
+set rulebase security rules seclevel-servers application [ any ]
+set rulebase security rules seclevel-servers service [ any ]
+set rulebase security rules seclevel-servers action allow
+set rulebase security rules seclevel-servers log-end yes
+set rulebase security rules seclevel-servers log-setting FCT-LOGFWD
+set rulebase security rules seclevel-servers description "ASA policy seclevel-servers | ASA implicit permit: servers (level 60) has no inbound ACL, so it reaches lower or equal security levels"
+set rulebase security rules seclevel-backup from [ backup ]
+set rulebase security rules seclevel-backup to [ outside vti-branch vpn ]
+set rulebase security rules seclevel-backup source [ any ]
+set rulebase security rules seclevel-backup destination [ any ]
+set rulebase security rules seclevel-backup source-user [ any ]
+set rulebase security rules seclevel-backup category [ any ]
+set rulebase security rules seclevel-backup application [ any ]
+set rulebase security rules seclevel-backup service [ any ]
+set rulebase security rules seclevel-backup action allow
+set rulebase security rules seclevel-backup log-end yes
+set rulebase security rules seclevel-backup log-setting FCT-LOGFWD
+set rulebase security rules seclevel-backup description "ASA policy seclevel-backup | ASA implicit permit: backup (level 0) has no inbound ACL, so it reaches lower or equal security levels"
+set rulebase security rules seclevel-vti-branch from [ vti-branch ]
+set rulebase security rules seclevel-vti-branch to [ outside backup vpn ]
+set rulebase security rules seclevel-vti-branch source [ any ]
+set rulebase security rules seclevel-vti-branch destination [ any ]
+set rulebase security rules seclevel-vti-branch source-user [ any ]
+set rulebase security rules seclevel-vti-branch category [ any ]
+set rulebase security rules seclevel-vti-branch application [ any ]
+set rulebase security rules seclevel-vti-branch service [ any ]
+set rulebase security rules seclevel-vti-branch action allow
+set rulebase security rules seclevel-vti-branch log-end yes
+set rulebase security rules seclevel-vti-branch log-setting FCT-LOGFWD
+set rulebase security rules seclevel-vti-branch description "ASA policy seclevel-vti-branch | ASA implicit permit: vti-branch (level 0) has no inbound ACL, so it reaches lower or equal security levels"
+set rulebase nat rules nat-manual-1 from [ inside ]
+set rulebase nat rules nat-manual-1 to [ outside ]
+set rulebase nat rules nat-manual-1 source [ G_INSIDE ]
+set rulebase nat rules nat-manual-1 destination [ N_BRANCH ]
+set rulebase nat rules nat-manual-1 service any
+set rulebase nat rules nat-manual-1 description "ASA manual NAT: nat (inside,outside) source static G_INSIDE G_INSIDE destination static N_BRANCH N_BRANCH no-proxy-arp route-lookup"
+set rulebase nat rules nat-manual-2 from [ voice ]
+set rulebase nat rules nat-manual-2 to [ outside ]
+set rulebase nat rules nat-manual-2 source [ N_VOICE ]
+set rulebase nat rules nat-manual-2 destination [ any ]
+set rulebase nat rules nat-manual-2 service any
+set rulebase nat rules nat-manual-2 source-translation dynamic-ip translated-address [ POOL_OUT ]
+set rulebase nat rules nat-manual-2 description "ASA manual NAT: nat (voice,outside) source dynamic N_VOICE POOL_OUT"
+set rulebase nat rules H_WEB2-nat from [ outside ]
+set rulebase nat rules H_WEB2-nat to [ outside ]
+set rulebase nat rules H_WEB2-nat source [ any ]
+set rulebase nat rules H_WEB2-nat destination [ H_WEB2-mapped ]
+set rulebase nat rules H_WEB2-nat service TCP-8443
+set rulebase nat rules H_WEB2-nat destination-translation translated-address H_WEB2
+set rulebase nat rules H_WEB2-nat destination-translation translated-port 443
+set rulebase nat rules H_WEB2-nat description "ASA object NAT: nat (dmz,outside) static 203.0.113.3 service tcp https 8443"
+set rulebase nat rules H_MAIL-nat from [ dmz ]
+set rulebase nat rules H_MAIL-nat to [ outside ]
+set rulebase nat rules H_MAIL-nat source [ H_MAIL ]
+set rulebase nat rules H_MAIL-nat destination [ any ]
+set rulebase nat rules H_MAIL-nat service any
+set rulebase nat rules H_MAIL-nat source-translation static-ip translated-address H_MAIL-mapped
+set rulebase nat rules H_MAIL-nat source-translation static-ip bi-directional yes
+set rulebase nat rules H_MAIL-nat description "ASA object NAT: nat (dmz,outside) static 203.0.113.4"
+set rulebase nat rules N_INSIDE-nat from [ inside ]
+set rulebase nat rules N_INSIDE-nat to [ outside ]
+set rulebase nat rules N_INSIDE-nat source [ N_INSIDE ]
+set rulebase nat rules N_INSIDE-nat destination [ any ]
+set rulebase nat rules N_INSIDE-nat service any
+set rulebase nat rules N_INSIDE-nat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules N_INSIDE-nat description "ASA object NAT: nat (inside,outside) dynamic interface"
+set rulebase nat rules nat-after-3 from [ any ]
+set rulebase nat rules nat-after-3 to [ outside ]
+set rulebase nat rules nat-after-3 source [ any ]
+set rulebase nat rules nat-after-3 destination [ any ]
+set rulebase nat rules nat-after-3 service any
+set rulebase nat rules nat-after-3 source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules nat-after-3 description "ASA after-auto manual NAT: nat (any,outside) after-auto source dynamic any interface"
+set network virtual-router default routing-table ip static-route route-1 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route route-1 interface ethernet1/1
+set network virtual-router default routing-table ip static-route route-1 nexthop ip-address 203.0.113.1
+set network virtual-router default routing-table ip static-route route-1 admin-dist 10
+set network virtual-router default routing-table ip static-route route-1 metric 10
+set network virtual-router default routing-table ip static-route route-2 destination 10.50.0.0/16
+set network virtual-router default routing-table ip static-route route-2 interface ethernet1/2.10
+set network virtual-router default routing-table ip static-route route-2 nexthop ip-address 10.10.1.254
+set network virtual-router default routing-table ip static-route route-2 admin-dist 10
+set network virtual-router default routing-table ip static-route route-2 metric 10
+set network virtual-router default routing-table ip static-route route-3 destination 10.201.0.0/16
+set network virtual-router default routing-table ip static-route route-3 interface tunnel.1
+set network virtual-router default routing-table ip static-route route-3 nexthop ip-address 169.254.20.2
+set network virtual-router default routing-table ip static-route route-3 admin-dist 10
+set network virtual-router default routing-table ip static-route route-3 metric 10
+set network virtual-router default routing-table ip static-route route-4 destination 10.99.0.0/16
+set network virtual-router default routing-table ip static-route route-4 nexthop discard
+set network virtual-router default routing-table ip static-route route-4 admin-dist 10
+set network virtual-router default routing-table ip static-route route-4 metric 10
+set network virtual-router default routing-table ip static-route vpn-OUTSIDE_MAP-10-1 destination 10.200.0.0/16
+set network virtual-router default routing-table ip static-route vpn-OUTSIDE_MAP-10-1 interface tunnel.2
+set network virtual-router default routing-table ip static-route vpn-OUTSIDE_MAP-10-1 admin-dist 10
+set network virtual-router default routing-table ip static-route vpn-OUTSIDE_MAP-10-1 metric 10
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp local-as 65010
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-20-2 enable yes
+set network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-20-2 peer-as 65020
+set network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-20-2 peer-address ip 169.254.20.2
+set network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-20-2 local-address interface tunnel.1
+set network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-20-2 local-address ip 169.254.20.1/30
+set network virtual-router default protocol bgp peer-group FCT-EBGP enable yes
+set network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp export-nexthop resolve
+set network virtual-router default protocol redist-profile FCT-BGP-NETWORKS priority 10
+set network virtual-router default protocol redist-profile FCT-BGP-NETWORKS filter type [ connect static ]
+set network virtual-router default protocol redist-profile FCT-BGP-NETWORKS filter destination [ 10.10.1.0/24 ]
+set network virtual-router default protocol redist-profile FCT-BGP-NETWORKS action redist
+set network virtual-router default protocol bgp redist-rules FCT-BGP-NETWORKS enable yes
+set network virtual-router default protocol bgp redist-rules FCT-BGP-NETWORKS address-family-identifier ipv4
+set network ike crypto-profiles ike-crypto-profiles OUTSIDE_MAP-10-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles OUTSIDE_MAP-10-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles OUTSIDE_MAP-10-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles OUTSIDE_MAP-10-ike lifetime hours 8
+set network ike gateway OUTSIDE_MAP-10 authentication pre-shared-key key "<<SET-PSK:OUTSIDE_MAP-10>>"
+set network ike gateway OUTSIDE_MAP-10 protocol version ikev2
+set network ike gateway OUTSIDE_MAP-10 protocol ikev2 ike-crypto-profile OUTSIDE_MAP-10-ike
+set network ike gateway OUTSIDE_MAP-10 protocol ikev2 dpd enable yes
+set network ike gateway OUTSIDE_MAP-10 protocol-common nat-traversal enable yes
+set network ike gateway OUTSIDE_MAP-10 local-address interface ethernet1/1
+set network ike gateway OUTSIDE_MAP-10 local-address ip 203.0.113.2/29
+set network ike gateway OUTSIDE_MAP-10 peer-address ip 198.51.100.20
+set network ike crypto-profiles ipsec-crypto-profiles OUTSIDE_MAP-10-esp esp encryption [ aes-256-cbc ]
+set network ike crypto-profiles ipsec-crypto-profiles OUTSIDE_MAP-10-esp esp authentication [ sha256 ]
+set network ike crypto-profiles ipsec-crypto-profiles OUTSIDE_MAP-10-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles OUTSIDE_MAP-10-esp lifetime hours 1
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key ike-gateway OUTSIDE_MAP-10
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key ipsec-crypto-profile OUTSIDE_MAP-10-esp
+set network tunnel ipsec OUTSIDE_MAP-10 tunnel-interface tunnel.2
+set network tunnel ipsec OUTSIDE_MAP-10 anti-replay yes
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key proxy-id OUTSIDE_MAP-10-1 local 10.10.1.0/24
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key proxy-id OUTSIDE_MAP-10-1 remote 10.200.0.0/16
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key proxy-id OUTSIDE_MAP-10-1 protocol any
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key proxy-id OUTSIDE_MAP-10-2 local 10.10.20.0/24
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key proxy-id OUTSIDE_MAP-10-2 remote 10.200.0.0/16
+set network tunnel ipsec OUTSIDE_MAP-10 auto-key proxy-id OUTSIDE_MAP-10-2 protocol any
+set network ike crypto-profiles ike-crypto-profiles vti-branch-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles vti-branch-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles vti-branch-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles vti-branch-ike lifetime hours 8
+set network ike gateway vti-branch authentication pre-shared-key key "<<SET-PSK:vti-branch>>"
+set network ike gateway vti-branch protocol version ikev2
+set network ike gateway vti-branch protocol ikev2 ike-crypto-profile vti-branch-ike
+set network ike gateway vti-branch protocol ikev2 dpd enable yes
+set network ike gateway vti-branch protocol-common nat-traversal enable yes
+set network ike gateway vti-branch local-address interface ethernet1/1
+set network ike gateway vti-branch local-address ip 203.0.113.2/29
+set network ike gateway vti-branch peer-address ip 198.51.100.30
+set network ike crypto-profiles ipsec-crypto-profiles vti-branch-esp esp encryption [ aes-256-gcm ]
+set network ike crypto-profiles ipsec-crypto-profiles vti-branch-esp esp authentication [ none ]
+set network ike crypto-profiles ipsec-crypto-profiles vti-branch-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles vti-branch-esp lifetime hours 8
+set network tunnel ipsec vti-branch auto-key ike-gateway vti-branch
+set network tunnel ipsec vti-branch auto-key ipsec-crypto-profile vti-branch-esp
+set network tunnel ipsec vti-branch tunnel-interface tunnel.1
+set network tunnel ipsec vti-branch anti-replay yes
+set deviceconfig system hostname SYNTH-ASA-01
+set deviceconfig system dns-setting servers primary 192.0.2.53
+set deviceconfig system dns-setting servers secondary 198.51.100.53
+set deviceconfig system domain lab.example
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 192.0.2.123
+set shared log-settings syslog FCT-SYSLOG server syslog-1 server 192.0.2.10
+set shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_LOCAL4

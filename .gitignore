@@ -37,6 +37,8 @@ paat/customers/*/
 !tsf-reader/samples/*.tgz
 !pan-physical-upgrade/samples/*.tgz
 !pan-physical-upgrade/samples/running-config_*.xml
+!firewall-conversion-tool/tests/fixtures/*/synthetic-*.xml
+!firewall-conversion-tool/tests/golden/*.xml
 
 # --- Build / tool output -------------------------------------------------------
 node_modules/

@@ -5,7 +5,8 @@
     "tsf-reader/",
     "gp-log-viewer/",
     "pan-physical-upgrade/",
-    "ipsec-tunnel-maker/"
+    "ipsec-tunnel-maker/",
+    "firewall-conversion-tool/"
   ],
   "allow_192_168_paths": [
     "paat/tests/test_fallback_placement.py"
@@ -60,6 +61,10 @@
     "tsf-reader/pan-tsf-triage.html",
     "tsf-reader/tests/test_latest_version.mjs",
     "ipsec-tunnel-maker/src/core.js",
-    "ipsec-tunnel-maker/ipsec-tunnel-maker.html"
+    "ipsec-tunnel-maker/ipsec-tunnel-maker.html",
+    "firewall-conversion-tool/src/core/version.js",
+    "firewall-conversion-tool/firewall-conversion-tool.html",
+    "firewall-conversion-tool/tests/build.test.mjs",
+    "ipsec-tunnel-maker/tests/gallery.test.mjs"
   ]
 }

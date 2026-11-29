@@ -1,0 +1,448 @@
+set template FCT-TPL settings default-vsys vsys1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 ip 10.10.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 ip 10.10.0.2/32
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 ip 198.51.100.2/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 ip 10.30.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 mtu 1400
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 tag 20
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 ip 10.20.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/5 layer3 ip 10.40.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/5 link-state down
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 mtu 1400
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.2 comment "Barracuda VPN BRANCH"
+set template FCT-TPL config devices localhost.localdomain network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4.20 ethernet1/5 tunnel.1 tunnel.2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 import network interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4.20 ethernet1/5 tunnel.1 tunnel.2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone port1 network layer3 [ ethernet1/1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone port2 network layer3 [ ethernet1/2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone port3 network layer3 [ ethernet1/3 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone port4.20 network layer3 [ ethernet1/4.20 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone port5 network layer3 [ ethernet1/5 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone tvpn0 network layer3 [ tunnel.1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone VPN network layer3 [ tunnel.2 ]
+set device-group FCT-DG address "Web Server" ip-netmask 10.30.0.10/32
+set device-group FCT-DG address "Web Server" description "DMZ web"
+set device-group FCT-DG address "Web Public" ip-netmask 198.51.100.10/32
+set device-group FCT-DG address "Mail Servers-1" ip-netmask 10.30.0.25/32
+set device-group FCT-DG address "Mail Servers-2" ip-netmask 10.30.0.26/32
+set device-group FCT-DG address "Admin PC" ip-netmask 10.10.0.50/32
+set device-group FCT-DG address LAN ip-netmask 10.10.0.0/24
+set device-group FCT-DG address Servers ip-netmask 10.40.0.0/24
+set device-group FCT-DG address Voice ip-netmask 10.20.0.0/24
+set device-group FCT-DG address Branch ip-netmask 10.70.0.0/24
+set device-group FCT-DG address Printers ip-range 10.10.0.200-10.10.0.220
+set device-group FCT-DG address Updates fqdn updates.example.com
+set device-group FCT-DG address H-10.30.0.10 ip-netmask 10.30.0.10/32
+set device-group FCT-DG address H-198.51.100.11 ip-netmask 198.51.100.11/32
+set device-group FCT-DG address H-10.30.0.25 ip-netmask 10.30.0.25/32
+set device-group FCT-DG address SNAT-Pool-ip ip-range 198.51.100.50-198.51.100.51
+set device-group FCT-DG address N-10.30.0.0_24 ip-netmask 10.30.0.0/24
+set device-group FCT-DG address N-198.51.100.64_29 ip-netmask 198.51.100.64/29
+set device-group FCT-DG address-group "Mail Servers" static [ "Mail Servers-1" "Mail Servers-2" ]
+set device-group FCT-DG address-group Inside static [ LAN Servers Printers ]
+set device-group FCT-DG address-group Inside description "LAN and servers"
+set device-group FCT-DG address-group "LAN no Admin" static [ LAN ]
+set device-group FCT-DG service TCP-8443 protocol tcp port 8443
+set device-group FCT-DG service "App Ports" protocol tcp port 9000-9010,9100
+set device-group FCT-DG service "App Ports" description "app range"
+set device-group FCT-DG service SIP protocol udp port 5060,10000-20000
+set device-group FCT-DG service "NTP from 123" protocol udp port 123
+set device-group FCT-DG service "NTP from 123" protocol udp source-port 123
+set device-group FCT-DG service HTTP_S protocol tcp port 80,443
+set device-group FCT-DG service HTTP_S description "Barracuda default service"
+set device-group FCT-DG service SMTP protocol tcp port 25
+set device-group FCT-DG service SMTP description "Barracuda default service"
+set device-group FCT-DG service DNS-tcp protocol tcp port 53
+set device-group FCT-DG service DNS-udp protocol udp port 53
+set device-group FCT-DG service-group DNS members [ DNS-tcp DNS-udp ]
+set device-group FCT-DG service SSH protocol tcp port 22
+set device-group FCT-DG service SSH description "Barracuda default service"
+set device-group FCT-DG service HTTPS protocol tcp port 443
+set device-group FCT-DG service HTTPS description "Barracuda default service"
+set device-group FCT-DG service HTTP protocol tcp port 80
+set device-group FCT-DG service HTTP description "Barracuda default service"
+set device-group FCT-DG service Telnet protocol tcp port 23
+set device-group FCT-DG service Telnet description "Barracuda default service"
+set device-group FCT-DG service-group "Web Group" members [ HTTP_S TCP-8443 ]
+set device-group FCT-DG post-rulebase default-security-rules rules intrazone-default action deny
+set device-group FCT-DG post-rulebase default-security-rules rules intrazone-default log-end yes
+set device-group FCT-DG pre-rulebase security rules web-in from [ port2 ]
+set device-group FCT-DG pre-rulebase security rules web-in to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules web-in source [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in destination [ "Web Public" ]
+set device-group FCT-DG pre-rulebase security rules web-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in service [ HTTP_S ]
+set device-group FCT-DG pre-rulebase security rules web-in action allow
+set device-group FCT-DG pre-rulebase security rules web-in log-end yes
+set device-group FCT-DG pre-rulebase security rules web-in description "Barracuda policy web-in | publish web server | Internet object (any minus private networks) -> any via the default-route interface"
+set device-group FCT-DG pre-rulebase security rules mail-in from [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules mail-in source [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in destination [ H-198.51.100.11 ]
+set device-group FCT-DG pre-rulebase security rules mail-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in service [ SMTP ]
+set device-group FCT-DG pre-rulebase security rules mail-in action allow
+set device-group FCT-DG pre-rulebase security rules mail-in log-end yes
+set device-group FCT-DG pre-rulebase security rules mail-in description "Barracuda policy mail-in | target list Mail Servers: first address 10.30.0.25 only (fail-over / load balancing not converted)"
+set device-group FCT-DG pre-rulebase security rules web-8443 from [ any ]
+set device-group FCT-DG pre-rulebase security rules web-8443 to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules web-8443 source [ any ]
+set device-group FCT-DG pre-rulebase security rules web-8443 destination [ "Web Public" ]
+set device-group FCT-DG pre-rulebase security rules web-8443 source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules web-8443 category [ any ]
+set device-group FCT-DG pre-rulebase security rules web-8443 application [ any ]
+set device-group FCT-DG pre-rulebase security rules web-8443 service [ TCP-8443 ]
+set device-group FCT-DG pre-rulebase security rules web-8443 action allow
+set device-group FCT-DG pre-rulebase security rules web-8443 log-end yes
+set device-group FCT-DG pre-rulebase security rules web-8443 description "Barracuda policy web-8443"
+set device-group FCT-DG pre-rulebase security rules lan-out from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules lan-out to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules lan-out source [ "LAN no Admin" ]
+set device-group FCT-DG pre-rulebase security rules lan-out destination [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out application [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out service [ HTTP_S DNS ]
+set device-group FCT-DG pre-rulebase security rules lan-out action allow
+set device-group FCT-DG pre-rulebase security rules lan-out log-end yes
+set device-group FCT-DG pre-rulebase security rules lan-out disabled yes
+set device-group FCT-DG pre-rulebase security rules lan-out description "FCT-REVIEW: LAN no Admin: exclude-member Admin PC (PAN-OS groups have no exclusions; the group would be broader) | Barracuda policy lan-out | LAN to internet | Internet object (any minus private networks) -> any via the default-route interface"
+set device-group FCT-DG pre-rulebase security rules voice-out from [ port4.20 ]
+set device-group FCT-DG pre-rulebase security rules voice-out to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules voice-out source [ Voice ]
+set device-group FCT-DG pre-rulebase security rules voice-out destination [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-out application [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-out service [ SIP ]
+set device-group FCT-DG pre-rulebase security rules voice-out action allow
+set device-group FCT-DG pre-rulebase security rules voice-out log-end yes
+set device-group FCT-DG pre-rulebase security rules voice-out description "Barracuda policy voice-out | Internet object (any minus private networks) -> any via the default-route interface"
+set device-group FCT-DG pre-rulebase security rules web-out from [ port3 ]
+set device-group FCT-DG pre-rulebase security rules web-out to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules web-out source [ "Web Server" ]
+set device-group FCT-DG pre-rulebase security rules web-out destination [ any ]
+set device-group FCT-DG pre-rulebase security rules web-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules web-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules web-out application [ any ]
+set device-group FCT-DG pre-rulebase security rules web-out service [ any ]
+set device-group FCT-DG pre-rulebase security rules web-out action allow
+set device-group FCT-DG pre-rulebase security rules web-out log-end yes
+set device-group FCT-DG pre-rulebase security rules web-out description "Barracuda policy web-out | Internet object (any minus private networks) -> any via the default-route interface"
+set device-group FCT-DG pre-rulebase security rules branch-vpn from [ port1 port5 ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn to [ VPN ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn source [ Inside ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn destination [ Branch ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn category [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn application [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn service [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn action allow
+set device-group FCT-DG pre-rulebase security rules branch-vpn log-end yes
+set device-group FCT-DG pre-rulebase security rules branch-vpn description "Barracuda policy branch-vpn"
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev from [ VPN ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev to [ port1 port5 ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev source [ Branch ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev destination [ Inside ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev category [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev application [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev service [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev action allow
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev log-end yes
+set device-group FCT-DG pre-rulebase security rules branch-vpn-rev description "Barracuda policy branch-vpn-rev | mirror of bidirectional rule branch-vpn"
+set device-group FCT-DG pre-rulebase security rules admin-ssh from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh to [ port5 ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh source [ "Admin PC" ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh destination [ Servers ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh category [ any ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh application [ any ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh service [ SSH ]
+set device-group FCT-DG pre-rulebase security rules admin-ssh action allow
+set device-group FCT-DG pre-rulebase security rules admin-ssh log-end yes
+set device-group FCT-DG pre-rulebase security rules admin-ssh disabled yes
+set device-group FCT-DG pre-rulebase security rules admin-ssh description "FCT-REVIEW: user/group match (Netadmins) needs a PAN-OS User-ID source | Barracuda policy admin-ssh | FCT-REVIEW: user match Netadmins not converted"
+set device-group FCT-DG pre-rulebase security rules printers from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules printers to [ port5 ]
+set device-group FCT-DG pre-rulebase security rules printers source [ Printers ]
+set device-group FCT-DG pre-rulebase security rules printers destination [ Servers ]
+set device-group FCT-DG pre-rulebase security rules printers source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules printers category [ any ]
+set device-group FCT-DG pre-rulebase security rules printers application [ gre icmp ]
+set device-group FCT-DG pre-rulebase security rules printers service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules printers action allow
+set device-group FCT-DG pre-rulebase security rules printers log-end yes
+set device-group FCT-DG pre-rulebase security rules printers description "Barracuda policy printers"
+set device-group FCT-DG pre-rulebase security rules ntp-srcport from [ port5 ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport source [ Servers ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport destination [ any ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport category [ any ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport application [ any ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport service [ "NTP from 123" ]
+set device-group FCT-DG pre-rulebase security rules ntp-srcport action allow
+set device-group FCT-DG pre-rulebase security rules ntp-srcport log-end yes
+set device-group FCT-DG pre-rulebase security rules ntp-srcport description "Barracuda policy ntp-srcport | Internet object (any minus private networks) -> any via the default-route interface"
+set device-group FCT-DG pre-rulebase security rules updates from [ port5 ]
+set device-group FCT-DG pre-rulebase security rules updates to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules updates source [ Servers ]
+set device-group FCT-DG pre-rulebase security rules updates destination [ Updates ]
+set device-group FCT-DG pre-rulebase security rules updates source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules updates category [ any ]
+set device-group FCT-DG pre-rulebase security rules updates application [ any ]
+set device-group FCT-DG pre-rulebase security rules updates service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules updates action allow
+set device-group FCT-DG pre-rulebase security rules updates log-end yes
+set device-group FCT-DG pre-rulebase security rules updates description "Barracuda policy updates | FQDN destination: assumed via the default-route interface"
+set device-group FCT-DG pre-rulebase security rules geo-block from [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block to [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block source [ KP ]
+set device-group FCT-DG pre-rulebase security rules geo-block destination [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block category [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block application [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block service [ any ]
+set device-group FCT-DG pre-rulebase security rules geo-block action drop
+set device-group FCT-DG pre-rulebase security rules geo-block log-end yes
+set device-group FCT-DG pre-rulebase security rules geo-block description "Barracuda policy geo-block"
+set device-group FCT-DG pre-rulebase security rules proto-253 from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules proto-253 to [ port5 ]
+set device-group FCT-DG pre-rulebase security rules proto-253 source [ LAN ]
+set device-group FCT-DG pre-rulebase security rules proto-253 destination [ Servers ]
+set device-group FCT-DG pre-rulebase security rules proto-253 source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules proto-253 category [ any ]
+set device-group FCT-DG pre-rulebase security rules proto-253 application [ any ]
+set device-group FCT-DG pre-rulebase security rules proto-253 service [ any ]
+set device-group FCT-DG pre-rulebase security rules proto-253 action allow
+set device-group FCT-DG pre-rulebase security rules proto-253 log-end yes
+set device-group FCT-DG pre-rulebase security rules proto-253 disabled yes
+set device-group FCT-DG pre-rulebase security rules proto-253 description "FCT-REVIEW: Proto 253: IP protocol 253 has no PAN-OS mapping | Barracuda policy proto-253 | no connection object in the bundle: no source NAT assumed"
+set device-group FCT-DG pre-rulebase security rules camera from [ any ]
+set device-group FCT-DG pre-rulebase security rules camera to [ any ]
+set device-group FCT-DG pre-rulebase security rules camera source [ any ]
+set device-group FCT-DG pre-rulebase security rules camera destination [ any ]
+set device-group FCT-DG pre-rulebase security rules camera source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules camera category [ any ]
+set device-group FCT-DG pre-rulebase security rules camera application [ any ]
+set device-group FCT-DG pre-rulebase security rules camera service [ any ]
+set device-group FCT-DG pre-rulebase security rules camera action allow
+set device-group FCT-DG pre-rulebase security rules camera log-end yes
+set device-group FCT-DG pre-rulebase security rules camera disabled yes
+set device-group FCT-DG pre-rulebase security rules camera description "FCT-REVIEW: Camera MAC: address type not convertible | Barracuda policy camera | FCT-REVIEW: Camera MAC is MAC address (layer 2 match) | no connection object in the bundle: no source NAT assumed"
+set device-group FCT-DG pre-rulebase security rules v6-web from [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web to [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web source [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web destination [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web category [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web application [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web service [ HTTP ]
+set device-group FCT-DG pre-rulebase security rules v6-web action allow
+set device-group FCT-DG pre-rulebase security rules v6-web log-end yes
+set device-group FCT-DG pre-rulebase security rules v6-web disabled yes
+set device-group FCT-DG pre-rulebase security rules v6-web description "FCT-REVIEW: V6 Net: address type not convertible | Barracuda policy v6-web | FCT-REVIEW: IPv6 rule (IPv6 is not converted) | FCT-REVIEW: V6 Net is IPv6 address (IPv6 is not converted) | no connection object in the bundle: no source NAT assumed"
+set device-group FCT-DG pre-rulebase security rules dmz-web from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules dmz-web to [ port3 ]
+set device-group FCT-DG pre-rulebase security rules dmz-web source [ LAN ]
+set device-group FCT-DG pre-rulebase security rules dmz-web destination [ "Web Server" ]
+set device-group FCT-DG pre-rulebase security rules dmz-web source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules dmz-web category [ any ]
+set device-group FCT-DG pre-rulebase security rules dmz-web application [ any ]
+set device-group FCT-DG pre-rulebase security rules dmz-web service [ "Web Group" ]
+set device-group FCT-DG pre-rulebase security rules dmz-web action allow
+set device-group FCT-DG pre-rulebase security rules dmz-web log-end yes
+set device-group FCT-DG pre-rulebase security rules dmz-web description "Barracuda policy dmz-web | inside cascade rule dmz-cascade (destination N-10.30.0.0/24): not intersected | from rule list DMZ-Rules (cascade rule dmz-cascade)"
+set device-group FCT-DG pre-rulebase security rules dmz-mail from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail to [ port3 ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail source [ LAN ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail destination [ "Mail Servers" ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail category [ any ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail application [ any ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail service [ SMTP ]
+set device-group FCT-DG pre-rulebase security rules dmz-mail action allow
+set device-group FCT-DG pre-rulebase security rules dmz-mail log-end yes
+set device-group FCT-DG pre-rulebase security rules dmz-mail description "Barracuda policy dmz-mail | inside cascade rule dmz-cascade (destination N-10.30.0.0/24): not intersected | from rule list DMZ-Rules (cascade rule dmz-cascade) | no connection object in the bundle: no source NAT assumed"
+set device-group FCT-DG pre-rulebase security rules map-legacy from [ any ]
+set device-group FCT-DG pre-rulebase security rules map-legacy to [ port2 ]
+set device-group FCT-DG pre-rulebase security rules map-legacy source [ any ]
+set device-group FCT-DG pre-rulebase security rules map-legacy destination [ N-198.51.100.64_29 ]
+set device-group FCT-DG pre-rulebase security rules map-legacy source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules map-legacy category [ any ]
+set device-group FCT-DG pre-rulebase security rules map-legacy application [ any ]
+set device-group FCT-DG pre-rulebase security rules map-legacy service [ any ]
+set device-group FCT-DG pre-rulebase security rules map-legacy action allow
+set device-group FCT-DG pre-rulebase security rules map-legacy log-end yes
+set device-group FCT-DG pre-rulebase security rules map-legacy disabled yes
+set device-group FCT-DG pre-rulebase security rules map-legacy description "Barracuda policy map-legacy | FCT-REVIEW: Map rule (1:1 network translation to 10.30.0.64/29) not converted"
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz to [ port3 ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz source [ LAN ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz destination [ "Web Server" ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz category [ any ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz application [ any ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz service [ Telnet ]
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz action reset-both
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz log-end yes
+set device-group FCT-DG pre-rulebase security rules deny-lan-dmz description "Barracuda policy deny-lan-dmz"
+set device-group FCT-DG pre-rulebase security rules old-rule from [ port1 ]
+set device-group FCT-DG pre-rulebase security rules old-rule to [ port3 ]
+set device-group FCT-DG pre-rulebase security rules old-rule source [ "Admin PC" ]
+set device-group FCT-DG pre-rulebase security rules old-rule destination [ "Web Server" ]
+set device-group FCT-DG pre-rulebase security rules old-rule source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule category [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule application [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule service [ TCP-8443 ]
+set device-group FCT-DG pre-rulebase security rules old-rule action allow
+set device-group FCT-DG pre-rulebase security rules old-rule log-end yes
+set device-group FCT-DG pre-rulebase security rules old-rule disabled yes
+set device-group FCT-DG pre-rulebase security rules old-rule description "Barracuda policy old-rule | kept for reference | no connection object in the bundle: no source NAT assumed"
+set device-group FCT-DG pre-rulebase security rules BLOCKALL from [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL to [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL source [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL destination [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL category [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL application [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL service [ any ]
+set device-group FCT-DG pre-rulebase security rules BLOCKALL action drop
+set device-group FCT-DG pre-rulebase security rules BLOCKALL log-end yes
+set device-group FCT-DG pre-rulebase security rules BLOCKALL description "Barracuda policy BLOCKALL"
+set device-group FCT-DG pre-rulebase nat rules web-in-nat from [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules web-in-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules web-in-nat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules web-in-nat destination [ "Web Public" ]
+set device-group FCT-DG pre-rulebase nat rules web-in-nat service HTTP_S
+set device-group FCT-DG pre-rulebase nat rules web-in-nat destination-translation translated-address H-10.30.0.10
+set device-group FCT-DG pre-rulebase nat rules web-in-nat description "Barracuda rule web-in (dnat, Original Source IP)"
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat from [ any ]
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat destination [ H-198.51.100.11 ]
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat service SMTP
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat destination-translation translated-address H-10.30.0.25
+set device-group FCT-DG pre-rulebase nat rules mail-in-nat description "Barracuda rule mail-in (dnat, Original Source IP)"
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat from [ any ]
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat destination [ "Web Public" ]
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat service TCP-8443
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat destination-translation translated-address H-10.30.0.10
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat destination-translation translated-port 443
+set device-group FCT-DG pre-rulebase nat rules web-8443-nat description "Barracuda rule web-8443 (dnat, Original Source IP)"
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat from [ port1 ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat source [ "LAN no Admin" ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat service any
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat to-interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat disabled yes
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat description "FCT-REVIEW: LAN no Admin: exclude-member Admin PC (PAN-OS groups have no exclusions; the group would be broader) | Barracuda rule lan-out (pass, Dynamic NAT)"
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat from [ port4.20 ]
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat source [ Voice ]
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat service SIP
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat source-translation dynamic-ip-and-port translated-address [ SNAT-Pool-ip ]
+set device-group FCT-DG pre-rulebase nat rules voice-out-nat description "Barracuda rule voice-out (pass, SNAT Pool)"
+set device-group FCT-DG pre-rulebase nat rules web-out-nat from [ port3 ]
+set device-group FCT-DG pre-rulebase nat rules web-out-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules web-out-nat source [ "Web Server" ]
+set device-group FCT-DG pre-rulebase nat rules web-out-nat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules web-out-nat service any
+set device-group FCT-DG pre-rulebase nat rules web-out-nat source-translation dynamic-ip-and-port translated-address [ "Web Public" ]
+set device-group FCT-DG pre-rulebase nat rules web-out-nat description "Barracuda rule web-out (pass, SNAT Web)"
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat from [ port5 ]
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat source [ Servers ]
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat service "NTP from 123"
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat to-interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules ntp-srcport-nat description "Barracuda rule ntp-srcport (pass, Dynamic NAT)"
+set device-group FCT-DG pre-rulebase nat rules updates-nat from [ port5 ]
+set device-group FCT-DG pre-rulebase nat rules updates-nat to [ port2 ]
+set device-group FCT-DG pre-rulebase nat rules updates-nat source [ Servers ]
+set device-group FCT-DG pre-rulebase nat rules updates-nat destination [ Updates ]
+set device-group FCT-DG pre-rulebase nat rules updates-nat service HTTPS
+set device-group FCT-DG pre-rulebase nat rules updates-nat to-interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules updates-nat source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules updates-nat description "Barracuda rule updates (pass, Dynamic NAT)"
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 destination 0.0.0.0/0
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 interface ethernet1/2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 nexthop ip-address 198.51.100.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default_2 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-10.50.0.0_16 destination 10.50.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-10.50.0.0_16 interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-10.50.0.0_16 nexthop ip-address 10.10.0.254
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-10.50.0.0_16 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-10.50.0.0_16 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-192.0.2.0_24 destination 192.0.2.0/24
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-192.0.2.0_24 nexthop discard
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-192.0.2.0_24 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-192.0.2.0_24 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 destination 10.70.0.0/24
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-PARTNER-10.80.0.0_24 destination 10.80.0.0/24
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-PARTNER-10.80.0.0_24 interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-PARTNER-10.80.0.0_24 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-PARTNER-10.80.0.0_24 metric 10
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike encryption [ aes-256-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike hash [ sha256 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike dh-group [ group14 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike lifetime hours 8
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH authentication pre-shared-key key "<<SET-PSK:BRANCH>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol version ikev2
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol ikev2 ike-crypto-profile BRANCH-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol ikev2 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH local-address interface ethernet1/2
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH local-address ip 198.51.100.2/24
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH peer-address ip 203.0.113.10
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp encryption [ aes-256-gcm ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp authentication [ none ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp dh-group group14
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp lifetime hours 1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key ike-gateway BRANCH
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key ipsec-crypto-profile BRANCH-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH tunnel-interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH anti-replay yes
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 local 10.10.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 remote 10.70.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 protocol any
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 local 10.40.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 remote 10.70.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 protocol any
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike encryption [ aes-128-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike hash [ sha1 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike dh-group [ group2 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike lifetime hours 8
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER authentication pre-shared-key key "<<SET-PSK:PARTNER>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol version ikev1
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol ikev1 ike-crypto-profile PARTNER-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol ikev1 exchange-mode main
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol ikev1 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER local-address interface ethernet1/2
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER local-address ip 198.51.100.2/24
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER peer-address ip 203.0.113.20
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp esp encryption [ aes-128-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp esp authentication [ sha1 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp dh-group no-pfs
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp lifetime hours 1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER auto-key ike-gateway PARTNER
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER auto-key ipsec-crypto-profile PARTNER-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER tunnel-interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER anti-replay yes
+set template FCT-TPL config devices localhost.localdomain deviceconfig system hostname SYNTH-CGF-1
