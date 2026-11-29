@@ -1,0 +1,135 @@
+# lab-v60-mesh-bgp-f5-c8kv
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! Switching an existing static tunnel to BGP: first remove the old static routes (no ip route <net> <mask> Tunnel24 10.255.26.14); distance 1 beats eBGP (20).
+ip route 10.255.153.0 255.255.255.0 Null0 name ITM-F5C-bgp-anchor
+ip route 10.255.143.0 255.255.255.0 Null0 254 name ITM-F5C-blackhole
+router bgp 65103
+ bgp router-id 10.255.5.2
+ bgp log-neighbor-changes
+ neighbor 10.255.26.14 remote-as 65108
+ neighbor 10.255.26.14 description ITM-F5C
+!
+ address-family ipv4
+  network 10.255.153.0 mask 255.255.255.0
+  neighbor 10.255.26.14 activate
+ exit-address-family
+!
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel24: 10.255.26.13/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.249, mode ipsec ipv4, tunnel protection ipsec profile ITM-F5C-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel24" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-F5C-IKE, match local address 172.16.60.245, remote 172.16.60.249, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-F5C-IPSEC" and "crypto ipsec profile ITM-F5C-IPSEC-PROF" blocks: transform esp-aes 256 esp-sha384-hmac, PFS group 20, lifetime 3600s.
+5. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65103": neighbor 10.255.26.14 remote-as 65108, networks to advertise, address-family ipv4 activate.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel24 to a zone and permit 10.255.153.0/24 <-> 10.255.143.0/24 plus udp 500/4500 and esp from 172.16.60.249 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel24
+show crypto session remote 172.16.60.249 detail
+show interfaces Tunnel24
+show ip bgp summary
+show ip route bgp
+ping 10.255.143.1 source 10.255.153.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no router bgp 65103
+no ip route 10.255.153.0 255.255.255.0 Null0
+no ip route 10.255.143.0 255.255.255.0 Tunnel24 10.255.26.14
+no ip route 10.255.143.0 255.255.255.0 Null0 254
+no interface Tunnel24
+no crypto ipsec profile ITM-F5C-IPSEC-PROF
+no crypto ipsec transform-set ITM-F5C-IPSEC
+no crypto ikev2 profile ITM-F5C-PROF
+no crypto ikev2 keyring ITM-F5C-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-F5C-IKE
+ exit
+no crypto ikev2 proposal ITM-F5C-IKE
+no interface Loopback153
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5C-*. Partition /Common.
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+# Switching an existing static tunnel to BGP: delete the old static routes first (tmsh delete net route ITM-F5C-RT1 ...).
+tmsh modify net self ITM-F5C-SELF allow-service replace-all-with { tcp:179 }
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65108
+ bgp router-id 10.255.140.1
+ neighbor 10.255.26.13 remote-as 65103
+ neighbor 10.255.26.13 description ITM-F5C
+ neighbor 10.255.26.13 update-source 10.255.26.14
+ neighbor 10.255.26.13 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.255.143.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5C-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5C-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5C-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5C-PROF; Parent Profile ipsec; Traffic Selector ITM-F5C-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5C; Profile ITM-F5C-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.245; MTU 1400. Network > Self IPs > Create: Name ITM-F5C-SELF; IP Address 10.255.26.14; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5C; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5C-PEER; Remote Address 172.16.60.245; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.245; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5C-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO143 with no interfaces; Network > Self IPs > Create ITM-LO143-SELF 10.255.143.1/24 on VLAN ITM-LO143, Port Lockdown Allow None.
+7. [BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65108" block from the CLI tab (neighbor 10.255.26.13 remote-as 65103, network 10.255.143.0/24), then write memory.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5C-FWD-OUT1 destination 10.255.153.0/24, VLAN ITM-LO143; ITM-F5C-FWD-IN1 destination 10.255.143.0/24, VLAN ITM-F5C; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.153.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.245. Network > Tunnels > Tunnel List > ITM-F5C: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.245
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5C
+tmsh list net route one-line | grep ITM-F5C
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 -I 10.255.143.1 10.255.153.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+imish -e "configure terminal" -e "router bgp 65108" -e "no neighbor 10.255.26.13" -e "no network 10.255.143.0/24" -e "end" -e "write memory"
+# (only if no other BGP neighbor remains: tmsh modify net route-domain 0 routing-protocol delete { BGP })
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info f5-bgp: Lab BIG-IP VE: BGP on BIG-IP needs the Routing Bundle licence (tmsh show sys license) and dynamic routing enabled on route domain 0; BGP is configured in imish.

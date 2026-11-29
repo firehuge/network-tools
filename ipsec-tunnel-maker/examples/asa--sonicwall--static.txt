@@ -1,0 +1,162 @@
+# Cisco ASA (VTI) <-> SonicWall — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-SW-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-SW-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-SW-LOCAL
+ network-object object ASA-SW-L1
+object-group network ASA-SW-REMOTE
+ network-object object ASA-SW-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-SW-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-SW-PROF
+ set ikev2 ipsec-proposal ASA-SW-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-SW-PROF
+ no shutdown
+group-policy ASA-SW-GP internal
+group-policy ASA-SW-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-SW-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.2.0.0 255.255.255.0 169.254.10.2 1
+! --- Security policy
+access-list ASA-SW-VTI-IN extended permit ip object-group ASA-SW-REMOTE object-group ASA-SW-LOCAL
+access-list ASA-SW-VTI-IN extended permit icmp any any
+access-group ASA-SW-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-SW-LOCAL -> ASA-SW-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-SW-LOCAL ASA-SW-LOCAL destination static ASA-SW-REMOTE ASA-SW-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-SW-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-SW-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-SW-PROF: IKEv2 proposal ASA-SW-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.2.0.0/24, gateway 169.254.10.2, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-SW-REMOTE -> ASA-SW-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-SW-LOCAL, original destination ASA-SW-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 ASA_SW_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 ASA_SW_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 ASA_SW_LOCAL
+ address-object ipv4 ASA_SW_L1
+ exit
+address-group ipv4 ASA_SW_REMOTE
+ address-object ipv4 ASA_SW_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface ASA_SW_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy ASA_SW_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+route-policy ipv4 interface ITM_TI metric 1 source any destination name ASA_SW_R1 service any gateway host 169.254.10.1 name ASA_SW_RT1
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object ASA_SW_LOCAL service any destination address group-or-object ASA_SW_REMOTE name ASA_SW_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object ASA_SW_REMOTE service any destination address group-or-object ASA_SW_LOCAL name ASA_SW_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name ASA_SW_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy ASA_SW_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination 10.1.0.0/24 (address objects in zone VPN), Service Any, Interface ITM_TI, Gateway 169.254.10.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN ASA_SW_LOCAL -> ASA_SW_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source ASA_SW_LOCAL, Translated source Original, Original destination ASA_SW_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy ASA_SW_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

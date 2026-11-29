@@ -1,0 +1,54 @@
+{
+  "_comment": "SYNTHETIC (simulated only): FortiGate <-> Sim PA standalone, static. Documentation addresses only.",
+  "version": 1,
+  "name": "SIM-PANSTAND",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65110,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Sim FortiGate",
+      "caps": "fortigate-74",
+      "underlayIf": "port1",
+      "underlayIp": "203.0.113.41/30",
+      "tunnelIf": "SIM-T10",
+      "tunnelIp": "169.254.110.1/30",
+      "localNets": [
+        "10.110.1.0/24"
+      ],
+      "vdom": "root",
+      "lanIf": "port2",
+      "blackhole": true
+    },
+    {
+      "vendor": "panos",
+      "label": "Sim PA standalone",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "tunnelIf": "tunnel.10",
+      "zoneLan": "trust",
+      "vr": "default",
+      "vsys": "vsys1",
+      "mgmtProfile": "ITM-PING",
+      "underlayIp": "203.0.113.42/30",
+      "tunnelIp": "169.254.110.2/30",
+      "localNets": [
+        "10.110.2.0/24"
+      ]
+    }
+  ]
+}

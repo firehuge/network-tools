@@ -1,0 +1,181 @@
+# Check Point <-> Juniper SRX — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-SRX-B-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-SRX-B-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-SRX-B-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-SRX-B-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-SRX-B-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-SRX-B-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-SRX-B-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-SRX-B-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-SRX-B-out" source.1 "CP-SRX-B-L1" destination.1 "CP-SRX-B-R1" vpn.1 "CP-SRX-B-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-SRX-B-in" source.1 "CP-SRX-B-R1" destination.1 "CP-SRX-B-L1" vpn.1 "CP-SRX-B-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-SRX-B-bgp" source "Any" destination "<gateway object>" service.1 "BGP" vpn.1 "CP-SRX-B-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-SRX-B-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- BGP (Gaia accepts no BGP routes until an inbound route filter allows them)
+set static-route 10.1.0.0/24 nexthop blackhole on
+set as 65001
+set router-id 169.254.10.1
+set bgp external remote-as 65002 on
+set bgp external remote-as 65002 local-address 169.254.10.1
+set bgp external remote-as 65002 peer 169.254.10.2 on
+set inbound-route-filter bgp-policy 512 based-on-as as 65002 on
+set inbound-route-filter bgp-policy 512 accept-all-ipv4
+set route-redistribution to bgp-as 65002 from static-route 10.1.0.0/24 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-SRX-B-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-SRX-B-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-SRX-B-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-SRX-B-COMM": center <gateway object>, satellite CP-SRX-B-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-SRX-B-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[BGP] Gaia Portal: Advanced Routing > BGP: Router ID 169.254.10.1, Local AS 65001; Peer Groups > Add: Peer AS 65002, External, Local address 169.254.10.1; Add Peer 169.254.10.2. Advanced Routing > Inbound Route Filters > Add BGP Policy (Based on AS) 65002: Accept. Advanced Routing > Route Redistribution > Add Redistribution From Static Route 10.1.0.0/24 (blackhole anchors) to BGP AS 65002.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-SRX-B-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-SRX-B-in (reverse), VPN column = CP-SRX-B-COMM, plus BGP (TCP 179) to <gateway object>, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show bgp summary
+show bgp peer 169.254.10.2 detailed
+show route bgp
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "CP-SRX-B to Check Point"
+set security zones security-zone CP-SRX-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone CP-SRX-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal CP-SRX-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal CP-SRX-B-IKE-P dh-group group20
+set security ike proposal CP-SRX-B-IKE-P authentication-algorithm sha-384
+set security ike proposal CP-SRX-B-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal CP-SRX-B-IKE-P lifetime-seconds 28800
+set security ike policy CP-SRX-B-IKE-POL proposals CP-SRX-B-IKE-P
+set security ike policy CP-SRX-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway CP-SRX-B-GW ike-policy CP-SRX-B-IKE-POL
+set security ike gateway CP-SRX-B-GW address 198.51.100.1
+set security ike gateway CP-SRX-B-GW external-interface ge-0/0/0.0
+set security ike gateway CP-SRX-B-GW local-address 198.51.100.2
+set security ike gateway CP-SRX-B-GW local-identity inet 198.51.100.2
+set security ike gateway CP-SRX-B-GW remote-identity inet 198.51.100.1
+set security ike gateway CP-SRX-B-GW version v2-only
+set security ike gateway CP-SRX-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway CP-SRX-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal CP-SRX-B-ESP-P protocol esp
+set security ipsec proposal CP-SRX-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal CP-SRX-B-ESP-P lifetime-seconds 3600
+set security ipsec policy CP-SRX-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy CP-SRX-B-ESP-POL proposals CP-SRX-B-ESP-P
+set security ipsec vpn CP-SRX-B bind-interface st0.10
+set security ipsec vpn CP-SRX-B ike gateway CP-SRX-B-GW
+set security ipsec vpn CP-SRX-B ike ipsec-policy CP-SRX-B-ESP-POL
+set security ipsec vpn CP-SRX-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.2.0.0/24 discard
+set routing-options autonomous-system 65002
+set routing-options router-id 169.254.10.2
+set policy-options policy-statement CP-SRX-B-EXPORT term nets from route-filter 10.2.0.0/24 exact
+set policy-options policy-statement CP-SRX-B-EXPORT term nets then accept
+set policy-options policy-statement CP-SRX-B-EXPORT term rest then reject
+set protocols bgp group CP-SRX-B type external
+set protocols bgp group CP-SRX-B local-address 169.254.10.2
+set protocols bgp group CP-SRX-B peer-as 65001
+set protocols bgp group CP-SRX-B export CP-SRX-B-EXPORT
+set protocols bgp group CP-SRX-B neighbor 169.254.10.1
+# --- Security policies (address book + both directions)
+set security address-book global address CP-SRX-B-L1 10.2.0.0/24
+set security address-book global address CP-SRX-B-R1 10.1.0.0/24
+set security policies from-zone trust to-zone CP-SRX-B-VPN policy CP-SRX-B-out match source-address [ CP-SRX-B-L1 ]
+set security policies from-zone trust to-zone CP-SRX-B-VPN policy CP-SRX-B-out match destination-address [ CP-SRX-B-R1 ]
+set security policies from-zone trust to-zone CP-SRX-B-VPN policy CP-SRX-B-out match application any
+set security policies from-zone trust to-zone CP-SRX-B-VPN policy CP-SRX-B-out then permit
+set security policies from-zone trust to-zone CP-SRX-B-VPN policy CP-SRX-B-out then log session-close
+set security policies from-zone CP-SRX-B-VPN to-zone trust policy CP-SRX-B-in match source-address [ CP-SRX-B-R1 ]
+set security policies from-zone CP-SRX-B-VPN to-zone trust policy CP-SRX-B-in match destination-address [ CP-SRX-B-L1 ]
+set security policies from-zone CP-SRX-B-VPN to-zone trust policy CP-SRX-B-in match application any
+set security policies from-zone CP-SRX-B-VPN to-zone trust policy CP-SRX-B-in then permit
+set security policies from-zone CP-SRX-B-VPN to-zone trust policy CP-SRX-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone CP-SRX-B-VPN); add "source-nat off" only if a rule set targets zone CP-SRX-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description CP-SRX-B. Then Security Policies & Objects > Zones/Screens > Add zone "CP-SRX-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal CP-SRX-B-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy CP-SRX-B-IKE-POL; Gateway CP-SRX-B-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal CP-SRX-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy CP-SRX-B-ESP-POL with PFS group20; VPN CP-SRX-B: gateway CP-SRX-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65002, router ID 169.254.10.2; Add group CP-SRX-B (External, peer AS 65001, local address 169.254.10.2) with neighbor 169.254.10.1; export policy CP-SRX-B-EXPORT (Network > Routing > Policies) accepting 10.2.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: CP-SRX-B-L1 10.2.0.0/24, CP-SRX-B-R1 10.1.0.0/24. Security Policies > Add: CP-SRX-B-out (trust -> CP-SRX-B-VPN) and CP-SRX-B-in (CP-SRX-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set CP-SRX-B-NONAT from zone trust to zone CP-SRX-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name CP-SRX-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.1
+show route receive-protocol bgp 169.254.10.1
+show route advertising-protocol bgp 169.254.10.1
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file CP-SRX-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log CP-SRX-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count

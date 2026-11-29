@@ -1,0 +1,299 @@
+# PAN-OS via Strata Cloud Manager <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): Palo Alto PAN-OS (Strata Cloud Manager) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.100.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-ZIA-1 to Zscaler ZIA primary ZEN"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-ZIA-1-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-1-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-1-IKE hash sha256
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-1-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-1-IKE lifetime hours 24
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-1-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-1-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-1-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-1-IPSEC lifetime hours 8
+# set network ike gateway SCM-ZIA-1-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-ZIA-1-GW protocol version ikev2
+# set network ike gateway SCM-ZIA-1-GW protocol ikev2 ike-crypto-profile SCM-ZIA-1-IKE
+# set network ike gateway SCM-ZIA-1-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-ZIA-1-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-ZIA-1-GW local-address interface ethernet1/1
+# set network ike gateway SCM-ZIA-1-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-ZIA-1-GW peer-address ip 203.0.113.10
+# set network tunnel ipsec SCM-ZIA-1-TUN auto-key ike-gateway SCM-ZIA-1-GW
+# set network tunnel ipsec SCM-ZIA-1-TUN auto-key ipsec-crypto-profile SCM-ZIA-1-IPSEC
+# set network tunnel ipsec SCM-ZIA-1-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-ZIA-1-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-ZIA-1-RT1 destination 0.0.0.0/1
+# set network virtual-router default routing-table ip static-route SCM-ZIA-1-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-ZIA-1-RT1 nexthop ip-address 169.254.100.1
+# set network virtual-router default routing-table ip static-route SCM-ZIA-1-RT2 destination 128.0.0.0/1
+# set network virtual-router default routing-table ip static-route SCM-ZIA-1-RT2 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-ZIA-1-RT2 nexthop ip-address 169.254.100.1
+# set rulebase security rules SCM-ZIA-1-out from trust
+# set rulebase security rules SCM-ZIA-1-out to SCM-ZIA-1-VPN
+# set rulebase security rules SCM-ZIA-1-out source 10.1.0.0/24
+# set rulebase security rules SCM-ZIA-1-out destination [ 0.0.0.0/1 128.0.0.0/1 ]
+# set rulebase security rules SCM-ZIA-1-out source-user any
+# set rulebase security rules SCM-ZIA-1-out category any
+# set rulebase security rules SCM-ZIA-1-out application any
+# set rulebase security rules SCM-ZIA-1-out service any
+# set rulebase security rules SCM-ZIA-1-out action allow
+# set rulebase security rules SCM-ZIA-1-out log-end yes
+# set rulebase security rules SCM-ZIA-1-out description "SCM-ZIA-1 (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-ZIA-1-in from SCM-ZIA-1-VPN
+# set rulebase security rules SCM-ZIA-1-in to trust
+# set rulebase security rules SCM-ZIA-1-in source [ 0.0.0.0/1 128.0.0.0/1 ]
+# set rulebase security rules SCM-ZIA-1-in destination 10.1.0.0/24
+# set rulebase security rules SCM-ZIA-1-in source-user any
+# set rulebase security rules SCM-ZIA-1-in category any
+# set rulebase security rules SCM-ZIA-1-in application any
+# set rulebase security rules SCM-ZIA-1-in service any
+# set rulebase security rules SCM-ZIA-1-in action allow
+# set rulebase security rules SCM-ZIA-1-in log-end yes
+# set rulebase security rules SCM-ZIA-1-in description "SCM-ZIA-1 (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): Palo Alto PAN-OS (Strata Cloud Manager) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.11 ip 169.254.101.2/30
+# set network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.11 comment "SCM-ZIA-2 to Zscaler ZIA secondary ZEN"
+# set network virtual-router default interface tunnel.11
+# set zone SCM-ZIA-2-VPN network layer3 tunnel.11
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-2-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-2-IKE hash sha256
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-2-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-ZIA-2-IKE lifetime hours 24
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-2-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-2-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-2-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ZIA-2-IPSEC lifetime hours 8
+# set network ike gateway SCM-ZIA-2-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-ZIA-2-GW protocol version ikev2
+# set network ike gateway SCM-ZIA-2-GW protocol ikev2 ike-crypto-profile SCM-ZIA-2-IKE
+# set network ike gateway SCM-ZIA-2-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-ZIA-2-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-ZIA-2-GW local-address interface ethernet1/1
+# set network ike gateway SCM-ZIA-2-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-ZIA-2-GW peer-address ip 203.0.113.11
+# set network tunnel ipsec SCM-ZIA-2-TUN auto-key ike-gateway SCM-ZIA-2-GW
+# set network tunnel ipsec SCM-ZIA-2-TUN auto-key ipsec-crypto-profile SCM-ZIA-2-IPSEC
+# set network tunnel ipsec SCM-ZIA-2-TUN tunnel-interface tunnel.11
+# set network tunnel ipsec SCM-ZIA-2-TUN anti-replay yes
+# set rulebase security rules SCM-ZIA-2-out from trust
+# set rulebase security rules SCM-ZIA-2-out to SCM-ZIA-2-VPN
+# set rulebase security rules SCM-ZIA-2-out source 10.1.0.0/24
+# set rulebase security rules SCM-ZIA-2-out destination any
+# set rulebase security rules SCM-ZIA-2-out source-user any
+# set rulebase security rules SCM-ZIA-2-out category any
+# set rulebase security rules SCM-ZIA-2-out application any
+# set rulebase security rules SCM-ZIA-2-out service any
+# set rulebase security rules SCM-ZIA-2-out action allow
+# set rulebase security rules SCM-ZIA-2-out log-end yes
+# set rulebase security rules SCM-ZIA-2-out description "SCM-ZIA-2 (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-ZIA-2-in from SCM-ZIA-2-VPN
+# set rulebase security rules SCM-ZIA-2-in to trust
+# set rulebase security rules SCM-ZIA-2-in source any
+# set rulebase security rules SCM-ZIA-2-in destination 10.1.0.0/24
+# set rulebase security rules SCM-ZIA-2-in source-user any
+# set rulebase security rules SCM-ZIA-2-in category any
+# set rulebase security rules SCM-ZIA-2-in application any
+# set rulebase security rules SCM-ZIA-2-in service any
+# set rulebase security rules SCM-ZIA-2-in action allow
+# set rulebase security rules SCM-ZIA-2-in log-end yes
+# set rulebase security rules SCM-ZIA-2-in description "SCM-ZIA-2 (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+# ===== Steering internet traffic into ZIA
+# Steering into ZIA (Palo Alto PAN-OS (Strata Cloud Manager)): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via tunnel.10 (primary) and the same via tunnel.11 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+# MTU / MSS (Palo Alto PAN-OS (Strata Cloud Manager)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on tunnel.10, tunnel.11 (Zscaler ZIA).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.100.2/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-ZIA-1-VPN.
+Device Settings > Zones > Add "SCM-ZIA-1-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-ZIA-1-IKE": Encryption aes-256-cbc; Authentication sha256; DH group group20; Lifetime 86400 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-ZIA-1-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-ZIA-1-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 203.0.113.10; Pre-shared key (paste twice); IKE crypto SCM-ZIA-1-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-ZIA-1-TUN": Tunnel interface tunnel.10; IKE gateway SCM-ZIA-1-GW; IPSec crypto SCM-ZIA-1-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-ZIA-1-RT1 0.0.0.0/1, SCM-ZIA-1-RT2 128.0.0.0/1 via tunnel.10 next hop 169.254.100.1.
+Security Services > Security Policy > Add pre-rules "SCM-ZIA-1-out" (trust -> SCM-ZIA-1-VPN) and "SCM-ZIA-1-in" (SCM-ZIA-1-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-ZIA-1-nonat" (trust -> SCM-ZIA-1-VPN), source 10.1.0.0/24, destination 0.0.0.0/1, 128.0.0.0/1, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.11: IPv4 169.254.101.2/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-ZIA-2-VPN.
+Device Settings > Zones > Add "SCM-ZIA-2-VPN" (Layer3) with tunnel.11.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-ZIA-2-IKE": Encryption aes-256-cbc; Authentication sha256; DH group group20; Lifetime 86400 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-ZIA-2-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-ZIA-2-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 203.0.113.11; Pre-shared key (paste twice); IKE crypto SCM-ZIA-2-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-ZIA-2-TUN": Tunnel interface tunnel.11; IKE gateway SCM-ZIA-2-GW; IPSec crypto SCM-ZIA-2-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes:  via tunnel.11 next hop 169.254.101.1.
+Security Services > Security Policy > Add pre-rules "SCM-ZIA-2-out" (trust -> SCM-ZIA-2-VPN) and "SCM-ZIA-2-in" (SCM-ZIA-2-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-ZIA-2-nonat" (trust -> SCM-ZIA-2-VPN), source 10.1.0.0/24, destination , no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+Steering into ZIA (Palo Alto PAN-OS (Strata Cloud Manager)): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via tunnel.10 (primary) and the same via tunnel.11 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+MTU / MSS (Palo Alto PAN-OS (Strata Cloud Manager)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on tunnel.10, tunnel.11 (Zscaler ZIA).
+
+## PAN-OS via Strata Cloud Manager — API
+
+# tunnel 1
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-ZIA-1-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha256"],"dh_group":["group20"],"lifetime":{"hours":24}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-ZIA-1-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":8}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.100.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-ZIA-1-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-ZIA-1-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.10"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-ZIA-1-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-ZIA-1-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-ZIA-1-GW"}],"ipsec_crypto_profile":"SCM-ZIA-1-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-ZIA-1-RT1","destination":"0.0.0.0/1","interface":"tunnel.10","nexthop":{"ip_address":"169.254.100.1"}},{"name":"SCM-ZIA-1-RT2","destination":"128.0.0.0/1","interface":"tunnel.10","nexthop":{"ip_address":"169.254.100.1"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-ZIA-1-out","folder":"All Firewalls","from":["trust"],"to":["SCM-ZIA-1-VPN"],"source":["10.1.0.0/24"],"destination":["0.0.0.0/1","128.0.0.0/1"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-ZIA-1-in","folder":"All Firewalls","from":["SCM-ZIA-1-VPN"],"to":["trust"],"source":["0.0.0.0/1","128.0.0.0/1"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-ZIA-1"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+# tunnel 2
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-ZIA-2-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha256"],"dh_group":["group20"],"lifetime":{"hours":24}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-ZIA-2-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":8}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.11","folder":"All Firewalls","ip":[{"name":"169.254.101.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-ZIA-2-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.11"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-ZIA-2-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.11"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-ZIA-2-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-ZIA-2-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.11","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-ZIA-2-GW"}],"ipsec_crypto_profile":"SCM-ZIA-2-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.11"],"routing_table":{"ip":{"static_route":[]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-ZIA-2-out","folder":"All Firewalls","from":["trust"],"to":["SCM-ZIA-2-VPN"],"source":["10.1.0.0/24"],"destination":[],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-ZIA-2-in","folder":"All Firewalls","from":["SCM-ZIA-2-VPN"],"to":["trust"],"source":[],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-ZIA-2"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# tunnel 1
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-ZIA-1-GW
+show vpn ipsec-sa tunnel SCM-ZIA-1-TUN
+test vpn ike-sa gateway SCM-ZIA-1-GW
+test vpn ipsec-sa tunnel SCM-ZIA-1-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+# tunnel 2
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-ZIA-2-GW
+show vpn ipsec-sa tunnel SCM-ZIA-2-TUN
+test vpn ike-sa gateway SCM-ZIA-2-GW
+test vpn ipsec-sa tunnel SCM-ZIA-2-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name SCM-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "SCM-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "SCM-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "SCM-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=SCM-ZIA
+GET /api/v1/locations?search=SCM-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location SCM-ZIA.

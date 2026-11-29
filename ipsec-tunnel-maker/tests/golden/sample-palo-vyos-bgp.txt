@@ -1,0 +1,240 @@
+# sample-palo-vyos-bgp
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Palo Alto PAN-OS (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.42 ip 169.254.90.1/30
+set network interface tunnel units tunnel.42 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.42 comment "PA-VYOS to VyOS"
+set network virtual-router default interface tunnel.42
+set zone VPN network layer3 tunnel.42
+set network ike crypto-profiles ike-crypto-profiles PA-VYOS-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-VYOS-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-VYOS-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-VYOS-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-VYOS-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-VYOS-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-VYOS-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-VYOS-IPSEC lifetime hours 1
+set network ike gateway PA-VYOS-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-VYOS-GW protocol version ikev2
+set network ike gateway PA-VYOS-GW protocol ikev2 ike-crypto-profile PA-VYOS-IKE
+set network ike gateway PA-VYOS-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-VYOS-GW protocol-common nat-traversal enable no
+set network ike gateway PA-VYOS-GW local-address interface ethernet1/1
+set network ike gateway PA-VYOS-GW local-address ip 198.51.100.49/29
+set network ike gateway PA-VYOS-GW peer-address ip 198.51.100.50
+set network tunnel ipsec PA-VYOS-TUN auto-key ike-gateway PA-VYOS-GW
+set network tunnel ipsec PA-VYOS-TUN auto-key ipsec-crypto-profile PA-VYOS-IPSEC
+set network tunnel ipsec PA-VYOS-TUN tunnel-interface tunnel.42
+set network tunnel ipsec PA-VYOS-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-VYOS-BGPA1 destination 10.96.0.0/24
+set network virtual-router default routing-table ip static-route PA-VYOS-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 169.254.90.1
+set network virtual-router default protocol bgp local-as 65001
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG enable yes
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG peer PA-VYOS-P1 enable yes
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG peer PA-VYOS-P1 peer-as 65006
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG peer PA-VYOS-P1 local-address interface tunnel.42
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG peer PA-VYOS-P1 local-address ip 169.254.90.1/30
+set network virtual-router default protocol bgp peer-group PA-VYOS-PG peer PA-VYOS-P1 peer-address ip 169.254.90.2
+set network virtual-router default protocol redist-profile PA-VYOS-ADV priority 10
+set network virtual-router default protocol redist-profile PA-VYOS-ADV filter type static
+set network virtual-router default protocol redist-profile PA-VYOS-ADV filter destination 10.96.0.0/24
+set network virtual-router default protocol redist-profile PA-VYOS-ADV action redist
+set network virtual-router default protocol bgp redist-rules PA-VYOS-ADV enable yes
+set network virtual-router default protocol bgp redist-rules PA-VYOS-ADV address-family-identifier ipv4
+set rulebase security rules PA-VYOS-out from trust
+set rulebase security rules PA-VYOS-out to VPN
+set rulebase security rules PA-VYOS-out source 10.96.0.0/24
+set rulebase security rules PA-VYOS-out destination 10.97.0.0/24
+set rulebase security rules PA-VYOS-out source-user any
+set rulebase security rules PA-VYOS-out category any
+set rulebase security rules PA-VYOS-out application any
+set rulebase security rules PA-VYOS-out service any
+set rulebase security rules PA-VYOS-out action allow
+set rulebase security rules PA-VYOS-out log-end yes
+set rulebase security rules PA-VYOS-out description "PA-VYOS (IPSEC Tunnel Maker)"
+set rulebase security rules PA-VYOS-in from VPN
+set rulebase security rules PA-VYOS-in to trust
+set rulebase security rules PA-VYOS-in source 10.97.0.0/24
+set rulebase security rules PA-VYOS-in destination 10.96.0.0/24
+set rulebase security rules PA-VYOS-in source-user any
+set rulebase security rules PA-VYOS-in category any
+set rulebase security rules PA-VYOS-in application any
+set rulebase security rules PA-VYOS-in service any
+set rulebase security rules PA-VYOS-in action allow
+set rulebase security rules PA-VYOS-in log-end yes
+set rulebase security rules PA-VYOS-in description "PA-VYOS (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.42: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 169.254.90.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "PA-VYOS-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "PA-VYOS-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "PA-VYOS-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.49/29; Peer IP Address Type IP, Peer Address 198.51.100.50; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-VYOS-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "PA-VYOS-TUN": Tunnel Interface tunnel.42; Type Auto Key; IKE Gateway PA-VYOS-GW; IPSec Crypto Profile PA-VYOS-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+7. Network > Virtual Routers > default > Static Routes > Add: PA-VYOS-BGPA1 10.96.0.0/24; Next Hop: Discard (anchor for the advertisement).
+8. Network > Virtual Routers > default > Redistribution Profile > Add "PA-VYOS-ADV": Priority 10; Type static; Destination 10.96.0.0/24; Redistribute.
+9. Network > Virtual Routers > default > BGP: Enable; Router ID 169.254.90.1; AS Number 65001; Install Route on. Peer Group > Add "PA-VYOS-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PA-VYOS-P1": Peer AS 65006; Local Address interface tunnel.42 IP 169.254.90.1/30; Peer Address 169.254.90.2; Enable.
+10. BGP > Redist Rules > Add: PA-VYOS-ADV, Address Family IPv4, Enable.
+11. Policies > NAT > Add "PA-VYOS-nonat" (trust -> VPN), source 10.96.0.0/24, destination 10.97.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+12. Policies > Security > Add "PA-VYOS-out" (trust -> VPN) and "PA-VYOS-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+13. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.42"><ip><entry name="169.254.90.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-VYOS to VyOS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.42</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.42</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-VYOS-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-VYOS-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-VYOS-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-VYOS-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.49/29</ip></local-address><peer-address><ip>198.51.100.50</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-VYOS-TUN"><auto-key><ike-gateway><entry name="PA-VYOS-GW"/></ike-gateway><ipsec-crypto-profile>PA-VYOS-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.42</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-VYOS-BGPA1"><destination>10.96.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>169.254.90.1</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PA-VYOS-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PA-VYOS-PG']/peer&element=<entry name="PA-VYOS-P1"><enable>yes</enable><peer-as>65006</peer-as><local-address><interface>tunnel.42</interface><ip>169.254.90.1/30</ip></local-address><peer-address><ip>169.254.90.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="PA-VYOS-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.96.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="PA-VYOS-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-VYOS-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.96.0.0/24</member></source><destination><member>10.97.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-VYOS (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-VYOS-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.97.0.0/24</member></source><destination><member>10.96.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-VYOS (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway PA-VYOS-GW
+show vpn ipsec-sa tunnel PA-VYOS-TUN
+test vpn ike-sa gateway PA-VYOS-GW
+test vpn ipsec-sa tunnel PA-VYOS-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+---- rollback
+configure
+delete rulebase security rules PA-VYOS-out
+delete rulebase security rules PA-VYOS-in
+delete network virtual-router default protocol bgp peer-group PA-VYOS-PG
+delete network virtual-router default protocol bgp redist-rules PA-VYOS-ADV
+delete network virtual-router default protocol redist-profile PA-VYOS-ADV
+delete network virtual-router default routing-table ip static-route PA-VYOS-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec PA-VYOS-TUN
+delete network ike gateway PA-VYOS-GW
+delete network ike crypto-profiles ipsec-crypto-profiles PA-VYOS-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles PA-VYOS-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.42
+delete network interface tunnel units tunnel.42
+commit
+---- notes
+
+==================== side 1: VyOS (VyOS)
+---- cli
+configure
+set vpn ipsec ike-group PA-VYOS-IKE key-exchange ikev2
+set vpn ipsec ike-group PA-VYOS-IKE lifetime 28800
+set vpn ipsec ike-group PA-VYOS-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group PA-VYOS-IKE proposal 1 hash sha384
+set vpn ipsec ike-group PA-VYOS-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group PA-VYOS-IKE dead-peer-detection action restart
+set vpn ipsec ike-group PA-VYOS-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group PA-VYOS-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group PA-VYOS-ESP mode tunnel
+set vpn ipsec esp-group PA-VYOS-ESP lifetime 3600
+set vpn ipsec esp-group PA-VYOS-ESP pfs dh-group20
+set vpn ipsec esp-group PA-VYOS-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk PA-VYOS-PSK id '198.51.100.50'
+set vpn ipsec authentication psk PA-VYOS-PSK id '198.51.100.49'
+set vpn ipsec authentication psk PA-VYOS-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti42 address '169.254.90.2/30'
+set interfaces vti vti42 description 'PA-VYOS to Palo Alto PAN-OS'
+set vpn ipsec site-to-site peer PA-VYOS authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer PA-VYOS authentication local-id '198.51.100.50'
+set vpn ipsec site-to-site peer PA-VYOS authentication remote-id '198.51.100.49'
+set vpn ipsec site-to-site peer PA-VYOS connection-type initiate
+set vpn ipsec site-to-site peer PA-VYOS ike-group PA-VYOS-IKE
+set vpn ipsec site-to-site peer PA-VYOS default-esp-group PA-VYOS-ESP
+set vpn ipsec site-to-site peer PA-VYOS local-address '198.51.100.50'
+set vpn ipsec site-to-site peer PA-VYOS remote-address '198.51.100.49'
+set vpn ipsec site-to-site peer PA-VYOS vti bind vti42
+set vpn ipsec site-to-site peer PA-VYOS vti esp-group PA-VYOS-ESP
+set system task-scheduler task ITM-up-vti42 interval 1
+set system task-scheduler task ITM-up-vti42 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti42 executable arguments 'link set dev vti42 up'
+set protocols static route 10.97.0.0/24 blackhole
+set protocols static route 10.96.0.0/24 blackhole distance 254
+set protocols bgp system-as 65006
+set protocols bgp parameters router-id 169.254.90.2
+set protocols bgp neighbor 169.254.90.1 remote-as 65001
+set protocols bgp neighbor 169.254.90.1 description 'PA-VYOS'
+set protocols bgp neighbor 169.254.90.1 update-source '169.254.90.2'
+set protocols bgp neighbor 169.254.90.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.97.0.0/24
+set firewall ipv4 input filter rule 520 action accept
+set firewall ipv4 input filter rule 520 protocol 'udp'
+set firewall ipv4 input filter rule 520 destination port '500,4500'
+set firewall ipv4 input filter rule 520 source address '198.51.100.49'
+set firewall ipv4 input filter rule 520 description 'PA-VYOS ike'
+set firewall ipv4 input filter rule 521 action accept
+set firewall ipv4 input filter rule 521 protocol 'esp'
+set firewall ipv4 input filter rule 521 source address '198.51.100.49'
+set firewall ipv4 input filter rule 521 description 'PA-VYOS esp'
+set firewall ipv4 input filter rule 522 action accept
+set firewall ipv4 input filter rule 522 protocol 'tcp'
+set firewall ipv4 input filter rule 522 destination port '179'
+set firewall ipv4 input filter rule 522 source address '169.254.90.1'
+set firewall ipv4 input filter rule 522 description 'PA-VYOS bgp'
+# Firewall: forwarded traffic through vti42 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti42.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti42 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti42 169.254.90.2/30 ("set interfaces vti vti42 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group PA-VYOS-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer PA-VYOS".
+4. ESP (Phase 2): "set vpn ipsec esp-group PA-VYOS-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti42".
+5. Routing (BGP): "set protocols bgp system-as ..., neighbor 169.254.90.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 169.254.90.2.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.49, tcp 179 from the BGP peer.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti42
+show ip bgp summary
+show ip route bgp
+# Debug only if needed: show log ipsec | match 198.51.100.49   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols bgp neighbor 169.254.90.1
+delete protocols bgp address-family ipv4-unicast network 10.97.0.0/24
+delete protocols static route 10.97.0.0/24
+delete protocols static route 10.96.0.0/24
+delete firewall ipv4 input filter rule 520
+delete firewall ipv4 input filter rule 521
+delete firewall ipv4 input filter rule 522
+delete vpn ipsec site-to-site peer PA-VYOS
+delete interfaces vti vti42
+delete system task-scheduler task ITM-up-vti42
+delete vpn ipsec authentication psk PA-VYOS-PSK
+delete vpn ipsec esp-group PA-VYOS-ESP
+delete vpn ipsec ike-group PA-VYOS-IKE
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info pan-mgmt-profile: Palo Alto PAN-OS: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info vyos-commit: VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

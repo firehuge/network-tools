@@ -1,0 +1,61 @@
+{
+  "_comment": "Lab: FortiGate 61E <-> MikroTik CHR, 10.255.11.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-FCH",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65101,
+      "asB": 65105,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Lab FortiGate 61E",
+      "caps": "fortigate-74-strong",
+      "underlayIf": "internal7",
+      "underlayIp": "172.16.60.241/24",
+      "tunnelIf": "ITM-FCH",
+      "tunnelIp": "10.255.11.1/30",
+      "localNets": [
+        "10.255.35.0/24"
+      ],
+      "lanIf": "ITM-LO35",
+      "vdom": "root",
+      "testLoopback": {
+        "name": "ITM-LO35",
+        "ip": "10.255.35.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.30.1"
+    },
+    {
+      "vendor": "routeros",
+      "label": "Lab MikroTik CHR",
+      "caps": "routeros-7",
+      "underlayIf": "ether2",
+      "underlayIp": "172.16.60.247/24",
+      "tunnelIf": "ITM-T11",
+      "tunnelIp": "10.255.11.2/30",
+      "localNets": [
+        "10.255.91.0/24"
+      ],
+      "testLoopback": {
+        "name": "ITM-LO91",
+        "ip": "10.255.91.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.11.2"
+    }
+  ],
+  "existingTunnel": true
+}

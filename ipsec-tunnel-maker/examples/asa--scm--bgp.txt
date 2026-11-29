@@ -1,0 +1,227 @@
+# Cisco ASA (VTI) <-> PAN-OS via Strata Cloud Manager — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-SCM-B-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-SCM-B-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-SCM-B-LOCAL
+ network-object object ASA-SCM-B-L1
+object-group network ASA-SCM-B-REMOTE
+ network-object object ASA-SCM-B-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-SCM-B-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-SCM-B-PROF
+ set ikev2 ipsec-proposal ASA-SCM-B-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-SCM-B-PROF
+ no shutdown
+group-policy ASA-SCM-B-GP internal
+group-policy ASA-SCM-B-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-SCM-B-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.10.1
+ address-family ipv4 unicast
+  neighbor 169.254.10.2 remote-as 65002
+  neighbor 169.254.10.2 description ASA-SCM-B
+  neighbor 169.254.10.2 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-SCM-B-VTI-IN extended permit ip object-group ASA-SCM-B-REMOTE object-group ASA-SCM-B-LOCAL
+access-list ASA-SCM-B-VTI-IN extended permit tcp host 169.254.10.2 host 169.254.10.1 eq bgp
+access-list ASA-SCM-B-VTI-IN extended permit icmp any any
+access-group ASA-SCM-B-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-SCM-B-LOCAL -> ASA-SCM-B-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-SCM-B-LOCAL ASA-SCM-B-LOCAL destination static ASA-SCM-B-REMOTE ASA-SCM-B-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-SCM-B-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-SCM-B-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-SCM-B-PROF: IKEv2 proposal ASA-SCM-B-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.10.1; IPv4 Family > Neighbor > Add 169.254.10.2, remote AS 65002, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-SCM-B-REMOTE -> ASA-SCM-B-LOCAL any, TCP 179 from 169.254.10.2, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-SCM-B-LOCAL, original destination ASA-SCM-B-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.10.2 routes
+show route bgp
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "ASA-SCM-B to Cisco ASA"
+# set network virtual-router default interface tunnel.10
+# set zone ASA-SCM-B-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles ASA-SCM-B-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles ASA-SCM-B-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles ASA-SCM-B-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles ASA-SCM-B-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles ASA-SCM-B-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles ASA-SCM-B-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles ASA-SCM-B-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles ASA-SCM-B-IPSEC lifetime hours 1
+# set network ike gateway ASA-SCM-B-GW authentication pre-shared-key key <PSK>
+# set network ike gateway ASA-SCM-B-GW protocol version ikev2
+# set network ike gateway ASA-SCM-B-GW protocol ikev2 ike-crypto-profile ASA-SCM-B-IKE
+# set network ike gateway ASA-SCM-B-GW protocol ikev2 dpd enable yes
+# set network ike gateway ASA-SCM-B-GW protocol-common nat-traversal enable no
+# set network ike gateway ASA-SCM-B-GW local-address interface ethernet1/1
+# set network ike gateway ASA-SCM-B-GW local-address ip 198.51.100.2/30
+# set network ike gateway ASA-SCM-B-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec ASA-SCM-B-TUN auto-key ike-gateway ASA-SCM-B-GW
+# set network tunnel ipsec ASA-SCM-B-TUN auto-key ipsec-crypto-profile ASA-SCM-B-IPSEC
+# set network tunnel ipsec ASA-SCM-B-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec ASA-SCM-B-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route ASA-SCM-B-BGPA1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route ASA-SCM-B-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.10.2
+# set network virtual-router default protocol bgp local-as 65002
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG enable yes
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG peer ASA-SCM-B-P1 enable yes
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG peer ASA-SCM-B-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG peer ASA-SCM-B-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG peer ASA-SCM-B-P1 local-address ip 169.254.10.2/30
+# set network virtual-router default protocol bgp peer-group ASA-SCM-B-PG peer ASA-SCM-B-P1 peer-address ip 169.254.10.1
+# set network virtual-router default protocol redist-profile ASA-SCM-B-ADV priority 10
+# set network virtual-router default protocol redist-profile ASA-SCM-B-ADV filter type static
+# set network virtual-router default protocol redist-profile ASA-SCM-B-ADV filter destination 10.2.0.0/24
+# set network virtual-router default protocol redist-profile ASA-SCM-B-ADV action redist
+# set network virtual-router default protocol bgp redist-rules ASA-SCM-B-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules ASA-SCM-B-ADV address-family-identifier ipv4
+# set rulebase security rules ASA-SCM-B-out from trust
+# set rulebase security rules ASA-SCM-B-out to ASA-SCM-B-VPN
+# set rulebase security rules ASA-SCM-B-out source 10.2.0.0/24
+# set rulebase security rules ASA-SCM-B-out destination 10.1.0.0/24
+# set rulebase security rules ASA-SCM-B-out source-user any
+# set rulebase security rules ASA-SCM-B-out category any
+# set rulebase security rules ASA-SCM-B-out application any
+# set rulebase security rules ASA-SCM-B-out service any
+# set rulebase security rules ASA-SCM-B-out action allow
+# set rulebase security rules ASA-SCM-B-out log-end yes
+# set rulebase security rules ASA-SCM-B-out description "ASA-SCM-B (IPSEC Tunnel Maker)"
+# set rulebase security rules ASA-SCM-B-in from ASA-SCM-B-VPN
+# set rulebase security rules ASA-SCM-B-in to trust
+# set rulebase security rules ASA-SCM-B-in source 10.1.0.0/24
+# set rulebase security rules ASA-SCM-B-in destination 10.2.0.0/24
+# set rulebase security rules ASA-SCM-B-in source-user any
+# set rulebase security rules ASA-SCM-B-in category any
+# set rulebase security rules ASA-SCM-B-in application any
+# set rulebase security rules ASA-SCM-B-in service any
+# set rulebase security rules ASA-SCM-B-in action allow
+# set rulebase security rules ASA-SCM-B-in log-end yes
+# set rulebase security rules ASA-SCM-B-in description "ASA-SCM-B (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone ASA-SCM-B-VPN.
+Device Settings > Zones > Add "ASA-SCM-B-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "ASA-SCM-B-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "ASA-SCM-B-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "ASA-SCM-B-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto ASA-SCM-B-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "ASA-SCM-B-TUN": Tunnel interface tunnel.10; IKE gateway ASA-SCM-B-GW; IPSec crypto ASA-SCM-B-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.10.2; Local AS 65002; Peer group "ASA-SCM-B-PG" (eBGP) with peer "ASA-SCM-B-P1": Peer AS 65001, Local address tunnel.10 169.254.10.2/30, Peer address 169.254.10.1. Network: 10.2.0.0/24.
+Security Services > Security Policy > Add pre-rules "ASA-SCM-B-out" (trust -> ASA-SCM-B-VPN) and "ASA-SCM-B-in" (ASA-SCM-B-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "ASA-SCM-B-nonat" (trust -> ASA-SCM-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"ASA-SCM-B-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"ASA-SCM-B-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"ASA-SCM-B-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"ASA-SCM-B-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"ASA-SCM-B-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"ASA-SCM-B-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"ASA-SCM-B-GW"}],"ipsec_crypto_profile":"ASA-SCM-B-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.10.2","local_as":"65002","install_route":true,"peer_group":[{"name":"ASA-SCM-B-PG","type":{"ebgp":{}},"peer":[{"name":"ASA-SCM-B-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.10.2/30"},"peer_address":{"ip":"169.254.10.1"}}]}],"network":[{"name":"10.2.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"ASA-SCM-B-out","folder":"All Firewalls","from":["trust"],"to":["ASA-SCM-B-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"ASA-SCM-B-in","folder":"All Firewalls","from":["ASA-SCM-B-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM ASA-SCM-B"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway ASA-SCM-B-GW
+show vpn ipsec-sa tunnel ASA-SCM-B-TUN
+test vpn ike-sa gateway ASA-SCM-B-GW
+test vpn ipsec-sa tunnel ASA-SCM-B-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

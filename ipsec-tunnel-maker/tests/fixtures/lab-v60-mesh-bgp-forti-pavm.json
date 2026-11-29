@@ -1,0 +1,69 @@
+{
+  "_comment": "Lab: FortiGate 61E <-> Panorama-managed PA-VM over VLAN 60, 10.255.9.0/30. VM via Panorama only (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-FVM",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65101,
+      "asB": 65104,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Lab FortiGate 61E",
+      "caps": "fortigate-74-strong",
+      "underlayIf": "internal7",
+      "underlayIp": "172.16.60.241/24",
+      "tunnelIf": "ITM-FVM",
+      "tunnelIp": "10.255.9.1/30",
+      "localNets": [
+        "10.255.33.0/24"
+      ],
+      "lanIf": "ITM-LO33",
+      "vdom": "root",
+      "testLoopback": {
+        "name": "ITM-LO33",
+        "ip": "10.255.33.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.30.1"
+    },
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.12",
+      "tunnelIp": "10.255.9.2/30",
+      "localNets": [
+        "10.255.101.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.12",
+        "ip": "10.255.101.1/32"
+      },
+      "bgpRouterId": "10.255.9.2"
+    }
+  ],
+  "existingTunnel": true
+}

@@ -1,0 +1,124 @@
+# Sophos Firewall <-> IBM Cloud VPC VPN gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Sophos Firewall — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (primary): Sophos Firewall 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.100.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-IBM-1-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- Static routes: GUI only (Routing > Static routes: 10.100.0.0/16 via 169.254.100.1 interface xfrm1).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-IBM-1-out / SF-IBM-1-in).
+# --- NAT exemption: not requested.
+# ===== IBM Cloud tunnel 2 of 2 (standby): Sophos Firewall 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm2: 169.254.101.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-IBM-2-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- Static routes: GUI only (Routing > Static routes:  via 169.254.101.1 interface xfrm2).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-IBM-2-out / SF-IBM-2-in).
+# --- NAT exemption: not requested.
+# ===== Standby routes
+# Standby (Sophos Firewall): route 10.100.0.0/16 via xfrm2 with a higher administrative distance / metric (20) than via xfrm1, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+# MTU / MSS (Sophos Firewall): tunnel interface MTU 1400 and TCP MSS clamp 1360 on xfrm1, xfrm2 (IBM Cloud).
+
+## Sophos Firewall — GUI
+
+--- IBM Cloud tunnel 1 of 2 (primary) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-IBM-1-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-IBM-1, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-IBM-1-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.10, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.10, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SF-IBM-1) > IPv4 configuration: 169.254.100.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+[Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination 10.100.0.0/16, Gateway 169.254.100.1, Interface xfrm1, Distance 0.
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-IBM-1-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-IBM-1-in the reverse; Services Any, Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+--- IBM Cloud tunnel 2 of 2 (standby) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-IBM-2-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-IBM-2, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-IBM-2-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.11, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.11, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm2 (created for SF-IBM-2) > IPv4 configuration: 169.254.101.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+[Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination , Gateway 169.254.101.1, Interface xfrm2, Distance 0.
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-IBM-2-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks ; SF-IBM-2-in the reverse; Services Any, Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination , Translated source Original, Outbound interface xfrm2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+Standby (Sophos Firewall): route 10.100.0.0/16 via xfrm2 with a higher administrative distance / metric (20) than via xfrm1, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Sophos Firewall): tunnel interface MTU 1400 and TCP MSS clamp 1360 on xfrm1, xfrm2 (IBM Cloud).
+
+## Sophos Firewall — API
+
+# tunnel 1
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-IBM-1-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-IBM-1</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-IBM-1-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.10</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.10</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-IBM-1</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+# tunnel 2
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-IBM-2-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-IBM-2</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-IBM-2-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.11</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.11</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-IBM-2</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# tunnel 1
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-IBM-1
+ip -s xfrm state
+ip addr show xfrm1
+ip route show | grep xfrm1
+ip route show
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+# tunnel 2
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-IBM-2
+ip -s xfrm state
+ip addr show xfrm2
+ip route show | grep xfrm2
+ip route show
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create sf-ibm-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create sf-ibm-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create sf-ibm-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create sf-ibm-conn sf-ibm-gw 198.51.100.1 "<PSK>" --ike-policy sf-ibm-ike --ipsec-policy sf-ibm-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway sf-ibm-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+ibmcloud is vpc-routing-table-route-create <vpc-id> <routing-table-id> --name sf-ibm-r1 --zone <zone> --destination 10.1.0.0/24 --action deliver --next-hop <vpn-connection-id>
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create sf-ibm-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create sf-ibm-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, static route.
+Add connection sf-ibm-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s.
+VPC > Routing tables > (table) > Create route: 10.1.0.0/24 next hop the VPN connection (action deliver).
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection sf-ibm-gw sf-ibm-conn
+ibmcloud is vpn-gateway sf-ibm-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud is vpc-routing-table-routes <vpc-id> <routing-table-id>

@@ -1,0 +1,677 @@
+# sample-cloud-azure-aa-forti
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: FortiGate to Azure VPN Gateway
+---- cli
+# ===== Azure tunnel 1 of 2 (active): FortiGate 198.51.100.9 <-> 203.0.113.30, inside 169.254.21.2/30 -> 169.254.21.1/30
+config vpn ipsec phase1-interface
+    edit "AZ-1-1"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.9
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.30
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "AZ-1-1"
+        set phase1name "AZ-1-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "AZ-1-1"
+        set vdom "root"
+        set ip 169.254.21.2 255.255.255.255
+        set remote-ip 169.254.21.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "AZ-1-1-L1"
+        set subnet 10.3.0.0 255.255.255.0
+    next
+end
+config firewall policy
+    edit 0
+        set name "AZ-1-1-out"
+        set srcintf "internal"
+        set dstintf "AZ-1-1"
+        set srcaddr "AZ-1-1-L1"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "AZ-1-1-in"
+        set srcintf "AZ-1-1"
+        set dstintf "internal"
+        set srcaddr "all"
+        set dstaddr "AZ-1-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Azure tunnel 2 of 2 (active): FortiGate 198.51.100.9 <-> 203.0.113.31, inside 169.254.22.2/30 -> 169.254.22.1/30
+config vpn ipsec phase1-interface
+    edit "AZ-1-2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.9
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.31
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "AZ-1-2"
+        set phase1name "AZ-1-2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "AZ-1-2"
+        set vdom "root"
+        set ip 169.254.22.2 255.255.255.255
+        set remote-ip 169.254.22.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "AZ-1-2-L1"
+        set subnet 10.3.0.0 255.255.255.0
+    next
+end
+config firewall policy
+    edit 0
+        set name "AZ-1-2-out"
+        set srcintf "internal"
+        set dstintf "AZ-1-2"
+        set srcaddr "AZ-1-2-L1"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "AZ-1-2-in"
+        set srcintf "AZ-1-2"
+        set dstintf "internal"
+        set srcaddr "all"
+        set dstaddr "AZ-1-2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Azure active-active BGP from one loopback address
+config system interface
+    edit "AZ-1-BGP"
+        set vdom "root"
+        set type loopback
+        set ip 169.254.21.250 255.255.255.255
+        set allowaccess ping
+    next
+end
+config router static
+    edit 0
+        set dst 169.254.21.1 255.255.255.255
+        set device "AZ-1-1"
+        set comment "AZ-1 azure bgp"
+    next
+    edit 0
+        set dst 169.254.22.1 255.255.255.255
+        set device "AZ-1-2"
+        set comment "AZ-1 azure bgp"
+    next
+    edit 0
+        set dst 10.3.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "AZ-1 bgp anchor"
+    next
+end
+config router bgp
+    set as 65012
+    set router-id 169.254.21.250
+    set ebgp-multipath enable
+    config neighbor
+        edit "169.254.21.1"
+            set remote-as 65515
+            set ebgp-enforce-multihop enable
+            set update-source "AZ-1-BGP"
+            set soft-reconfiguration enable
+        next
+        edit "169.254.22.1"
+            set remote-as 65515
+            set ebgp-enforce-multihop enable
+            set update-source "AZ-1-BGP"
+            set soft-reconfiguration enable
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.3.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "AZ-1-bgp"
+        set srcintf "AZ-1-1" "AZ-1-2"
+        set dstintf "AZ-1-BGP"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "BGP"
+    next
+end
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+config system interface
+    edit "AZ-1-1"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1350
+    next
+end
+config system interface
+    edit "AZ-1-2"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1350
+    next
+end
+---- gui
+1. --- Azure tunnel 1 of 2 (active) ---
+2. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: AZ-1-1. Template type: Custom.
+3. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.30; Interface: wan1; Local gateway: Specify 198.51.100.9; NAT traversal: Disable; Dead peer detection: On idle.
+4. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+5. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+6. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+7. Network > Interfaces > expand wan1 > edit tunnel AZ-1-1: IP 169.254.21.2/32, Remote IP/Netmask 169.254.21.1/30; Administrative access: PING.
+8. Policy & Objects > Addresses: create AZ-1-1-L1 = 10.3.0.0/24.
+9. Network > Static Routes > Create New:  via interface AZ-1-1. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+10. Policy & Objects > Firewall Policy > Create New: AZ-1-1-out (internal -> AZ-1-1) and AZ-1-1-in (AZ-1-1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click AZ-1-1 > Bring Up > All Phase 2 Selectors.
+12. --- Azure tunnel 2 of 2 (active) ---
+13. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: AZ-1-2. Template type: Custom.
+14. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.31; Interface: wan1; Local gateway: Specify 198.51.100.9; NAT traversal: Disable; Dead peer detection: On idle.
+15. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+16. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+17. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+18. Network > Interfaces > expand wan1 > edit tunnel AZ-1-2: IP 169.254.22.2/32, Remote IP/Netmask 169.254.22.1/30; Administrative access: PING.
+19. Policy & Objects > Addresses: create AZ-1-2-L1 = 10.3.0.0/24.
+20. Network > Static Routes > Create New:  via interface AZ-1-2. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+21. Policy & Objects > Firewall Policy > Create New: AZ-1-2-out (internal -> AZ-1-2) and AZ-1-2-in (AZ-1-2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+22. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click AZ-1-2 > Bring Up > All Phase 2 Selectors.
+23. Azure active-active BGP: one BGP source address 169.254.21.250 (loopback) on the device, /32 routes to each Azure APIPA BGP address (169.254.21.1, 169.254.22.1) via its tunnel, eBGP multihop 2, update-source the loopback, multipath 2. The Azure local network gateway BGP peer IP is 169.254.21.250.
+24. Azure MTU/MSS: tunnel MTU 1400, TCP MSS 1350 (provider guidance for aes-256-gcm).
+---- api
+# tunnel 1
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "AZ-1-1",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.9",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.30",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "AZ-1-1",
+  "phase1name": "AZ-1-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/AZ-1-1
+{
+  "ip": "169.254.21.2 255.255.255.255",
+  "remote-ip": "169.254.21.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "AZ-1-1-L1",
+  "subnet": "10.3.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AZ-1-1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "AZ-1-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "AZ-1-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AZ-1-1-in",
+  "srcintf": [
+    {
+      "name": "AZ-1-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "AZ-1-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+# tunnel 2
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "AZ-1-2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.9",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.31",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "AZ-1-2",
+  "phase1name": "AZ-1-2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/AZ-1-2
+{
+  "ip": "169.254.22.2 255.255.255.255",
+  "remote-ip": "169.254.22.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "AZ-1-2-L1",
+  "subnet": "10.3.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AZ-1-2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "AZ-1-2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "AZ-1-2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "AZ-1-2-in",
+  "srcintf": [
+    {
+      "name": "AZ-1-2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "AZ-1-2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+# tunnel 1
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name AZ-1-1
+diagnose vpn tunnel list name AZ-1-1
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "AZ-1-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+# tunnel 2
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name AZ-1-2
+diagnose vpn tunnel list name AZ-1-2
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "AZ-1-2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# tunnel 2
+# Find the route and policy IDs first: show router static | grep -B3 AZ-1-2 ; show firewall policy | grep -B2 AZ-1-2
+config firewall policy
+    delete <id of AZ-1-2-out>
+    delete <id of AZ-1-2-in>
+end
+config router static
+    delete <id(s) with comment AZ-1-2>
+end
+config firewall address
+    delete "AZ-1-2-L1"
+end
+config vpn ipsec phase2-interface
+    delete "AZ-1-2"
+end
+config vpn ipsec phase1-interface
+    delete "AZ-1-2"
+end
+# tunnel 1
+# Find the route and policy IDs first: show router static | grep -B3 AZ-1-1 ; show firewall policy | grep -B2 AZ-1-1
+config firewall policy
+    delete <id of AZ-1-1-out>
+    delete <id of AZ-1-1-in>
+end
+config router static
+    delete <id(s) with comment AZ-1-1>
+end
+config firewall address
+    delete "AZ-1-1-L1"
+end
+config vpn ipsec phase2-interface
+    delete "AZ-1-1"
+end
+config vpn ipsec phase1-interface
+    delete "AZ-1-1"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Azure VPN Gateway (Active-active (two public IPs))
+---- cli
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n AZ-1-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n AZ-1-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n AZ-1-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses AZ-1-PIP1 AZ-1-PIP2 --asn 65515 --no-wait
+# Custom APIPA BGP addresses (instance 0, instance 1): 169.254.21.1, 169.254.22.1
+az network vnet-gateway update -g RG -n AZ-1-VNG --set bgpSettings.bgpPeeringAddresses[0].customBgpIpAddresses='["169.254.21.1"]' bgpSettings.bgpPeeringAddresses[1].customBgpIpAddresses='["169.254.22.1"]'
+az network local-gateway create -g RG -n AZ-1-LNG1 --gateway-ip-address 198.51.100.9 --asn 65012 --bgp-peering-address 169.254.21.250
+az network vpn-connection create -g RG -n AZ-1-CONN1 --vnet-gateway1 AZ-1-VNG --local-gateway2 AZ-1-LNG1 --shared-key "<PSK>" --enable-bgp
+az network vpn-connection update -g RG -n AZ-1-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name AZ-1-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.3.0.0/24.
+---- gui
+1. Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP AZ-1-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP AZ-1-PIP2; Configure BGP Enabled, ASN 65515, Custom Azure APIPA BGP IP 169.254.21.1 / 169.254.22.1.
+2. Portal > Local network gateways > Create AZ-1-LNG1: Endpoint IP address 198.51.100.9; Address space empty; Advanced > Configure BGP settings Yes, ASN 65012, BGP peer IP 169.254.21.250.
+3. Virtual network gateway AZ-1-VNG > Connections > Add AZ-1-CONN1: Site-to-site (IPsec), local network gateway AZ-1-LNG1, Shared key <PSK>, IKE Protocol IKEv2, Enable BGP, (APIPA: on-prem initiates BGP).
+4. Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+5. Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers shows the on-prem peer Connected; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+---- api
+(none)
+---- terraform
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = ">= 3.100"
+    }
+  }
+}
+
+variable "resource_group_name" {
+  type = string
+}
+variable "location" {
+  type = string
+}
+variable "gateway_subnet_id" {
+  type = string
+}
+variable "psk" {
+  type      = string
+  sensitive = true
+}
+
+provider "azurerm" {
+  features {}
+}
+
+resource "azurerm_public_ip" "az_1_pip1" {
+  name                = "AZ-1-PIP1"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  zones               = ["1", "2", "3"]
+}
+
+resource "azurerm_public_ip" "az_1_pip2" {
+  name                = "AZ-1-PIP2"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  zones               = ["1", "2", "3"]
+}
+
+resource "azurerm_virtual_network_gateway" "az_1" {
+  name                = "AZ-1-VNG"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  type                = "Vpn"
+  vpn_type            = "RouteBased"
+  sku                 = "VpnGw2AZ"
+  generation          = "Generation2"
+  active_active       = true
+  bgp_enabled         = true
+  ip_configuration {
+    name                 = "ipconfig1"
+    public_ip_address_id = azurerm_public_ip.az_1_pip1.id
+    subnet_id            = var.gateway_subnet_id
+  }
+  ip_configuration {
+    name                 = "ipconfig2"
+    public_ip_address_id = azurerm_public_ip.az_1_pip2.id
+    subnet_id            = var.gateway_subnet_id
+  }
+  bgp_settings {
+    asn = 65515
+    peering_addresses {
+      ip_configuration_name = "ipconfig1"
+      apipa_addresses       = ["169.254.21.1"]
+    }
+    peering_addresses {
+      ip_configuration_name = "ipconfig2"
+      apipa_addresses       = ["169.254.22.1"]
+    }
+  }
+}
+
+resource "azurerm_local_network_gateway" "az_1_lng1" {
+  name                = "AZ-1-LNG1"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  gateway_address     = "198.51.100.9"
+  bgp_settings {
+    asn                 = 65012
+    bgp_peering_address = "169.254.21.250"
+  }
+}
+
+resource "azurerm_virtual_network_gateway_connection" "az_1_conn1" {
+  name                       = "AZ-1-CONN1"
+  resource_group_name        = var.resource_group_name
+  location                   = var.location
+  type                       = "IPsec"
+  virtual_network_gateway_id = azurerm_virtual_network_gateway.az_1.id
+  local_network_gateway_id   = azurerm_local_network_gateway.az_1_lng1.id
+  shared_key                 = var.psk
+  connection_protocol        = "IKEv2"
+  bgp_enabled                = true
+  dpd_timeout_seconds        = 45
+  ipsec_policy {
+    ike_encryption   = "GCMAES256"
+    ike_integrity    = "SHA384"
+    dh_group         = "ECP384"
+    ipsec_encryption = "GCMAES256"
+    ipsec_integrity  = "GCMAES256"
+    pfs_group        = "ECP384"
+    sa_lifetime      = 3600
+    sa_datasize      = 102400000
+  }
+}
+
+---- verify
+az network vpn-connection show -g RG -n AZ-1-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name AZ-1-CONN1
+az network vnet-gateway list-bgp-peer-status -g RG -n AZ-1-VNG -o table
+az network vnet-gateway list-learned-routes -g RG -n AZ-1-VNG -o table
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).
+---- rollback
+az network vpn-connection delete -g RG -n AZ-1-CONN1
+az network local-gateway delete -g RG -n AZ-1-LNG1
+az network vnet-gateway delete -g RG -n AZ-1-VNG
+az network public-ip delete -g RG -n AZ-1-PIP1
+az network public-ip delete -g RG -n AZ-1-PIP2
+---- notes
+Route-based gateways accept any-to-any; set UsePolicyBasedTrafficSelectors for policy-based peers.
+DPD timeout 45 s default (9-3600 s; Microsoft recommends 30-45 s).
+NAT-T supported.
+IKE versions: IKEv2 for route-based gateways (IKEv1 only on policy-based Basic).
+
+==================== pre-checks
+info forti-policy: FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info cloud-tunnels: Azure: 2 tunnel(s). Active-standby: one tunnel. Active-active: one connection, two tunnels (one per gateway instance) to the same on-prem device. Four tunnels = two on-prem devices, each its own local network gateway.
+info cloud-asn: Azure: Azure reserves 8074, 8075, 12076, 65515, 65517-65520; IANA 23456, 64496-64511, 65535-65551. 32-bit ASNs are supported (set them with the CLI/PowerShell).
+info azure-aa-bgp: Azure accepts BGP only from the one BgpPeerIpAddress of the local network gateway, so the device peers from loopback 169.254.21.250 over both tunnels (eBGP multihop). Azure does not initiate BGP to APIPA peers; your side does.
+info cloud-mtu: Azure: tunnel MTU 1400, TCP MSS 1350 (rendered on the on-prem side).
+info cloud-docs: Azure references: https://learn.microsoft.com/en-us/azure/vpn-gateway/ipsec-ike-policy-howto , https://learn.microsoft.com/en-us/azure/vpn-gateway/configure-bgp , https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-highlyavailable , https://learn.microsoft.com/en-us/azure/vpn-gateway/about-active-active-gateways , https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices

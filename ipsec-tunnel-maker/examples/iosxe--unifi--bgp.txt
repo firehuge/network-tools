@@ -1,0 +1,157 @@
+# Cisco IOS XE <-> UniFi Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-UF-B-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+crypto ikev2 policy XE-UF-B-POL
+ match address local 198.51.100.1
+ proposal XE-UF-B-IKE
+!
+crypto ikev2 keyring XE-UF-B-KR
+ peer XE-UF-B-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-UF-B-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-UF-B-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-UF-B-IPSEC esp-aes 256 esp-sha384-hmac
+ mode tunnel
+!
+crypto ipsec profile XE-UF-B-IPSEC-PROF
+ set transform-set XE-UF-B-IPSEC
+ set ikev2-profile XE-UF-B-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-UF-B to UniFi Gateway (UDM / UXG / UCG)
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-UF-B-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Null0 name XE-UF-B-bgp-anchor
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-UF-B-blackhole
+router bgp 65001
+ bgp router-id 169.254.10.1
+ bgp log-neighbor-changes
+ neighbor 169.254.10.2 remote-as 65002
+ neighbor 169.254.10.2 description XE-UF-B
+!
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.10.2 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-UF-B-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-UF-B-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-UF-B-IPSEC" and "crypto ipsec profile XE-UF-B-IPSEC-PROF" blocks: transform esp-aes 256 esp-sha384-hmac, PFS group 20, lifetime 3600s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.10.2 remote-as 65002, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## UniFi Gateway — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name XE-UF-B, VPN Method Route Based, Tunnel IP 169.254.10.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65002
+bgp router-id 169.254.10.2
+!
+network 10.2.0.0 mask 255.255.255.0
+!
+neighbor 169.254.10.1 remote-as 65001
+neighbor 169.254.10.1 description XE-UF-B
+!
+address-family ipv4
+neighbor 169.254.10.1 activate
+neighbor 169.254.10.1 soft-reconfiguration inbound
+neighbor 169.254.10.1 route-map ACCEPT_ROUTES in
+neighbor 169.254.10.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.2.0.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: XE-UF-B. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.10.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65002, neighbor 169.254.10.1 remote-as 65001, networks 10.2.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: XE-UF-B Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, XE-UF-B should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

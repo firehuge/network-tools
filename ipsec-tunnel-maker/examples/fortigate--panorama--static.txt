@@ -1,0 +1,358 @@
+# FortiGate <-> PAN-OS via Panorama — Static, IKEv2
+Status: Lab-tested (2026-11-28)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-PANO"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-PANO"
+        set phase1name "FG-PANO"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-PANO"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-PANO-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-PANO-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set device "FG-PANO"
+        set comment "FG-PANO"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-PANO blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-PANO-out"
+        set srcintf "internal"
+        set dstintf "FG-PANO"
+        set srcaddr "FG-PANO-L1"
+        set dstaddr "FG-PANO-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-PANO-in"
+        set srcintf "FG-PANO"
+        set dstintf "internal"
+        set srcaddr "FG-PANO-R1"
+        set dstaddr "FG-PANO-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-PANO. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-PANO: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-PANO-L1 = 10.1.0.0/24, FG-PANO-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New: 10.2.0.0/24 via interface FG-PANO. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-PANO-out (internal -> FG-PANO) and FG-PANO-in (FG-PANO -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-PANO > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-PANO",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-PANO",
+  "phase1name": "FG-PANO",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-PANO
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PANO-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PANO-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "device": "FG-PANO",
+  "comment": "FG-PANO"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-PANO blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PANO-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-PANO"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PANO-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PANO-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PANO-in",
+  "srcintf": [
+    {
+      "name": "FG-PANO"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PANO-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PANO-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-PANO
+diagnose vpn tunnel list name FG-PANO
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-PANO" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "FG-PANO to FortiGate"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone FG-PANO-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles FG-PANO-IKE encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles FG-PANO-IKE hash non-auth
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles FG-PANO-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles FG-PANO-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles FG-PANO-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles FG-PANO-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles FG-PANO-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles FG-PANO-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway FG-PANO-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway FG-PANO-GW protocol version ikev2
+set template ITM-TPL config network ike gateway FG-PANO-GW protocol ikev2 ike-crypto-profile FG-PANO-IKE
+set template ITM-TPL config network ike gateway FG-PANO-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway FG-PANO-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway FG-PANO-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway FG-PANO-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway FG-PANO-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec FG-PANO-TUN auto-key ike-gateway FG-PANO-GW
+set template ITM-TPL config network tunnel ipsec FG-PANO-TUN auto-key ipsec-crypto-profile FG-PANO-IPSEC
+set template ITM-TPL config network tunnel ipsec FG-PANO-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec FG-PANO-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route FG-PANO-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route FG-PANO-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route FG-PANO-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out from trust
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out to FG-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out source-user any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out category any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out application any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out service any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out action allow
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out log-end yes
+set device-group ITM-DG pre-rulebase security rules FG-PANO-out description "FG-PANO (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in from FG-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in to trust
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in source-user any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in category any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in application any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in service any
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in action allow
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in log-end yes
+set device-group ITM-DG pre-rulebase security rules FG-PANO-in description "FG-PANO (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $fg-pano-tun-ip / $fg-pano-local-ip / $fg-pano-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $fg-pano-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $fg-pano-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $fg-pano-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $fg-pano-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone FG-PANO-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "FG-PANO-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "FG-PANO-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "FG-PANO-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile FG-PANO-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "FG-PANO-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway FG-PANO-GW; IPSec Crypto Profile FG-PANO-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: FG-PANO-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "FG-PANO-nonat" (trust -> FG-PANO-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "FG-PANO-out" (trust -> FG-PANO-VPN) and "FG-PANO-in" (FG-PANO-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $fg-pano-tun-ip (IP Netmask 169.254.10.2/30), $fg-pano-local-ip (198.51.100.2/30), $fg-pano-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>FG-PANO to FortiGate</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="FG-PANO-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="FG-PANO-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="FG-PANO-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="FG-PANO-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>FG-PANO-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="FG-PANO-TUN"><auto-key><ike-gateway><entry name="FG-PANO-GW"/></ike-gateway><ipsec-crypto-profile>FG-PANO-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="FG-PANO-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="FG-PANO-out"><from><member>trust</member></from><to><member>FG-PANO-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FG-PANO (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="FG-PANO-in"><from><member>FG-PANO-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FG-PANO (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway FG-PANO-GW
+show vpn ipsec-sa tunnel FG-PANO-TUN
+test vpn ike-sa gateway FG-PANO-GW
+test vpn ipsec-sa tunnel FG-PANO-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

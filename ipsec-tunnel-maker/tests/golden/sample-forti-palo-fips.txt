@@ -1,0 +1,364 @@
+# sample-forti-palo-fips
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "FIPS-1"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FIPS-1"
+        set phase1name "FIPS-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FIPS-1"
+        set vdom "root"
+        set ip 169.254.20.1 255.255.255.255
+        set remote-ip 169.254.20.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FIPS-1-L1"
+        set subnet 10.10.0.0 255.255.0.0
+    next
+    edit "FIPS-1-R1"
+        set subnet 10.20.0.0 255.255.0.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.20.0.0 255.255.0.0
+        set device "FIPS-1"
+        set comment "FIPS-1"
+    next
+    edit 0
+        set dst 10.20.0.0 255.255.0.0
+        set blackhole enable
+        set distance 254
+        set comment "FIPS-1 blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FIPS-1-out"
+        set srcintf "port2"
+        set dstintf "FIPS-1"
+        set srcaddr "FIPS-1-L1"
+        set dstaddr "FIPS-1-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FIPS-1-in"
+        set srcintf "FIPS-1"
+        set dstintf "port2"
+        set srcaddr "FIPS-1-R1"
+        set dstaddr "FIPS-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FIPS-1. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.2; Interface: port1; Local gateway: Specify 203.0.113.1; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel FIPS-1: IP 169.254.20.1/32, Remote IP/Netmask 169.254.20.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create FIPS-1-L1 = 10.10.0.0/16, FIPS-1-R1 = 10.20.0.0/16.
+8. Network > Static Routes > Create New: 10.20.0.0/16 via interface FIPS-1. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: FIPS-1-out (port2 -> FIPS-1) and FIPS-1-in (FIPS-1 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FIPS-1 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FIPS-1",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FIPS-1",
+  "phase1name": "FIPS-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FIPS-1
+{
+  "ip": "169.254.20.1 255.255.255.255",
+  "remote-ip": "169.254.20.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FIPS-1-L1",
+  "subnet": "10.10.0.0 255.255.0.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FIPS-1-R1",
+  "subnet": "10.20.0.0 255.255.0.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.20.0.0 255.255.0.0",
+  "device": "FIPS-1",
+  "comment": "FIPS-1"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.20.0.0 255.255.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FIPS-1 blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FIPS-1-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FIPS-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FIPS-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FIPS-1-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FIPS-1-in",
+  "srcintf": [
+    {
+      "name": "FIPS-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FIPS-1-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FIPS-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FIPS-1
+diagnose vpn tunnel list name FIPS-1
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FIPS-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 FIPS-1 ; show firewall policy | grep -B2 FIPS-1
+config firewall policy
+    delete <id of FIPS-1-out>
+    delete <id of FIPS-1-in>
+end
+config router static
+    delete <id(s) with comment FIPS-1>
+end
+config firewall address
+    delete "FIPS-1-L1"
+    delete "FIPS-1-R1"
+end
+config vpn ipsec phase2-interface
+    delete "FIPS-1"
+end
+config vpn ipsec phase1-interface
+    delete "FIPS-1"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Palo Alto PAN-OS (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.20 ip 169.254.20.2/30
+set network interface tunnel units tunnel.20 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.20 comment "FIPS-1 to FortiGate"
+set network virtual-router default interface tunnel.20
+set zone VPN network layer3 tunnel.20
+set network ike crypto-profiles ike-crypto-profiles FIPS-1-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles FIPS-1-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles FIPS-1-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles FIPS-1-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles FIPS-1-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles FIPS-1-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles FIPS-1-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles FIPS-1-IPSEC lifetime hours 1
+set network ike gateway FIPS-1-GW authentication pre-shared-key key <PSK>
+set network ike gateway FIPS-1-GW protocol version ikev2
+set network ike gateway FIPS-1-GW protocol ikev2 ike-crypto-profile FIPS-1-IKE
+set network ike gateway FIPS-1-GW protocol ikev2 dpd enable yes
+set network ike gateway FIPS-1-GW protocol-common nat-traversal enable no
+set network ike gateway FIPS-1-GW local-address interface ethernet1/1
+set network ike gateway FIPS-1-GW local-address ip 203.0.113.2/29
+set network ike gateway FIPS-1-GW peer-address ip 203.0.113.1
+set network tunnel ipsec FIPS-1-TUN auto-key ike-gateway FIPS-1-GW
+set network tunnel ipsec FIPS-1-TUN auto-key ipsec-crypto-profile FIPS-1-IPSEC
+set network tunnel ipsec FIPS-1-TUN tunnel-interface tunnel.20
+set network tunnel ipsec FIPS-1-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route FIPS-1-RT1 destination 10.10.0.0/16
+set network virtual-router default routing-table ip static-route FIPS-1-RT1 interface tunnel.20
+set network virtual-router default routing-table ip static-route FIPS-1-RT1 nexthop ip-address 169.254.20.1
+set rulebase security rules FIPS-1-out from trust
+set rulebase security rules FIPS-1-out to VPN
+set rulebase security rules FIPS-1-out source 10.20.0.0/16
+set rulebase security rules FIPS-1-out destination 10.10.0.0/16
+set rulebase security rules FIPS-1-out source-user any
+set rulebase security rules FIPS-1-out category any
+set rulebase security rules FIPS-1-out application any
+set rulebase security rules FIPS-1-out service any
+set rulebase security rules FIPS-1-out action allow
+set rulebase security rules FIPS-1-out log-end yes
+set rulebase security rules FIPS-1-out description "FIPS-1 (IPSEC Tunnel Maker)"
+set rulebase security rules FIPS-1-in from VPN
+set rulebase security rules FIPS-1-in to trust
+set rulebase security rules FIPS-1-in source 10.10.0.0/16
+set rulebase security rules FIPS-1-in destination 10.20.0.0/16
+set rulebase security rules FIPS-1-in source-user any
+set rulebase security rules FIPS-1-in category any
+set rulebase security rules FIPS-1-in application any
+set rulebase security rules FIPS-1-in service any
+set rulebase security rules FIPS-1-in action allow
+set rulebase security rules FIPS-1-in log-end yes
+set rulebase security rules FIPS-1-in description "FIPS-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.20: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 169.254.20.2/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "FIPS-1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "FIPS-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "FIPS-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 203.0.113.2/29; Peer IP Address Type IP, Peer Address 203.0.113.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile FIPS-1-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "FIPS-1-TUN": Tunnel Interface tunnel.20; Type Auto Key; IKE Gateway FIPS-1-GW; IPSec Crypto Profile FIPS-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+7. Network > Virtual Routers > default > Static Routes > Add: FIPS-1-RT1 10.10.0.0/16; Interface tunnel.20; Next Hop IP Address 169.254.20.1.
+8. Policies > NAT > Add "FIPS-1-nonat" (trust -> VPN), source 10.20.0.0/16, destination 10.10.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+9. Policies > Security > Add "FIPS-1-out" (trust -> VPN) and "FIPS-1-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+10. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.20"><ip><entry name="169.254.20.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>FIPS-1 to FortiGate</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.20</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.20</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="FIPS-1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="FIPS-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="FIPS-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>FIPS-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>203.0.113.2/29</ip></local-address><peer-address><ip>203.0.113.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="FIPS-1-TUN"><auto-key><ike-gateway><entry name="FIPS-1-GW"/></ike-gateway><ipsec-crypto-profile>FIPS-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.20</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="FIPS-1-RT1"><destination>10.10.0.0/16</destination><interface>tunnel.20</interface><nexthop><ip-address>169.254.20.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="FIPS-1-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.20.0.0/16</member></source><destination><member>10.10.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FIPS-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="FIPS-1-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.10.0.0/16</member></source><destination><member>10.20.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FIPS-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway FIPS-1-GW
+show vpn ipsec-sa tunnel FIPS-1-TUN
+test vpn ike-sa gateway FIPS-1-GW
+test vpn ipsec-sa tunnel FIPS-1-TUN
+show routing route type static
+---- rollback
+configure
+delete rulebase security rules FIPS-1-out
+delete rulebase security rules FIPS-1-in
+delete network virtual-router default routing-table ip static-route FIPS-1-RT1
+delete network tunnel ipsec FIPS-1-TUN
+delete network ike gateway FIPS-1-GW
+delete network ike crypto-profiles ipsec-crypto-profiles FIPS-1-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles FIPS-1-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.20
+delete network interface tunnel units tunnel.20
+commit
+---- notes
+
+==================== pre-checks
+warn fips-mode: FIPS profile: the algorithms are aligned, but each device must run in FIPS-CC mode for a compliant deployment (select the FIPS-CC capability when it does).
+info forti-policy: FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: FortiGate: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info pan-mgmt-profile: Palo Alto PAN-OS: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.

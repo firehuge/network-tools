@@ -1,0 +1,446 @@
+# sim-pan-scm-bgp
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T12"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.49
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.50
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T12"
+        set phase1name "SIM-T12"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T12"
+        set vdom "root"
+        set ip 169.254.112.1 255.255.255.255
+        set remote-ip 169.254.112.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-PANSCM-L1"
+        set subnet 10.112.1.0 255.255.255.0
+    next
+    edit "SIM-PANSCM-R1"
+        set subnet 10.112.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.112.1.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-PANSCM bgp anchor"
+    next
+    edit 0
+        set dst 10.112.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-PANSCM blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.112.1
+    config neighbor
+        edit "169.254.112.2"
+            set remote-as 65112
+            set soft-reconfiguration enable
+            set description "SIM-PANSCM"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.112.1.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "SIM-PANSCM-out"
+        set srcintf "port2"
+        set dstintf "SIM-T12"
+        set srcaddr "SIM-PANSCM-L1"
+        set dstaddr "SIM-PANSCM-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-PANSCM-in"
+        set srcintf "SIM-T12"
+        set dstintf "port2"
+        set srcaddr "SIM-PANSCM-R1"
+        set dstaddr "SIM-PANSCM-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T12. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.50; Interface: port1; Local gateway: Specify 203.0.113.49; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T12: IP 169.254.112.1/32, Remote IP/Netmask 169.254.112.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-PANSCM-L1 = 10.112.1.0/24, SIM-PANSCM-R1 = 10.112.2.0/24.
+8. Network > Static Routes > Create New (anchors): 10.112.1.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.112.2.0/24.
+9. Network > BGP > Local AS 65001, Router ID 169.254.112.1; Neighbors > Create New: IP 169.254.112.2, Remote AS 65112, Soft reconfiguration on; Networks > Create New: 10.112.1.0/24. Apply.
+10. Policy & Objects > Firewall Policy > Create New: SIM-PANSCM-out (port2 -> SIM-T12) and SIM-PANSCM-in (SIM-T12 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T12 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T12",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.49",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.50",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T12",
+  "phase1name": "SIM-T12",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T12
+{
+  "ip": "169.254.112.1 255.255.255.255",
+  "remote-ip": "169.254.112.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-PANSCM-L1",
+  "subnet": "10.112.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-PANSCM-R1",
+  "subnet": "10.112.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.112.1.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-PANSCM bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.112.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-PANSCM blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.112.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.112.2",
+  "remote-as": 65112,
+  "soft-reconfiguration": "enable",
+  "description": "SIM-PANSCM"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.112.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-PANSCM-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T12"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-PANSCM-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-PANSCM-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-PANSCM-in",
+  "srcintf": [
+    {
+      "name": "SIM-T12"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-PANSCM-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-PANSCM-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T12
+diagnose vpn tunnel list name SIM-T12
+get router info bgp summary
+get router info bgp neighbors 169.254.112.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T12" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-PANSCM ; show firewall policy | grep -B2 SIM-PANSCM
+config firewall policy
+    delete <id of SIM-PANSCM-out>
+    delete <id of SIM-PANSCM-in>
+end
+config router static
+    delete <id(s) with comment SIM-PANSCM>
+end
+config firewall address
+    delete "SIM-PANSCM-L1"
+    delete "SIM-PANSCM-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.112.2"
+    end
+    # delete the network entries for 10.112.1.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "SIM-T12"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T12"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim PA via SCM (PAN-OS via Strata Cloud Manager: folder Branch-East)
+---- cli
+# Strata Cloud Manager-managed firewall: configure in SCM folder "Branch-East", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.112.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SIM-PANSCM to Sim FortiGate"
+# set network virtual-router default interface tunnel.10
+# set zone SIM-PANSCM-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SIM-PANSCM-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles SIM-PANSCM-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles SIM-PANSCM-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SIM-PANSCM-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSCM-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSCM-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSCM-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSCM-IPSEC lifetime hours 1
+# set network ike gateway SIM-PANSCM-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SIM-PANSCM-GW protocol version ikev2
+# set network ike gateway SIM-PANSCM-GW protocol ikev2 ike-crypto-profile SIM-PANSCM-IKE
+# set network ike gateway SIM-PANSCM-GW protocol ikev2 dpd enable yes
+# set network ike gateway SIM-PANSCM-GW protocol-common nat-traversal enable no
+# set network ike gateway SIM-PANSCM-GW local-address interface ethernet1/1
+# set network ike gateway SIM-PANSCM-GW local-address ip 203.0.113.50/30
+# set network ike gateway SIM-PANSCM-GW peer-address ip 203.0.113.49
+# set network tunnel ipsec SIM-PANSCM-TUN auto-key ike-gateway SIM-PANSCM-GW
+# set network tunnel ipsec SIM-PANSCM-TUN auto-key ipsec-crypto-profile SIM-PANSCM-IPSEC
+# set network tunnel ipsec SIM-PANSCM-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SIM-PANSCM-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SIM-PANSCM-BGPA1 destination 10.112.2.0/24
+# set network virtual-router default routing-table ip static-route SIM-PANSCM-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.112.2
+# set network virtual-router default protocol bgp local-as 65112
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG enable yes
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG peer SIM-PANSCM-P1 enable yes
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG peer SIM-PANSCM-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG peer SIM-PANSCM-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG peer SIM-PANSCM-P1 local-address ip 169.254.112.2/30
+# set network virtual-router default protocol bgp peer-group SIM-PANSCM-PG peer SIM-PANSCM-P1 peer-address ip 169.254.112.1
+# set network virtual-router default protocol redist-profile SIM-PANSCM-ADV priority 10
+# set network virtual-router default protocol redist-profile SIM-PANSCM-ADV filter type static
+# set network virtual-router default protocol redist-profile SIM-PANSCM-ADV filter destination 10.112.2.0/24
+# set network virtual-router default protocol redist-profile SIM-PANSCM-ADV action redist
+# set network virtual-router default protocol bgp redist-rules SIM-PANSCM-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules SIM-PANSCM-ADV address-family-identifier ipv4
+# set rulebase security rules SIM-PANSCM-out from trust
+# set rulebase security rules SIM-PANSCM-out to SIM-PANSCM-VPN
+# set rulebase security rules SIM-PANSCM-out source 10.112.2.0/24
+# set rulebase security rules SIM-PANSCM-out destination 10.112.1.0/24
+# set rulebase security rules SIM-PANSCM-out source-user any
+# set rulebase security rules SIM-PANSCM-out category any
+# set rulebase security rules SIM-PANSCM-out application any
+# set rulebase security rules SIM-PANSCM-out service any
+# set rulebase security rules SIM-PANSCM-out action allow
+# set rulebase security rules SIM-PANSCM-out log-end yes
+# set rulebase security rules SIM-PANSCM-out description "SIM-PANSCM (IPSEC Tunnel Maker)"
+# set rulebase security rules SIM-PANSCM-in from SIM-PANSCM-VPN
+# set rulebase security rules SIM-PANSCM-in to trust
+# set rulebase security rules SIM-PANSCM-in source 10.112.1.0/24
+# set rulebase security rules SIM-PANSCM-in destination 10.112.2.0/24
+# set rulebase security rules SIM-PANSCM-in source-user any
+# set rulebase security rules SIM-PANSCM-in category any
+# set rulebase security rules SIM-PANSCM-in application any
+# set rulebase security rules SIM-PANSCM-in service any
+# set rulebase security rules SIM-PANSCM-in action allow
+# set rulebase security rules SIM-PANSCM-in log-end yes
+# set rulebase security rules SIM-PANSCM-in description "SIM-PANSCM (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+---- gui
+1. Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "Branch-East" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+2. Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+3. Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.112.2/30; Interface Management profile ITM-PING; Logical router default; Zone SIM-PANSCM-VPN.
+4. Device Settings > Zones > Add "SIM-PANSCM-VPN" (Layer3) with tunnel.10.
+5. Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SIM-PANSCM-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+6. Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SIM-PANSCM-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+7. Device Settings > IPSec Tunnels > IKE Gateways > Add "SIM-PANSCM-GW": IKEv2 only; Interface ethernet1/1, Local IP 203.0.113.50/30; Peer IP 203.0.113.49; Pre-shared key (paste twice); IKE crypto SIM-PANSCM-IKE; NAT-T off; Liveness check on.
+8. Device Settings > IPSec Tunnels > Add "SIM-PANSCM-TUN": Tunnel interface tunnel.10; IKE gateway SIM-PANSCM-GW; IPSec crypto SIM-PANSCM-IPSEC; no Proxy IDs (route-based).
+9. Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.112.2; Local AS 65112; Peer group "SIM-PANSCM-PG" (eBGP) with peer "SIM-PANSCM-P1": Peer AS 65001, Local address tunnel.10 169.254.112.2/30, Peer address 169.254.112.1. Network: 10.112.2.0/24.
+10. Security Services > Security Policy > Add pre-rules "SIM-PANSCM-out" (trust -> SIM-PANSCM-VPN) and "SIM-PANSCM-in" (SIM-PANSCM-VPN -> trust) for the protected networks, action Allow.
+11. Network Policies > NAT > Add pre-rule "SIM-PANSCM-nonat" (trust -> SIM-PANSCM-VPN), source 10.112.2.0/24, destination 10.112.1.0/24, no translation (only if a source NAT rule would match).
+12. Push Config (top right) > select Branch-East (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+---- api
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SIM-PANSCM-IKE","folder":"Branch-East","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SIM-PANSCM-IPSEC","folder":"Branch-East","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"Branch-East","ip":[{"name":"169.254.112.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SIM-PANSCM-VPN","folder":"Branch-East","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SIM-PANSCM-GW","folder":"Branch-East","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.49"},"local_address":{"interface":"ethernet1/1","ip":"203.0.113.50/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SIM-PANSCM-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SIM-PANSCM-TUN","folder":"Branch-East","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SIM-PANSCM-GW"}],"ipsec_crypto_profile":"SIM-PANSCM-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"Branch-East","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.112.2","local_as":"65112","install_route":true,"peer_group":[{"name":"SIM-PANSCM-PG","type":{"ebgp":{}},"peer":[{"name":"SIM-PANSCM-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.112.2/30"},"peer_address":{"ip":"169.254.112.1"}}]}],"network":[{"name":"10.112.2.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SIM-PANSCM-out","folder":"Branch-East","from":["trust"],"to":["SIM-PANSCM-VPN"],"source":["10.112.2.0/24"],"destination":["10.112.1.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SIM-PANSCM-in","folder":"Branch-East","from":["SIM-PANSCM-VPN"],"to":["trust"],"source":["10.112.1.0/24"],"destination":["10.112.2.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["Branch-East"],"description":"ITM SIM-PANSCM"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+---- verify
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SIM-PANSCM-GW
+show vpn ipsec-sa tunnel SIM-PANSCM-TUN
+test vpn ike-sa gateway SIM-PANSCM-GW
+test vpn ipsec-sa tunnel SIM-PANSCM-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+---- rollback
+# Strata Cloud Manager: delete in reverse order in folder "Branch-East", then Push Config:
+security rules SIM-PANSCM-out, SIM-PANSCM-in
+logical router default: BGP peer group SIM-PANSCM-PG
+IPSec tunnel SIM-PANSCM-TUN; IKE gateway SIM-PANSCM-GW; crypto profiles SIM-PANSCM-IPSEC, SIM-PANSCM-IKE; zone SIM-PANSCM-VPN; tunnel interface tunnel.10
+API: DELETE /config/network/v1/ipsec-tunnels/{id} (same for ike-gateways, ipsec-crypto-profiles, ike-crypto-profiles, zones, tunnel-interfaces), then candidate:push
+# Or Manage > Configuration > Config Versions: load the previous version and push it.
+---- notes
+Strata Cloud Manager-managed: the candidate lives in SCM (folder "Branch-East"); nothing is applied until Push Config.
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info scm-routing: Sim PA via SCM: SCM configures routing on logical routers (Advanced Routing Engine); confirm Advanced Routing is enabled on the firewall, or the routes and BGP do not apply.
+info scm-push: Sim PA via SCM: SCM changes stay in the candidate configuration until Push Config; local firewall CLI changes are overwritten by the next push.
+info sim-only: Sim PA via SCM: Strata Cloud Manager output is simulated only (built from pan.dev / SCM docs, not pushed from a live tenant); see docs/TESTING.md.

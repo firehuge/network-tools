@@ -1,0 +1,201 @@
+# Ubiquiti EdgeRouter (policy-based) <-> Zscaler ZIA IPsec — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter (policy-based) — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group ERp-ZIA-1-IKE key-exchange ikev2
+set vpn ipsec ike-group ERp-ZIA-1-IKE lifetime 86400
+set vpn ipsec ike-group ERp-ZIA-1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ERp-ZIA-1-IKE proposal 1 hash sha2_256
+set vpn ipsec ike-group ERp-ZIA-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ERp-ZIA-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ERp-ZIA-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ERp-ZIA-1-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ERp-ZIA-1-ESP lifetime 28800
+set vpn ipsec esp-group ERp-ZIA-1-ESP pfs dh-group20
+set vpn ipsec esp-group ERp-ZIA-1-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.10 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.10 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.10 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 authentication remote-id 203.0.113.10
+set vpn ipsec site-to-site peer 203.0.113.10 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.10 description "ERp-ZIA-1"
+set vpn ipsec site-to-site peer 203.0.113.10 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 ike-group ERp-ZIA-1-IKE
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 local prefix 10.1.0.0/24
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 remote prefix 0.0.0.0/1
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 esp-group ERp-ZIA-1-ESP
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 2 local prefix 10.1.0.0/24
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 2 remote prefix 128.0.0.0/1
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 2 esp-group ERp-ZIA-1-ESP
+# --- Static routes
+set protocols static route 0.0.0.0/1 next-hop 203.0.113.10
+set protocols static route 0.0.0.0/1 blackhole distance 254
+set protocols static route 128.0.0.0/1 next-hop 203.0.113.10
+set protocols static route 128.0.0.0/1 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.10.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 0.0.0.0/1, 128.0.0.0/1.
+commit ; save
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group ERp-ZIA-2-IKE key-exchange ikev2
+set vpn ipsec ike-group ERp-ZIA-2-IKE lifetime 86400
+set vpn ipsec ike-group ERp-ZIA-2-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ERp-ZIA-2-IKE proposal 1 hash sha2_256
+set vpn ipsec ike-group ERp-ZIA-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ERp-ZIA-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ERp-ZIA-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ERp-ZIA-2-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ERp-ZIA-2-ESP lifetime 28800
+set vpn ipsec esp-group ERp-ZIA-2-ESP pfs dh-group20
+set vpn ipsec esp-group ERp-ZIA-2-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.11 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.11 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.11 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 authentication remote-id 203.0.113.11
+set vpn ipsec site-to-site peer 203.0.113.11 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.11 description "ERp-ZIA-2"
+set vpn ipsec site-to-site peer 203.0.113.11 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 ike-group ERp-ZIA-2-IKE
+# --- Static routes
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.11.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to .
+commit ; save
+# ===== Steering internet traffic into ZIA
+# Steering into ZIA (Ubiquiti EdgeRouter (EdgeOS)): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via vti0 (primary) and the same via vti1 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+# MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vti0, vti1 (Zscaler ZIA).
+
+## Ubiquiti EdgeRouter (policy-based) — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ERp-ZIA-1-IKE (or the CLI tab): key-exchange ikev2, lifetime 86400, proposal 1 encryption aes256, hash sha2_256, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.10: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ERp-ZIA-1-IKE, id 198.51.100.1, remote-id 203.0.113.10.
+[IPsec] Config Tree > vpn > ipsec > esp-group ERp-ZIA-1-ESP: lifetime 28800, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.10 > tunnel N: local/remote prefix pairs 10.1.0.0/24 <-> 0.0.0.0/1, 128.0.0.0/1, esp-group ERp-ZIA-1-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 0.0.0.0/1 next-hop 203.0.113.10; 128.0.0.0/1 next-hop 203.0.113.10; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.10 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ERp-ZIA-2-IKE (or the CLI tab): key-exchange ikev2, lifetime 86400, proposal 1 encryption aes256, hash sha2_256, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.11: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ERp-ZIA-2-IKE, id 198.51.100.1, remote-id 203.0.113.11.
+[IPsec] Config Tree > vpn > ipsec > esp-group ERp-ZIA-2-ESP: lifetime 28800, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.11 > tunnel N: local/remote prefix pairs 10.1.0.0/24 <-> , esp-group ERp-ZIA-2-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.11 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+Steering into ZIA (Ubiquiti EdgeRouter (EdgeOS)): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via vti0 (primary) and the same via vti1 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vti0, vti1 (Zscaler ZIA).
+
+## Ubiquiti EdgeRouter (policy-based) — API
+
+# tunnel 1
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+# tunnel 2
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter (policy-based) — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 169.254.100.1 source-address 169.254.100.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 169.254.101.1 source-address 169.254.101.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name ERp-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "ERp-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "ERp-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "ERp-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=ERp-ZIA
+GET /api/v1/locations?search=ERp-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location ERp-ZIA.

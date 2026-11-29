@@ -1,0 +1,15 @@
+{
+  "_comment": "Lab: FortiGate 61E internal1 <-> PA-440 ethernet1/1 direct cable. Crypto as built and verified on 2026-11-28 (custom: AES-256-CBC/SHA-256/DH20).",
+  "version": 1, "name": "ITM-PA-BP", "profile": "custom",
+  "custom": { "ike": { "enc": "aes-256-cbc", "integ": "sha256", "dh": 20, "life": 3600 }, "esp": { "enc": "aes-256-cbc", "integ": "sha256", "pfs": 20, "life": 3600 } },
+  "natT": false, "dpd": true, "mgmtNets": ["172.16.1.0/24", "172.16.50.0/24"],
+  "routing": { "type": "static", "bgp": { "asA": 65101, "asB": 65102, "advertise": true } },
+  "sides": [
+    { "vendor": "fortigate", "label": "Lab FortiGate 61E", "caps": "fortigate-74-strong", "underlayIf": "internal1", "underlayIp": "10.255.0.1/30",
+      "tunnelIf": "ITM-PA-BP", "tunnelIp": "10.255.1.1/30", "localNets": ["10.255.10.0/24"], "lanIf": "ITM-LO", "vdom": "root",
+      "testLoopback": { "name": "ITM-LO", "ip": "10.255.10.1/32" }, "blackhole": false },
+    { "vendor": "panos", "label": "Lab PA-440", "caps": "panos-11", "underlayIf": "ethernet1/1", "underlayIp": "10.255.0.2/30",
+      "tunnelIf": "tunnel.10", "tunnelIp": "10.255.1.2/30", "localNets": ["10.255.20.0/24"], "zoneLan": "ITM-LAN", "zoneVpn": "ITM-VPN",
+      "vr": "default", "vsys": "vsys1", "multiVsys": false, "mgmtProfile": "ITM-PING", "testLoopback": { "name": "loopback.10", "ip": "10.255.20.1/32" } }
+  ]
+}

@@ -1,0 +1,365 @@
+# FortiGate <-> VyOS — BGP, IKEv2
+Status: Lab-tested (2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-VY-B"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-VY-B"
+        set phase1name "FG-VY-B"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-VY-B"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-VY-B-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-VY-B-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-VY-B bgp anchor"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-VY-B blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.10.1
+    config neighbor
+        edit "169.254.10.2"
+            set remote-as 65002
+            set soft-reconfiguration enable
+            set description "FG-VY-B"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-VY-B-out"
+        set srcintf "internal"
+        set dstintf "FG-VY-B"
+        set srcaddr "FG-VY-B-L1"
+        set dstaddr "FG-VY-B-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-VY-B-in"
+        set srcintf "FG-VY-B"
+        set dstintf "internal"
+        set srcaddr "FG-VY-B-R1"
+        set dstaddr "FG-VY-B-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-VY-B. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-VY-B: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-VY-B-L1 = 10.1.0.0/24, FG-VY-B-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.2.0.0/24.
+Network > BGP > Local AS 65001, Router ID 169.254.10.1; Neighbors > Create New: IP 169.254.10.2, Remote AS 65002, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-VY-B-out (internal -> FG-VY-B) and FG-VY-B-in (FG-VY-B -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-VY-B > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-VY-B",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-VY-B",
+  "phase1name": "FG-VY-B",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-VY-B
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-VY-B-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-VY-B-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-VY-B bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-VY-B blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.10.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.10.2",
+  "remote-as": 65002,
+  "soft-reconfiguration": "enable",
+  "description": "FG-VY-B"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-VY-B-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-VY-B"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-VY-B-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-VY-B-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-VY-B-in",
+  "srcintf": [
+    {
+      "name": "FG-VY-B"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-VY-B-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-VY-B-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-VY-B
+diagnose vpn tunnel list name FG-VY-B
+get router info bgp summary
+get router info bgp neighbors 169.254.10.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-VY-B" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## VyOS — CLI
+
+configure
+set vpn ipsec ike-group FG-VY-B-IKE key-exchange ikev2
+set vpn ipsec ike-group FG-VY-B-IKE lifetime 28800
+set vpn ipsec ike-group FG-VY-B-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group FG-VY-B-IKE proposal 1 hash sha384
+set vpn ipsec ike-group FG-VY-B-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group FG-VY-B-IKE dead-peer-detection action restart
+set vpn ipsec ike-group FG-VY-B-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group FG-VY-B-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group FG-VY-B-ESP mode tunnel
+set vpn ipsec esp-group FG-VY-B-ESP lifetime 3600
+set vpn ipsec esp-group FG-VY-B-ESP pfs dh-group20
+set vpn ipsec esp-group FG-VY-B-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk FG-VY-B-PSK id '198.51.100.2'
+set vpn ipsec authentication psk FG-VY-B-PSK id '198.51.100.1'
+set vpn ipsec authentication psk FG-VY-B-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.10.2/30'
+set interfaces vti vti10 description 'FG-VY-B to FortiGate'
+set vpn ipsec site-to-site peer FG-VY-B authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer FG-VY-B authentication local-id '198.51.100.2'
+set vpn ipsec site-to-site peer FG-VY-B authentication remote-id '198.51.100.1'
+set vpn ipsec site-to-site peer FG-VY-B connection-type initiate
+set vpn ipsec site-to-site peer FG-VY-B ike-group FG-VY-B-IKE
+set vpn ipsec site-to-site peer FG-VY-B default-esp-group FG-VY-B-ESP
+set vpn ipsec site-to-site peer FG-VY-B local-address '198.51.100.2'
+set vpn ipsec site-to-site peer FG-VY-B remote-address '198.51.100.1'
+set vpn ipsec site-to-site peer FG-VY-B vti bind vti10
+set vpn ipsec site-to-site peer FG-VY-B vti esp-group FG-VY-B-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.2.0.0/24 blackhole
+set protocols static route 10.1.0.0/24 blackhole distance 254
+set protocols bgp system-as 65002
+set protocols bgp parameters router-id 169.254.10.2
+set protocols bgp neighbor 169.254.10.1 remote-as 65001
+set protocols bgp neighbor 169.254.10.1 description 'FG-VY-B'
+set protocols bgp neighbor 169.254.10.1 update-source '169.254.10.2'
+set protocols bgp neighbor 169.254.10.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.2.0.0/24
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '198.51.100.1'
+set firewall ipv4 input filter rule 200 description 'FG-VY-B ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '198.51.100.1'
+set firewall ipv4 input filter rule 201 description 'FG-VY-B esp'
+set firewall ipv4 input filter rule 202 action accept
+set firewall ipv4 input filter rule 202 protocol 'tcp'
+set firewall ipv4 input filter rule 202 destination port '179'
+set firewall ipv4 input filter rule 202 source address '169.254.10.1'
+set firewall ipv4 input filter rule 202 description 'FG-VY-B bgp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+commit
+save
+
+## VyOS — GUI
+
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.10.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group FG-VY-B-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer FG-VY-B".
+ESP (Phase 2): "set vpn ipsec esp-group FG-VY-B-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (BGP): "set protocols bgp system-as ..., neighbor 169.254.10.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 169.254.10.2.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.1, tcp 179 from the BGP peer.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+
+## VyOS — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip bgp summary
+show ip route bgp
+# Debug only if needed: show log ipsec | match 198.51.100.1   (or: sudo swanctl --list-sas)

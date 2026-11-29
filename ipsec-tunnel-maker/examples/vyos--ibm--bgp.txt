@@ -1,0 +1,197 @@
+# VyOS <-> IBM Cloud VPC VPN gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## VyOS — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (active): VyOS 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+set vpn ipsec ike-group VY-IBM-B-1-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-IBM-B-1-IKE lifetime 28800
+set vpn ipsec ike-group VY-IBM-B-1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group VY-IBM-B-1-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-IBM-B-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-IBM-B-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-IBM-B-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-IBM-B-1-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-IBM-B-1-ESP mode tunnel
+set vpn ipsec esp-group VY-IBM-B-1-ESP lifetime 3600
+set vpn ipsec esp-group VY-IBM-B-1-ESP pfs dh-group20
+set vpn ipsec esp-group VY-IBM-B-1-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-IBM-B-1-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-IBM-B-1-PSK id '203.0.113.10'
+set vpn ipsec authentication psk VY-IBM-B-1-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.100.2/30'
+set interfaces vti vti10 description 'VY-IBM-B-1 to IBM Cloud tunnel 1'
+set vpn ipsec site-to-site peer VY-IBM-B-1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-IBM-B-1 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-IBM-B-1 authentication remote-id '203.0.113.10'
+set vpn ipsec site-to-site peer VY-IBM-B-1 connection-type initiate
+set vpn ipsec site-to-site peer VY-IBM-B-1 ike-group VY-IBM-B-1-IKE
+set vpn ipsec site-to-site peer VY-IBM-B-1 default-esp-group VY-IBM-B-1-ESP
+set vpn ipsec site-to-site peer VY-IBM-B-1 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-IBM-B-1 remote-address '203.0.113.10'
+set vpn ipsec site-to-site peer VY-IBM-B-1 vti bind vti10
+set vpn ipsec site-to-site peer VY-IBM-B-1 vti esp-group VY-IBM-B-1-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.1.0.0/24 blackhole
+set protocols static route 10.100.0.0/16 blackhole distance 254
+set protocols bgp system-as 65001
+set protocols bgp parameters router-id 169.254.100.2
+set protocols bgp neighbor 169.254.100.1 remote-as 64520
+set protocols bgp neighbor 169.254.100.1 description 'VY-IBM-B-1'
+set protocols bgp neighbor 169.254.100.1 update-source '169.254.100.2'
+set protocols bgp neighbor 169.254.100.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.1.0.0/24
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '203.0.113.10'
+set firewall ipv4 input filter rule 200 description 'VY-IBM-B-1 ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '203.0.113.10'
+set firewall ipv4 input filter rule 201 description 'VY-IBM-B-1 esp'
+set firewall ipv4 input filter rule 202 action accept
+set firewall ipv4 input filter rule 202 protocol 'tcp'
+set firewall ipv4 input filter rule 202 destination port '179'
+set firewall ipv4 input filter rule 202 source address '169.254.100.1'
+set firewall ipv4 input filter rule 202 description 'VY-IBM-B-1 bgp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+# ===== IBM Cloud tunnel 2 of 2 (active): VyOS 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+set vpn ipsec ike-group VY-IBM-B-2-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-IBM-B-2-IKE lifetime 28800
+set vpn ipsec ike-group VY-IBM-B-2-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group VY-IBM-B-2-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-IBM-B-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-IBM-B-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-IBM-B-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-IBM-B-2-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-IBM-B-2-ESP mode tunnel
+set vpn ipsec esp-group VY-IBM-B-2-ESP lifetime 3600
+set vpn ipsec esp-group VY-IBM-B-2-ESP pfs dh-group20
+set vpn ipsec esp-group VY-IBM-B-2-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-IBM-B-2-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-IBM-B-2-PSK id '203.0.113.11'
+set vpn ipsec authentication psk VY-IBM-B-2-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti11 address '169.254.101.2/30'
+set interfaces vti vti11 description 'VY-IBM-B-2 to IBM Cloud tunnel 2'
+set vpn ipsec site-to-site peer VY-IBM-B-2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-IBM-B-2 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-IBM-B-2 authentication remote-id '203.0.113.11'
+set vpn ipsec site-to-site peer VY-IBM-B-2 connection-type initiate
+set vpn ipsec site-to-site peer VY-IBM-B-2 ike-group VY-IBM-B-2-IKE
+set vpn ipsec site-to-site peer VY-IBM-B-2 default-esp-group VY-IBM-B-2-ESP
+set vpn ipsec site-to-site peer VY-IBM-B-2 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-IBM-B-2 remote-address '203.0.113.11'
+set vpn ipsec site-to-site peer VY-IBM-B-2 vti bind vti11
+set vpn ipsec site-to-site peer VY-IBM-B-2 vti esp-group VY-IBM-B-2-ESP
+set system task-scheduler task ITM-up-vti11 interval 1
+set system task-scheduler task ITM-up-vti11 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti11 executable arguments 'link set dev vti11 up'
+set protocols bgp system-as 65001
+set protocols bgp parameters router-id 169.254.100.2
+set protocols bgp neighbor 169.254.101.1 remote-as 64520
+set protocols bgp neighbor 169.254.101.1 description 'VY-IBM-B-2'
+set protocols bgp neighbor 169.254.101.1 update-source '169.254.101.2'
+set protocols bgp neighbor 169.254.101.1 address-family ipv4-unicast
+set firewall ipv4 input filter rule 210 action accept
+set firewall ipv4 input filter rule 210 protocol 'udp'
+set firewall ipv4 input filter rule 210 destination port '500,4500'
+set firewall ipv4 input filter rule 210 source address '203.0.113.11'
+set firewall ipv4 input filter rule 210 description 'VY-IBM-B-2 ike'
+set firewall ipv4 input filter rule 211 action accept
+set firewall ipv4 input filter rule 211 protocol 'esp'
+set firewall ipv4 input filter rule 211 source address '203.0.113.11'
+set firewall ipv4 input filter rule 211 description 'VY-IBM-B-2 esp'
+set firewall ipv4 input filter rule 212 action accept
+set firewall ipv4 input filter rule 212 protocol 'tcp'
+set firewall ipv4 input filter rule 212 destination port '179'
+set firewall ipv4 input filter rule 212 source address '169.254.101.1'
+set firewall ipv4 input filter rule 212 description 'VY-IBM-B-2 bgp'
+# Firewall: forwarded traffic through vti11 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti11.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti11 (set natExempt to render it).
+# ===== BGP multipath across the 2 tunnels
+set protocols bgp address-family ipv4-unicast maximum-paths ebgp 2
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+set interfaces vti vti10 mtu 1400
+set interfaces vti vti10 ip adjust-mss 1360
+set interfaces vti vti11 mtu 1400
+set interfaces vti vti11 ip adjust-mss 1360
+commit
+save
+
+## VyOS — GUI
+
+--- IBM Cloud tunnel 1 of 2 (active) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.100.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-IBM-B-1-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-IBM-B-1".
+ESP (Phase 2): "set vpn ipsec esp-group VY-IBM-B-1-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (BGP): "set protocols bgp system-as ..., neighbor 169.254.100.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 169.254.100.2.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.10, tcp 179 from the BGP peer.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+--- IBM Cloud tunnel 2 of 2 (active) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti11 169.254.101.2/30 ("set interfaces vti vti11 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-IBM-B-2-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-IBM-B-2".
+ESP (Phase 2): "set vpn ipsec esp-group VY-IBM-B-2-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti11".
+Routing (BGP): "set protocols bgp system-as ..., neighbor 169.254.101.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 169.254.101.2.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.11, tcp 179 from the BGP peer.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+BGP maximum-paths ebgp 2.
+IBM Cloud MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## VyOS — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip bgp summary
+show ip route bgp
+# Debug only if needed: show log ipsec | match 203.0.113.10   (or: sudo swanctl --list-sas)
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti11
+show ip bgp summary
+show ip route bgp
+# Debug only if needed: show log ipsec | match 203.0.113.11   (or: sudo swanctl --list-sas)
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create vy-ibm-b-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create vy-ibm-b-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create vy-ibm-b-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create vy-ibm-b-conn vy-ibm-b-gw 198.51.100.1 "<PSK>" --ike-policy vy-ibm-b-ike --ipsec-policy vy-ibm-b-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway vy-ibm-b-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+# Dynamic route-based (BGP): the gateway must be attached to a Transit Gateway; local ASN 64520 (default 64520), peer ASN 65001; tunnel interface IPs per member: IBM 169.254.100.1/30 / peer 169.254.100.2/30; IBM 169.254.101.1/30 / peer 169.254.101.2/30. Set them in the console (Connection > Routing protocol BGP) or the VPC API.
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create vy-ibm-b-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create vy-ibm-b-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, dynamic route (BGP), local ASN 64520, attach to a Transit Gateway.
+Add connection vy-ibm-b-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s, BGP peer ASN 65001, tunnel interface IPs 169.254.100.1/30 <-> 169.254.100.2/30, 169.254.101.1/30 <-> 169.254.101.2/30.
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection vy-ibm-b-gw vy-ibm-b-conn
+ibmcloud is vpn-gateway vy-ibm-b-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud tg connections <transit-gateway-id>   # BGP learned routes via Transit Gateway

@@ -1,0 +1,126 @@
+# SonicWall <-> Sophos Firewall — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 SW_SF_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-object ipv4 SW_SF_R1 network 10.2.0.0 255.255.255.0 zone VPN
+address-group ipv4 SW_SF_LOCAL
+ address-object ipv4 SW_SF_L1
+ exit
+address-group ipv4 SW_SF_REMOTE
+ address-object ipv4 SW_SF_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_SF_VPN
+ gateway primary 198.51.100.2
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 198.51.100.2
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy SW_SF_VPN
+ ip 169.254.10.1 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+route-policy ipv4 interface ITM_TI metric 1 source any destination name SW_SF_R1 service any gateway host 169.254.10.2 name SW_SF_RT1
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_SF_LOCAL service any destination address group-or-object SW_SF_REMOTE name SW_SF_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_SF_REMOTE service any destination address group-or-object SW_SF_LOCAL name SW_SF_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_SF_VPN, IPsec primary gateway 198.51.100.2, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 198.51.100.2. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_SF_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.1, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination 10.2.0.0/24 (address objects in zone VPN), Service Any, Interface ITM_TI, Gateway 169.254.10.2, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_SF_LOCAL -> SW_SF_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_SF_LOCAL, Translated source Original, Original destination SW_SF_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy SW_SF_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.2); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+
+## Sophos Firewall — CLI
+
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.10.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SW-SF-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- Static routes: GUI only (Routing > Static routes: 10.1.0.0/24 via 169.254.10.1 interface xfrm1).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SW-SF-out / SW-SF-in).
+# --- NAT exemption: not requested.
+
+## Sophos Firewall — GUI
+
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SW-SF-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SW-SF, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SW-SF-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.2), Gateway address 198.51.100.1, Local ID type IP address 198.51.100.2, Remote ID type IP address 198.51.100.1, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SW-SF) > IPv4 configuration: 169.254.10.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+[Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination 10.1.0.0/24, Gateway 169.254.10.1, Interface xfrm1, Distance 0.
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SW-SF-out source zone LAN networks 10.2.0.0/24 -> destination zone VPN networks 10.1.0.0/24; SW-SF-in the reverse; Services Any, Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.2.0.0/24, Original destination 10.1.0.0/24, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+
+## Sophos Firewall — API
+
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SW-SF-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SW-SF</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SW-SF-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>198.51.100.1</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.2</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>198.51.100.1</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SW-SF</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SW-SF
+ip -s xfrm state
+ip addr show xfrm1
+ip route show | grep xfrm1
+ip route show
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.

@@ -1,0 +1,148 @@
+# Cisco IOS XE <-> Forcepoint NGFW — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-FP-B-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-FP-B-POL
+ match address local 198.51.100.1
+ proposal XE-FP-B-IKE
+!
+crypto ikev2 keyring XE-FP-B-KR
+ peer XE-FP-B-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-FP-B-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-FP-B-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-FP-B-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-FP-B-IPSEC-PROF
+ set transform-set XE-FP-B-IPSEC
+ set ikev2-profile XE-FP-B-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-FP-B to Forcepoint NGFW
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-FP-B-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Null0 name XE-FP-B-bgp-anchor
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-FP-B-blackhole
+router bgp 65001
+ bgp router-id 169.254.10.1
+ bgp log-neighbor-changes
+ neighbor 169.254.10.2 remote-as 65002
+ neighbor 169.254.10.2 description XE-FP-B
+!
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.10.2 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-FP-B-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-FP-B-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-FP-B-IPSEC" and "crypto ipsec profile XE-FP-B-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.10.2 remote-as 65002, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.2", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile XE-FP-B-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("XE-FP-B-EXT-GW")
+gw.external_endpoint.create(name="XE-FP-B-EP", address="198.51.100.1")
+Network.create(name="XE-FP-B-R1", ipv4_network="10.1.0.0/24")
+gw.vpn_site.create(name="XE-FP-B-SITE", site_element=[Network("XE-FP-B-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="XE-FP-B", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("XE-FP-B-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65002, router ID 169.254.10.2, announced 10.2.0.0/24) and add External BGP Peer 169.254.10.1 AS 65001 under tunnel interface 1000 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="XE-FP-B-out", sources=[local], destinations=[remote], action="allow") and the reverse XE-FP-B-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "XE-FP-B-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "XE-FP-B-EXT-GW": Endpoints tab: IP 198.51.100.1 (Phase-1 ID: IP address); Sites tab: 10.1.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "XE-FP-B": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile XE-FP-B-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: XE-FP-B-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65002, Router ID 169.254.10.2, Announced Networks 10.2.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1000 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 169.254.10.1, AS element 65001. An Access rule must allow BGP (TCP 179) from 169.254.10.1 to 169.254.10.2.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: XE-FP-B-out source 10.2.0.0/24 -> destination 10.1.0.0/24, Allow; XE-FP-B-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.2.0.0/24, destination 10.1.0.0/24, no translation.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 198.51.100.1.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"XE-FP-B-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"XE-FP-B-EP","address":"198.51.100.1"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.

@@ -1,0 +1,159 @@
+# Forcepoint NGFW <-> Google Cloud HA VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE lifetime 36000 s on both ends
+- ESP lifetime 10800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# ===== Google Cloud tunnel 1 of 2 (active): Forcepoint NGFW 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.100.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.100.2", network_value="169.254.100.0/30")
+# --- IKE / IPsec: VPN Profile FP-GCP-B-1-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 36000s; ESP aes-256-gcm PFS 20 10800s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-GCP-B-1-EXT-GW")
+gw.external_endpoint.create(name="FP-GCP-B-1-EP", address="203.0.113.10")
+Network.create(name="FP-GCP-B-1-R1", ipv4_network="10.100.0.0/16")
+gw.vpn_site.create(name="FP-GCP-B-1-SITE", site_element=[Network("FP-GCP-B-1-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-GCP-B-1", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-GCP-B-1-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65001, router ID 169.254.100.2, announced 10.1.0.0/24) and add External BGP Peer 169.254.100.1 AS 64514 under tunnel interface 1000 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-GCP-B-1-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-GCP-B-1-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+# ===== Google Cloud tunnel 2 of 2 (active): Forcepoint NGFW 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1001 with 169.254.101.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1001, address="169.254.101.2", network_value="169.254.101.0/30")
+# --- IKE / IPsec: VPN Profile FP-GCP-B-2-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 36000s; ESP aes-256-gcm PFS 20 10800s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-GCP-B-2-EXT-GW")
+gw.external_endpoint.create(name="FP-GCP-B-2-EP", address="203.0.113.11")
+Network.create(name="FP-GCP-B-2-R1", ipv4_network="10.100.0.0/16")
+gw.vpn_site.create(name="FP-GCP-B-2-SITE", site_element=[Network("FP-GCP-B-2-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1001))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-GCP-B-2", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-GCP-B-2-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65001, router ID 169.254.100.2, announced 10.1.0.0/24) and add External BGP Peer 169.254.101.1 AS 64514 under tunnel interface 1001 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-GCP-B-2-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-GCP-B-2-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Forcepoint NGFW): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+# MTU / MSS (Forcepoint NGFW): tunnel interface MTU 1460 and TCP MSS clamp 1420 on 1000, 1001 (Google Cloud).
+
+## Forcepoint NGFW — GUI
+
+--- Google Cloud tunnel 1 of 2 (active) ---
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.100.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-GCP-B-1-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 600 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-GCP-B-1-EXT-GW": Endpoints tab: IP 203.0.113.10 (Phase-1 ID: IP address); Sites tab: 10.100.0.0/16 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 180 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-GCP-B-1": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-GCP-B-1-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-GCP-B-1-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65001, Router ID 169.254.100.2, Announced Networks 10.1.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1000 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 169.254.100.1, AS element 64514. An Access rule must allow BGP (TCP 179) from 169.254.100.1 to 169.254.100.2.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-GCP-B-1-out source 10.1.0.0/24 -> destination 10.100.0.0/16, Allow; FP-GCP-B-1-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.100.0.0/16, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 203.0.113.10.
+--- Google Cloud tunnel 2 of 2 (active) ---
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1001; then add IPv4 address 169.254.101.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-GCP-B-2-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 600 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-GCP-B-2-EXT-GW": Endpoints tab: IP 203.0.113.11 (Phase-1 ID: IP address); Sites tab: 10.100.0.0/16 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 180 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-GCP-B-2": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-GCP-B-2-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1001; Remote: FP-GCP-B-2-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65001, Router ID 169.254.100.2, Announced Networks 10.1.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1001 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 169.254.101.1, AS element 64514. An Access rule must allow BGP (TCP 179) from 169.254.101.1 to 169.254.101.2.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-GCP-B-2-out source 10.1.0.0/24 -> destination 10.100.0.0/16, Allow; FP-GCP-B-2-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.100.0.0/16, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 203.0.113.11.
+BGP multipath (Forcepoint NGFW): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Forcepoint NGFW): tunnel interface MTU 1460 and TCP MSS clamp 1420 on 1000, 1001 (Google Cloud).
+
+## Forcepoint NGFW — API
+
+# tunnel 1
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-GCP-B-1-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-GCP-B-1-EP","address":"203.0.113.10"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+# tunnel 2
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-GCP-B-2-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-GCP-B-2-EP","address":"203.0.113.11"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# tunnel 1
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+# tunnel 2
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## Google Cloud HA VPN — CLI
+
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create fp-gcp-b-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create fp-gcp-b-peer --interfaces=0=198.51.100.1
+gcloud compute routers create fp-gcp-b-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create fp-gcp-b-t1 --region=REGION --vpn-gateway=fp-gcp-b-havpn --interface=0 --peer-external-gateway=fp-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=fp-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create fp-gcp-b-t2 --region=REGION --vpn-gateway=fp-gcp-b-havpn --interface=1 --peer-external-gateway=fp-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=fp-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface fp-gcp-b-cr --region=REGION --interface-name=fp-gcp-b-if1 --vpn-tunnel=fp-gcp-b-t1 --ip-address=169.254.100.1 --mask-length=30
+gcloud compute routers add-bgp-peer fp-gcp-b-cr --region=REGION --peer-name=fp-gcp-b-peer1 --interface=fp-gcp-b-if1 --peer-ip-address=169.254.100.2 --peer-asn=65001
+gcloud compute routers add-interface fp-gcp-b-cr --region=REGION --interface-name=fp-gcp-b-if2 --vpn-tunnel=fp-gcp-b-t2 --ip-address=169.254.101.1 --mask-length=30
+gcloud compute routers add-bgp-peer fp-gcp-b-cr --region=REGION --peer-name=fp-gcp-b-peer2 --interface=fp-gcp-b-if2 --peer-ip-address=169.254.101.2 --peer-asn=65001
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create fp-gcp-b-onprem --network=VPC --allow=all --source-ranges=10.1.0.0/24
+
+## Google Cloud HA VPN — GUI
+
+Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name fp-gcp-b-havpn, network VPC, region REGION, IPv4.
+Peer VPN gateway > On-prem or Non Google Cloud > Create new: fp-gcp-b-peer with 1 interface(s): 198.51.100.1 (SINGLE_IP_INTERNALLY_REDUNDANT).
+High availability: Create a pair of VPN tunnels; Cloud Router: create fp-gcp-b-cr, Google ASN 64514.
+Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Configure BGP session for tunnel 1: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.100.1, BGP peer IP 169.254.100.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+Configure BGP session for tunnel 2: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.101.1, BGP peer IP 169.254.101.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+VPC network > Firewall: allow 10.1.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+
+## Google Cloud HA VPN — Verify
+
+gcloud compute vpn-tunnels list --filter="name~^fp-gcp-b" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status fp-gcp-b-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe fp-gcp-b-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.

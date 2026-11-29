@@ -1,0 +1,329 @@
+# PAN-OS via Strata Cloud Manager <-> Palo Alto Prisma Access — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (primary): Palo Alto PAN-OS (Strata Cloud Manager) 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 10.255.251.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-PR-1 to Prisma Access primary"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-PR-1-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-1-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-1-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-1-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-1-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-1-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-1-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-1-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-1-IPSEC lifetime hours 1
+# set network ike gateway SCM-PR-1-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-PR-1-GW protocol version ikev2
+# set network ike gateway SCM-PR-1-GW protocol ikev2 ike-crypto-profile SCM-PR-1-IKE
+# set network ike gateway SCM-PR-1-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-PR-1-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-PR-1-GW local-address interface ethernet1/1
+# set network ike gateway SCM-PR-1-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-PR-1-GW peer-address ip 203.0.113.10
+# set network tunnel ipsec SCM-PR-1-TUN auto-key ike-gateway SCM-PR-1-GW
+# set network tunnel ipsec SCM-PR-1-TUN auto-key ipsec-crypto-profile SCM-PR-1-IPSEC
+# set network tunnel ipsec SCM-PR-1-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-PR-1-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-PR-1-RT1 destination 10.100.0.0/16
+# set network virtual-router default routing-table ip static-route SCM-PR-1-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-PR-1-RT1 nexthop ip-address 10.255.251.1
+# set rulebase security rules SCM-PR-1-out from trust
+# set rulebase security rules SCM-PR-1-out to SCM-PR-1-VPN
+# set rulebase security rules SCM-PR-1-out source 10.1.0.0/24
+# set rulebase security rules SCM-PR-1-out destination 10.100.0.0/16
+# set rulebase security rules SCM-PR-1-out source-user any
+# set rulebase security rules SCM-PR-1-out category any
+# set rulebase security rules SCM-PR-1-out application any
+# set rulebase security rules SCM-PR-1-out service any
+# set rulebase security rules SCM-PR-1-out action allow
+# set rulebase security rules SCM-PR-1-out log-end yes
+# set rulebase security rules SCM-PR-1-out description "SCM-PR-1 (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-PR-1-in from SCM-PR-1-VPN
+# set rulebase security rules SCM-PR-1-in to trust
+# set rulebase security rules SCM-PR-1-in source 10.100.0.0/16
+# set rulebase security rules SCM-PR-1-in destination 10.1.0.0/24
+# set rulebase security rules SCM-PR-1-in source-user any
+# set rulebase security rules SCM-PR-1-in category any
+# set rulebase security rules SCM-PR-1-in application any
+# set rulebase security rules SCM-PR-1-in service any
+# set rulebase security rules SCM-PR-1-in action allow
+# set rulebase security rules SCM-PR-1-in log-end yes
+# set rulebase security rules SCM-PR-1-in description "SCM-PR-1 (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+# ===== Prisma Access tunnel 2 of 2 (standby): Palo Alto PAN-OS (Strata Cloud Manager) 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.11 ip 10.255.251.6/30
+# set network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.11 comment "SCM-PR-2 to Prisma Access standby"
+# set network virtual-router default interface tunnel.11
+# set zone SCM-PR-2-VPN network layer3 tunnel.11
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-2-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-2-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-2-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-PR-2-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-2-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-2-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-2-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-PR-2-IPSEC lifetime hours 1
+# set network ike gateway SCM-PR-2-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-PR-2-GW protocol version ikev2
+# set network ike gateway SCM-PR-2-GW protocol ikev2 ike-crypto-profile SCM-PR-2-IKE
+# set network ike gateway SCM-PR-2-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-PR-2-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-PR-2-GW local-address interface ethernet1/1
+# set network ike gateway SCM-PR-2-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-PR-2-GW peer-address ip 203.0.113.11
+# set network tunnel ipsec SCM-PR-2-TUN auto-key ike-gateway SCM-PR-2-GW
+# set network tunnel ipsec SCM-PR-2-TUN auto-key ipsec-crypto-profile SCM-PR-2-IPSEC
+# set network tunnel ipsec SCM-PR-2-TUN tunnel-interface tunnel.11
+# set network tunnel ipsec SCM-PR-2-TUN anti-replay yes
+# set rulebase security rules SCM-PR-2-out from trust
+# set rulebase security rules SCM-PR-2-out to SCM-PR-2-VPN
+# set rulebase security rules SCM-PR-2-out source 10.1.0.0/24
+# set rulebase security rules SCM-PR-2-out destination any
+# set rulebase security rules SCM-PR-2-out source-user any
+# set rulebase security rules SCM-PR-2-out category any
+# set rulebase security rules SCM-PR-2-out application any
+# set rulebase security rules SCM-PR-2-out service any
+# set rulebase security rules SCM-PR-2-out action allow
+# set rulebase security rules SCM-PR-2-out log-end yes
+# set rulebase security rules SCM-PR-2-out description "SCM-PR-2 (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-PR-2-in from SCM-PR-2-VPN
+# set rulebase security rules SCM-PR-2-in to trust
+# set rulebase security rules SCM-PR-2-in source any
+# set rulebase security rules SCM-PR-2-in destination 10.1.0.0/24
+# set rulebase security rules SCM-PR-2-in source-user any
+# set rulebase security rules SCM-PR-2-in category any
+# set rulebase security rules SCM-PR-2-in application any
+# set rulebase security rules SCM-PR-2-in service any
+# set rulebase security rules SCM-PR-2-in action allow
+# set rulebase security rules SCM-PR-2-in log-end yes
+# set rulebase security rules SCM-PR-2-in description "SCM-PR-2 (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+# ===== Standby routes
+# Standby (Palo Alto PAN-OS (Strata Cloud Manager)): route 10.100.0.0/16 via tunnel.11 with a higher administrative distance / metric (20) than via tunnel.10, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+# MTU / MSS (Palo Alto PAN-OS (Strata Cloud Manager)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on tunnel.10, tunnel.11 (Prisma Access).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+--- Prisma Access tunnel 1 of 2 (primary) ---
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 10.255.251.2/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-PR-1-VPN.
+Device Settings > Zones > Add "SCM-PR-1-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-PR-1-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-PR-1-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-PR-1-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 203.0.113.10; Pre-shared key (paste twice); IKE crypto SCM-PR-1-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-PR-1-TUN": Tunnel interface tunnel.10; IKE gateway SCM-PR-1-GW; IPSec crypto SCM-PR-1-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-PR-1-RT1 10.100.0.0/16 via tunnel.10 next hop 10.255.251.1.
+Security Services > Security Policy > Add pre-rules "SCM-PR-1-out" (trust -> SCM-PR-1-VPN) and "SCM-PR-1-in" (SCM-PR-1-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-PR-1-nonat" (trust -> SCM-PR-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+--- Prisma Access tunnel 2 of 2 (standby) ---
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.11: IPv4 10.255.251.6/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-PR-2-VPN.
+Device Settings > Zones > Add "SCM-PR-2-VPN" (Layer3) with tunnel.11.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-PR-2-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-PR-2-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-PR-2-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 203.0.113.11; Pre-shared key (paste twice); IKE crypto SCM-PR-2-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-PR-2-TUN": Tunnel interface tunnel.11; IKE gateway SCM-PR-2-GW; IPSec crypto SCM-PR-2-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes:  via tunnel.11 next hop 10.255.251.5.
+Security Services > Security Policy > Add pre-rules "SCM-PR-2-out" (trust -> SCM-PR-2-VPN) and "SCM-PR-2-in" (SCM-PR-2-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-PR-2-nonat" (trust -> SCM-PR-2-VPN), source 10.1.0.0/24, destination , no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+Standby (Palo Alto PAN-OS (Strata Cloud Manager)): route 10.100.0.0/16 via tunnel.11 with a higher administrative distance / metric (20) than via tunnel.10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Palo Alto PAN-OS (Strata Cloud Manager)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on tunnel.10, tunnel.11 (Prisma Access).
+
+## PAN-OS via Strata Cloud Manager — API
+
+# tunnel 1
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-PR-1-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-PR-1-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"10.255.251.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-PR-1-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-PR-1-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.10"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-PR-1-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-PR-1-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-PR-1-GW"}],"ipsec_crypto_profile":"SCM-PR-1-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-PR-1-RT1","destination":"10.100.0.0/16","interface":"tunnel.10","nexthop":{"ip_address":"10.255.251.1"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-PR-1-out","folder":"All Firewalls","from":["trust"],"to":["SCM-PR-1-VPN"],"source":["10.1.0.0/24"],"destination":["10.100.0.0/16"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-PR-1-in","folder":"All Firewalls","from":["SCM-PR-1-VPN"],"to":["trust"],"source":["10.100.0.0/16"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-PR-1"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+# tunnel 2
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-PR-2-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-PR-2-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.11","folder":"All Firewalls","ip":[{"name":"10.255.251.6/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-PR-2-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.11"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-PR-2-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.11"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-PR-2-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-PR-2-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.11","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-PR-2-GW"}],"ipsec_crypto_profile":"SCM-PR-2-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.11"],"routing_table":{"ip":{"static_route":[]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-PR-2-out","folder":"All Firewalls","from":["trust"],"to":["SCM-PR-2-VPN"],"source":["10.1.0.0/24"],"destination":[],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-PR-2-in","folder":"All Firewalls","from":["SCM-PR-2-VPN"],"to":["trust"],"source":[],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-PR-2"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# tunnel 1
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-PR-1-GW
+show vpn ipsec-sa tunnel SCM-PR-1-TUN
+test vpn ike-sa gateway SCM-PR-1-GW
+test vpn ipsec-sa tunnel SCM-PR-1-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+# tunnel 2
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-PR-2-GW
+show vpn ipsec-sa tunnel SCM-PR-2-TUN
+test vpn ike-sa gateway SCM-PR-2-GW
+test vpn ipsec-sa tunnel SCM-PR-2-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SCM-PR-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SCM-PR-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SCM-PR-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SCM-PR-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SCM-PR-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SCM-PR-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SCM-PR-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SCM-PR-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 protocol ikev2 ike-crypto-profile SCM-PR-IKE
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway SCM-PR-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec SCM-PR-TUN1 auto-key ike-gateway SCM-PR-GW1
+set template Remote_Network_Template config network tunnel ipsec SCM-PR-TUN1 auto-key ipsec-crypto-profile SCM-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec SCM-PR-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 protocol ikev2 ike-crypto-profile SCM-PR-IKE
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway SCM-PR-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec SCM-PR-TUN2 auto-key ike-gateway SCM-PR-GW2
+set template Remote_Network_Template config network tunnel ipsec SCM-PR-TUN2 auto-key ipsec-crypto-profile SCM-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec SCM-PR-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name SCM-PR, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway SCM-PR-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile SCM-PR-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile SCM-PR-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway SCM-PR-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Static: Branch subnets 10.1.0.0/24.
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add SCM-PR-IKE; IPSec Crypto > Add SCM-PR-IPSEC; Network > IKE Gateways > Add SCM-PR-GW1..2; Network > IPSec Tunnels > Add SCM-PR-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel SCM-PR-TUN1, Secondary tunnel SCM-PR-TUN2, Static routes 10.1.0.0/24. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "SCM-PR-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "SCM-PR-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, subnets)
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > SCM-PR: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on SCM-PR; Prisma Access Insights > Remote Networks.

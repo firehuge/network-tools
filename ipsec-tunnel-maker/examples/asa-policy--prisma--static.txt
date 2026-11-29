@@ -1,0 +1,257 @@
+# Cisco ASA (crypto map) <-> Palo Alto Prisma Access — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- Selectors: protected networks, mirrored (Palo Alto Prisma Access: proxy IDs)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (crypto map) — CLI
+
+! ===== Prisma Access tunnel 1 of 2 (primary): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-PR-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASAp-PR-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASAp-PR-1-LOCAL
+ network-object object ASAp-PR-1-L1
+object-group network ASAp-PR-1-REMOTE
+ network-object object ASAp-PR-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-PR-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-PR-1-CRYPTO extended permit ip object-group ASAp-PR-1-LOCAL object-group ASAp-PR-1-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-PR-1-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.10
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-PR-1-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-PR-1-GP internal
+group-policy ASAp-PR-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASAp-PR-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-PR-1-REMOTE -> ASAp-PR-1-LOCAL in the outside ACL.
+access-list ASAp-PR-1-IN extended permit ip object-group ASAp-PR-1-LOCAL object-group ASAp-PR-1-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-PR-1-LOCAL ASAp-PR-1-LOCAL destination static ASAp-PR-1-REMOTE ASAp-PR-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Prisma Access tunnel 2 of 2 (standby): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-PR-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASAp-PR-2-LOCAL
+ network-object object ASAp-PR-2-L1
+object-group network ASAp-PR-2-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-PR-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-PR-2-CRYPTO extended permit ip object-group ASAp-PR-2-LOCAL object-group ASAp-PR-2-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-PR-2-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.11
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-PR-2-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-PR-2-GP internal
+group-policy ASAp-PR-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASAp-PR-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-PR-2-REMOTE -> ASAp-PR-2-LOCAL in the outside ACL.
+access-list ASAp-PR-2-IN extended permit ip object-group ASAp-PR-2-LOCAL object-group ASAp-PR-2-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-PR-2-LOCAL ASAp-PR-2-LOCAL destination static ASAp-PR-2-REMOTE ASAp-PR-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Standby routes
+! Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+! ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1360 on Tunnel10, Tunnel11 (Prisma Access).
+
+## Cisco ASA (crypto map) — GUI
+
+--- Prisma Access tunnel 1 of 2 (primary) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-PR-1-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.10, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote 10.100.0.0/16; IPsec proposal ASAp-PR-1-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-PR-1-LOCAL -> ASAp-PR-1-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-PR-1-LOCAL, original destination ASAp-PR-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+--- Prisma Access tunnel 2 of 2 (standby) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-PR-2-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.11, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote ; IPsec proposal ASAp-PR-2-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-PR-2-LOCAL -> ASAp-PR-2-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-PR-2-LOCAL, original destination ASAp-PR-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1360 on Tunnel10, Tunnel11 (Prisma Access).
+
+## Cisco ASA (crypto map) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show crypto map
+show route outside
+ping inside 10.100.0.10
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show crypto map
+show route outside
+ping inside 10.255.251.5
+packet-tracer input inside icmp 10.1.0.10 8 0 10.255.251.5 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ASAp-PR-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ASAp-PR-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ASAp-PR-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles ASAp-PR-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ASAp-PR-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ASAp-PR-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ASAp-PR-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles ASAp-PR-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 protocol ikev2 ike-crypto-profile ASAp-PR-IKE
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec ASAp-PR-TUN1 auto-key ike-gateway ASAp-PR-GW1
+set template Remote_Network_Template config network tunnel ipsec ASAp-PR-TUN1 auto-key ipsec-crypto-profile ASAp-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec ASAp-PR-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 protocol ikev2 ike-crypto-profile ASAp-PR-IKE
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway ASAp-PR-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec ASAp-PR-TUN2 auto-key ike-gateway ASAp-PR-GW2
+set template Remote_Network_Template config network tunnel ipsec ASAp-PR-TUN2 auto-key ipsec-crypto-profile ASAp-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec ASAp-PR-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name ASAp-PR, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway ASAp-PR-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile ASAp-PR-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile ASAp-PR-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway ASAp-PR-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Static: Branch subnets 10.1.0.0/24.
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add ASAp-PR-IKE; IPSec Crypto > Add ASAp-PR-IPSEC; Network > IKE Gateways > Add ASAp-PR-GW1..2; Network > IPSec Tunnels > Add ASAp-PR-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel ASAp-PR-TUN1, Secondary tunnel ASAp-PR-TUN2, Static routes 10.1.0.0/24. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "ASAp-PR-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "ASAp-PR-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, subnets)
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > ASAp-PR: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on ASAp-PR; Prisma Access Insights > Remote Networks.

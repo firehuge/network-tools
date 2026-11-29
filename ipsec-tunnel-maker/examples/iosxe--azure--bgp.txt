@@ -1,0 +1,213 @@
+# Cisco IOS XE <-> Azure VPN Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+! ===== Azure tunnel 1 of 2 (active): Cisco IOS XE 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-AZ-B-1-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-AZ-B-1-POL
+ match address local 198.51.100.1
+ proposal XE-AZ-B-1-IKE
+!
+crypto ikev2 keyring XE-AZ-B-1-KR
+ peer XE-AZ-B-1-PEER
+  address 203.0.113.10
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-AZ-B-1-PROF
+ match identity remote address 203.0.113.10 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-AZ-B-1-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-AZ-B-1-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-AZ-B-1-IPSEC-PROF
+ set transform-set XE-AZ-B-1-IPSEC
+ set ikev2-profile XE-AZ-B-1-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-AZ-B-1 to Azure tunnel 1
+ ip address 169.254.21.2 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.10
+ tunnel protection ipsec profile XE-AZ-B-1-IPSEC-PROF
+ no shutdown
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.10 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+! ===== Azure tunnel 2 of 2 (active): Cisco IOS XE 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-AZ-B-2-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; XE-AZ-B-1-POL already matches 198.51.100.1, so this tunnel's proposal is added to it.
+crypto ikev2 policy XE-AZ-B-1-POL
+ proposal XE-AZ-B-2-IKE
+!
+crypto ikev2 keyring XE-AZ-B-2-KR
+ peer XE-AZ-B-2-PEER
+  address 203.0.113.11
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-AZ-B-2-PROF
+ match identity remote address 203.0.113.11 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-AZ-B-2-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-AZ-B-2-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-AZ-B-2-IPSEC-PROF
+ set transform-set XE-AZ-B-2-IPSEC
+ set ikev2-profile XE-AZ-B-2-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel11
+ description XE-AZ-B-2 to Azure tunnel 2
+ ip address 169.254.22.2 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.11
+ tunnel protection ipsec profile XE-AZ-B-2-IPSEC-PROF
+ no shutdown
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel11 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.11 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+configure terminal
+! ===== Azure active-active BGP from one loopback address
+interface Loopback250
+ ip address 169.254.21.250 255.255.255.255
+ exit
+ip route 169.254.21.1 255.255.255.255 Tunnel10
+ip route 169.254.22.1 255.255.255.255 Tunnel11
+ip route 10.1.0.0 255.255.255.0 Null0 254
+router bgp 65001
+ bgp router-id 169.254.21.250
+ bgp log-neighbor-changes
+ neighbor 169.254.21.1 remote-as 65515
+ neighbor 169.254.21.1 ebgp-multihop 2
+ neighbor 169.254.21.1 update-source Loopback250
+ neighbor 169.254.22.1 remote-as 65515
+ neighbor 169.254.22.1 ebgp-multihop 2
+ neighbor 169.254.22.1 update-source Loopback250
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.21.1 activate
+  neighbor 169.254.22.1 activate
+  maximum-paths 2
+ exit-address-family
+end
+! ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+interface Tunnel10
+ ip mtu 1400
+ ip tcp adjust-mss 1350
+ exit
+interface Tunnel11
+ ip mtu 1400
+ ip tcp adjust-mss 1350
+ exit
+end
+write memory
+
+## Cisco IOS XE — GUI
+
+--- Azure tunnel 1 of 2 (active) ---
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.21.2/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.10, mode ipsec ipv4, tunnel protection ipsec profile XE-AZ-B-1-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-AZ-B-1-IKE, match local address 198.51.100.1, remote 203.0.113.10, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-AZ-B-1-IPSEC" and "crypto ipsec profile XE-AZ-B-1-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines):  via Tunnel10 169.254.21.1, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <->  plus udp 500/4500 and esp from 203.0.113.10 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+--- Azure tunnel 2 of 2 (active) ---
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel11: 169.254.22.2/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.11, mode ipsec ipv4, tunnel protection ipsec profile XE-AZ-B-2-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel11" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-AZ-B-2-IKE, match local address 198.51.100.1, remote 203.0.113.11, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-AZ-B-2-IPSEC" and "crypto ipsec profile XE-AZ-B-2-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines):  via Tunnel11 169.254.22.1, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel11 to a zone and permit 10.1.0.0/24 <->  plus udp 500/4500 and esp from 203.0.113.11 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+Azure active-active BGP: one BGP source address 169.254.21.250 (loopback) on the device, /32 routes to each Azure APIPA BGP address (169.254.21.1, 169.254.22.1) via its tunnel, eBGP multihop 2, update-source the loopback, multipath 2. The Azure local network gateway BGP peer IP is 169.254.21.250.
+Azure MTU/MSS: tunnel MTU 1400, TCP MSS 1350 (provider guidance for aes-256-gcm).
+
+## Cisco IOS XE — Verify
+
+! tunnel 1
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 203.0.113.10 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+! tunnel 2
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel11
+show crypto session remote 203.0.113.11 detail
+show interfaces Tunnel11
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n XE-AZ-B-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n XE-AZ-B-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n XE-AZ-B-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses XE-AZ-B-PIP1 XE-AZ-B-PIP2 --asn 65515 --no-wait
+# Custom APIPA BGP addresses (instance 0, instance 1): 169.254.21.1, 169.254.22.1
+az network vnet-gateway update -g RG -n XE-AZ-B-VNG --set bgpSettings.bgpPeeringAddresses[0].customBgpIpAddresses='["169.254.21.1"]' bgpSettings.bgpPeeringAddresses[1].customBgpIpAddresses='["169.254.22.1"]'
+az network local-gateway create -g RG -n XE-AZ-B-LNG1 --gateway-ip-address 198.51.100.1 --asn 65001 --bgp-peering-address 169.254.21.250
+az network vpn-connection create -g RG -n XE-AZ-B-CONN1 --vnet-gateway1 XE-AZ-B-VNG --local-gateway2 XE-AZ-B-LNG1 --shared-key "<PSK>" --enable-bgp
+az network vpn-connection update -g RG -n XE-AZ-B-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name XE-AZ-B-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP XE-AZ-B-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP XE-AZ-B-PIP2; Configure BGP Enabled, ASN 65515, Custom Azure APIPA BGP IP 169.254.21.1 / 169.254.22.1.
+Portal > Local network gateways > Create XE-AZ-B-LNG1: Endpoint IP address 198.51.100.1; Address space empty; Advanced > Configure BGP settings Yes, ASN 65001, BGP peer IP 169.254.21.250.
+Virtual network gateway XE-AZ-B-VNG > Connections > Add XE-AZ-B-CONN1: Site-to-site (IPsec), local network gateway XE-AZ-B-LNG1, Shared key <PSK>, IKE Protocol IKEv2, Enable BGP, (APIPA: on-prem initiates BGP).
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers shows the on-prem peer Connected; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n XE-AZ-B-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name XE-AZ-B-CONN1
+az network vnet-gateway list-bgp-peer-status -g RG -n XE-AZ-B-VNG -o table
+az network vnet-gateway list-learned-routes -g RG -n XE-AZ-B-VNG -o table
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

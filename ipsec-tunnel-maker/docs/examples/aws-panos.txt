@@ -1,0 +1,30 @@
+# Amazon Web Services - Virtual Private Cloud
+# SYNTHETIC EXAMPLE in the layout of AWS's "Palo Alto Networks" download: documentation addresses and made-up keys only.
+# Your VPN Connection ID : vpn-0e0a000000000003
+# IPSec Tunnel #1
+set network ike crypto-profiles ike-crypto-profiles ike-crypto-vpn-0e0a000000000003-0 authentication sha1 dh-group group2 encryption aes-128-cbc lifetime seconds 28800
+set network ike gateway ike-vpn-0e0a000000000003-0 protocol ikev1 ike-crypto-profile ike-crypto-vpn-0e0a000000000003-0 exchange-mode main
+set network ike gateway ike-vpn-0e0a000000000003-0 authentication pre-shared-key key EXAMPLE_ONLY_t1_key_1
+set network ike gateway ike-vpn-0e0a000000000003-0 local-address ip 198.51.100.1
+set network ike gateway ike-vpn-0e0a000000000003-0 local-address interface ethernet1/1
+set network ike gateway ike-vpn-0e0a000000000003-0 peer-address ip 203.0.113.10
+set network interface tunnel units tunnel.1 ip 169.254.100.2/30
+set network interface tunnel units tunnel.1 mtu 1427
+set network tunnel ipsec ipsec-tunnel-1 auto-key ike-gateway ike-vpn-0e0a000000000003-0
+set network tunnel ipsec ipsec-tunnel-1 tunnel-interface tunnel.1
+set network virtual-router default protocol bgp local-as 65001
+set network virtual-router default protocol bgp peer-group AmazonBGP peer amazon-tunnel-vpn-0e0a000000000003-0 peer-as 64512
+set network virtual-router default protocol bgp peer-group AmazonBGP peer amazon-tunnel-vpn-0e0a000000000003-0 local-address ip 169.254.100.2/30 interface tunnel.1
+set network virtual-router default protocol bgp peer-group AmazonBGP peer amazon-tunnel-vpn-0e0a000000000003-0 peer-address ip 169.254.100.1
+# IPSec Tunnel #2
+set network ike gateway ike-vpn-0e0a000000000003-1 protocol ikev1 ike-crypto-profile ike-crypto-vpn-0e0a000000000003-0 exchange-mode main
+set network ike gateway ike-vpn-0e0a000000000003-1 authentication pre-shared-key key EXAMPLE_ONLY_t2_key_2
+set network ike gateway ike-vpn-0e0a000000000003-1 local-address ip 198.51.100.1
+set network ike gateway ike-vpn-0e0a000000000003-1 local-address interface ethernet1/1
+set network ike gateway ike-vpn-0e0a000000000003-1 peer-address ip 203.0.113.11
+set network interface tunnel units tunnel.2 ip 169.254.101.2/30
+set network tunnel ipsec ipsec-tunnel-2 auto-key ike-gateway ike-vpn-0e0a000000000003-1
+set network tunnel ipsec ipsec-tunnel-2 tunnel-interface tunnel.2
+set network virtual-router default protocol bgp peer-group AmazonBGP peer amazon-tunnel-vpn-0e0a000000000003-1 peer-as 64512
+set network virtual-router default protocol bgp peer-group AmazonBGP peer amazon-tunnel-vpn-0e0a000000000003-1 local-address ip 169.254.101.2/30 interface tunnel.2
+set network virtual-router default protocol bgp peer-group AmazonBGP peer amazon-tunnel-vpn-0e0a000000000003-1 peer-address ip 169.254.101.1

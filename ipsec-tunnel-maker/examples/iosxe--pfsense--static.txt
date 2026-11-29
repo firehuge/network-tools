@@ -1,0 +1,244 @@
+# Cisco IOS XE <-> pfSense — Static, IKEv2
+Status: Lab-tested (2026-11-28)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-PF-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-PF-POL
+ match address local 198.51.100.1
+ proposal XE-PF-IKE
+!
+crypto ikev2 keyring XE-PF-KR
+ peer XE-PF-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-PF-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-PF-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-PF-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-PF-IPSEC-PROF
+ set transform-set XE-PF-IPSEC
+ set ikev2-profile XE-PF-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-PF to pfSense
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-PF-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-PF
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-PF-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-PF-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-PF-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-PF-IPSEC" and "crypto ipsec profile XE-PF-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## pfSense — CLI
+
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "1",
+    "iketype": "ikev2",
+    "interface": "wan",
+    "remote-gateway": "198.51.100.1",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes256gcm",
+            "keylen": "128"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "XE-PF",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "1",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "1",
+    "localid": {
+      "type": "network",
+      "address": "169.254.10.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "169.254.10.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "XE-PF"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec1 as opt1
+$config["interfaces"]["opt1"] = array("if" => "ipsec1", "descr" => "XEPF", "enable" => true, "spoofmac" => "", "ipaddr" => "169.254.10.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt1", "gateway" => "169.254.10.1", "name" => "XE_PF_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "XE-PF", "monitor_disable" => "yes");
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "XE-PF allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt1",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "XE-PF allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2",
+      "port": "500-4500"
+    },
+    "descr": "XE-PF IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2"
+    },
+    "descr": "XE-PF ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: static routes through the VTI gateway
+init_config_arr(array("staticroutes", "route"));
+$config["staticroutes"]["route"][] = array("network" => "10.1.0.0/24", "gateway" => "XE_PF_GW", "descr" => "XE-PF");
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: XE-PF");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt1", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+
+## pfSense — GUI
+
+VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface WAN (wan, address 198.51.100.2), Remote Gateway 198.51.100.1, Description XE-PF. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES256GCM 128 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 169.254.10.2, Remote Address 169.254.10.1, Description XE-PF, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: XE-PF" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec1, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT1): Enable, Description XEPF (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 169.254.10.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+System > Routing > Gateways > Add: Interface OPT1, Name XE_PF_GW, Gateway 169.254.10.1, tick Disable Gateway Monitoring, Save, Apply.
+Routing (static): System > Routing > Static Routes > Add: Destination 10.1.0.0/24 (one entry each), Gateway XE_PF_GW, Description XE-PF, Save, Apply Changes.
+Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.1.0.0/24, Destination 10.2.0.0/24, Description XE-PF; the same Pass rule on the OPT1 tab (traffic arriving on a VTI is evaluated there); on the WAN tab Pass UDP from 198.51.100.1 to 198.51.100.2 ports 500 and 4500, and Pass ESP from 198.51.100.1. Apply Changes.
+NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 169.254.10.2, host 169.254.10.1), Diagnostics > Routes, Status > System Logs > IPsec for troubleshooting.
+
+## pfSense — Verify
+
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec1
+netstat -rn -f inet | grep ipsec1
+# Routing table (Diagnostics > Routes):
+netstat -rn -f inet | grep 169.254.10.1
+ping -S 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.

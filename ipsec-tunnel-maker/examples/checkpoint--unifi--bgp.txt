@@ -1,0 +1,140 @@
+# Check Point <-> UniFi Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-UF-B-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-UF-B-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-UF-B-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-UF-B-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-UF-B-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-UF-B-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-UF-B-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-256" ike-phase-2.data-integrity "sha384" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-UF-B-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-UF-B-out" source.1 "CP-UF-B-L1" destination.1 "CP-UF-B-R1" vpn.1 "CP-UF-B-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-UF-B-in" source.1 "CP-UF-B-R1" destination.1 "CP-UF-B-L1" vpn.1 "CP-UF-B-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-UF-B-bgp" source "Any" destination "<gateway object>" service.1 "BGP" vpn.1 "CP-UF-B-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-UF-B-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- BGP (Gaia accepts no BGP routes until an inbound route filter allows them)
+set static-route 10.1.0.0/24 nexthop blackhole on
+set as 65001
+set router-id 169.254.10.1
+set bgp external remote-as 65002 on
+set bgp external remote-as 65002 local-address 169.254.10.1
+set bgp external remote-as 65002 peer 169.254.10.2 on
+set inbound-route-filter bgp-policy 512 based-on-as as 65002 on
+set inbound-route-filter bgp-policy 512 accept-all-ipv4
+set route-redistribution to bgp-as 65002 from static-route 10.1.0.0/24 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-UF-B-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-UF-B-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-UF-B-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-UF-B-COMM": center <gateway object>, satellite CP-UF-B-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-UF-B-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-256, SHA384; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[BGP] Gaia Portal: Advanced Routing > BGP: Router ID 169.254.10.1, Local AS 65001; Peer Groups > Add: Peer AS 65002, External, Local address 169.254.10.1; Add Peer 169.254.10.2. Advanced Routing > Inbound Route Filters > Add BGP Policy (Based on AS) 65002: Accept. Advanced Routing > Route Redistribution > Add Redistribution From Static Route 10.1.0.0/24 (blackhole anchors) to BGP AS 65002.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-UF-B-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-UF-B-in (reverse), VPN column = CP-UF-B-COMM, plus BGP (TCP 179) to <gateway object>, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show bgp summary
+show bgp peer 169.254.10.2 detailed
+show route bgp
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## UniFi Gateway — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name CP-UF-B, VPN Method Route Based, Tunnel IP 169.254.10.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65002
+bgp router-id 169.254.10.2
+!
+network 10.2.0.0 mask 255.255.255.0
+!
+neighbor 169.254.10.1 remote-as 65001
+neighbor 169.254.10.1 description CP-UF-B
+!
+address-family ipv4
+neighbor 169.254.10.1 activate
+neighbor 169.254.10.1 soft-reconfiguration inbound
+neighbor 169.254.10.1 route-map ACCEPT_ROUTES in
+neighbor 169.254.10.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.2.0.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: CP-UF-B. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.10.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65002, neighbor 169.254.10.1 remote-as 65001, networks 10.2.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: CP-UF-B Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, CP-UF-B should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

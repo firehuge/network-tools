@@ -1,0 +1,119 @@
+# Barracuda CloudGen <-> F5 BIG-IP — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-F5: AES256 / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256 / SHA384 / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- Static routes: 10.2.0.0/24 gateway 169.254.10.2.
+# --- Security policy: forwarding Pass rules BC-F5-out / BC-F5-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-F5, Initiates Tunnel Yes; Phase 1: Encryption AES256, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256, Hash SHA384, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[Static routes] Box > Network > Routing > IPv4 Routing Table > + (one per network): Target 10.2.0.0/24, Route Type gateway, Gateway 169.254.10.2, Trust Level Trusted. Send Changes > Activate (network activation Failsafe).
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-F5-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-F5-in the reverse. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-F5-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-F5 active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-F5. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Routes: Firewall Admin > CONTROL > Network (routing table)
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## F5 BIG-IP — CLI
+
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: BC-F5-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.2 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.2> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy BC-F5-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector BC-F5-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy BC-F5-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec BC-F5-PROF defaults-from ipsec traffic-selector BC-F5-TS
+tmsh create net tunnels tunnel ITM-TUN profile BC-F5-PROF local-address 198.51.100.2 remote-address 198.51.100.1 mtu 1400 description "BC-F5 to Barracuda CloudGen"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer BC-F5-PEER remote-address 198.51.100.1 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.2 peers-id-type address peers-id-value 198.51.100.1 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { BC-F5-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self BC-F5-SELF address 169.254.10.2/30 vlan ITM-TUN allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route BC-F5-RT1 network 10.1.0.0/24 interface ITM-TUN
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual BC-F5-FWD-OUT1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.2.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual BC-F5-FWD-IN1 destination 10.2.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN } source 10.1.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.2.0.0/24 <-> 10.1.0.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 BC-F5-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+
+## F5 BIG-IP — GUI
+
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.2 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name BC-F5-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name BC-F5-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name BC-F5-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name BC-F5-PROF; Parent Profile ipsec; Traffic Selector BC-F5-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN; Profile BC-F5-PROF; Local Address 198.51.100.2; Remote Address Specify 198.51.100.1; MTU 1400. Network > Self IPs > Create: Name BC-F5-SELF; IP Address 169.254.10.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name BC-F5-PEER; Remote Address 198.51.100.1; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.2; Peer's Identifier Type Address 198.51.100.1; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move BC-F5-TS to Selected. Finished.
+[Static routes] Network > Routes > Add (one per network): Name BC-F5-RT1, Destination 10.1.0.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-TUN.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: BC-F5-FWD-OUT1 destination 10.1.0.0/24, VLAN internal; BC-F5-FWD-IN1 destination 10.2.0.0/24, VLAN ITM-TUN; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.1.0.0/24.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 198.51.100.1. Network > Tunnels > Tunnel List > ITM-TUN: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+
+## F5 BIG-IP — API
+
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"BC-F5-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"BC-F5-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"BC-F5-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"BC-F5-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"BC-F5-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN","profile":"BC-F5-PROF","localAddress":"198.51.100.2","remoteAddress":"198.51.100.1","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"BC-F5-PEER","remoteAddress":"198.51.100.1","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.2","peersIdType":"address","peersIdValue":"198.51.100.1","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["BC-F5-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"BC-F5-SELF","address":"169.254.10.2/30","vlan":"ITM-TUN","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"BC-F5-RT1","network":"10.1.0.0/24","interface":"/Common/ITM-TUN"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 198.51.100.1
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN
+tmsh list net route one-line | grep BC-F5
+ping -c 5 169.254.10.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).

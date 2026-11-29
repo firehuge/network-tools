@@ -1,0 +1,185 @@
+# Cisco IOS XE <-> SonicWall — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-SW-B-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+crypto ikev2 policy XE-SW-B-POL
+ match address local 198.51.100.1
+ proposal XE-SW-B-IKE
+!
+crypto ikev2 keyring XE-SW-B-KR
+ peer XE-SW-B-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-SW-B-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-SW-B-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-SW-B-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-SW-B-IPSEC-PROF
+ set transform-set XE-SW-B-IPSEC
+ set ikev2-profile XE-SW-B-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-SW-B to SonicWall
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-SW-B-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Null0 name XE-SW-B-bgp-anchor
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-SW-B-blackhole
+router bgp 65001
+ bgp router-id 169.254.10.1
+ bgp log-neighbor-changes
+ neighbor 169.254.10.2 remote-as 65002
+ neighbor 169.254.10.2 description XE-SW-B
+!
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.10.2 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-SW-B-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-SW-B-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-SW-B-IPSEC" and "crypto ipsec profile XE-SW-B-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.10.2 remote-as 65002, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 XE_SW_B_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 XE_SW_B_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 XE_SW_B_LOCAL
+ address-object ipv4 XE_SW_B_L1
+ exit
+address-group ipv4 XE_SW_B_REMOTE
+ address-object ipv4 XE_SW_B_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface XE_SW_B_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy XE_SW_B_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- BGP (needs Network > System > Dynamic Routing > Routing Mode = Advanced Routing, BGP enabled; then the ARS CLI)
+routing
+bgp
+configure terminal
+router bgp 65002
+bgp router-id 169.254.10.2
+neighbor 169.254.10.1 remote-as 65001
+neighbor 169.254.10.1 update-source 169.254.10.2
+neighbor 169.254.10.1 soft-reconfiguration inbound
+network 10.2.0.0/24
+end
+write
+exit
+exit
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object XE_SW_B_LOCAL service any destination address group-or-object XE_SW_B_REMOTE name XE_SW_B_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object XE_SW_B_REMOTE service any destination address group-or-object XE_SW_B_LOCAL name XE_SW_B_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name XE_SW_B_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy XE_SW_B_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[BGP] Network > System > Dynamic Routing: Routing Mode Advanced Routing, BGP Enabled (configure through CLI). Then the CLI tab "routing > bgp" block: router bgp 65002, neighbor 169.254.10.1 remote-as 65001, network 10.2.0.0/24.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN XE_SW_B_LOCAL -> XE_SW_B_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source XE_SW_B_LOCAL, Translated source Original, Original destination XE_SW_B_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy XE_SW_B_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+routing
+bgp
+show ip bgp summary
+show ip bgp neighbors 169.254.10.1 received-routes
+exit
+exit
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

@@ -1,0 +1,167 @@
+# PAN-OS (standalone) <-> Ubiquiti EdgeRouter (policy-based) — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored (PAN-OS (standalone): proxy IDs)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-ERp to Ubiquiti EdgeRouter (EdgeOS)"
+set network virtual-router default interface tunnel.10
+set zone PA-ERp-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-ERp-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-ERp-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-ERp-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-ERp-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-ERp-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-ERp-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-ERp-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-ERp-IPSEC lifetime hours 1
+set network ike gateway PA-ERp-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-ERp-GW protocol version ikev2
+set network ike gateway PA-ERp-GW protocol ikev2 ike-crypto-profile PA-ERp-IKE
+set network ike gateway PA-ERp-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-ERp-GW protocol-common nat-traversal enable no
+set network ike gateway PA-ERp-GW local-address interface ethernet1/1
+set network ike gateway PA-ERp-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-ERp-GW peer-address ip 198.51.100.2
+set network tunnel ipsec PA-ERp-TUN auto-key ike-gateway PA-ERp-GW
+set network tunnel ipsec PA-ERp-TUN auto-key ipsec-crypto-profile PA-ERp-IPSEC
+set network tunnel ipsec PA-ERp-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-ERp-TUN anti-replay yes
+set network tunnel ipsec PA-ERp-TUN auto-key proxy-id PA-ERp-P1 local 10.1.0.0/24
+set network tunnel ipsec PA-ERp-TUN auto-key proxy-id PA-ERp-P1 remote 10.2.0.0/24
+set network tunnel ipsec PA-ERp-TUN auto-key proxy-id PA-ERp-P1 protocol any
+set network virtual-router default routing-table ip static-route PA-ERp-RT1 destination 10.2.0.0/24
+set network virtual-router default routing-table ip static-route PA-ERp-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route PA-ERp-RT1 nexthop ip-address 169.254.10.2
+set rulebase security rules PA-ERp-out from trust
+set rulebase security rules PA-ERp-out to PA-ERp-VPN
+set rulebase security rules PA-ERp-out source 10.1.0.0/24
+set rulebase security rules PA-ERp-out destination 10.2.0.0/24
+set rulebase security rules PA-ERp-out source-user any
+set rulebase security rules PA-ERp-out category any
+set rulebase security rules PA-ERp-out application any
+set rulebase security rules PA-ERp-out service any
+set rulebase security rules PA-ERp-out action allow
+set rulebase security rules PA-ERp-out log-end yes
+set rulebase security rules PA-ERp-out description "PA-ERp (IPSEC Tunnel Maker)"
+set rulebase security rules PA-ERp-in from PA-ERp-VPN
+set rulebase security rules PA-ERp-in to trust
+set rulebase security rules PA-ERp-in source 10.2.0.0/24
+set rulebase security rules PA-ERp-in destination 10.1.0.0/24
+set rulebase security rules PA-ERp-in source-user any
+set rulebase security rules PA-ERp-in category any
+set rulebase security rules PA-ERp-in application any
+set rulebase security rules PA-ERp-in service any
+set rulebase security rules PA-ERp-in action allow
+set rulebase security rules PA-ERp-in log-end yes
+set rulebase security rules PA-ERp-in description "PA-ERp (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-ERp-VPN (create it, Layer3); IPv4 169.254.10.1/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-ERp-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-ERp-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-ERp-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 198.51.100.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-ERp-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-ERp-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-ERp-GW; IPSec Crypto Profile PA-ERp-IPSEC; Proxy IDs: 10.1.0.0/24 <-> 10.2.0.0/24.
+Network > Virtual Routers > default > Static Routes > Add: PA-ERp-RT1 10.2.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.2.
+Policies > NAT > Add "PA-ERp-nonat" (trust -> PA-ERp-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-ERp-out" (trust -> PA-ERp-VPN) and "PA-ERp-in" (PA-ERp-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-ERp to Ubiquiti EdgeRouter (EdgeOS)</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-ERp-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-ERp-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-ERp-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-ERp-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-ERp-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>198.51.100.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-ERp-TUN"><auto-key><ike-gateway><entry name="PA-ERp-GW"/></ike-gateway><ipsec-crypto-profile>PA-ERp-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='PA-ERp-TUN']/auto-key/proxy-id&element=<entry name="PA-ERp-P1"><local>10.1.0.0/24</local><remote>10.2.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-ERp-RT1"><destination>10.2.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-ERp-out"><from><member>trust</member></from><to><member>PA-ERp-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-ERp (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-ERp-in"><from><member>PA-ERp-VPN</member></from><to><member>trust</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-ERp (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway PA-ERp-GW
+show vpn ipsec-sa tunnel PA-ERp-TUN
+test vpn ike-sa gateway PA-ERp-GW
+test vpn ipsec-sa tunnel PA-ERp-TUN
+show routing route type static
+
+## Ubiquiti EdgeRouter (policy-based) — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group PA-ERp-IKE key-exchange ikev2
+set vpn ipsec ike-group PA-ERp-IKE lifetime 28800
+set vpn ipsec ike-group PA-ERp-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group PA-ERp-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group PA-ERp-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group PA-ERp-IKE dead-peer-detection action restart
+set vpn ipsec ike-group PA-ERp-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group PA-ERp-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group PA-ERp-ESP lifetime 3600
+set vpn ipsec esp-group PA-ERp-ESP pfs dh-group20
+set vpn ipsec esp-group PA-ERp-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.1 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.1 authentication id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 authentication remote-id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.1 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.1 description "PA-ERp"
+set vpn ipsec site-to-site peer 198.51.100.1 local-address 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 ike-group PA-ERp-IKE
+set vpn ipsec site-to-site peer 198.51.100.1 tunnel 1 local prefix 10.2.0.0/24
+set vpn ipsec site-to-site peer 198.51.100.1 tunnel 1 remote prefix 10.1.0.0/24
+set vpn ipsec site-to-site peer 198.51.100.1 tunnel 1 esp-group PA-ERp-ESP
+# --- Static routes
+set protocols static route 10.1.0.0/24 next-hop 198.51.100.1
+set protocols static route 10.1.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.1.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter (policy-based) — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.2). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group PA-ERp-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.1: authentication pre-shared-secret <PSK>, local-address 198.51.100.2, ike-group PA-ERp-IKE, id 198.51.100.2, remote-id 198.51.100.1.
+[IPsec] Config Tree > vpn > ipsec > esp-group PA-ERp-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 198.51.100.1 > tunnel N: local/remote prefix pairs 10.2.0.0/24 <-> 10.1.0.0/24, esp-group PA-ERp-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.1.0.0/24 next-hop 198.51.100.1; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.1 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter (policy-based) — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter (policy-based) — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 169.254.10.1 source-address 169.254.10.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

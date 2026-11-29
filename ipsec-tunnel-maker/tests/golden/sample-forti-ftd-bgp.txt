@@ -1,0 +1,651 @@
+# sample-forti-ftd-bgp
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "FG-FTDB"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.25
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.26
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-FTDB"
+        set phase1name "FG-FTDB"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-FTDB"
+        set vdom "root"
+        set ip 169.254.60.1 255.255.255.255
+        set remote-ip 169.254.60.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-FTDB-L1"
+        set subnet 10.90.0.0 255.255.255.0
+    next
+    edit "FG-FTDB-R1"
+        set subnet 10.91.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.90.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-FTDB bgp anchor"
+    next
+    edit 0
+        set dst 10.91.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-FTDB blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.60.1
+    config neighbor
+        edit "169.254.60.2"
+            set remote-as 65003
+            set soft-reconfiguration enable
+            set description "FG-FTDB"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.90.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-FTDB-out"
+        set srcintf "internal"
+        set dstintf "FG-FTDB"
+        set srcaddr "FG-FTDB-L1"
+        set dstaddr "FG-FTDB-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-FTDB-in"
+        set srcintf "FG-FTDB"
+        set dstintf "internal"
+        set srcaddr "FG-FTDB-R1"
+        set dstaddr "FG-FTDB-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-FTDB. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.26; Interface: wan1; Local gateway: Specify 198.51.100.25; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand wan1 > edit tunnel FG-FTDB: IP 169.254.60.1/32, Remote IP/Netmask 169.254.60.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create FG-FTDB-L1 = 10.90.0.0/24, FG-FTDB-R1 = 10.91.0.0/24.
+8. Network > Static Routes > Create New (anchors): 10.90.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.91.0.0/24.
+9. Network > BGP > Local AS 65001, Router ID 169.254.60.1; Neighbors > Create New: IP 169.254.60.2, Remote AS 65003, Soft reconfiguration on; Networks > Create New: 10.90.0.0/24. Apply.
+10. Policy & Objects > Firewall Policy > Create New: FG-FTDB-out (internal -> FG-FTDB) and FG-FTDB-in (FG-FTDB -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-FTDB > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-FTDB",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.25",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.26",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-FTDB",
+  "phase1name": "FG-FTDB",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-FTDB
+{
+  "ip": "169.254.60.1 255.255.255.255",
+  "remote-ip": "169.254.60.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-FTDB-L1",
+  "subnet": "10.90.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-FTDB-R1",
+  "subnet": "10.91.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.90.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-FTDB bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.91.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-FTDB blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.60.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.60.2",
+  "remote-as": 65003,
+  "soft-reconfiguration": "enable",
+  "description": "FG-FTDB"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.90.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-FTDB-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-FTDB"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-FTDB-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-FTDB-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-FTDB-in",
+  "srcintf": [
+    {
+      "name": "FG-FTDB"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-FTDB-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-FTDB-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-FTDB
+diagnose vpn tunnel list name FG-FTDB
+get router info bgp summary
+get router info bgp neighbors 169.254.60.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-FTDB" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 FG-FTDB ; show firewall policy | grep -B2 FG-FTDB
+config firewall policy
+    delete <id of FG-FTDB-out>
+    delete <id of FG-FTDB-in>
+end
+config router static
+    delete <id(s) with comment FG-FTDB>
+end
+config firewall address
+    delete "FG-FTDB-L1"
+    delete "FG-FTDB-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.60.2"
+    end
+    # delete the network entries for 10.90.0.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "FG-FTDB"
+end
+config vpn ipsec phase1-interface
+    delete "FG-FTDB"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Cisco FTD (Cisco FTD, FDM or FMC)
+---- cli
+# FTD has no configuration CLI under FDM or FMC: every change goes through the manager (GUI steps or REST bodies).
+# For reference, this is the ASA-style configuration the manager deploys (compare with "show running-config" on the FTD CLI after Deploy):
+! --- Interface
+interface Tunnel2
+ nameif FG-FTDB-vti
+ ip address 169.254.60.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.25
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile <generated by the manager>
+! --- IKE
+crypto ikev2 policy 1
+ encryption aes-gcm-256
+ integrity null
+ prf sha384
+ group 20
+ lifetime seconds 28800
+! --- IPsec
+crypto ipsec ikev2 ipsec-proposal FG-FTDB-IPSEC
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+! --- BGP
+router bgp 65003
+ bgp router-id 169.254.60.2
+ address-family ipv4 unicast
+  neighbor 169.254.60.1 remote-as 65001
+  neighbor 169.254.60.1 activate
+  network 10.91.0.0 mask 255.255.255.0
+! --- Security policy: Access Control rules (Snort inspection), not interface ACLs
+! --- NAT exemption: not requested
+---- gui
+1. FDM: Licence pre-step: Device > Smart License > Register device, then enable "Export-Controlled Features". On an unregistered BASE license (FTDv 7.4.2 lab, compliant=false): AES / AES-GCM IKEv2 policies can be created but are flagged cryptoRestricted=true. A live IKEv2 AES-GCM-256/SHA384/DH20 tunnel with ESP AES-GCM-256 to a C8000V came up after deploy and carried bidirectional ICMP; the flag did not block this eval deployment (device VPN capacity 250). A custom DES policy is rejected because strong encryption is enabled; the built-in DES-SHA-SHA policy is unrestricted.
+2. FDM: Objects > IKE Policies > IKEv2 > + "FG-FTDB-IKE": Priority 1; Encryption AES_GCM256; Integrity NULL; PRF SHA384; DH group 20; Lifetime 28800 s; State enabled.
+3. FDM: Objects > IPSec Proposals > IKEv2 > + "FG-FTDB-IPSEC": Encryption AES_GCM256; Integrity hash NULL.
+4. FDM: Device > Interfaces > Virtual Tunnel Interfaces > +: Name fg-ftdb-vti; Tunnel ID 2; Tunnel source outside; IP 169.254.60.2/30; enabled.
+5. FDM: Device > Site-to-Site VPN > View Configuration > +: Name FG-FTDB; Type Route Based (VTI); Local VPN access interface fg-ftdb-vti; Remote IP 198.51.100.25; IKE version 2 only; IKE policy FG-FTDB-IKE (globally enabled); IPSec proposal FG-FTDB-IPSEC; Authentication Pre-shared manual key (same key both directions); Perfect Forward Secrecy on, group 20; Lifetime 3600 s.
+6. FDM: Objects > Security Zones > + "VPN" containing fg-ftdb-vti.
+7. FDM: Policies > NAT > + Manual NAT rule (NAT exemption): source 10.91.0.0/24, destination 10.90.0.0/24, translation none (identity NAT) between inside_zone and VPN; needed only when a dynamic PAT rule would otherwise match this traffic (not requested for this tunnel).
+8. FDM: Policies > Access Control > + two rules (inside_zone <-> VPN) for the protected networks, action Allow.
+9. FDM: Objects > Networks > + one network object per advertised prefix (10.91.0.0/24).
+10. FDM: Device > Routing > View Configuration > BGP > + : Name FG-FTDB-BGP; AS number 65003; Router ID 169.254.60.2; IPv4 > Neighbors > + IP 169.254.60.1, Remote AS 65001, Activate; Networks > + 10.91.0.0/24. Access rules must allow TCP 179 (BGP) from the VPN zone to the FTD.
+11. FDM: Deploy (Pending changes > Deploy Now).
+12. FMC: [Licence] System > Licenses > Smart Licenses: register the FMC with Export-Controlled Functionality enabled (strong crypto for VPN).
+13. FMC: [IKE] Objects > Object Management > VPN > IKEv2 Policy > Add: FG-FTDB-IKE, Priority 1, Encryption AES_GCM256, Integrity NULL, PRF SHA384, DH group 20, Lifetime 28800 s.
+14. FMC: [IPsec] Objects > Object Management > VPN > IKEv2 IPsec Proposal > Add: FG-FTDB-IPSEC, ESP encryption AES_GCM256, ESP hash NULL.
+15. FMC: [Interface] Devices > Device Management > edit <FTD device name in FMC> > Interfaces > Add Interfaces > Virtual Tunnel Interface: Name FG-FTDB-vti, Tunnel type Static, Security zone VPN, Tunnel ID 2, Tunnel source outside, IPv4 169.254.60.2/30, IPsec tunnel mode IPv4. Save.
+16. FMC: [VPN] Devices > VPN > Site To Site > + Site to Site VPN: Topology name FG-FTDB, Route Based (VTI), Point to Point, IKE version 2. Node A: Device <FTD device name in FMC>, Virtual Tunnel Interface FG-FTDB-vti. Node B: Device Extranet, name FortiGate, Endpoint IP 198.51.100.25. IKE tab: Policies FG-FTDB-IKE, Authentication Pre-shared Manual Key (paste the PSK). IPsec tab: Proposals FG-FTDB-IPSEC, Enable Perfect Forward Secrecy, Modulus group 20, Lifetime 3600 s. Save.
+17. FMC: [BGP] Devices > Device Management > <FTD device name in FMC> > Routing > General Settings > BGP: Enable, AS 65003, Router ID manual 169.254.60.2; Routing > BGP > IPv4: Enable, Neighbor > Add 169.254.60.1 remote AS 65001, Enable address; Networks > Add 10.91.0.0/24 (needs matching routes, e.g. Null0 static routes). Access Control must allow TCP 179 from VPN.
+18. FMC: [Security policy] Policies > Access Control > edit the policy assigned to <FTD device name in FMC> > Add Rule x2: inside_zone -> VPN and back, networks 10.91.0.0/24 <-> 10.90.0.0/24, action Allow, log at end of connection.
+19. FMC: [NAT exemption] (Not requested; needed when a dynamic PAT rule covers these networks.) Devices > NAT > edit the FTD NAT policy > Add Rule: Manual NAT, Static, source interface inside_zone, destination VPN, original = translated source (local networks) and destination (remote networks), Do not proxy ARP, Perform route lookup; place above any dynamic PAT.
+20. FMC: [Deploy] Deploy > Deployment > select <FTD device name in FMC> > Deploy. [Verify] Overview > Dashboards > Site to Site VPN; Devices > VPN > Troubleshooting.
+---- api
+# ---- FDM REST API (device manager, 7.x)
+
+POST /api/fdm/latest/object/ikev2policies
+{
+  "name": "FG-FTDB-IKE",
+  "enabled": true,
+  "priority": 1,
+  "lifeTime": 28800,
+  "encryptionTypes": [
+    "AES_GCM256"
+  ],
+  "groupTypes": [
+    "GROUP20"
+  ],
+  "integrityTypes": [
+    "NULL"
+  ],
+  "prfTypes": [
+    "SHA384"
+  ],
+  "type": "ikevtwopolicy"
+}
+
+POST /api/fdm/latest/object/ikev2proposals
+{
+  "name": "FG-FTDB-IPSEC",
+  "encryptionTypes": [
+    "AES_GCM256"
+  ],
+  "integrityTypes": [
+    "NULL"
+  ],
+  "type": "ikevtwoproposal"
+}
+
+POST /api/fdm/latest/devices/default/virtualtunnelinterfaces
+{
+  "name": "fg-ftdb-vti",
+  "tunnelId": 2,
+  "tunnelSourceInterface": {
+    "name": "outside",
+    "type": "physicalinterface"
+  },
+  "ipv4": {
+    "ipAddress": {
+      "ipAddress": "169.254.60.2",
+      "netmask": "255.255.255.252",
+      "type": "haipv4address"
+    },
+    "type": "interfaceipv4"
+  },
+  "mode": "ROUTED",
+  "enabled": true,
+  "mtu": 1500,
+  "monitorInterface": false,
+  "type": "virtualtunnelinterface"
+}
+
+POST /api/fdm/latest/devices/default/s2sconnectionprofiles
+{
+  "name": "FG-FTDB",
+  "type": "stosconnectionprofile",
+  "staticVTIEnabled": true,
+  "outsideInterfaces": [
+    {
+      "name": "fg-ftdb-vti",
+      "type": "virtualtunnelinterface"
+    }
+  ],
+  "remotePeerIpAddress": "198.51.100.25",
+  "ikev2Enabled": true,
+  "ikev1Enabled": false,
+  "ikev2AuthMethod": "PRE_SHARED_KEY",
+  "ikev2LocalPreSharedKey": "<PSK>",
+  "ikev2RemotePeerPreSharedKey": "<PSK>",
+  "ikev2Policies": [
+    {
+      "name": "FG-FTDB-IKE",
+      "type": "ikevtwopolicy"
+    }
+  ],
+  "ikev2Proposals": [
+    {
+      "name": "FG-FTDB-IPSEC",
+      "type": "ikevtwoproposal"
+    }
+  ],
+  "diffieHellmanGroup": "GROUP20",
+  "ipsecLifetimeInSeconds": 3600,
+  "connectionType": "BIDIRECTIONAL"
+}
+
+# Then: security zone "VPN" with the VTI, static routes to 10.90.0.0/24 via the VTI (next hop 169.254.60.1), access rules both ways, and
+
+POST /api/fdm/latest/devices/default/routing/virtualrouters/<default VR id>/bgp
+{
+  "name": "FG-FTDB-BGP",
+  "type": "bgp",
+  "autonomousSystemNumber": "65003",
+  "routerId": "169.254.60.2",
+  "addressFamilyIPv4": {
+    "type": "afipv4",
+    "neighbors": [
+      {
+        "type": "neighboripv4",
+        "ipv4Address": "169.254.60.1",
+        "remoteAs": "65001",
+        "activate": true
+      }
+    ],
+    "networks": [
+      {
+        "type": "bgpipv4network",
+        "network": {
+          "name": "FG-FTDB-NET1",
+          "type": "networkobject"
+        }
+      }
+    ]
+  }
+}
+
+# FDM 7.4 eval accepted this BGP body (addressFamilyIPv4 type afipv4, neighbor type neighboripv4, field ipv4Address). Posting BGP also creates BGPGeneralSettings. A live deploy succeeded; IKE/session on that test tunnel did not come up, so the BGP session itself was not verified.
+
+POST /api/fdm/latest/operational/deploy
+
+# Object references ({name,type}) must be replaced by {id,type,name} from a GET of each object before POSTing.
+
+# ---- FMC REST API (Secure Firewall Management Center 7.2+). Token: POST /api/fmc_platform/v1/auth/generatetoken (Basic auth) -> X-auth-access-token header.
+
+# Replace {name,type} references with {id,type,name} from the POST/GET responses. Field names: FMC API Explorer (https://<fmc>/api/api-explorer).
+
+POST /api/fmc_config/v1/domain/{domainUUID}/object/ikev2policies
+{
+  "type": "Ikev2Policy",
+  "name": "FG-FTDB-IKE",
+  "priority": 1,
+  "lifetimeInSeconds": 28800,
+  "encryptionAlgorithms": [
+    "AES_GCM256"
+  ],
+  "integrityAlgorithms": [
+    "NULL"
+  ],
+  "prfIntegrityAlgorithms": [
+    "SHA384"
+  ],
+  "diffieHellmanGroups": [
+    20
+  ]
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/object/ikev2ipsecproposals
+{
+  "type": "IKEv2IPsecProposal",
+  "name": "FG-FTDB-IPSEC",
+  "encryptionAlgorithms": [
+    "AES_GCM256"
+  ],
+  "integrityAlgorithms": [
+    "NULL"
+  ]
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/devices/devicerecords/{deviceUUID}/virtualtunnelinterfaces
+{
+  "type": "VTIInterface",
+  "name": "FG-FTDB-vti",
+  "tunnelType": "STATIC",
+  "tunnelId": 2,
+  "tunnelSource": {
+    "name": "outside",
+    "type": "PhysicalInterface"
+  },
+  "ipv4": {
+    "static": {
+      "address": "169.254.60.2",
+      "netmask": "30"
+    }
+  },
+  "ipsecMode": "ipv4",
+  "securityZone": {
+    "name": "VPN",
+    "type": "SecurityZone"
+  },
+  "enabled": true
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns
+{
+  "type": "FTDS2SVpn",
+  "name": "FG-FTDB",
+  "topologyType": "POINT_TO_POINT",
+  "routeBased": true,
+  "ikeV2Enabled": true,
+  "ikeV1Enabled": false
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/endpoints
+{
+  "type": "EndPoint",
+  "name": "<FTD device name in FMC>",
+  "peerType": "PEER",
+  "extranet": false,
+  "device": {
+    "id": "{deviceUUID}",
+    "type": "Device"
+  },
+  "tunnelSourceInterface": {
+    "name": "FG-FTDB-vti",
+    "type": "VTIInterface"
+  }
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/endpoints
+{
+  "type": "EndPoint",
+  "name": "FortiGate",
+  "peerType": "PEER",
+  "extranet": true,
+  "extranetInfo": {
+    "name": "FortiGate",
+    "ipAddress": "198.51.100.25",
+    "isDynamicIP": false
+  }
+}
+
+PUT /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/ikesettings/{ikeSettingsUUID}
+{
+  "type": "IkeSetting",
+  "ikeV2Settings": {
+    "policies": [
+      {
+        "name": "FG-FTDB-IKE",
+        "type": "Ikev2Policy"
+      }
+    ],
+    "authenticationType": "MANUAL_PRE_SHARED_KEY",
+    "manualPreSharedKey": "<PSK>",
+    "enforceHexBasedPreSharedKeyOnly": false
+  }
+}
+
+PUT /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/ipsecsettings/{ipsecSettingsUUID}
+{
+  "type": "IPSecSetting",
+  "cryptoMapType": "STATIC",
+  "ikeV2Mode": "TUNNEL",
+  "ikeV2IpsecProposal": [
+    {
+      "name": "FG-FTDB-IPSEC",
+      "type": "IKEv2IPsecProposal"
+    }
+  ],
+  "perfectForwardSecrecy": {
+    "enabled": true,
+    "modulusGroup": 20
+  },
+  "lifetimeSeconds": 3600
+}
+
+# BGP: PUT .../devices/devicerecords/{deviceUUID}/routing/bgpgeneralsettings (asNumber 65003, routerId 169.254.60.2), then POST .../routing/bgp with addressFamilyIPv4 neighbours [169.254.60.1 remoteAs 65001] and networks; check the field names in the API Explorer for your FMC release.
+
+# Access Control: POST policy/accesspolicies/{acpUUID}/accessrules ; NAT: POST policy/ftdnatpolicies/{natUUID}/manualnatrules ; deploy: POST deployment/deploymentrequests.
+---- verify
+show crypto ikev2 sa
+show bgp summary
+show route bgp
+show crypto ipsec sa peer 198.51.100.25
+show interface tunnel2
+show route
+show vpn-sessiondb l2l
+# Troubleshooting (diagnostic CLI: system support diagnostic-cli): debug crypto ikev2 protocol 5 ; debug crypto ikev2 platform 5 ; undebug all afterwards. Logs: Monitoring > Events.
+show crypto ikev2 stats
+packet-tracer input inside icmp 10.91.0.10 8 0 10.90.0.10 detailed
+# FMC: Devices > VPN > Troubleshooting (debug logs); Devices > Device Management > Troubleshoot > Packet Tracer / Capture w/Trace.
+---- rollback
+FDM: Delete in FDM (or DELETE by id): access rules, static routes, BGP process FG-FTDB-BGP and BGPGeneralSettings if this tunnel created them, site-to-site profile FG-FTDB, VTI fg-ftdb-vti (delete the zone reference first), zone VPN, network objects, IPSec proposal FG-FTDB-IPSEC, IKE policy FG-FTDB-IKE; then Deploy a second time so the deletes persist.
+FMC, in reverse order:
+1. Policies > Access Control: delete FG-FTDB-out / FG-FTDB-in; Devices > NAT: delete the identity NAT rule.
+2. Device > Routing: delete the static routes / BGP neighbour 169.254.60.1.
+3. Devices > VPN > Site To Site: delete topology FG-FTDB; delete VTI FG-FTDB-vti.
+4. Objects > VPN: delete IKEv2 IPsec proposal FG-FTDB-IPSEC and IKEv2 policy FG-FTDB-IKE; Deploy.
+---- notes
+Cisco FTD output covers FDM (local manager) and FMC, rendered from the FDM 7.4 and FMC 7.2+ API documentation; lab FTDv 7.4.2 unregistered BASE (compliant=false): AES/AES-GCM IKEv2 policies are flagged cryptoRestricted=true, but a live AES-GCM-256 tunnel to a C8000V came up after deploy; a custom DES policy is rejected because strong encryption is enabled. Route-based VTI needs FTD 6.7+, BGP over VTI 7.0+.
+
+==================== pre-checks
+warn ftd-licence-check: Cisco FTD: confirm the FTD is registered with Export-Controlled Features; an unregistered BASE license flags AES IKEv2 policies as cryptoRestricted.
+warn bgp-ftd: Cisco FTD: FTD BGP output is rendered from the FDM schema and has not been run live.
+info forti-policy: FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

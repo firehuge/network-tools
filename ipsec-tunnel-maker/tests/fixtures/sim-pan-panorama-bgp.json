@@ -1,0 +1,60 @@
+{
+  "_comment": "SYNTHETIC (simulated only): FortiGate <-> Sim PA via Panorama, bgp. Documentation addresses only.",
+  "version": 1,
+  "name": "SIM-PANPANOR",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65111,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Sim FortiGate",
+      "caps": "fortigate-74",
+      "underlayIf": "port1",
+      "underlayIp": "203.0.113.45/30",
+      "tunnelIf": "SIM-T11",
+      "tunnelIp": "169.254.111.1/30",
+      "localNets": [
+        "10.111.1.0/24"
+      ],
+      "vdom": "root",
+      "lanIf": "port2",
+      "blackhole": true
+    },
+    {
+      "vendor": "panorama",
+      "label": "Sim PA via Panorama",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "tunnelIf": "tunnel.10",
+      "zoneLan": "untrust",
+      "vr": "VR-EDGE",
+      "vsys": "vsys1",
+      "mgmtProfile": "ITM-PING",
+      "template": "TPL-NET",
+      "templateStack": "TS-EDGE",
+      "deviceGroup": "DG-EDGE",
+      "deviceSerial": "000000000001",
+      "panoramaVersion": "11.1.6",
+      "osVersion": "11.1.4",
+      "underlayIp": "203.0.113.46/30",
+      "tunnelIp": "169.254.111.2/30",
+      "localNets": [
+        "10.111.2.0/24"
+      ]
+    }
+  ]
+}

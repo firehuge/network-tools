@@ -1,0 +1,60 @@
+{
+  "_comment": "SYNTHETIC (simulated only): PA proxy-ID <-> Sim ASAv crypto map, static. Documentation addresses only.",
+  "version": 1,
+  "name": "SIM-ASAPOLIC",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65103,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panos",
+      "label": "Sim PA proxy-ID",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "203.0.113.13/30",
+      "tunnelIf": "tunnel.20",
+      "tunnelIp": "169.254.103.1/30",
+      "localNets": [
+        "10.103.1.0/24"
+      ],
+      "zoneLan": "trust",
+      "vr": "default",
+      "vsys": "vsys1",
+      "mgmtProfile": "ITM-PING",
+      "proxyIds": [
+        {
+          "name": "P1",
+          "local": "10.103.1.0/24",
+          "remote": "10.103.2.0/24"
+        }
+      ]
+    },
+    {
+      "vendor": "asa",
+      "label": "Sim ASAv crypto map",
+      "caps": "asa-9",
+      "underlayIf": "outside",
+      "tunnelIf": "Tunnel10",
+      "zoneLan": "inside",
+      "policyBased": true,
+      "underlayIp": "203.0.113.14/30",
+      "tunnelIp": "169.254.103.2/30",
+      "localNets": [
+        "10.103.2.0/24"
+      ]
+    }
+  ]
+}

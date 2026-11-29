@@ -1,0 +1,150 @@
+# Forcepoint NGFW <-> Azure VPN Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# ===== Azure tunnel 1 of 2 (active): Forcepoint NGFW 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.21.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.21.2", network_value="169.254.21.0/30")
+# --- IKE / IPsec: VPN Profile FP-AZ-B-1-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-AZ-B-1-EXT-GW")
+gw.external_endpoint.create(name="FP-AZ-B-1-EP", address="203.0.113.10")
+gw.vpn_site.create(name="FP-AZ-B-1-SITE", site_element=[])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-AZ-B-1", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-AZ-B-1-VPN-PROFILE"))
+# --- Static routes:  via tunnel interface 1000 (next hop 169.254.21.1); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-AZ-B-1-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-AZ-B-1-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+# ===== Azure tunnel 2 of 2 (active): Forcepoint NGFW 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1001 with 169.254.22.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1001, address="169.254.22.2", network_value="169.254.22.0/30")
+# --- IKE / IPsec: VPN Profile FP-AZ-B-2-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-AZ-B-2-EXT-GW")
+gw.external_endpoint.create(name="FP-AZ-B-2-EP", address="203.0.113.11")
+gw.vpn_site.create(name="FP-AZ-B-2-SITE", site_element=[])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1001))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-AZ-B-2", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-AZ-B-2-VPN-PROFILE"))
+# --- Static routes:  via tunnel interface 1001 (next hop 169.254.22.1); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-AZ-B-2-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-AZ-B-2-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+# ===== Azure active-active BGP from one loopback address
+# Azure active-active BGP (Forcepoint NGFW): add loopback 169.254.21.250/32, /32 routes to 169.254.21.1 via 1000, 169.254.22.1 via 1001, and BGP neighbors 169.254.21.1, 169.254.22.1 remote AS 65515 with eBGP multihop 2, update-source the loopback and multipath 2. The per-tunnel BGP neighbors in the blocks above are replaced by these.
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+# MTU / MSS (Forcepoint NGFW): tunnel interface MTU 1400 and TCP MSS clamp 1350 on 1000, 1001 (Azure).
+
+## Forcepoint NGFW — GUI
+
+--- Azure tunnel 1 of 2 (active) ---
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.21.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-AZ-B-1-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-AZ-B-1-EXT-GW": Endpoints tab: IP 203.0.113.10 (Phase-1 ID: IP address); Sites tab:  (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-AZ-B-1": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-AZ-B-1-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-AZ-B-1-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add  (Network elements) via Tunnel Interface 1000, next hop 169.254.21.1. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-AZ-B-1-out source 10.1.0.0/24 -> destination , Allow; FP-AZ-B-1-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination , no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 203.0.113.10.
+--- Azure tunnel 2 of 2 (active) ---
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1001; then add IPv4 address 169.254.22.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-AZ-B-2-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-AZ-B-2-EXT-GW": Endpoints tab: IP 203.0.113.11 (Phase-1 ID: IP address); Sites tab:  (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-AZ-B-2": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-AZ-B-2-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1001; Remote: FP-AZ-B-2-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add  (Network elements) via Tunnel Interface 1001, next hop 169.254.22.1. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-AZ-B-2-out source 10.1.0.0/24 -> destination , Allow; FP-AZ-B-2-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination , no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 203.0.113.11.
+Azure active-active BGP (Forcepoint NGFW): add loopback 169.254.21.250/32, /32 routes to 169.254.21.1 via 1000, 169.254.22.1 via 1001, and BGP neighbors 169.254.21.1, 169.254.22.1 remote AS 65515 with eBGP multihop 2, update-source the loopback and multipath 2. The per-tunnel BGP neighbors in the blocks above are replaced by these.
+MTU / MSS (Forcepoint NGFW): tunnel interface MTU 1400 and TCP MSS clamp 1350 on 1000, 1001 (Azure).
+
+## Forcepoint NGFW — API
+
+# tunnel 1
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-AZ-B-1-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-AZ-B-1-EP","address":"203.0.113.10"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+# tunnel 2
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-AZ-B-2-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-AZ-B-2-EP","address":"203.0.113.11"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# tunnel 1
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 169.254.21.1
+ping -I 169.254.21.2 -c 5 169.254.21.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+# tunnel 2
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 169.254.22.1
+ping -I 169.254.22.2 -c 5 169.254.22.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n FP-AZ-B-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n FP-AZ-B-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n FP-AZ-B-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses FP-AZ-B-PIP1 FP-AZ-B-PIP2 --asn 65515 --no-wait
+# Custom APIPA BGP addresses (instance 0, instance 1): 169.254.21.1, 169.254.22.1
+az network vnet-gateway update -g RG -n FP-AZ-B-VNG --set bgpSettings.bgpPeeringAddresses[0].customBgpIpAddresses='["169.254.21.1"]' bgpSettings.bgpPeeringAddresses[1].customBgpIpAddresses='["169.254.22.1"]'
+az network local-gateway create -g RG -n FP-AZ-B-LNG1 --gateway-ip-address 198.51.100.1 --asn 65001 --bgp-peering-address 169.254.21.250
+az network vpn-connection create -g RG -n FP-AZ-B-CONN1 --vnet-gateway1 FP-AZ-B-VNG --local-gateway2 FP-AZ-B-LNG1 --shared-key "<PSK>" --enable-bgp
+az network vpn-connection update -g RG -n FP-AZ-B-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name FP-AZ-B-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP FP-AZ-B-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP FP-AZ-B-PIP2; Configure BGP Enabled, ASN 65515, Custom Azure APIPA BGP IP 169.254.21.1 / 169.254.22.1.
+Portal > Local network gateways > Create FP-AZ-B-LNG1: Endpoint IP address 198.51.100.1; Address space empty; Advanced > Configure BGP settings Yes, ASN 65001, BGP peer IP 169.254.21.250.
+Virtual network gateway FP-AZ-B-VNG > Connections > Add FP-AZ-B-CONN1: Site-to-site (IPsec), local network gateway FP-AZ-B-LNG1, Shared key <PSK>, IKE Protocol IKEv2, Enable BGP, (APIPA: on-prem initiates BGP).
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers shows the on-prem peer Connected; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n FP-AZ-B-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name FP-AZ-B-CONN1
+az network vnet-gateway list-bgp-peer-status -g RG -n FP-AZ-B-VNG -o table
+az network vnet-gateway list-learned-routes -g RG -n FP-AZ-B-VNG -o table
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

@@ -1,0 +1,185 @@
+# PAN-OS via Strata Cloud Manager <-> Ubiquiti EdgeRouter (policy-based) — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored (PAN-OS via Strata Cloud Manager: proxy IDs)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-ERp to Ubiquiti EdgeRouter (EdgeOS)"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-ERp-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-ERp-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles SCM-ERp-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles SCM-ERp-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-ERp-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ERp-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ERp-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ERp-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-ERp-IPSEC lifetime hours 1
+# set network ike gateway SCM-ERp-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-ERp-GW protocol version ikev2
+# set network ike gateway SCM-ERp-GW protocol ikev2 ike-crypto-profile SCM-ERp-IKE
+# set network ike gateway SCM-ERp-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-ERp-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-ERp-GW local-address interface ethernet1/1
+# set network ike gateway SCM-ERp-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-ERp-GW peer-address ip 198.51.100.2
+# set network tunnel ipsec SCM-ERp-TUN auto-key ike-gateway SCM-ERp-GW
+# set network tunnel ipsec SCM-ERp-TUN auto-key ipsec-crypto-profile SCM-ERp-IPSEC
+# set network tunnel ipsec SCM-ERp-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-ERp-TUN anti-replay yes
+# set network tunnel ipsec SCM-ERp-TUN auto-key proxy-id SCM-ERp-P1 local 10.1.0.0/24
+# set network tunnel ipsec SCM-ERp-TUN auto-key proxy-id SCM-ERp-P1 remote 10.2.0.0/24
+# set network tunnel ipsec SCM-ERp-TUN auto-key proxy-id SCM-ERp-P1 protocol any
+# set network virtual-router default routing-table ip static-route SCM-ERp-RT1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route SCM-ERp-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-ERp-RT1 nexthop ip-address 169.254.10.2
+# set rulebase security rules SCM-ERp-out from trust
+# set rulebase security rules SCM-ERp-out to SCM-ERp-VPN
+# set rulebase security rules SCM-ERp-out source 10.1.0.0/24
+# set rulebase security rules SCM-ERp-out destination 10.2.0.0/24
+# set rulebase security rules SCM-ERp-out source-user any
+# set rulebase security rules SCM-ERp-out category any
+# set rulebase security rules SCM-ERp-out application any
+# set rulebase security rules SCM-ERp-out service any
+# set rulebase security rules SCM-ERp-out action allow
+# set rulebase security rules SCM-ERp-out log-end yes
+# set rulebase security rules SCM-ERp-out description "SCM-ERp (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-ERp-in from SCM-ERp-VPN
+# set rulebase security rules SCM-ERp-in to trust
+# set rulebase security rules SCM-ERp-in source 10.2.0.0/24
+# set rulebase security rules SCM-ERp-in destination 10.1.0.0/24
+# set rulebase security rules SCM-ERp-in source-user any
+# set rulebase security rules SCM-ERp-in category any
+# set rulebase security rules SCM-ERp-in application any
+# set rulebase security rules SCM-ERp-in service any
+# set rulebase security rules SCM-ERp-in action allow
+# set rulebase security rules SCM-ERp-in log-end yes
+# set rulebase security rules SCM-ERp-in description "SCM-ERp (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.1/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-ERp-VPN.
+Device Settings > Zones > Add "SCM-ERp-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-ERp-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-ERp-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-ERp-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 198.51.100.2; Pre-shared key (paste twice); IKE crypto SCM-ERp-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-ERp-TUN": Tunnel interface tunnel.10; IKE gateway SCM-ERp-GW; IPSec crypto SCM-ERp-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-ERp-RT1 10.2.0.0/24 via tunnel.10 next hop 169.254.10.2.
+Security Services > Security Policy > Add pre-rules "SCM-ERp-out" (trust -> SCM-ERp-VPN) and "SCM-ERp-in" (SCM-ERp-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-ERp-nonat" (trust -> SCM-ERp-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-ERp-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-ERp-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.1/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-ERp-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-ERp-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.2"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-ERp-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-ERp-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-ERp-GW"}],"ipsec_crypto_profile":"SCM-ERp-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-ERp-RT1","destination":"10.2.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.2"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-ERp-out","folder":"All Firewalls","from":["trust"],"to":["SCM-ERp-VPN"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-ERp-in","folder":"All Firewalls","from":["SCM-ERp-VPN"],"to":["trust"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-ERp"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-ERp-GW
+show vpn ipsec-sa tunnel SCM-ERp-TUN
+test vpn ike-sa gateway SCM-ERp-GW
+test vpn ipsec-sa tunnel SCM-ERp-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## Ubiquiti EdgeRouter (policy-based) — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group SCM-ERp-IKE key-exchange ikev2
+set vpn ipsec ike-group SCM-ERp-IKE lifetime 28800
+set vpn ipsec ike-group SCM-ERp-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group SCM-ERp-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group SCM-ERp-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group SCM-ERp-IKE dead-peer-detection action restart
+set vpn ipsec ike-group SCM-ERp-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group SCM-ERp-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group SCM-ERp-ESP lifetime 3600
+set vpn ipsec esp-group SCM-ERp-ESP pfs dh-group20
+set vpn ipsec esp-group SCM-ERp-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.1 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.1 authentication id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 authentication remote-id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.1 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.1 description "SCM-ERp"
+set vpn ipsec site-to-site peer 198.51.100.1 local-address 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.1 ike-group SCM-ERp-IKE
+set vpn ipsec site-to-site peer 198.51.100.1 tunnel 1 local prefix 10.2.0.0/24
+set vpn ipsec site-to-site peer 198.51.100.1 tunnel 1 remote prefix 10.1.0.0/24
+set vpn ipsec site-to-site peer 198.51.100.1 tunnel 1 esp-group SCM-ERp-ESP
+# --- Static routes
+set protocols static route 10.1.0.0/24 next-hop 198.51.100.1
+set protocols static route 10.1.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.1.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter (policy-based) — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.2). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group SCM-ERp-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.1: authentication pre-shared-secret <PSK>, local-address 198.51.100.2, ike-group SCM-ERp-IKE, id 198.51.100.2, remote-id 198.51.100.1.
+[IPsec] Config Tree > vpn > ipsec > esp-group SCM-ERp-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 198.51.100.1 > tunnel N: local/remote prefix pairs 10.2.0.0/24 <-> 10.1.0.0/24, esp-group SCM-ERp-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.1.0.0/24 next-hop 198.51.100.1; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.1 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter (policy-based) — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter (policy-based) — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 169.254.10.1 source-address 169.254.10.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

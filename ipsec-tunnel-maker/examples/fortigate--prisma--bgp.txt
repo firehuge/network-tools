@@ -1,0 +1,640 @@
+# FortiGate <-> Palo Alto Prisma Access — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (active): FortiGate 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+config vpn ipsec phase1-interface
+    edit "FG-PR-B-1"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.10
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-PR-B-1"
+        set phase1name "FG-PR-B-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-PR-B-1"
+        set vdom "root"
+        set ip 10.255.251.2 255.255.255.255
+        set remote-ip 10.255.251.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-PR-B-1-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-PR-B-1-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-PR-B-1 bgp anchor"
+    next
+    edit 0
+        set dst 10.100.0.0 255.255.0.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-PR-B-1 blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 10.255.251.2
+    config neighbor
+        edit "10.255.251.1"
+            set remote-as 65534
+            set soft-reconfiguration enable
+            set description "FG-PR-B-1"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-PR-B-1-out"
+        set srcintf "internal"
+        set dstintf "FG-PR-B-1"
+        set srcaddr "FG-PR-B-1-L1"
+        set dstaddr "FG-PR-B-1-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-PR-B-1-in"
+        set srcintf "FG-PR-B-1"
+        set dstintf "internal"
+        set srcaddr "FG-PR-B-1-R1"
+        set dstaddr "FG-PR-B-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Prisma Access tunnel 2 of 2 (active): FortiGate 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+config vpn ipsec phase1-interface
+    edit "FG-PR-B-2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.11
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-PR-B-2"
+        set phase1name "FG-PR-B-2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-PR-B-2"
+        set vdom "root"
+        set ip 10.255.251.6 255.255.255.255
+        set remote-ip 10.255.251.5 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-PR-B-2-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-PR-B-2-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 10.255.251.2
+    config neighbor
+        edit "10.255.251.5"
+            set remote-as 65534
+            set soft-reconfiguration enable
+            set description "FG-PR-B-2"
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-PR-B-2-out"
+        set srcintf "internal"
+        set dstintf "FG-PR-B-2"
+        set srcaddr "FG-PR-B-2-L1"
+        set dstaddr "FG-PR-B-2-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-PR-B-2-in"
+        set srcintf "FG-PR-B-2"
+        set dstintf "internal"
+        set srcaddr "FG-PR-B-2-R1"
+        set dstaddr "FG-PR-B-2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== BGP multipath across the 2 tunnels
+config router bgp
+    set ebgp-multipath enable
+end
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+config system interface
+    edit "FG-PR-B-1"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1360
+    next
+end
+config system interface
+    edit "FG-PR-B-2"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1360
+    next
+end
+
+## FortiGate — GUI
+
+--- Prisma Access tunnel 1 of 2 (active) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-PR-B-1. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.10; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-PR-B-1: IP 10.255.251.2/32, Remote IP/Netmask 10.255.251.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-PR-B-1-L1 = 10.1.0.0/24, FG-PR-B-1-R1 = 10.100.0.0/16.
+Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.100.0.0/16.
+Network > BGP > Local AS 65001, Router ID 10.255.251.2; Neighbors > Create New: IP 10.255.251.1, Remote AS 65534, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-PR-B-1-out (internal -> FG-PR-B-1) and FG-PR-B-1-in (FG-PR-B-1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-PR-B-1 > Bring Up > All Phase 2 Selectors.
+--- Prisma Access tunnel 2 of 2 (active) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-PR-B-2. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.11; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-PR-B-2: IP 10.255.251.6/32, Remote IP/Netmask 10.255.251.5/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-PR-B-2-L1 = 10.1.0.0/24, FG-PR-B-2-R1 = 10.100.0.0/16.
+Network > Static Routes > Create New (anchors): 
+Network > BGP > Local AS 65001, Router ID 10.255.251.2; Neighbors > Create New: IP 10.255.251.5, Remote AS 65534, Soft reconfiguration on. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-PR-B-2-out (internal -> FG-PR-B-2) and FG-PR-B-2-in (FG-PR-B-2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-PR-B-2 > Bring Up > All Phase 2 Selectors.
+Network > BGP > Advanced: EBGP multipath on (ECMP across the cloud tunnels).
+Prisma Access MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## FortiGate — API
+
+# tunnel 1
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-PR-B-1",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.10",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-PR-B-1",
+  "phase1name": "FG-PR-B-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-PR-B-1
+{
+  "ip": "10.255.251.2 255.255.255.255",
+  "remote-ip": "10.255.251.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PR-B-1-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PR-B-1-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-PR-B-1 bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.100.0.0 255.255.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-PR-B-1 blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "10.255.251.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.251.1",
+  "remote-as": 65534,
+  "soft-reconfiguration": "enable",
+  "description": "FG-PR-B-1"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PR-B-1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-PR-B-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PR-B-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PR-B-1-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PR-B-1-in",
+  "srcintf": [
+    {
+      "name": "FG-PR-B-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PR-B-1-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PR-B-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+# tunnel 2
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-PR-B-2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.11",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-PR-B-2",
+  "phase1name": "FG-PR-B-2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-PR-B-2
+{
+  "ip": "10.255.251.6 255.255.255.255",
+  "remote-ip": "10.255.251.5 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PR-B-2-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PR-B-2-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "10.255.251.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.251.5",
+  "remote-as": 65534,
+  "soft-reconfiguration": "enable",
+  "description": "FG-PR-B-2"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PR-B-2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-PR-B-2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PR-B-2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PR-B-2-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PR-B-2-in",
+  "srcintf": [
+    {
+      "name": "FG-PR-B-2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PR-B-2-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PR-B-2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+# tunnel 1
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-PR-B-1
+diagnose vpn tunnel list name FG-PR-B-1
+get router info bgp summary
+get router info bgp neighbors 10.255.251.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-PR-B-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+# tunnel 2
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-PR-B-2
+diagnose vpn tunnel list name FG-PR-B-2
+get router info bgp summary
+get router info bgp neighbors 10.255.251.5
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-PR-B-2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles FG-PR-B-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles FG-PR-B-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles FG-PR-B-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles FG-PR-B-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles FG-PR-B-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles FG-PR-B-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles FG-PR-B-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles FG-PR-B-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 protocol ikev2 ike-crypto-profile FG-PR-B-IKE
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec FG-PR-B-TUN1 auto-key ike-gateway FG-PR-B-GW1
+set template Remote_Network_Template config network tunnel ipsec FG-PR-B-TUN1 auto-key ipsec-crypto-profile FG-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec FG-PR-B-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 protocol ikev2 ike-crypto-profile FG-PR-B-IKE
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway FG-PR-B-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec FG-PR-B-TUN2 auto-key ike-gateway FG-PR-B-GW2
+set template Remote_Network_Template config network tunnel ipsec FG-PR-B-TUN2 auto-key ipsec-crypto-profile FG-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec FG-PR-B-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name FG-PR-B, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway FG-PR-B-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile FG-PR-B-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile FG-PR-B-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway FG-PR-B-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Dynamic (BGP): Peer IP Address 10.255.251.2 (your BGP router), Peer AS 65001, Local IP Address 10.255.251.1; Don't Advertise Prisma Access Routes off. Infrastructure BGP AS 65534 (Infrastructure Settings).
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add FG-PR-B-IKE; IPSec Crypto > Add FG-PR-B-IPSEC; Network > IKE Gateways > Add FG-PR-B-GW1..2; Network > IPSec Tunnels > Add FG-PR-B-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel FG-PR-B-TUN1, Secondary tunnel FG-PR-B-TUN2, Enable BGP: Peer AS 65001, Peer IP 10.255.251.2, Local IP 10.255.251.1. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "FG-PR-B-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "FG-PR-B-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, protocol.bgp {enable, peer_as 65001, peer_ip_address, local_ip_address})
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > FG-PR-B: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on FG-PR-B; Prisma Access Insights > Remote Networks.

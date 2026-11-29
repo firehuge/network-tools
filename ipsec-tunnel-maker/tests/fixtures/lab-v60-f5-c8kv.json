@@ -1,0 +1,60 @@
+{
+  "_comment": "Lab: Lab Catalyst 8000V <-> BIG-IP VE, 10.255.26.12/30.",
+  "version": 1,
+  "name": "ITM-F5C",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65103,
+      "asB": 65108,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel24",
+      "tunnelIp": "10.255.26.13/30",
+      "localNets": [
+        "10.255.153.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback153",
+        "ip": "10.255.153.1/32"
+      },
+      "blackhole": true,
+      "ikePolicy": "ITM-C8K-POL"
+    },
+    {
+      "vendor": "bigip",
+      "label": "Lab BIG-IP VE",
+      "caps": "bigip-17",
+      "underlayIf": "FAKE-WAN",
+      "underlaySelf": "ITM-V60",
+      "underlayIp": "172.16.60.249/24",
+      "tunnelIf": "ITM-F5C",
+      "tunnelIp": "10.255.26.14/30",
+      "localNets": [
+        "10.255.143.0/24"
+      ],
+      "lanIf": "ITM-LO143",
+      "routeDomain": 0,
+      "testLoopback": {
+        "name": "ITM-LO143",
+        "ip": "10.255.143.1/32"
+      }
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "_comment": "Lab: PA-440 ethernet1/7 <-> Panorama-managed PA-VM ethernet1/1 over VLAN 60, best-practice profile (AES-256-GCM IKE) (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-PVM",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65102,
+      "asB": 65104,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.11",
+      "tunnelIp": "10.255.3.1/30",
+      "localNets": [
+        "10.255.20.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.10",
+        "ip": "10.255.20.1/32"
+      },
+      "bgpRouterId": "10.255.2.2"
+    },
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.11",
+      "tunnelIp": "10.255.3.2/30",
+      "localNets": [
+        "10.255.100.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.11",
+        "ip": "10.255.100.1/32"
+      },
+      "bgpRouterId": "10.255.9.2"
+    }
+  ],
+  "existingTunnel": true
+}

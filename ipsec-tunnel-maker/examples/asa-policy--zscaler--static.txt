@@ -1,0 +1,225 @@
+# Cisco ASA (crypto map) <-> Zscaler ZIA IPsec — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (crypto map) — CLI
+
+! ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-ZIA-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASAp-ZIA-1-R1
+ subnet 0.0.0.0 128.0.0.0
+object network ASAp-ZIA-1-R2
+ subnet 128.0.0.0 128.0.0.0
+object-group network ASAp-ZIA-1-LOCAL
+ network-object object ASAp-ZIA-1-L1
+object-group network ASAp-ZIA-1-REMOTE
+ network-object object ASAp-ZIA-1-R1
+ network-object object ASAp-ZIA-1-R2
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha256
+ group 20
+ prf sha256
+ lifetime seconds 86400
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-ZIA-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-ZIA-1-CRYPTO extended permit ip object-group ASAp-ZIA-1-LOCAL object-group ASAp-ZIA-1-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-ZIA-1-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.10
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-ZIA-1-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 28800
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-ZIA-1-GP internal
+group-policy ASAp-ZIA-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASAp-ZIA-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-ZIA-1-REMOTE -> ASAp-ZIA-1-LOCAL in the outside ACL.
+access-list ASAp-ZIA-1-IN extended permit ip object-group ASAp-ZIA-1-LOCAL object-group ASAp-ZIA-1-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-ZIA-1-LOCAL ASAp-ZIA-1-LOCAL destination static ASAp-ZIA-1-REMOTE ASAp-ZIA-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-ZIA-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASAp-ZIA-2-LOCAL
+ network-object object ASAp-ZIA-2-L1
+object-group network ASAp-ZIA-2-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha256
+ group 20
+ prf sha256
+ lifetime seconds 86400
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-ZIA-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-ZIA-2-CRYPTO extended permit ip object-group ASAp-ZIA-2-LOCAL object-group ASAp-ZIA-2-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-ZIA-2-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.11
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-ZIA-2-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 28800
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-ZIA-2-GP internal
+group-policy ASAp-ZIA-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASAp-ZIA-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-ZIA-2-REMOTE -> ASAp-ZIA-2-LOCAL in the outside ACL.
+access-list ASAp-ZIA-2-IN extended permit ip object-group ASAp-ZIA-2-LOCAL object-group ASAp-ZIA-2-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-ZIA-2-LOCAL ASAp-ZIA-2-LOCAL destination static ASAp-ZIA-2-REMOTE ASAp-ZIA-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Steering internet traffic into ZIA
+! Steering into ZIA (Cisco ASA): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via Tunnel10 (primary) and the same via Tunnel11 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+! ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1360 on Tunnel10, Tunnel11 (Zscaler ZIA).
+
+## Cisco ASA (crypto map) — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha256, PRF sha256, D-H group 20, Lifetime 86400 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-ZIA-1-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.10, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote 0.0.0.0/1, 128.0.0.0/1; IPsec proposal ASAp-ZIA-1-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 28800 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-ZIA-1-LOCAL -> ASAp-ZIA-1-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-ZIA-1-LOCAL, original destination ASAp-ZIA-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha256, PRF sha256, D-H group 20, Lifetime 86400 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-ZIA-2-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.11, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote ; IPsec proposal ASAp-ZIA-2-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 28800 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-ZIA-2-LOCAL -> ASAp-ZIA-2-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-ZIA-2-LOCAL, original destination ASAp-ZIA-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+Steering into ZIA (Cisco ASA): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via Tunnel10 (primary) and the same via Tunnel11 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1360 on Tunnel10, Tunnel11 (Zscaler ZIA).
+
+## Cisco ASA (crypto map) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show crypto map
+show route outside
+ping inside 0.0.0.10
+packet-tracer input inside icmp 10.1.0.10 8 0 0.0.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show crypto map
+show route outside
+ping inside 169.254.101.1
+packet-tracer input inside icmp 10.1.0.10 8 0 169.254.101.1 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name ASAp-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "ASAp-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "ASAp-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "ASAp-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=ASAp-ZIA
+GET /api/v1/locations?search=ASAp-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location ASAp-ZIA.

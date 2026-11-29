@@ -1,0 +1,192 @@
+# Cisco ASA (crypto map) <-> AWS Site-to-Site VPN — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored (AWS Site-to-Site VPN: one selector pair)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (crypto map) — CLI
+
+! ===== AWS tunnel 1 of 2 (primary): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-AWS-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASAp-AWS-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASAp-AWS-1-LOCAL
+ network-object object ASAp-AWS-1-L1
+object-group network ASAp-AWS-1-REMOTE
+ network-object object ASAp-AWS-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-AWS-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-AWS-1-CRYPTO extended permit ip object-group ASAp-AWS-1-LOCAL object-group ASAp-AWS-1-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-AWS-1-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.10
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-AWS-1-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-AWS-1-GP internal
+group-policy ASAp-AWS-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASAp-AWS-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-AWS-1-REMOTE -> ASAp-AWS-1-LOCAL in the outside ACL.
+access-list ASAp-AWS-1-IN extended permit ip object-group ASAp-AWS-1-LOCAL object-group ASAp-AWS-1-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-AWS-1-LOCAL ASAp-AWS-1-LOCAL destination static ASAp-AWS-1-REMOTE ASAp-AWS-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== AWS tunnel 2 of 2 (standby): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-AWS-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASAp-AWS-2-LOCAL
+ network-object object ASAp-AWS-2-L1
+object-group network ASAp-AWS-2-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-AWS-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-AWS-2-CRYPTO extended permit ip object-group ASAp-AWS-2-LOCAL object-group ASAp-AWS-2-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-AWS-2-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.11
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-AWS-2-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-AWS-2-GP internal
+group-policy ASAp-AWS-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASAp-AWS-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-AWS-2-REMOTE -> ASAp-AWS-2-LOCAL in the outside ACL.
+access-list ASAp-AWS-2-IN extended permit ip object-group ASAp-AWS-2-LOCAL object-group ASAp-AWS-2-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-AWS-2-LOCAL ASAp-AWS-2-LOCAL destination static ASAp-AWS-2-REMOTE ASAp-AWS-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Standby routes
+! Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+! ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1446 and TCP MSS clamp 1406 on Tunnel10, Tunnel11 (AWS).
+
+## Cisco ASA (crypto map) — GUI
+
+--- AWS tunnel 1 of 2 (primary) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-AWS-1-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.10, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote 10.100.0.0/16; IPsec proposal ASAp-AWS-1-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-AWS-1-LOCAL -> ASAp-AWS-1-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-AWS-1-LOCAL, original destination ASAp-AWS-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+--- AWS tunnel 2 of 2 (standby) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-AWS-2-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.11, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote ; IPsec proposal ASAp-AWS-2-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-AWS-2-LOCAL -> ASAp-AWS-2-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-AWS-2-LOCAL, original destination ASAp-AWS-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1446 and TCP MSS clamp 1406 on Tunnel10, Tunnel11 (AWS).
+
+## Cisco ASA (crypto map) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show crypto map
+show route outside
+ping inside 10.100.0.10
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show crypto map
+show route outside
+ping inside 169.254.101.1
+packet-tracer input inside icmp 10.1.0.10 8 0 169.254.101.1 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Cisco ASA)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --device-name ASAp-AWS-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=ASAp-AWS-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=ASAp-AWS-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-gcm/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":true,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. Static routes to your networks
+aws ec2 create-vpn-connection-route --vpn-connection-id <vpn-id-1> --destination-cidr-block 10.1.0.0/24
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name ASAp-AWS-CGW1, IP address 198.51.100.1.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing ASAp-AWS-CGW1, Routing options Static (Static IP prefixes: 10.1.0.0/24).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > ASAp-AWS > Tunnel details: both tunnels UP; Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

@@ -1,0 +1,257 @@
+# SonicWall <-> Palo Alto Prisma Access — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## SonicWall — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (primary): SonicWall 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+configure
+! --- Address objects and groups
+address-object ipv4 SW_PR_1_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-object ipv4 SW_PR_1_R1 network 10.100.0.0 255.255.0.0 zone VPN
+address-group ipv4 SW_PR_1_LOCAL
+ address-object ipv4 SW_PR_1_L1
+ exit
+address-group ipv4 SW_PR_1_REMOTE
+ address-object ipv4 SW_PR_1_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_PR_1_VPN
+ gateway primary 203.0.113.10
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 203.0.113.10
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI1
+ policy SW_PR_1_VPN
+ ip 10.255.251.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+route-policy ipv4 interface ITM_TI1 metric 1 source any destination name SW_PR_1_R1 service any gateway host 10.255.251.1 name SW_PR_1_RT1
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_PR_1_LOCAL service any destination address group-or-object SW_PR_1_REMOTE name SW_PR_1_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_PR_1_REMOTE service any destination address group-or-object SW_PR_1_LOCAL name SW_PR_1_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+# ===== Prisma Access tunnel 2 of 2 (standby): SonicWall 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+configure
+! --- Address objects and groups
+address-object ipv4 SW_PR_2_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-group ipv4 SW_PR_2_LOCAL
+ address-object ipv4 SW_PR_2_L1
+ exit
+address-group ipv4 SW_PR_2_REMOTE
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_PR_2_VPN
+ gateway primary 203.0.113.11
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 203.0.113.11
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI2
+ policy SW_PR_2_VPN
+ ip 10.255.251.6 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_PR_2_LOCAL service any destination address group-or-object SW_PR_2_REMOTE name SW_PR_2_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_PR_2_REMOTE service any destination address group-or-object SW_PR_2_LOCAL name SW_PR_2_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+# ===== Standby routes
+# Standby (SonicWall): route 10.100.0.0/16 via ITM_TI2 with a higher administrative distance / metric (20) than via ITM_TI1, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+# MTU / MSS (SonicWall): tunnel interface MTU 1400 and TCP MSS clamp 1360 on ITM_TI1, ITM_TI2 (Prisma Access).
+
+## SonicWall — GUI
+
+--- Prisma Access tunnel 1 of 2 (primary) ---
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_PR_1_VPN, IPsec primary gateway 203.0.113.10, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 203.0.113.10. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_PR_1_VPN, Name ITM_TI1 (letters, digits, dot, underscore only), IP 10.255.251.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination 10.100.0.0/16 (address objects in zone VPN), Service Any, Interface ITM_TI1, Gateway 10.255.251.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_PR_1_LOCAL -> SW_PR_1_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_PR_1_LOCAL, Translated source Original, Original destination SW_PR_1_REMOTE, Translated destination Original, Outbound interface ITM_TI1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+--- Prisma Access tunnel 2 of 2 (standby) ---
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_PR_2_VPN, IPsec primary gateway 203.0.113.11, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 203.0.113.11. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_PR_2_VPN, Name ITM_TI2 (letters, digits, dot, underscore only), IP 10.255.251.6, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination  (address objects in zone VPN), Service Any, Interface ITM_TI2, Gateway 10.255.251.5, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_PR_2_LOCAL -> SW_PR_2_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_PR_2_LOCAL, Translated source Original, Original destination SW_PR_2_REMOTE, Translated destination Original, Outbound interface ITM_TI2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+Standby (SonicWall): route 10.100.0.0/16 via ITM_TI2 with a higher administrative distance / metric (20) than via ITM_TI1, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (SonicWall): tunnel interface MTU 1400 and TCP MSS clamp 1360 on ITM_TI1, ITM_TI2 (Prisma Access).
+
+## SonicWall — API
+
+# tunnel 1
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+# tunnel 2
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+# tunnel 1
+show vpn policy SW_PR_1_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI1
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.10); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+# tunnel 2
+show vpn policy SW_PR_2_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI2
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.11); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SW-PR-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SW-PR-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SW-PR-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SW-PR-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SW-PR-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SW-PR-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SW-PR-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SW-PR-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 protocol ikev2 ike-crypto-profile SW-PR-IKE
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway SW-PR-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec SW-PR-TUN1 auto-key ike-gateway SW-PR-GW1
+set template Remote_Network_Template config network tunnel ipsec SW-PR-TUN1 auto-key ipsec-crypto-profile SW-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec SW-PR-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 protocol ikev2 ike-crypto-profile SW-PR-IKE
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway SW-PR-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec SW-PR-TUN2 auto-key ike-gateway SW-PR-GW2
+set template Remote_Network_Template config network tunnel ipsec SW-PR-TUN2 auto-key ipsec-crypto-profile SW-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec SW-PR-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name SW-PR, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway SW-PR-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile SW-PR-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile SW-PR-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway SW-PR-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Static: Branch subnets 10.1.0.0/24.
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add SW-PR-IKE; IPSec Crypto > Add SW-PR-IPSEC; Network > IKE Gateways > Add SW-PR-GW1..2; Network > IPSec Tunnels > Add SW-PR-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel SW-PR-TUN1, Secondary tunnel SW-PR-TUN2, Static routes 10.1.0.0/24. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "SW-PR-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "SW-PR-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, subnets)
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > SW-PR: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on SW-PR; Prisma Access Insights > Remote Networks.

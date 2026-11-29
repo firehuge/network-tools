@@ -1,0 +1,67 @@
+{
+  "_comment": "Lab: Lab PA-VM <-> pfSense, 10.255.22.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-VPF",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65104,
+      "asB": 65107,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.16",
+      "tunnelIp": "10.255.22.1/30",
+      "localNets": [
+        "10.255.107.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.16",
+        "ip": "10.255.107.1/32"
+      },
+      "bgpRouterId": "10.255.9.2"
+    },
+    {
+      "vendor": "pfsense",
+      "label": "Lab pfSense",
+      "caps": "pfsense-2",
+      "underlayIf": "lan",
+      "underlayIp": "172.16.60.248/24",
+      "tunnelIf": "ipsec3",
+      "tunnelIp": "10.255.22.2/30",
+      "localNets": [
+        "10.255.133.0/24"
+      ],
+      "testLoopback": {
+        "name": "lo0",
+        "ip": "10.255.133.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.20.2"
+    }
+  ],
+  "existingTunnel": true
+}

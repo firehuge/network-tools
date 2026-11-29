@@ -1,0 +1,305 @@
+# MikroTik RouterOS <-> pfSense — BGP, IKEv2
+Status: Lab-tested (2026-11-29 — eBGP on the tunnel addresses)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ROS-PF-B tunnel address holder"
+/ip address add address=169.254.10.1/32 interface=ITM-T10 comment="ROS-PF-B"
+/ip ipsec profile add name=ROS-PF-B-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-PF-B-PEER address=198.51.100.2/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-PF-B-PROF send-initial-contact=yes comment="ROS-PF-B"
+/ip ipsec identity add peer=ROS-PF-B-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:198.51.100.2 generate-policy=no comment="ROS-PF-B"
+/ip ipsec proposal add name=ROS-PF-B-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-PF-B-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=169.254.10.2/32 proposal=ROS-PF-B-PROP action=encrypt level=unique comment="ROS-PF-B tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-PF-B-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=10.2.0.0/24 proposal=ROS-PF-B-PROP action=encrypt level=unique comment="ROS-PF-B tunnel address to peer network"
+/ip ipsec policy add peer=ROS-PF-B-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.10.2/32 proposal=ROS-PF-B-PROP action=encrypt level=unique comment="ROS-PF-B network to peer tunnel address"
+/ip ipsec policy add peer=ROS-PF-B-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.2.0.0/24 proposal=ROS-PF-B-PROP action=encrypt level=unique comment="ROS-PF-B network to peer network"
+/ip route add dst-address=169.254.10.2/32 gateway=198.51.100.2 comment="ROS-PF-B-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.2 action=accept comment="ROS-PF-B ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.2 action=accept comment="ROS-PF-B esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=169.254.10.2 action=accept comment="ROS-PF-B bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-PF-B fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-PF-B fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-PF-B"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.2.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 blackhole comment="ROS-PF-B-bgp-anchor"
+/ip firewall address-list add list=ROS-PF-B-ADV address=10.1.0.0/24
+/ip route add dst-address=10.2.0.0/24 blackhole distance=254 comment="ROS-PF-B-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65001 router-id=169.254.10.1 }
+/routing bgp connection add name=ROS-PF-B instance=ITM-BGP remote.address=169.254.10.2 remote.as=65002 local.address=169.254.10.1 local.role=ebgp multihop=yes output.network=ROS-PF-B-ADV comment="ROS-PF-B"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-PF-B-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-PF-B-PEER": Address 198.51.100.2/32, Local Address 198.51.100.1, Profile ROS-PF-B-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-PF-B-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 198.51.100.2, Generate Policy no.
+Proposals > Add "ROS-PF-B-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.1/32, 10.1.0.0/24; destinations 169.254.10.2/32, 10.2.0.0/24): Peer ROS-PF-B-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-PF-B-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.1/32 on it; IP > Routes > Add 169.254.10.2/32 via gateway 198.51.100.2.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ROS-PF-B": Remote 169.254.10.2 AS 65002, Local 169.254.10.1, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ROS-PF-B-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.2, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-PF-B"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## pfSense — CLI
+
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "1",
+    "iketype": "ikev2",
+    "interface": "wan",
+    "remote-gateway": "198.51.100.1",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes",
+            "keylen": "256"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "ROS-PF-B",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": [
+    {
+      "ikeid": "1",
+      "uniqid": "<generated by uniqid()>",
+      "mode": "tunnel",
+      "reqid": "1",
+      "localid": {
+        "type": "network",
+        "address": "169.254.10.2",
+        "netbits": "32"
+      },
+      "remoteid": {
+        "type": "network",
+        "address": "169.254.10.1",
+        "netbits": "32"
+      },
+      "descr": "ROS-PF-B tunnel address to peer tunnel address",
+      "protocol": "esp",
+      "encryption-algorithm-option": [
+        {
+          "name": "aes256gcm",
+          "keylen": "128"
+        }
+      ],
+      "pfsgroup": "20",
+      "lifetime": "3600"
+    },
+    {
+      "ikeid": "1",
+      "uniqid": "<generated by uniqid()>",
+      "mode": "tunnel",
+      "reqid": "2",
+      "localid": {
+        "type": "network",
+        "address": "169.254.10.2",
+        "netbits": "32"
+      },
+      "remoteid": {
+        "type": "network",
+        "address": "10.1.0.0",
+        "netbits": "24"
+      },
+      "descr": "ROS-PF-B tunnel address to peer network",
+      "protocol": "esp",
+      "encryption-algorithm-option": [
+        {
+          "name": "aes256gcm",
+          "keylen": "128"
+        }
+      ],
+      "pfsgroup": "20",
+      "lifetime": "3600"
+    },
+    {
+      "ikeid": "1",
+      "uniqid": "<generated by uniqid()>",
+      "mode": "tunnel",
+      "reqid": "3",
+      "localid": {
+        "type": "network",
+        "address": "10.2.0.0",
+        "netbits": "24"
+      },
+      "remoteid": {
+        "type": "network",
+        "address": "169.254.10.1",
+        "netbits": "32"
+      },
+      "descr": "ROS-PF-B network to peer tunnel address",
+      "protocol": "esp",
+      "encryption-algorithm-option": [
+        {
+          "name": "aes256gcm",
+          "keylen": "128"
+        }
+      ],
+      "pfsgroup": "20",
+      "lifetime": "3600"
+    },
+    {
+      "ikeid": "1",
+      "uniqid": "<generated by uniqid()>",
+      "mode": "tunnel",
+      "reqid": "4",
+      "localid": {
+        "type": "network",
+        "address": "10.2.0.0",
+        "netbits": "24"
+      },
+      "remoteid": {
+        "type": "network",
+        "address": "10.1.0.0",
+        "netbits": "24"
+      },
+      "descr": "ROS-PF-B network to peer network",
+      "protocol": "esp",
+      "encryption-algorithm-option": [
+        {
+          "name": "aes256gcm",
+          "keylen": "128"
+        }
+      ],
+      "pfsgroup": "20",
+      "lifetime": "3600"
+    }
+  ]
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+foreach ($t["phase2"] as $p2) { $p2["uniqid"] = uniqid(); $used = array(); foreach ($config["ipsec"]["phase2"] as $ex) { if (!empty($ex["reqid"])) $used[(int)$ex["reqid"]] = true; } $r = (int)$p2["reqid"]; while (isset($used[$r])) $r++; $p2["reqid"] = (string)$r; $config["ipsec"]["phase2"][] = $p2; }
+// -- Tunnel-mode Phase 2 (one per selector pair) for the RouterOS peer; no VTI.
+// -- Tunnel address 169.254.10.2/32 as a localhost IP alias (policy-based IPsec has no tunnel interface).
+init_config_arr(array("virtualip", "vip")); $config["virtualip"]["vip"][] = array("mode" => "ipalias", "interface" => "lo0", "type" => "single", "subnet" => "169.254.10.2", "subnet_bits" => "32", "descr" => "ROS-PF-B tunnel address"); interface_ipalias_configure(end($config["virtualip"]["vip"]));
+// -- Firewall rules (IPsec tab = enc0; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ROS-PF-B allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2",
+      "port": "500-4500"
+    },
+    "descr": "ROS-PF-B IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2"
+    },
+    "descr": "ROS-PF-B ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: BGP is configured in FRR below (static routes are not used)
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: ROS-PF-B");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } filter_configure();
+ITM_EOF
+# BGP on pfSense is the FRR package (System > Package Manager > Available Packages > "frr"). Configure it in Services > FRR; the equivalent vtysh commands are:
+vtysh <<'ITM_EOF'
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ no bgp ebgp-requires-policy
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 description ROS-PF-B
+ neighbor 169.254.10.1 update-source 169.254.10.2
+ neighbor 169.254.10.1 ebgp-multihop 2
+ neighbor 169.254.10.1 disable-connected-check
+ address-family ipv4 unicast
+  network 10.2.0.0/24
+  neighbor 169.254.10.1 activate
+ exit-address-family
+exit
+end
+write memory
+ITM_EOF
+# Make the advertised prefixes exist locally: the test loopback alias above covers 10.2.0.0/24 only if a connected or static route for the prefix exists (add: route add -net <prefix> -iface lo0, or a Null route in System > Routing > Static Routes with gateway Null4).
+
+## pfSense — GUI
+
+VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface WAN (wan, address 198.51.100.2), Remote Gateway 198.51.100.1, Description ROS-PF-B. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES 256 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+VPN > IPsec > Tunnels > Show Phase 2 Entries > Add one P2 per selector pair (Mode "Tunnel IPv4", Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600): tunnel address to peer tunnel address = local 169.254.10.2/32 <-> remote 169.254.10.1/32; tunnel address to peer network = local 169.254.10.2/32 <-> remote 10.1.0.0/24; network to peer tunnel address = local 10.2.0.0/24 <-> remote 169.254.10.1/32; network to peer network = local 10.2.0.0/24 <-> remote 10.1.0.0/24. Save, then Apply Changes. Do not use Routed (VTI): a pfSense VTI sends every packet on its newest child SA, and a RouterOS level=unique policy drops replies that arrive on another SA.
+Firewall > Virtual IPs > Add: Type IP Alias, Interface Localhost, Address 169.254.10.2/32, Description ROS-PF-B tunnel address, Save, Apply. (Policy-based IPsec has no VTI, so the tunnel address lives on localhost.)
+Routing (BGP): System > Package Manager > Available Packages > FRR > Install. Services > FRR > Global Settings: Enable, set a master password, Save. Services > FRR > BGP: Enable, Local AS 65002, Router ID 169.254.10.2, Save. Neighbors > Add: Name/Address 169.254.10.1, Remote AS 65001, Description ROS-PF-B, Update source 169.254.10.2 (the localhost tunnel-address alias), Save. Address family IPv4 Unicast > Networks to distribute: 10.2.0.0/24. FRR 10 refuses to exchange eBGP routes without a policy ("(Policy)" in the neighbor state): Services > FRR > Global Settings > Route Maps > Add "PERMIT-ALL" (permit, sequence 10, no match) and select it as Route Map In and Out on each neighbor. Do not use the Raw Config tab for this, it replaces the whole generated configuration. Each advertised network needs a local route: Global Settings > Null routes > Add the network. Delete the old static routes for the peer's networks (System > Routing > Static Routes), because a kernel static route wins over BGP. Apply.
+Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source any, Destination any, Description ROS-PF-B; on the WAN tab Pass UDP from 198.51.100.1 to 198.51.100.2 ports 500 and 4500, and Pass ESP from 198.51.100.1. Apply Changes.
+NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, one child SA per Phase 2), Diagnostics > Ping (source address 169.254.10.2, host 169.254.10.1), Services > FRR > Status > BGP, Status > System Logs > IPsec for troubleshooting.
+
+## pfSense — Verify
+
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and one child SA per Phase 2; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig lo0
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -S 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the IPsec-tab rule above exists: check Diagnostics > States and Status > System Logs > Firewall.

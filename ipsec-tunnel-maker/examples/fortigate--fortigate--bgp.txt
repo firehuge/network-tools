@@ -1,0 +1,562 @@
+# FortiGate <-> FortiGate — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-FG-B"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-FG-B"
+        set phase1name "FG-FG-B"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-FG-B"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-FG-B-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-FG-B-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-FG-B bgp anchor"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-FG-B blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.10.1
+    config neighbor
+        edit "169.254.10.2"
+            set remote-as 65002
+            set soft-reconfiguration enable
+            set description "FG-FG-B"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-FG-B-out"
+        set srcintf "internal"
+        set dstintf "FG-FG-B"
+        set srcaddr "FG-FG-B-L1"
+        set dstaddr "FG-FG-B-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-FG-B-in"
+        set srcintf "FG-FG-B"
+        set dstintf "internal"
+        set srcaddr "FG-FG-B-R1"
+        set dstaddr "FG-FG-B-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-FG-B. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-FG-B: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-FG-B-L1 = 10.1.0.0/24, FG-FG-B-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.2.0.0/24.
+Network > BGP > Local AS 65001, Router ID 169.254.10.1; Neighbors > Create New: IP 169.254.10.2, Remote AS 65002, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-FG-B-out (internal -> FG-FG-B) and FG-FG-B-in (FG-FG-B -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-FG-B > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-FG-B",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-FG-B",
+  "phase1name": "FG-FG-B",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-FG-B
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-FG-B-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-FG-B-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-FG-B bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-FG-B blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.10.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.10.2",
+  "remote-as": 65002,
+  "soft-reconfiguration": "enable",
+  "description": "FG-FG-B"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-FG-B-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-FG-B"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-FG-B-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-FG-B-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-FG-B-in",
+  "srcintf": [
+    {
+      "name": "FG-FG-B"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-FG-B-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-FG-B-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-FG-B
+diagnose vpn tunnel list name FG-FG-B
+get router info bgp summary
+get router info bgp neighbors 169.254.10.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-FG-B" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-FG-B"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.2
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.1
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-FG-B"
+        set phase1name "FG-FG-B"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-FG-B"
+        set vdom "root"
+        set ip 169.254.10.2 255.255.255.255
+        set remote-ip 169.254.10.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-FG-B-L1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+    edit "FG-FG-B-R1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-FG-B bgp anchor"
+    next
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-FG-B blackhole"
+    next
+end
+config router bgp
+    set as 65002
+    set router-id 169.254.10.2
+    config neighbor
+        edit "169.254.10.1"
+            set remote-as 65001
+            set soft-reconfiguration enable
+            set description "FG-FG-B"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.2.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-FG-B-out"
+        set srcintf "internal"
+        set dstintf "FG-FG-B"
+        set srcaddr "FG-FG-B-L1"
+        set dstaddr "FG-FG-B-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-FG-B-in"
+        set srcintf "FG-FG-B"
+        set dstintf "internal"
+        set srcaddr "FG-FG-B-R1"
+        set dstaddr "FG-FG-B-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-FG-B. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.1; Interface: wan1; Local gateway: Specify 198.51.100.2; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-FG-B: IP 169.254.10.2/32, Remote IP/Netmask 169.254.10.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-FG-B-L1 = 10.2.0.0/24, FG-FG-B-R1 = 10.1.0.0/24.
+Network > Static Routes > Create New (anchors): 10.2.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.1.0.0/24.
+Network > BGP > Local AS 65002, Router ID 169.254.10.2; Neighbors > Create New: IP 169.254.10.1, Remote AS 65001, Soft reconfiguration on; Networks > Create New: 10.2.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-FG-B-out (internal -> FG-FG-B) and FG-FG-B-in (FG-FG-B -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-FG-B > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-FG-B",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.2",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.1",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-FG-B",
+  "phase1name": "FG-FG-B",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-FG-B
+{
+  "ip": "169.254.10.2 255.255.255.255",
+  "remote-ip": "169.254.10.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-FG-B-L1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-FG-B-R1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-FG-B bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-FG-B blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65002,
+  "router-id": "169.254.10.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.10.1",
+  "remote-as": 65001,
+  "soft-reconfiguration": "enable",
+  "description": "FG-FG-B"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-FG-B-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-FG-B"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-FG-B-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-FG-B-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-FG-B-in",
+  "srcintf": [
+    {
+      "name": "FG-FG-B"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-FG-B-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-FG-B-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-FG-B
+diagnose vpn tunnel list name FG-FG-B
+get router info bgp summary
+get router info bgp neighbors 169.254.10.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-FG-B" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).

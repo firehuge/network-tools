@@ -1,0 +1,299 @@
+# Forcepoint NGFW <-> FortiGate — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.1/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.1", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile FP-FG-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-FG-EXT-GW")
+gw.external_endpoint.create(name="FP-FG-EP", address="198.51.100.2")
+Network.create(name="FP-FG-R1", ipv4_network="10.2.0.0/24")
+gw.vpn_site.create(name="FP-FG-SITE", site_element=[Network("FP-FG-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-FG", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-FG-VPN-PROFILE"))
+# --- Static routes: 10.2.0.0/24 via tunnel interface 1000 (next hop 169.254.10.2); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-FG-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-FG-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.1/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-FG-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-FG-EXT-GW": Endpoints tab: IP 198.51.100.2 (Phase-1 ID: IP address); Sites tab: 10.2.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-FG": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-FG-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-FG-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add 10.2.0.0/24 (Network elements) via Tunnel Interface 1000, next hop 169.254.10.2. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-FG-out source 10.1.0.0/24 -> destination 10.2.0.0/24, Allow; FP-FG-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.2.0.0/24, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 198.51.100.2.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-FG-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-FG-EP","address":"198.51.100.2"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 10.2.0.0
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FP-FG"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.2
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.1
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FP-FG"
+        set phase1name "FP-FG"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FP-FG"
+        set vdom "root"
+        set ip 169.254.10.2 255.255.255.255
+        set remote-ip 169.254.10.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FP-FG-L1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+    edit "FP-FG-R1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set device "FP-FG"
+        set comment "FP-FG"
+    next
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FP-FG blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FP-FG-out"
+        set srcintf "internal"
+        set dstintf "FP-FG"
+        set srcaddr "FP-FG-L1"
+        set dstaddr "FP-FG-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FP-FG-in"
+        set srcintf "FP-FG"
+        set dstintf "internal"
+        set srcaddr "FP-FG-R1"
+        set dstaddr "FP-FG-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FP-FG. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.1; Interface: wan1; Local gateway: Specify 198.51.100.2; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FP-FG: IP 169.254.10.2/32, Remote IP/Netmask 169.254.10.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FP-FG-L1 = 10.2.0.0/24, FP-FG-R1 = 10.1.0.0/24.
+Network > Static Routes > Create New: 10.1.0.0/24 via interface FP-FG. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FP-FG-out (internal -> FP-FG) and FP-FG-in (FP-FG -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FP-FG > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FP-FG",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.2",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.1",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FP-FG",
+  "phase1name": "FP-FG",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FP-FG
+{
+  "ip": "169.254.10.2 255.255.255.255",
+  "remote-ip": "169.254.10.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FP-FG-L1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FP-FG-R1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "device": "FP-FG",
+  "comment": "FP-FG"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FP-FG blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FP-FG-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FP-FG"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FP-FG-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FP-FG-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FP-FG-in",
+  "srcintf": [
+    {
+      "name": "FP-FG"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FP-FG-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FP-FG-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FP-FG
+diagnose vpn tunnel list name FP-FG
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FP-FG" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).

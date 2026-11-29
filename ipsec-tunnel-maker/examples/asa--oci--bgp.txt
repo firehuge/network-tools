@@ -1,0 +1,217 @@
+# Cisco ASA (VTI) <-> Oracle Cloud Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+! ===== Oracle Cloud tunnel 1 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-OCI-B-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-OCI-B-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-OCI-B-1-LOCAL
+ network-object object ASA-OCI-B-1-L1
+object-group network ASA-OCI-B-1-REMOTE
+ network-object object ASA-OCI-B-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-OCI-B-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-OCI-B-1-PROF
+ set ikev2 ipsec-proposal ASA-OCI-B-1-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 10.255.250.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.10
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-OCI-B-1-PROF
+ no shutdown
+group-policy ASA-OCI-B-1-GP internal
+group-policy ASA-OCI-B-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASA-OCI-B-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 10.255.250.2
+ address-family ipv4 unicast
+  neighbor 10.255.250.1 remote-as 31898
+  neighbor 10.255.250.1 description ASA-OCI-B-1
+  neighbor 10.255.250.1 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-OCI-B-1-VTI-IN extended permit ip object-group ASA-OCI-B-1-REMOTE object-group ASA-OCI-B-1-LOCAL
+access-list ASA-OCI-B-1-VTI-IN extended permit tcp host 10.255.250.1 host 10.255.250.2 eq bgp
+access-list ASA-OCI-B-1-VTI-IN extended permit icmp any any
+access-group ASA-OCI-B-1-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-OCI-B-1-LOCAL -> ASA-OCI-B-1-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-OCI-B-1-LOCAL ASA-OCI-B-1-LOCAL destination static ASA-OCI-B-1-REMOTE ASA-OCI-B-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Oracle Cloud tunnel 2 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-OCI-B-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-OCI-B-2-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-OCI-B-2-LOCAL
+ network-object object ASA-OCI-B-2-L1
+object-group network ASA-OCI-B-2-REMOTE
+ network-object object ASA-OCI-B-2-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-OCI-B-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-OCI-B-2-PROF
+ set ikev2 ipsec-proposal ASA-OCI-B-2-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel11
+ nameif vti11
+ ip address 10.255.250.6 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.11
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-OCI-B-2-PROF
+ no shutdown
+group-policy ASA-OCI-B-2-GP internal
+group-policy ASA-OCI-B-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASA-OCI-B-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 10.255.250.2
+ address-family ipv4 unicast
+  neighbor 10.255.250.5 remote-as 31898
+  neighbor 10.255.250.5 description ASA-OCI-B-2
+  neighbor 10.255.250.5 activate
+ exit-address-family
+! --- Security policy
+access-list ASA-OCI-B-2-VTI-IN extended permit ip object-group ASA-OCI-B-2-REMOTE object-group ASA-OCI-B-2-LOCAL
+access-list ASA-OCI-B-2-VTI-IN extended permit tcp host 10.255.250.5 host 10.255.250.6 eq bgp
+access-list ASA-OCI-B-2-VTI-IN extended permit icmp any any
+access-group ASA-OCI-B-2-VTI-IN in interface vti11
+! Traffic from inside to vti11 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-OCI-B-2-LOCAL -> ASA-OCI-B-2-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti11) 1 source static ASA-OCI-B-2-LOCAL ASA-OCI-B-2-LOCAL destination static ASA-OCI-B-2-REMOTE ASA-OCI-B-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== BGP multipath across the 2 tunnels
+! BGP multipath (Cisco ASA): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+! ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1430 and TCP MSS clamp 1387 on Tunnel10, Tunnel11 (Oracle Cloud).
+
+## Cisco ASA (VTI) — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 10.255.250.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.10, Source interface outside, IPsec profile ASA-OCI-B-1-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-OCI-B-1-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-OCI-B-1-PROF: IKEv2 proposal ASA-OCI-B-1-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.10, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 10.255.250.2; IPv4 Family > Neighbor > Add 10.255.250.1, remote AS 31898, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-OCI-B-1-REMOTE -> ASA-OCI-B-1-LOCAL any, TCP 179 from 10.255.250.1, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-OCI-B-1-LOCAL, original destination ASA-OCI-B-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+--- Oracle Cloud tunnel 2 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 11, Interface name vti11, IP 10.255.250.6 / 255.255.255.252; Advanced: Destination IP 203.0.113.11, Source interface outside, IPsec profile ASA-OCI-B-2-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-OCI-B-2-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-OCI-B-2-PROF: IKEv2 proposal ASA-OCI-B-2-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.11, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 10.255.250.2; IPv4 Family > Neighbor > Add 10.255.250.5, remote AS 31898, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti11 (incoming): ASA-OCI-B-2-REMOTE -> ASA-OCI-B-2-LOCAL any, TCP 179 from 10.255.250.5, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti11, original source ASA-OCI-B-2-LOCAL, original destination ASA-OCI-B-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+BGP multipath (Cisco ASA): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1430 and TCP MSS clamp 1387 on Tunnel10, Tunnel11 (Oracle Cloud).
+
+## Cisco ASA (VTI) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 10.255.250.1 routes
+show route bgp
+ping vti10 10.255.250.1
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show interface Tunnel11
+show bgp summary
+show bgp neighbors 10.255.250.5 routes
+show route bgp
+ping vti11 10.255.250.5
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name ASA-OCI-B-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name ASA-OCI-B --static-routes '["0.0.0.0/0"]' --tunnel-configuration '[{"displayName":"ASA-OCI-B-T1","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.2/30","oracleInterfaceIp":"10.255.250.1/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"ASA-OCI-B-T2","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.6/30","oracleInterfaceIp":"10.255.250.5/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE ASA-OCI-B-CPE, DRG, routing BGP per tunnel.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.2/30, Oracle 10.255.250.1/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.6/30, Oracle 10.255.250.5/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up, IPv4 BGP status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

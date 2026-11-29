@@ -1,0 +1,61 @@
+{
+  "_comment": "Lab: Lab Catalyst 8000V <-> pfSense, 10.255.23.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-CPF",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65103,
+      "asB": 65107,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel23",
+      "tunnelIp": "10.255.23.1/30",
+      "localNets": [
+        "10.255.87.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback87",
+        "ip": "10.255.87.1/32"
+      },
+      "blackhole": true,
+      "ikePolicy": "ITM-C8K-POL",
+      "bgpRouterId": "10.255.5.2"
+    },
+    {
+      "vendor": "pfsense",
+      "label": "Lab pfSense",
+      "caps": "pfsense-2",
+      "underlayIf": "lan",
+      "underlayIp": "172.16.60.248/24",
+      "tunnelIf": "ipsec4",
+      "tunnelIp": "10.255.23.2/30",
+      "localNets": [
+        "10.255.134.0/24"
+      ],
+      "testLoopback": {
+        "name": "lo0",
+        "ip": "10.255.134.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.20.2"
+    }
+  ],
+  "existingTunnel": true
+}

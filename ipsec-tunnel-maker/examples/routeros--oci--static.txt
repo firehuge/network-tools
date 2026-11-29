@@ -1,0 +1,119 @@
+# MikroTik RouterOS <-> Oracle Cloud Site-to-Site VPN — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (primary): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+/interface bridge add name=ITM-T10-1 comment="ROS-OCI-1 tunnel address holder"
+/ip address add address=10.255.250.2/32 interface=ITM-T10-1 comment="ROS-OCI-1"
+/ip ipsec profile add name=ROS-OCI-1-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-OCI-1-PEER address=203.0.113.10/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-OCI-1-PROF send-initial-contact=yes comment="ROS-OCI-1"
+/ip ipsec identity add peer=ROS-OCI-1-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.10 generate-policy=no comment="ROS-OCI-1"
+/ip ipsec proposal add name=ROS-OCI-1-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-OCI-1-PEER tunnel=yes src-address=10.255.250.2/32 dst-address=10.255.250.1/32 proposal=ROS-OCI-1-PROP action=encrypt level=unique comment="ROS-OCI-1 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-OCI-1-PEER tunnel=yes src-address=10.255.250.2/32 dst-address=10.100.0.0/16 proposal=ROS-OCI-1-PROP action=encrypt level=unique comment="ROS-OCI-1 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-OCI-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.255.250.1/32 proposal=ROS-OCI-1-PROP action=encrypt level=unique comment="ROS-OCI-1 network to peer tunnel address"
+/ip ipsec policy add peer=ROS-OCI-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.100.0.0/16 proposal=ROS-OCI-1-PROP action=encrypt level=unique comment="ROS-OCI-1 network to peer network"
+/ip route add dst-address=10.255.250.1/32 gateway=203.0.113.10 comment="ROS-OCI-1-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.10 action=accept comment="ROS-OCI-1 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.10 action=accept comment="ROS-OCI-1 esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-OCI-1 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-OCI-1 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-OCI-1"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.100.0.0/16 (set natExempt to render it).
+/ip route add dst-address=10.100.0.0/16 gateway=203.0.113.10 comment="ROS-OCI-1"
+/ip route add dst-address=10.100.0.0/16 blackhole distance=254 comment="ROS-OCI-1-blackhole"
+# ===== Oracle Cloud tunnel 2 of 2 (standby): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+/interface bridge add name=ITM-T10-2 comment="ROS-OCI-2 tunnel address holder"
+/ip address add address=10.255.250.6/32 interface=ITM-T10-2 comment="ROS-OCI-2"
+/ip ipsec profile add name=ROS-OCI-2-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-OCI-2-PEER address=203.0.113.11/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-OCI-2-PROF send-initial-contact=yes comment="ROS-OCI-2"
+/ip ipsec identity add peer=ROS-OCI-2-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.11 generate-policy=no comment="ROS-OCI-2"
+/ip ipsec proposal add name=ROS-OCI-2-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-OCI-2-PEER tunnel=yes src-address=10.255.250.6/32 dst-address=10.255.250.5/32 proposal=ROS-OCI-2-PROP action=encrypt level=unique comment="ROS-OCI-2 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-OCI-2-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.255.250.5/32 proposal=ROS-OCI-2-PROP action=encrypt level=unique comment="ROS-OCI-2 network to peer tunnel address"
+/ip route add dst-address=10.255.250.5/32 gateway=203.0.113.11 comment="ROS-OCI-2-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.11 action=accept comment="ROS-OCI-2 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.11 action=accept comment="ROS-OCI-2 esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-OCI-2 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-OCI-2 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-OCI-2"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 ->  (set natExempt to render it).
+# ===== Standby routes via tunnel 2 (distance 20)
+# RouterOS is policy-based: the first matching policy wins, so 10.100.0.0/16 uses tunnel 1 only. For failover, disable tunnel 1's policies (/ip ipsec policy disable [find comment~"ROS-OCI-1"]) or script it from netwatch.
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn ipsec-policy=out,ipsec action=change-mss new-mss=1387 passthrough=yes comment="ROS-OCI mss"
+
+## MikroTik RouterOS — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (primary) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-OCI-1-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-OCI-1-PEER": Address 203.0.113.10/32, Local Address 198.51.100.1, Profile ROS-OCI-1-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-OCI-1-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.10, Generate Policy no.
+Proposals > Add "ROS-OCI-1-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 10.255.250.2/32, 10.1.0.0/24; destinations 10.255.250.1/32, 10.100.0.0/16): Peer ROS-OCI-1-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-OCI-1-PROP.
+Bridge > Add "ITM-T10-1" (no ports); IP > Addresses > Add 10.255.250.2/32 on it; IP > Routes > Add 10.255.250.1/32 via gateway 203.0.113.10.
+IP > Routes > Add: 10.100.0.0/16 via gateway 203.0.113.10 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.10, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+--- Oracle Cloud tunnel 2 of 2 (standby) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-OCI-2-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-OCI-2-PEER": Address 203.0.113.11/32, Local Address 198.51.100.1, Profile ROS-OCI-2-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-OCI-2-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.11, Generate Policy no.
+Proposals > Add "ROS-OCI-2-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 10.255.250.6/32, 10.1.0.0/24; destinations 10.255.250.5/32): Peer ROS-OCI-2-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-OCI-2-PROP.
+Bridge > Add "ITM-T10-2" (no ports); IP > Addresses > Add 10.255.250.6/32 on it; IP > Routes > Add 10.255.250.5/32 via gateway 203.0.113.11.
+IP > Routes > Add:  via gateway 203.0.113.11 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.11, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+IP > IPsec > Policies: RouterOS uses the first matching policy; failover means disabling tunnel 1's policies (netwatch script).
+Oracle Cloud MTU/MSS: tunnel MTU 1430, TCP MSS 1387 (provider guidance for aes-256-gcm).
+
+## MikroTik RouterOS — Verify
+
+# tunnel 1
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-OCI-1"
+/ip route print where comment~"ROS-OCI-1"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+# tunnel 2
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-OCI-2"
+/ip route print where comment~"ROS-OCI-2"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name ROS-OCI-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name ROS-OCI --static-routes '["10.1.0.0/24"]' --tunnel-configuration '[{"displayName":"ROS-OCI-T1","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"ROS-OCI-T2","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE ROS-OCI-CPE, DRG, static route CIDRs 10.1.0.0/24.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

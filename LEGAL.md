@@ -3,8 +3,8 @@
 > **This document is not legal advice.** It describes the terms on which this software is offered. The software is
 > licensed under the [Apache License 2.0](LICENSE). See also [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-This repository ("network-tools") contains five independent tools: **PAAT**, **FlowMapper**, **TSF Reader**,
-**GP Log Viewer** and **PAN Physical Upgrade Planner**. This document applies to all of them. The Apache License 2.0 is the license that governs use, copying,
+This repository ("network-tools") contains six independent tools: **PAAT**, **FlowMapper**, **TSF Reader**,
+**GP Log Viewer**, **PAN Physical Upgrade Planner** and **IPSEC Tunnel Maker**. This document applies to all of them. The Apache License 2.0 is the license that governs use, copying,
 modification and distribution of the software. The provisions below are additional terms and notices. If any provision of
 this document is unenforceable, the rest remain in effect.
 

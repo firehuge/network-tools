@@ -1,0 +1,224 @@
+# Check Point <-> Palo Alto Prisma Access — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (primary): Check Point 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-PR-1-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-PR-1-R1" subnet "10.100.0.0" mask-length 16 -s id.txt
+mgmt_cli add group name "CP-PR-1-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-PR-1-PEER" ip-address "203.0.113.10" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-PR-1-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-PR-1-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-PR-1-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-PR-1-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-PR-1-out" source.1 "CP-PR-1-L1" destination.1 "CP-PR-1-R1" vpn.1 "CP-PR-1-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-PR-1-in" source.1 "CP-PR-1-R1" destination.1 "CP-PR-1-L1" vpn.1 "CP-PR-1-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 10.255.251.2 remote 10.255.251.1 peer CP-PR-1-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- Static routes
+set static-route 10.100.0.0/16 nexthop gateway address 10.255.251.1 on
+save config
+# ===== Prisma Access tunnel 2 of 2 (standby): Check Point 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-PR-2-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-PR-2-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-PR-2-PEER" ip-address "203.0.113.11" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-PR-2-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-PR-2-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-PR-2-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-PR-2-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-PR-2-out" source.1 "CP-PR-2-L1" destination "Any" vpn.1 "CP-PR-2-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-PR-2-in" source "Any" destination.1 "CP-PR-2-L1" vpn.1 "CP-PR-2-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 11 type numbered local 10.255.251.6 remote 10.255.251.5 peer CP-PR-2-PEER
+set interface vpnt11 state on
+set interface vpnt11 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt11 appears), and install policy again.
+# --- Static routes
+save config
+# ===== Standby routes
+# Standby (Check Point): route 10.100.0.0/16 via vpnt11 with a higher administrative distance / metric (20) than via vpnt10, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+# MTU / MSS (Check Point): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vpnt10, vpnt11 (Prisma Access).
+
+## Check Point — GUI
+
+--- Prisma Access tunnel 1 of 2 (primary) ---
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-PR-1-PEER (exact object name), Type Numbered, Local address 10.255.251.2, Remote address 10.255.251.1. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-PR-1-PEER", IPv4 203.0.113.10; Topology > VPN Domain: Manually defined = empty group CP-PR-1-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-PR-1-COMM": center <gateway object>, satellite CP-PR-1-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-PR-1-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[Static routes] Gaia Portal: Network Management > IPv4 Static Routes > Add: 10.100.0.0/16, Next Hop Type Normal, gateway 10.255.251.1.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-PR-1-out (10.1.0.0/24 -> 10.100.0.0/16) and CP-PR-1-in (reverse), VPN column = CP-PR-1-COMM, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+--- Prisma Access tunnel 2 of 2 (standby) ---
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 11, Peer CP-PR-2-PEER (exact object name), Type Numbered, Local address 10.255.251.6, Remote address 10.255.251.5. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-PR-2-PEER", IPv4 203.0.113.11; Topology > VPN Domain: Manually defined = empty group CP-PR-2-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-PR-2-COMM": center <gateway object>, satellite CP-PR-2-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-PR-2-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[Static routes] Gaia Portal: Network Management > IPv4 Static Routes > Add: , Next Hop Type Normal, gateway 10.255.251.5.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-PR-2-out (10.1.0.0/24 -> ) and CP-PR-2-in (reverse), VPN column = CP-PR-2-COMM, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+Standby (Check Point): route 10.100.0.0/16 via vpnt11 with a higher administrative distance / metric (20) than via vpnt10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Check Point): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vpnt10, vpnt11 (Prisma Access).
+
+## Check Point — API
+
+# tunnel 1
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+# tunnel 2
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+# tunnel 1
+vpn tu tlist -p 203.0.113.10
+show interface vpnt10
+cpstat vpn -f all
+show route static
+ping -I 10.255.251.2 10.255.251.1
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 203.0.113.10
+# SmartConsole: Logs & Monitor, filter "blade:VPN 203.0.113.10" (IKE failures show as "Key Install" / encryption failure entries).
+# tunnel 2
+vpn tu tlist -p 203.0.113.11
+show interface vpnt11
+cpstat vpn -f all
+show route static
+ping -I 10.255.251.6 10.255.251.5
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 203.0.113.11
+# SmartConsole: Logs & Monitor, filter "blade:VPN 203.0.113.11" (IKE failures show as "Key Install" / encryption failure entries).
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles CP-PR-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles CP-PR-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles CP-PR-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles CP-PR-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles CP-PR-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles CP-PR-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles CP-PR-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles CP-PR-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 protocol ikev2 ike-crypto-profile CP-PR-IKE
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway CP-PR-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec CP-PR-TUN1 auto-key ike-gateway CP-PR-GW1
+set template Remote_Network_Template config network tunnel ipsec CP-PR-TUN1 auto-key ipsec-crypto-profile CP-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec CP-PR-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 protocol ikev2 ike-crypto-profile CP-PR-IKE
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway CP-PR-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec CP-PR-TUN2 auto-key ike-gateway CP-PR-GW2
+set template Remote_Network_Template config network tunnel ipsec CP-PR-TUN2 auto-key ipsec-crypto-profile CP-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec CP-PR-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name CP-PR, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway CP-PR-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile CP-PR-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile CP-PR-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway CP-PR-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Static: Branch subnets 10.1.0.0/24.
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add CP-PR-IKE; IPSec Crypto > Add CP-PR-IPSEC; Network > IKE Gateways > Add CP-PR-GW1..2; Network > IPSec Tunnels > Add CP-PR-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel CP-PR-TUN1, Secondary tunnel CP-PR-TUN2, Static routes 10.1.0.0/24. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "CP-PR-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "CP-PR-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, subnets)
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > CP-PR: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on CP-PR; Prisma Access Insights > Remote Networks.

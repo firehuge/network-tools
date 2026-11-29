@@ -1,0 +1,310 @@
+# sim-sophos
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by Sophos Firewall SFOS 19.5+ (route-based xfrm); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T6"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.25
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.26
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T6"
+        set phase1name "SIM-T6"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T6"
+        set vdom "root"
+        set ip 169.254.106.1 255.255.255.255
+        set remote-ip 169.254.106.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-SOPHOS-L1"
+        set subnet 10.106.1.0 255.255.255.0
+    next
+    edit "SIM-SOPHOS-R1"
+        set subnet 10.106.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.106.2.0 255.255.255.0
+        set device "SIM-T6"
+        set comment "SIM-SOPHOS"
+    next
+    edit 0
+        set dst 10.106.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-SOPHOS blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-SOPHOS-out"
+        set srcintf "port2"
+        set dstintf "SIM-T6"
+        set srcaddr "SIM-SOPHOS-L1"
+        set dstaddr "SIM-SOPHOS-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-SOPHOS-in"
+        set srcintf "SIM-T6"
+        set dstintf "port2"
+        set srcaddr "SIM-SOPHOS-R1"
+        set dstaddr "SIM-SOPHOS-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T6. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.26; Interface: port1; Local gateway: Specify 203.0.113.25; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T6: IP 169.254.106.1/32, Remote IP/Netmask 169.254.106.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-SOPHOS-L1 = 10.106.1.0/24, SIM-SOPHOS-R1 = 10.106.2.0/24.
+8. Network > Static Routes > Create New: 10.106.2.0/24 via interface SIM-T6. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-SOPHOS-out (port2 -> SIM-T6) and SIM-SOPHOS-in (SIM-T6 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T6 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T6",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.25",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.26",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T6",
+  "phase1name": "SIM-T6",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T6
+{
+  "ip": "169.254.106.1 255.255.255.255",
+  "remote-ip": "169.254.106.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-SOPHOS-L1",
+  "subnet": "10.106.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-SOPHOS-R1",
+  "subnet": "10.106.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.106.2.0 255.255.255.0",
+  "device": "SIM-T6",
+  "comment": "SIM-SOPHOS"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.106.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-SOPHOS blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-SOPHOS-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T6"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-SOPHOS-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-SOPHOS-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-SOPHOS-in",
+  "srcintf": [
+    {
+      "name": "SIM-T6"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-SOPHOS-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-SOPHOS-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T6
+diagnose vpn tunnel list name SIM-T6
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T6" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-SOPHOS ; show firewall policy | grep -B2 SIM-SOPHOS
+config firewall policy
+    delete <id of SIM-SOPHOS-out>
+    delete <id of SIM-SOPHOS-in>
+end
+config router static
+    delete <id(s) with comment SIM-SOPHOS>
+end
+config firewall address
+    delete "SIM-SOPHOS-L1"
+    delete "SIM-SOPHOS-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T6"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T6"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim Sophos (Sophos Firewall, SFOS)
+---- cli
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.106.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SIM-SOPHOS-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- Static routes: GUI only (Routing > Static routes: 10.106.1.0/24 via 169.254.106.1 interface xfrm1).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SIM-SOPHOS-out / SIM-SOPHOS-in).
+# --- NAT exemption: not requested.
+---- gui
+1. [IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SIM-SOPHOS-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+2. [IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SIM-SOPHOS, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SIM-SOPHOS-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (203.0.113.26), Gateway address 203.0.113.25, Local ID type IP address 203.0.113.26, Remote ID type IP address 203.0.113.25, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+3. [Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SIM-SOPHOS) > IPv4 configuration: 169.254.106.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+4. [Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination 10.106.1.0/24, Gateway 169.254.106.1, Interface xfrm1, Distance 0.
+5. [Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SIM-SOPHOS-out source zone LAN networks 10.106.2.0/24 -> destination zone VPN networks 10.106.1.0/24; SIM-SOPHOS-in the reverse; Services Any, Action Accept, Log firewall traffic.
+6. [NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.106.2.0/24, Original destination 10.106.1.0/24, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.106.2.0/24 -> 10.106.1.0/24.
+7. [Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+---- api
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SIM-SOPHOS-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SIM-SOPHOS</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SIM-SOPHOS-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.25</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>203.0.113.26</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.25</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SIM-SOPHOS</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+---- verify
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SIM-SOPHOS
+ip -s xfrm state
+ip addr show xfrm1
+ip route show | grep xfrm1
+ip route show
+ping -I 169.254.106.2 -c 5 169.254.106.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.25 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+---- rollback
+GUI, in this order: deactivate and delete IPsec connection SIM-SOPHOS (removes xfrm1); delete static routes via xfrm1;
+delete firewall rules SIM-SOPHOS-out and SIM-SOPHOS-in;
+delete IPsec profile SIM-SOPHOS-PROFILE;
+remove Dynamic routing / Ping for the VPN zone in Device access if nothing else uses it.
+---- notes
+Sophos Firewall output is built from the SFOS 20 route-based VPN, BGP and XML API documentation and is simulated only. SFOS has no configuration CLI for VPN objects; the GUI steps are the primary output.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by Sophos Firewall SFOS 19.5+ (route-based xfrm); using aes-256-cbc with sha384 instead.
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim Sophos: This tool keeps SFOS IKE phase 1 on AES-CBC + SHA-2 (AES-GCM is used for phase 2). Route-based any-to-any needs local and remote subnet Any and an IP on the xfrm interface.
+info sophos-gui: Sim Sophos: Sophos Firewall has no CLI for IPsec objects; follow the GUI steps (the API tab shows the XML API equivalents).
+info sim-only: Sim Sophos: Sophos Firewall (SFOS) output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

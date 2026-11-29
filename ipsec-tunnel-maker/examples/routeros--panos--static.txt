@@ -1,0 +1,160 @@
+# MikroTik RouterOS <-> PAN-OS (standalone) — Static, IKEv2
+Status: Lab-tested (2026-11-28)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ROS-PA tunnel address holder"
+/ip address add address=169.254.10.1/32 interface=ITM-T10 comment="ROS-PA"
+/ip ipsec profile add name=ROS-PA-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-PA-PEER address=198.51.100.2/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-PA-PROF send-initial-contact=yes comment="ROS-PA"
+/ip ipsec identity add peer=ROS-PA-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:198.51.100.2 generate-policy=no comment="ROS-PA"
+/ip ipsec proposal add name=ROS-PA-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-PA-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=169.254.10.2/32 proposal=ROS-PA-PROP action=encrypt level=unique comment="ROS-PA tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-PA-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=10.2.0.0/24 proposal=ROS-PA-PROP action=encrypt level=unique comment="ROS-PA tunnel address to peer network"
+/ip ipsec policy add peer=ROS-PA-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.10.2/32 proposal=ROS-PA-PROP action=encrypt level=unique comment="ROS-PA network to peer tunnel address"
+/ip ipsec policy add peer=ROS-PA-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.2.0.0/24 proposal=ROS-PA-PROP action=encrypt level=unique comment="ROS-PA network to peer network"
+/ip route add dst-address=169.254.10.2/32 gateway=198.51.100.2 comment="ROS-PA-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.2 action=accept comment="ROS-PA ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.2 action=accept comment="ROS-PA esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-PA fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-PA fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-PA"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.2.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.2.0.0/24 gateway=198.51.100.2 comment="ROS-PA"
+/ip route add dst-address=10.2.0.0/24 blackhole distance=254 comment="ROS-PA-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-PA-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-PA-PEER": Address 198.51.100.2/32, Local Address 198.51.100.1, Profile ROS-PA-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-PA-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 198.51.100.2, Generate Policy no.
+Proposals > Add "ROS-PA-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.1/32, 10.1.0.0/24; destinations 169.254.10.2/32, 10.2.0.0/24): Peer ROS-PA-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-PA-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.1/32 on it; IP > Routes > Add 169.254.10.2/32 via gateway 198.51.100.2.
+IP > Routes > Add: 10.2.0.0/24 via gateway 198.51.100.2 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.2, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-PA"
+/ip route print where comment~"ROS-PA"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "ROS-PA to MikroTik RouterOS"
+set network virtual-router default interface tunnel.10
+set zone ROS-PA-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles ROS-PA-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles ROS-PA-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles ROS-PA-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ROS-PA-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ROS-PA-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ROS-PA-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ROS-PA-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ROS-PA-IPSEC lifetime hours 1
+set network ike gateway ROS-PA-GW authentication pre-shared-key key <PSK>
+set network ike gateway ROS-PA-GW protocol version ikev2
+set network ike gateway ROS-PA-GW protocol ikev2 ike-crypto-profile ROS-PA-IKE
+set network ike gateway ROS-PA-GW protocol ikev2 dpd enable yes
+set network ike gateway ROS-PA-GW protocol-common nat-traversal enable yes
+set network ike gateway ROS-PA-GW protocol-common passive-mode yes
+set network ike gateway ROS-PA-GW local-address interface ethernet1/1
+set network ike gateway ROS-PA-GW local-address ip 198.51.100.2/30
+set network ike gateway ROS-PA-GW peer-address ip 198.51.100.1
+set network tunnel ipsec ROS-PA-TUN auto-key ike-gateway ROS-PA-GW
+set network tunnel ipsec ROS-PA-TUN auto-key ipsec-crypto-profile ROS-PA-IPSEC
+set network tunnel ipsec ROS-PA-TUN tunnel-interface tunnel.10
+set network tunnel ipsec ROS-PA-TUN anti-replay yes
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P1 local 169.254.10.2/32
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P1 remote 169.254.10.1/32
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P1 protocol any
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P2 local 169.254.10.2/32
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P2 remote 10.1.0.0/24
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P2 protocol any
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P3 local 10.2.0.0/24
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P3 remote 169.254.10.1/32
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P3 protocol any
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P4 local 10.2.0.0/24
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P4 remote 10.1.0.0/24
+set network tunnel ipsec ROS-PA-TUN auto-key proxy-id ROS-PA-P4 protocol any
+set network virtual-router default routing-table ip static-route ROS-PA-RT1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route ROS-PA-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route ROS-PA-RT1 nexthop ip-address 169.254.10.1
+set rulebase security rules ROS-PA-out from trust
+set rulebase security rules ROS-PA-out to ROS-PA-VPN
+set rulebase security rules ROS-PA-out source 10.2.0.0/24
+set rulebase security rules ROS-PA-out destination 10.1.0.0/24
+set rulebase security rules ROS-PA-out source-user any
+set rulebase security rules ROS-PA-out category any
+set rulebase security rules ROS-PA-out application any
+set rulebase security rules ROS-PA-out service any
+set rulebase security rules ROS-PA-out action allow
+set rulebase security rules ROS-PA-out log-end yes
+set rulebase security rules ROS-PA-out description "ROS-PA (IPSEC Tunnel Maker)"
+set rulebase security rules ROS-PA-in from ROS-PA-VPN
+set rulebase security rules ROS-PA-in to trust
+set rulebase security rules ROS-PA-in source 10.1.0.0/24
+set rulebase security rules ROS-PA-in destination 10.2.0.0/24
+set rulebase security rules ROS-PA-in source-user any
+set rulebase security rules ROS-PA-in category any
+set rulebase security rules ROS-PA-in application any
+set rulebase security rules ROS-PA-in service any
+set rulebase security rules ROS-PA-in action allow
+set rulebase security rules ROS-PA-in log-end yes
+set rulebase security rules ROS-PA-in description "ROS-PA (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone ROS-PA-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "ROS-PA-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "ROS-PA-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "ROS-PA-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal on; Passive Mode on (the MikroTik peer initiates; PAN-OS must only respond); IKEv2 > IKE Crypto Profile ROS-PA-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "ROS-PA-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway ROS-PA-GW; IPSec Crypto Profile ROS-PA-IPSEC; Proxy IDs: 169.254.10.2/32 <-> 169.254.10.1/32; 169.254.10.2/32 <-> 10.1.0.0/24; 10.2.0.0/24 <-> 169.254.10.1/32; 10.2.0.0/24 <-> 10.1.0.0/24 (one per policy of the MikroTik peer, protocol any).
+Network > Virtual Routers > default > Static Routes > Add: ROS-PA-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "ROS-PA-nonat" (trust -> ROS-PA-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "ROS-PA-out" (trust -> ROS-PA-VPN) and "ROS-PA-in" (ROS-PA-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ROS-PA to MikroTik RouterOS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ROS-PA-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ROS-PA-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ROS-PA-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ROS-PA-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ROS-PA-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>yes</enable></nat-traversal><passive-mode>yes</passive-mode></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ROS-PA-TUN"><auto-key><ike-gateway><entry name="ROS-PA-GW"/></ike-gateway><ipsec-crypto-profile>ROS-PA-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PA-TUN']/auto-key/proxy-id&element=<entry name="ROS-PA-P1"><local>169.254.10.2/32</local><remote>169.254.10.1/32</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PA-TUN']/auto-key/proxy-id&element=<entry name="ROS-PA-P2"><local>169.254.10.2/32</local><remote>10.1.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PA-TUN']/auto-key/proxy-id&element=<entry name="ROS-PA-P3"><local>10.2.0.0/24</local><remote>169.254.10.1/32</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PA-TUN']/auto-key/proxy-id&element=<entry name="ROS-PA-P4"><local>10.2.0.0/24</local><remote>10.1.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ROS-PA-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ROS-PA-out"><from><member>trust</member></from><to><member>ROS-PA-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ROS-PA (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ROS-PA-in"><from><member>ROS-PA-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ROS-PA (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway ROS-PA-GW
+show vpn ipsec-sa tunnel ROS-PA-TUN
+test vpn ike-sa gateway ROS-PA-GW
+test vpn ipsec-sa tunnel ROS-PA-TUN
+show routing route type static

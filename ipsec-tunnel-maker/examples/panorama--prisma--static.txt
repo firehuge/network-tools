@@ -1,0 +1,337 @@
+# PAN-OS via Panorama <-> Palo Alto Prisma Access — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Panorama — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (primary): Palo Alto PAN-OS (Panorama) 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 10.255.251.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "PANO-PR-1 to Prisma Access primary"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone PANO-PR-1-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-1-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-1-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-1-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-1-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-1-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-1-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-1-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-1-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway PANO-PR-1-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway PANO-PR-1-GW protocol version ikev2
+set template ITM-TPL config network ike gateway PANO-PR-1-GW protocol ikev2 ike-crypto-profile PANO-PR-1-IKE
+set template ITM-TPL config network ike gateway PANO-PR-1-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway PANO-PR-1-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway PANO-PR-1-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway PANO-PR-1-GW local-address ip 198.51.100.1/30
+set template ITM-TPL config network ike gateway PANO-PR-1-GW peer-address ip 203.0.113.10
+set template ITM-TPL config network tunnel ipsec PANO-PR-1-TUN auto-key ike-gateway PANO-PR-1-GW
+set template ITM-TPL config network tunnel ipsec PANO-PR-1-TUN auto-key ipsec-crypto-profile PANO-PR-1-IPSEC
+set template ITM-TPL config network tunnel ipsec PANO-PR-1-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec PANO-PR-1-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-PR-1-RT1 destination 10.100.0.0/16
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-PR-1-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-PR-1-RT1 nexthop ip-address 10.255.251.1
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out from trust
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out to PANO-PR-1-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out destination 10.100.0.0/16
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out category any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out application any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out service any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out action allow
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-out description "PANO-PR-1 (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in from PANO-PR-1-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in to trust
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in source 10.100.0.0/16
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in category any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in application any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in service any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in action allow
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-PR-1-in description "PANO-PR-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $pano-pr-1-tun-ip / $pano-pr-1-local-ip / $pano-pr-1-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $pano-pr-1-tun-ip type ip-netmask 10.255.251.2/30
+# set template-stack ITM-STACK variable $pano-pr-1-local-ip type ip-netmask 198.51.100.1/30
+# set template-stack ITM-STACK variable $pano-pr-1-peer-ip type ip-netmask 203.0.113.10
+# set template-stack ITM-STACK devices <firewall serial> variable $pano-pr-1-tun-ip type ip-netmask 10.255.251.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+# ===== Prisma Access tunnel 2 of 2 (standby): Palo Alto PAN-OS (Panorama) 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.11 ip 10.255.251.6/30
+set template ITM-TPL config network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.11 comment "PANO-PR-2 to Prisma Access standby"
+set template ITM-TPL config network virtual-router default interface tunnel.11
+set template ITM-TPL config vsys vsys1 import network interface tunnel.11
+set template ITM-TPL config vsys vsys1 zone PANO-PR-2-VPN network layer3 tunnel.11
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-2-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-2-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-2-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-PR-2-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-2-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-2-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-2-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-2-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway PANO-PR-2-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway PANO-PR-2-GW protocol version ikev2
+set template ITM-TPL config network ike gateway PANO-PR-2-GW protocol ikev2 ike-crypto-profile PANO-PR-2-IKE
+set template ITM-TPL config network ike gateway PANO-PR-2-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway PANO-PR-2-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway PANO-PR-2-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway PANO-PR-2-GW local-address ip 198.51.100.1/30
+set template ITM-TPL config network ike gateway PANO-PR-2-GW peer-address ip 203.0.113.11
+set template ITM-TPL config network tunnel ipsec PANO-PR-2-TUN auto-key ike-gateway PANO-PR-2-GW
+set template ITM-TPL config network tunnel ipsec PANO-PR-2-TUN auto-key ipsec-crypto-profile PANO-PR-2-IPSEC
+set template ITM-TPL config network tunnel ipsec PANO-PR-2-TUN tunnel-interface tunnel.11
+set template ITM-TPL config network tunnel ipsec PANO-PR-2-TUN anti-replay yes
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out from trust
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out to PANO-PR-2-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out destination any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out category any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out application any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out service any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out action allow
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-out description "PANO-PR-2 (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in from PANO-PR-2-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in to trust
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in source any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in category any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in application any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in service any
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in action allow
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-PR-2-in description "PANO-PR-2 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $pano-pr-2-tun-ip / $pano-pr-2-local-ip / $pano-pr-2-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $pano-pr-2-tun-ip type ip-netmask 10.255.251.6/30
+# set template-stack ITM-STACK variable $pano-pr-2-local-ip type ip-netmask 198.51.100.1/30
+# set template-stack ITM-STACK variable $pano-pr-2-peer-ip type ip-netmask 203.0.113.11
+# set template-stack ITM-STACK devices <firewall serial> variable $pano-pr-2-tun-ip type ip-netmask 10.255.251.6/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+# ===== Standby routes via tunnel 2 (distance 20)
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-PR-2-RT1 destination 10.100.0.0/16
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-PR-2-RT1 interface tunnel.11
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-PR-2-RT1 metric 200
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+set template ITM-TPL config network interface tunnel units tunnel.10 mtu 1400
+set template ITM-TPL config network interface tunnel units tunnel.11 mtu 1400
+# PAN-OS: also set Adjust TCP MSS on the LAN-facing Layer3 interface (Advanced > Other Info) so MSS <= 1360.
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+--- Prisma Access tunnel 1 of 2 (primary) ---
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PANO-PR-1-VPN (create it, Layer3); IPv4 10.255.251.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PANO-PR-1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PANO-PR-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PANO-PR-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.10; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PANO-PR-1-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PANO-PR-1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PANO-PR-1-GW; IPSec Crypto Profile PANO-PR-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PANO-PR-1-RT1 10.100.0.0/16; Interface tunnel.10; Next Hop IP Address 10.255.251.1.
+Policies > NAT > Add "PANO-PR-1-nonat" (trust -> PANO-PR-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PANO-PR-1-out" (trust -> PANO-PR-1-VPN) and "PANO-PR-1-in" (PANO-PR-1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $pano-pr-1-tun-ip (IP Netmask 10.255.251.2/30), $pano-pr-1-local-ip (198.51.100.1/30), $pano-pr-1-peer-ip (203.0.113.10); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+--- Prisma Access tunnel 2 of 2 (standby) ---
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.11: Virtual Router default, Security Zone PANO-PR-2-VPN (create it, Layer3); IPv4 10.255.251.6/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PANO-PR-2-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PANO-PR-2-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PANO-PR-2-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.11; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PANO-PR-2-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PANO-PR-2-TUN": Tunnel Interface tunnel.11; Type Auto Key; IKE Gateway PANO-PR-2-GW; IPSec Crypto Profile PANO-PR-2-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: ; Interface tunnel.11; Next Hop IP Address 10.255.251.5.
+Policies > NAT > Add "PANO-PR-2-nonat" (trust -> PANO-PR-2-VPN), source 10.1.0.0/24, destination , service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PANO-PR-2-out" (trust -> PANO-PR-2-VPN) and "PANO-PR-2-in" (PANO-PR-2-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $pano-pr-2-tun-ip (IP Netmask 10.255.251.6/30), $pano-pr-2-local-ip (198.51.100.1/30), $pano-pr-2-peer-ip (203.0.113.11); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+Network > Virtual Routers > default > Static Routes > Add: 10.100.0.0/16, Interface tunnel.11, Metric 200; enable Path Monitoring (or Tunnel Monitor on the IPSec tunnel) so the primary route is withdrawn when tunnel 1 fails.
+Prisma Access MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## PAN-OS via Panorama — API
+
+# tunnel 1
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="10.255.251.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PANO-PR-1 to Prisma Access primary</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PANO-PR-1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PANO-PR-1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PANO-PR-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PANO-PR-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PANO-PR-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.10</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PANO-PR-1-TUN"><auto-key><ike-gateway><entry name="PANO-PR-1-GW"/></ike-gateway><ipsec-crypto-profile>PANO-PR-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PANO-PR-1-RT1"><destination>10.100.0.0/16</destination><interface>tunnel.10</interface><nexthop><ip-address>10.255.251.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-PR-1-out"><from><member>trust</member></from><to><member>PANO-PR-1-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-PR-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-PR-1-in"><from><member>PANO-PR-1-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-PR-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+# tunnel 2
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.11"><ip><entry name="10.255.251.6/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PANO-PR-2 to Prisma Access standby</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.11</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.11</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PANO-PR-2-VPN"><network><layer3><member>tunnel.11</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PANO-PR-2-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PANO-PR-2-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PANO-PR-2-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PANO-PR-2-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.11</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PANO-PR-2-TUN"><auto-key><ike-gateway><entry name="PANO-PR-2-GW"/></ike-gateway><ipsec-crypto-profile>PANO-PR-2-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.11</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-PR-2-out"><from><member>trust</member></from><to><member>PANO-PR-2-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-PR-2 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-PR-2-in"><from><member>PANO-PR-2-VPN</member></from><to><member>trust</member></to><source><member>any</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-PR-2 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+# tunnel 1
+show vpn ike-sa gateway PANO-PR-1-GW
+show vpn ipsec-sa tunnel PANO-PR-1-TUN
+test vpn ike-sa gateway PANO-PR-1-GW
+test vpn ipsec-sa tunnel PANO-PR-1-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+# tunnel 2
+show vpn ike-sa gateway PANO-PR-2-GW
+show vpn ipsec-sa tunnel PANO-PR-2-TUN
+test vpn ike-sa gateway PANO-PR-2-GW
+test vpn ipsec-sa tunnel PANO-PR-2-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PANO-PR-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PANO-PR-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PANO-PR-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PANO-PR-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PANO-PR-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 protocol ikev2 ike-crypto-profile PANO-PR-IKE
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway PANO-PR-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec PANO-PR-TUN1 auto-key ike-gateway PANO-PR-GW1
+set template Remote_Network_Template config network tunnel ipsec PANO-PR-TUN1 auto-key ipsec-crypto-profile PANO-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec PANO-PR-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 protocol ikev2 ike-crypto-profile PANO-PR-IKE
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway PANO-PR-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec PANO-PR-TUN2 auto-key ike-gateway PANO-PR-GW2
+set template Remote_Network_Template config network tunnel ipsec PANO-PR-TUN2 auto-key ipsec-crypto-profile PANO-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec PANO-PR-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name PANO-PR, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway PANO-PR-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile PANO-PR-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile PANO-PR-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway PANO-PR-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Static: Branch subnets 10.1.0.0/24.
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add PANO-PR-IKE; IPSec Crypto > Add PANO-PR-IPSEC; Network > IKE Gateways > Add PANO-PR-GW1..2; Network > IPSec Tunnels > Add PANO-PR-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel PANO-PR-TUN1, Secondary tunnel PANO-PR-TUN2, Static routes 10.1.0.0/24. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "PANO-PR-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "PANO-PR-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, subnets)
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > PANO-PR: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on PANO-PR; Prisma Access Insights > Remote Networks.

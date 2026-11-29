@@ -1,0 +1,65 @@
+{
+  "_comment": "Lab (planned): PA-440 ethernet1/7 <-> Catalyst 8000V (IOS XE 17.18) over VLAN 60. C8000V data address 172.16.60.245 is reserved; not live-tested until access is provided (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-C8K",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65102,
+      "asB": 65103,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.13",
+      "tunnelIp": "10.255.4.1/30",
+      "localNets": [
+        "10.255.50.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.13",
+        "ip": "10.255.50.1/32"
+      },
+      "bgpRouterId": "10.255.2.2"
+    },
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel13",
+      "tunnelIp": "10.255.4.2/30",
+      "localNets": [
+        "10.255.60.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback60",
+        "ip": "10.255.60.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.5.2"
+    }
+  ],
+  "existingTunnel": true
+}

@@ -1,0 +1,131 @@
+# lab-v60-mesh-bgp-f5-vyos
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab VyOS (VyOS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (delete protocols static route <net> next-hop 10.255.26.22); distance 1 beats eBGP (20).
+set protocols static route 10.255.155.0/24 blackhole
+set protocols static route 10.255.145.0/24 blackhole distance 254
+set protocols bgp system-as 65106
+set protocols bgp parameters router-id 10.255.18.2
+set protocols bgp neighbor 10.255.26.22 remote-as 65108
+set protocols bgp neighbor 10.255.26.22 description 'ITM-F5Y'
+set protocols bgp neighbor 10.255.26.22 update-source '10.255.26.21'
+set protocols bgp neighbor 10.255.26.22 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.255.155.0/24
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti7 10.255.26.21/30 ("set interfaces vti vti7 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-F5Y-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-F5Y".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-F5Y-ESP ..." (aes-256-cbc, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti7".
+5. Routing (BGP): "set protocols bgp system-as ..., neighbor 10.255.26.22 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 10.255.26.21.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.249, tcp 179 from the BGP peer.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti7
+show ip bgp summary
+show ip route bgp
+ping 10.255.145.1 source-address 10.255.155.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.249   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols bgp neighbor 10.255.26.22
+delete protocols bgp address-family ipv4-unicast network 10.255.155.0/24
+delete protocols static route 10.255.155.0/24
+delete protocols static route 10.255.145.0/24
+delete firewall ipv4 input filter rule 170
+delete firewall ipv4 input filter rule 171
+delete firewall ipv4 input filter rule 172
+delete vpn ipsec site-to-site peer ITM-F5Y
+delete interfaces vti vti7
+delete system task-scheduler task ITM-up-vti7
+delete vpn ipsec authentication psk ITM-F5Y-PSK
+delete vpn ipsec esp-group ITM-F5Y-ESP
+delete vpn ipsec ike-group ITM-F5Y-IKE
+delete interfaces dummy dum155
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5Y-*. Partition /Common.
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+# Switching an existing static tunnel to BGP: delete the old static routes first (tmsh delete net route ITM-F5Y-RT1 ...).
+tmsh modify net self ITM-F5Y-SELF allow-service replace-all-with { tcp:179 }
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65108
+ bgp router-id 10.255.140.1
+ neighbor 10.255.26.21 remote-as 65106
+ neighbor 10.255.26.21 description ITM-F5Y
+ neighbor 10.255.26.21 update-source 10.255.26.22
+ neighbor 10.255.26.21 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.255.145.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5Y-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5Y-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5Y-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5Y-PROF; Parent Profile ipsec; Traffic Selector ITM-F5Y-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5Y; Profile ITM-F5Y-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.246; MTU 1400. Network > Self IPs > Create: Name ITM-F5Y-SELF; IP Address 10.255.26.22; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5Y; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5Y-PEER; Remote Address 172.16.60.246; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.246; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5Y-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO145 with no interfaces; Network > Self IPs > Create ITM-LO145-SELF 10.255.145.1/24 on VLAN ITM-LO145, Port Lockdown Allow None.
+7. [BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65108" block from the CLI tab (neighbor 10.255.26.21 remote-as 65106, network 10.255.145.0/24), then write memory.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5Y-FWD-OUT1 destination 10.255.155.0/24, VLAN ITM-LO145; ITM-F5Y-FWD-IN1 destination 10.255.145.0/24, VLAN ITM-F5Y; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.155.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.246. Network > Tunnels > Tunnel List > ITM-F5Y: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.246
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5Y
+tmsh list net route one-line | grep ITM-F5Y
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 -I 10.255.145.1 10.255.155.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+imish -e "configure terminal" -e "router bgp 65108" -e "no neighbor 10.255.26.21" -e "no network 10.255.145.0/24" -e "end" -e "write memory"
+# (only if no other BGP neighbor remains: tmsh modify net route-domain 0 routing-protocol delete { BGP })
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info f5-bgp: Lab BIG-IP VE: BGP on BIG-IP needs the Routing Bundle licence (tmsh show sys license) and dynamic routing enabled on route domain 0; BGP is configured in imish.

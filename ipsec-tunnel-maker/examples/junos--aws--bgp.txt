@@ -1,0 +1,249 @@
+# Juniper SRX <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+# ===== AWS tunnel 1 of 2 (active): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.100.2/30
+set interfaces st0 unit 10 description "SRX-AWS-B-1 to AWS tunnel 1"
+set security zones security-zone SRX-AWS-B-1-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone SRX-AWS-B-1-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-AWS-B-1-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-AWS-B-1-IKE-P dh-group group20
+set security ike proposal SRX-AWS-B-1-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-AWS-B-1-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-AWS-B-1-IKE-P lifetime-seconds 28800
+set security ike policy SRX-AWS-B-1-IKE-POL proposals SRX-AWS-B-1-IKE-P
+set security ike policy SRX-AWS-B-1-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-AWS-B-1-GW ike-policy SRX-AWS-B-1-IKE-POL
+set security ike gateway SRX-AWS-B-1-GW address 203.0.113.10
+set security ike gateway SRX-AWS-B-1-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-AWS-B-1-GW local-address 198.51.100.1
+set security ike gateway SRX-AWS-B-1-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-AWS-B-1-GW remote-identity inet 203.0.113.10
+set security ike gateway SRX-AWS-B-1-GW version v2-only
+set security ike gateway SRX-AWS-B-1-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-AWS-B-1-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-AWS-B-1-ESP-P protocol esp
+set security ipsec proposal SRX-AWS-B-1-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-AWS-B-1-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-AWS-B-1-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-AWS-B-1-ESP-POL proposals SRX-AWS-B-1-ESP-P
+set security ipsec vpn SRX-AWS-B-1 bind-interface st0.10
+set security ipsec vpn SRX-AWS-B-1 ike gateway SRX-AWS-B-1-GW
+set security ipsec vpn SRX-AWS-B-1 ike ipsec-policy SRX-AWS-B-1-ESP-POL
+set security ipsec vpn SRX-AWS-B-1 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.1.0.0/24 discard
+set routing-options autonomous-system 65001
+set routing-options router-id 169.254.100.2
+set policy-options policy-statement SRX-AWS-B-1-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-AWS-B-1-EXPORT term nets then accept
+set policy-options policy-statement SRX-AWS-B-1-EXPORT term rest then reject
+set protocols bgp group SRX-AWS-B-1 type external
+set protocols bgp group SRX-AWS-B-1 local-address 169.254.100.2
+set protocols bgp group SRX-AWS-B-1 peer-as 64512
+set protocols bgp group SRX-AWS-B-1 export SRX-AWS-B-1-EXPORT
+set protocols bgp group SRX-AWS-B-1 neighbor 169.254.100.1
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-AWS-B-1-L1 10.1.0.0/24
+set security address-book global address SRX-AWS-B-1-R1 10.100.0.0/16
+set security policies from-zone trust to-zone SRX-AWS-B-1-VPN policy SRX-AWS-B-1-out match source-address [ SRX-AWS-B-1-L1 ]
+set security policies from-zone trust to-zone SRX-AWS-B-1-VPN policy SRX-AWS-B-1-out match destination-address [ SRX-AWS-B-1-R1 ]
+set security policies from-zone trust to-zone SRX-AWS-B-1-VPN policy SRX-AWS-B-1-out match application any
+set security policies from-zone trust to-zone SRX-AWS-B-1-VPN policy SRX-AWS-B-1-out then permit
+set security policies from-zone trust to-zone SRX-AWS-B-1-VPN policy SRX-AWS-B-1-out then log session-close
+set security policies from-zone SRX-AWS-B-1-VPN to-zone trust policy SRX-AWS-B-1-in match source-address [ SRX-AWS-B-1-R1 ]
+set security policies from-zone SRX-AWS-B-1-VPN to-zone trust policy SRX-AWS-B-1-in match destination-address [ SRX-AWS-B-1-L1 ]
+set security policies from-zone SRX-AWS-B-1-VPN to-zone trust policy SRX-AWS-B-1-in match application any
+set security policies from-zone SRX-AWS-B-1-VPN to-zone trust policy SRX-AWS-B-1-in then permit
+set security policies from-zone SRX-AWS-B-1-VPN to-zone trust policy SRX-AWS-B-1-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-AWS-B-1-VPN); add "source-nat off" only if a rule set targets zone SRX-AWS-B-1-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== AWS tunnel 2 of 2 (active): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 11 family inet address 169.254.101.2/30
+set interfaces st0 unit 11 description "SRX-AWS-B-2 to AWS tunnel 2"
+set security zones security-zone SRX-AWS-B-2-VPN interfaces st0.11 host-inbound-traffic system-services ping
+set security zones security-zone SRX-AWS-B-2-VPN interfaces st0.11 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-AWS-B-2-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-AWS-B-2-IKE-P dh-group group20
+set security ike proposal SRX-AWS-B-2-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-AWS-B-2-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-AWS-B-2-IKE-P lifetime-seconds 28800
+set security ike policy SRX-AWS-B-2-IKE-POL proposals SRX-AWS-B-2-IKE-P
+set security ike policy SRX-AWS-B-2-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-AWS-B-2-GW ike-policy SRX-AWS-B-2-IKE-POL
+set security ike gateway SRX-AWS-B-2-GW address 203.0.113.11
+set security ike gateway SRX-AWS-B-2-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-AWS-B-2-GW local-address 198.51.100.1
+set security ike gateway SRX-AWS-B-2-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-AWS-B-2-GW remote-identity inet 203.0.113.11
+set security ike gateway SRX-AWS-B-2-GW version v2-only
+set security ike gateway SRX-AWS-B-2-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-AWS-B-2-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-AWS-B-2-ESP-P protocol esp
+set security ipsec proposal SRX-AWS-B-2-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-AWS-B-2-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-AWS-B-2-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-AWS-B-2-ESP-POL proposals SRX-AWS-B-2-ESP-P
+set security ipsec vpn SRX-AWS-B-2 bind-interface st0.11
+set security ipsec vpn SRX-AWS-B-2 ike gateway SRX-AWS-B-2-GW
+set security ipsec vpn SRX-AWS-B-2 ike ipsec-policy SRX-AWS-B-2-ESP-POL
+set security ipsec vpn SRX-AWS-B-2 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options autonomous-system 65001
+set routing-options router-id 169.254.100.2
+set policy-options policy-statement SRX-AWS-B-2-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-AWS-B-2-EXPORT term nets then accept
+set policy-options policy-statement SRX-AWS-B-2-EXPORT term rest then reject
+set protocols bgp group SRX-AWS-B-2 type external
+set protocols bgp group SRX-AWS-B-2 local-address 169.254.101.2
+set protocols bgp group SRX-AWS-B-2 peer-as 64512
+set protocols bgp group SRX-AWS-B-2 neighbor 169.254.101.1
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-AWS-B-2-L1 10.1.0.0/24
+set security address-book global address SRX-AWS-B-2-R1 10.100.0.0/16
+set security policies from-zone trust to-zone SRX-AWS-B-2-VPN policy SRX-AWS-B-2-out match source-address [ SRX-AWS-B-2-L1 ]
+set security policies from-zone trust to-zone SRX-AWS-B-2-VPN policy SRX-AWS-B-2-out match destination-address [ SRX-AWS-B-2-R1 ]
+set security policies from-zone trust to-zone SRX-AWS-B-2-VPN policy SRX-AWS-B-2-out match application any
+set security policies from-zone trust to-zone SRX-AWS-B-2-VPN policy SRX-AWS-B-2-out then permit
+set security policies from-zone trust to-zone SRX-AWS-B-2-VPN policy SRX-AWS-B-2-out then log session-close
+set security policies from-zone SRX-AWS-B-2-VPN to-zone trust policy SRX-AWS-B-2-in match source-address [ SRX-AWS-B-2-R1 ]
+set security policies from-zone SRX-AWS-B-2-VPN to-zone trust policy SRX-AWS-B-2-in match destination-address [ SRX-AWS-B-2-L1 ]
+set security policies from-zone SRX-AWS-B-2-VPN to-zone trust policy SRX-AWS-B-2-in match application any
+set security policies from-zone SRX-AWS-B-2-VPN to-zone trust policy SRX-AWS-B-2-in then permit
+set security policies from-zone SRX-AWS-B-2-VPN to-zone trust policy SRX-AWS-B-2-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.11 (zone SRX-AWS-B-2-VPN); add "source-nat off" only if a rule set targets zone SRX-AWS-B-2-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Juniper SRX (Junos)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+# MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1446 and TCP MSS clamp 1406 on st0.10, st0.11 (AWS).
+
+## Juniper SRX — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.100.2/30, description SRX-AWS-B-1. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-AWS-B-1-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-AWS-B-1-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-AWS-B-1-IKE-POL; Gateway SRX-AWS-B-1-GW: remote 203.0.113.10, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.10, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-AWS-B-1-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-AWS-B-1-ESP-POL with PFS group20; VPN SRX-AWS-B-1: gateway SRX-AWS-B-1-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 169.254.100.2; Add group SRX-AWS-B-1 (External, peer AS 64512, local address 169.254.100.2) with neighbor 169.254.100.1; export policy SRX-AWS-B-1-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-AWS-B-1-L1 10.1.0.0/24, SRX-AWS-B-1-R1 10.100.0.0/16. Security Policies > Add: SRX-AWS-B-1-out (trust -> SRX-AWS-B-1-VPN) and SRX-AWS-B-1-in (SRX-AWS-B-1-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-AWS-B-1-NONAT from zone trust to zone SRX-AWS-B-1-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+--- AWS tunnel 2 of 2 (active) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 11: IPv4 169.254.101.2/30, description SRX-AWS-B-2. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-AWS-B-2-VPN" with st0.11 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-AWS-B-2-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-AWS-B-2-IKE-POL; Gateway SRX-AWS-B-2-GW: remote 203.0.113.11, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.11, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-AWS-B-2-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-AWS-B-2-ESP-POL with PFS group20; VPN SRX-AWS-B-2: gateway SRX-AWS-B-2-GW, bind to tunnel interface st0.11, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 169.254.100.2; Add group SRX-AWS-B-2 (External, peer AS 64512, local address 169.254.101.2) with neighbor 169.254.101.1; export policy SRX-AWS-B-2-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-AWS-B-2-L1 10.1.0.0/24, SRX-AWS-B-2-R1 10.100.0.0/16. Security Policies > Add: SRX-AWS-B-2-out (trust -> SRX-AWS-B-2-VPN) and SRX-AWS-B-2-in (SRX-AWS-B-2-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-AWS-B-2-NONAT from zone trust to zone SRX-AWS-B-2-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+BGP multipath (Juniper SRX (Junos)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1446 and TCP MSS clamp 1406 on st0.10, st0.11 (AWS).
+
+## Juniper SRX — API
+
+# tunnel 1
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+# tunnel 2
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+# tunnel 1
+show security ike security-associations 203.0.113.10 detail
+show security ipsec security-associations vpn-name SRX-AWS-B-1
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.100.1
+show route receive-protocol bgp 169.254.100.1
+show route advertising-protocol bgp 169.254.100.1
+ping 169.254.100.1 source 169.254.100.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-AWS-B-1-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.10 ; commit ; show log SRX-AWS-B-1-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.100.0.0/16 ; show security policies hit-count
+# tunnel 2
+show security ike security-associations 203.0.113.11 detail
+show security ipsec security-associations vpn-name SRX-AWS-B-2
+show security ipsec statistics
+show interfaces st0.11 terse
+show bgp summary
+show bgp neighbor 169.254.101.1
+show route receive-protocol bgp 169.254.101.1
+show route advertising-protocol bgp 169.254.101.1
+ping 169.254.101.1 source 169.254.101.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-AWS-B-2-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.11 ; commit ; show log SRX-AWS-B-2-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.100.0.0/16 ; show security policies hit-count
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Juniper SRX (Junos))
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name SRX-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=SRX-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=SRX-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-gcm/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name SRX-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing SRX-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > SRX-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

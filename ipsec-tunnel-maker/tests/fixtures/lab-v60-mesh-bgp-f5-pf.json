@@ -1,0 +1,61 @@
+{
+  "_comment": "Lab: Lab pfSense <-> BIG-IP VE, 10.255.26.24/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-F5S",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65107,
+      "asB": 65108,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "pfsense",
+      "label": "Lab pfSense",
+      "caps": "pfsense-2",
+      "underlayIf": "lan",
+      "underlayIp": "172.16.60.248/24",
+      "tunnelIf": "ipsec8",
+      "tunnelIp": "10.255.26.25/30",
+      "localNets": [
+        "10.255.156.0/24"
+      ],
+      "testLoopback": {
+        "name": "lo0",
+        "ip": "10.255.156.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.20.2"
+    },
+    {
+      "vendor": "bigip",
+      "label": "Lab BIG-IP VE",
+      "caps": "bigip-17",
+      "underlayIf": "FAKE-WAN",
+      "underlaySelf": "ITM-V60",
+      "underlayIp": "172.16.60.249/24",
+      "tunnelIf": "ITM-F5S",
+      "tunnelIp": "10.255.26.26/30",
+      "localNets": [
+        "10.255.146.0/24"
+      ],
+      "lanIf": "ITM-LO146",
+      "routeDomain": 0,
+      "testLoopback": {
+        "name": "ITM-LO146",
+        "ip": "10.255.146.1/32"
+      },
+      "bgpRouterId": "10.255.140.1"
+    }
+  ],
+  "existingTunnel": true
+}

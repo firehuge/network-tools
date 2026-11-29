@@ -1,0 +1,451 @@
+# lab-v60-bgp-forti-c8kv
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+config system interface
+    edit "ITM-LO32"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.32.1 255.255.255.255
+        set allowaccess ping
+        set status up
+    next
+end
+config vpn ipsec phase1-interface
+    edit "ITM-BGPFC"
+        set interface "internal7"
+        set ike-version 2
+        set local-gw 172.16.60.241
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 172.16.60.245
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ITM-BGPFC"
+        set phase1name "ITM-BGPFC"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ITM-BGPFC"
+        set vdom "root"
+        set ip 10.255.8.1 255.255.255.255
+        set remote-ip 10.255.8.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ITM-BGPFC-L1"
+        set subnet 10.255.32.0 255.255.255.0
+    next
+    edit "ITM-BGPFC-R1"
+        set subnet 10.255.82.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.255.32.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-BGPFC bgp anchor"
+    next
+    edit 0
+        set dst 10.255.82.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-BGPFC blackhole"
+    next
+end
+config router bgp
+    set as 65101
+    set router-id 10.255.8.1
+    config neighbor
+        edit "10.255.8.2"
+            set remote-as 65103
+            set soft-reconfiguration enable
+            set description "ITM-BGPFC"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.255.32.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "ITM-BGPFC-out"
+        set srcintf "ITM-LO32"
+        set dstintf "ITM-BGPFC"
+        set srcaddr "ITM-BGPFC-L1"
+        set dstaddr "ITM-BGPFC-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ITM-BGPFC-in"
+        set srcintf "ITM-BGPFC"
+        set dstintf "ITM-LO32"
+        set srcaddr "ITM-BGPFC-R1"
+        set dstaddr "ITM-BGPFC-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ITM-BGPFC. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 172.16.60.245; Interface: internal7; Local gateway: Specify 172.16.60.241; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand internal7 > edit tunnel ITM-BGPFC: IP 10.255.8.1/32, Remote IP/Netmask 10.255.8.2/30; Administrative access: PING.
+7. Network > Interfaces > Create New > Interface: ITM-LO32, Type Loopback Interface, IP 10.255.32.1/32, Administrative access PING, Status Enabled.
+8. Policy & Objects > Addresses: create ITM-BGPFC-L1 = 10.255.32.0/24, ITM-BGPFC-R1 = 10.255.82.0/24.
+9. Network > Static Routes > Create New (anchors): 10.255.32.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.255.82.0/24.
+10. Network > BGP > Local AS 65101, Router ID 10.255.8.1; Neighbors > Create New: IP 10.255.8.2, Remote AS 65103, Soft reconfiguration on; Networks > Create New: 10.255.32.0/24. Apply.
+11. Policy & Objects > Firewall Policy > Create New: ITM-BGPFC-out (ITM-LO32 -> ITM-BGPFC) and ITM-BGPFC-in (ITM-BGPFC -> ITM-LO32), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+12. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ITM-BGPFC > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/system/interface
+{
+  "name": "ITM-LO32",
+  "vdom": "root",
+  "type": "loopback",
+  "ip": "10.255.32.1 255.255.255.255",
+  "allowaccess": "ping"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-LO32
+{
+  "status": "up"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ITM-BGPFC",
+  "interface": "internal7",
+  "ike-version": "2",
+  "local-gw": "172.16.60.241",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "172.16.60.245",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ITM-BGPFC",
+  "phase1name": "ITM-BGPFC",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-BGPFC
+{
+  "ip": "10.255.8.1 255.255.255.255",
+  "remote-ip": "10.255.8.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-BGPFC-L1",
+  "subnet": "10.255.32.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-BGPFC-R1",
+  "subnet": "10.255.82.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.32.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-BGPFC bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.82.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-BGPFC blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65101,
+  "router-id": "10.255.8.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.8.2",
+  "remote-as": 65103,
+  "soft-reconfiguration": "enable",
+  "description": "ITM-BGPFC"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.255.32.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-BGPFC-out",
+  "srcintf": [
+    {
+      "name": "ITM-LO32"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-BGPFC"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-BGPFC-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-BGPFC-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-BGPFC-in",
+  "srcintf": [
+    {
+      "name": "ITM-BGPFC"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-LO32"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-BGPFC-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-BGPFC-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-BGPFC
+diagnose vpn tunnel list name ITM-BGPFC
+get router info bgp summary
+get router info bgp neighbors 10.255.8.2
+get router info routing-table bgp
+execute ping-options source 10.255.32.1
+execute ping 10.255.82.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-BGPFC" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-BGPFC ; show firewall policy | grep -B2 ITM-BGPFC
+config firewall policy
+    delete <id of ITM-BGPFC-out>
+    delete <id of ITM-BGPFC-in>
+end
+config router static
+    delete <id(s) with comment ITM-BGPFC>
+end
+config firewall address
+    delete "ITM-BGPFC-L1"
+    delete "ITM-BGPFC-R1"
+end
+config router bgp
+    config neighbor
+        delete "10.255.8.2"
+    end
+    # delete the network entries for 10.255.32.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "ITM-BGPFC"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-BGPFC"
+end
+config system interface
+    delete "ITM-LO32"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+interface Loopback82
+ description ITM-BGPFC test loopback
+ ip address 10.255.82.1 255.255.255.255
+ no shutdown
+!
+crypto ikev2 proposal ITM-BGPFC-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+crypto ikev2 policy ITM-BGPFC-POL
+ match address local 172.16.60.245
+ proposal ITM-BGPFC-IKE
+!
+crypto ikev2 keyring ITM-BGPFC-KR
+ peer ITM-BGPFC-PEER
+  address 172.16.60.241
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ITM-BGPFC-PROF
+ match identity remote address 172.16.60.241 255.255.255.255
+ identity local address 172.16.60.245
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ITM-BGPFC-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ITM-BGPFC-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile ITM-BGPFC-IPSEC-PROF
+ set transform-set ITM-BGPFC-IPSEC
+ set ikev2-profile ITM-BGPFC-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel18
+ description ITM-BGPFC to Lab FortiGate 61E
+ ip address 10.255.8.2 255.255.255.252
+ tunnel source 172.16.60.245
+ tunnel mode ipsec ipv4
+ tunnel destination 172.16.60.241
+ tunnel protection ipsec profile ITM-BGPFC-IPSEC-PROF
+ no shutdown
+!
+ip route 10.255.82.0 255.255.255.0 Null0 name ITM-BGPFC-bgp-anchor
+ip route 10.255.32.0 255.255.255.0 Null0 254 name ITM-BGPFC-blackhole
+router bgp 65103
+ bgp router-id 10.255.8.2
+ bgp log-neighbor-changes
+ neighbor 10.255.8.1 remote-as 65101
+ neighbor 10.255.8.1 description ITM-BGPFC
+!
+ address-family ipv4
+  network 10.255.82.0 mask 255.255.255.0
+  neighbor 10.255.8.1 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel18 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 172.16.60.241 to the self zone.
+! Networks to allow: 10.255.82.0/24 <-> 10.255.32.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel18: 10.255.8.2/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.241, mode ipsec ipv4, tunnel protection ipsec profile ITM-BGPFC-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel18" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-BGPFC-IKE, match local address 172.16.60.245, remote 172.16.60.241, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-BGPFC-IPSEC" and "crypto ipsec profile ITM-BGPFC-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65103": neighbor 10.255.8.1 remote-as 65101, networks to advertise, address-family ipv4 activate.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel18 to a zone and permit 10.255.82.0/24 <-> 10.255.32.0/24 plus udp 500/4500 and esp from 172.16.60.241 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel18
+show crypto session remote 172.16.60.241 detail
+show interfaces Tunnel18
+show ip bgp summary
+show ip route bgp
+ping 10.255.32.1 source 10.255.82.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no router bgp 65103
+no ip route 10.255.82.0 255.255.255.0 Null0
+no ip route 10.255.32.0 255.255.255.0 Tunnel18 10.255.8.1
+no ip route 10.255.32.0 255.255.255.0 Null0 254
+no interface Tunnel18
+no crypto ipsec profile ITM-BGPFC-IPSEC-PROF
+no crypto ipsec transform-set ITM-BGPFC-IPSEC
+no crypto ikev2 profile ITM-BGPFC-PROF
+no crypto ikev2 keyring ITM-BGPFC-KR
+no crypto ikev2 policy ITM-BGPFC-POL
+no crypto ikev2 proposal ITM-BGPFC-IKE
+no interface Loopback82
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

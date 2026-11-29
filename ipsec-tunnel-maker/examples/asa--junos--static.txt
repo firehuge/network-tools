@@ -1,0 +1,175 @@
+# Cisco ASA (VTI) <-> Juniper SRX — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-SRX-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-SRX-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-SRX-LOCAL
+ network-object object ASA-SRX-L1
+object-group network ASA-SRX-REMOTE
+ network-object object ASA-SRX-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-SRX-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-SRX-PROF
+ set ikev2 ipsec-proposal ASA-SRX-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-SRX-PROF
+ no shutdown
+group-policy ASA-SRX-GP internal
+group-policy ASA-SRX-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-SRX-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.2.0.0 255.255.255.0 169.254.10.2 1
+! --- Security policy
+access-list ASA-SRX-VTI-IN extended permit ip object-group ASA-SRX-REMOTE object-group ASA-SRX-LOCAL
+access-list ASA-SRX-VTI-IN extended permit icmp any any
+access-group ASA-SRX-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-SRX-LOCAL -> ASA-SRX-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-SRX-LOCAL ASA-SRX-LOCAL destination static ASA-SRX-REMOTE ASA-SRX-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-SRX-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-SRX-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-SRX-PROF: IKEv2 proposal ASA-SRX-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.2.0.0/24, gateway 169.254.10.2, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-SRX-REMOTE -> ASA-SRX-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-SRX-LOCAL, original destination ASA-SRX-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "ASA-SRX to Cisco ASA"
+set security zones security-zone ASA-SRX-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal ASA-SRX-IKE-P authentication-method pre-shared-keys
+set security ike proposal ASA-SRX-IKE-P dh-group group20
+set security ike proposal ASA-SRX-IKE-P authentication-algorithm sha-384
+set security ike proposal ASA-SRX-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal ASA-SRX-IKE-P lifetime-seconds 28800
+set security ike policy ASA-SRX-IKE-POL proposals ASA-SRX-IKE-P
+set security ike policy ASA-SRX-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway ASA-SRX-GW ike-policy ASA-SRX-IKE-POL
+set security ike gateway ASA-SRX-GW address 198.51.100.1
+set security ike gateway ASA-SRX-GW external-interface ge-0/0/0.0
+set security ike gateway ASA-SRX-GW local-address 198.51.100.2
+set security ike gateway ASA-SRX-GW local-identity inet 198.51.100.2
+set security ike gateway ASA-SRX-GW remote-identity inet 198.51.100.1
+set security ike gateway ASA-SRX-GW version v2-only
+set security ike gateway ASA-SRX-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway ASA-SRX-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal ASA-SRX-ESP-P protocol esp
+set security ipsec proposal ASA-SRX-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal ASA-SRX-ESP-P lifetime-seconds 3600
+set security ipsec policy ASA-SRX-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy ASA-SRX-ESP-POL proposals ASA-SRX-ESP-P
+set security ipsec vpn ASA-SRX bind-interface st0.10
+set security ipsec vpn ASA-SRX ike gateway ASA-SRX-GW
+set security ipsec vpn ASA-SRX ike ipsec-policy ASA-SRX-ESP-POL
+set security ipsec vpn ASA-SRX establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.1.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address ASA-SRX-L1 10.2.0.0/24
+set security address-book global address ASA-SRX-R1 10.1.0.0/24
+set security policies from-zone trust to-zone ASA-SRX-VPN policy ASA-SRX-out match source-address [ ASA-SRX-L1 ]
+set security policies from-zone trust to-zone ASA-SRX-VPN policy ASA-SRX-out match destination-address [ ASA-SRX-R1 ]
+set security policies from-zone trust to-zone ASA-SRX-VPN policy ASA-SRX-out match application any
+set security policies from-zone trust to-zone ASA-SRX-VPN policy ASA-SRX-out then permit
+set security policies from-zone trust to-zone ASA-SRX-VPN policy ASA-SRX-out then log session-close
+set security policies from-zone ASA-SRX-VPN to-zone trust policy ASA-SRX-in match source-address [ ASA-SRX-R1 ]
+set security policies from-zone ASA-SRX-VPN to-zone trust policy ASA-SRX-in match destination-address [ ASA-SRX-L1 ]
+set security policies from-zone ASA-SRX-VPN to-zone trust policy ASA-SRX-in match application any
+set security policies from-zone ASA-SRX-VPN to-zone trust policy ASA-SRX-in then permit
+set security policies from-zone ASA-SRX-VPN to-zone trust policy ASA-SRX-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone ASA-SRX-VPN); add "source-nat off" only if a rule set targets zone ASA-SRX-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description ASA-SRX. Then Security Policies & Objects > Zones/Screens > Add zone "ASA-SRX-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal ASA-SRX-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy ASA-SRX-IKE-POL; Gateway ASA-SRX-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal ASA-SRX-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy ASA-SRX-ESP-POL with PFS group20; VPN ASA-SRX: gateway ASA-SRX-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.1.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: ASA-SRX-L1 10.2.0.0/24, ASA-SRX-R1 10.1.0.0/24. Security Policies > Add: ASA-SRX-out (trust -> ASA-SRX-VPN) and ASA-SRX-in (ASA-SRX-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set ASA-SRX-NONAT from zone trust to zone ASA-SRX-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name ASA-SRX
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.1.0.0/24 exact
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file ASA-SRX-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log ASA-SRX-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count

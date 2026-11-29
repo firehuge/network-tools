@@ -1,0 +1,145 @@
+# Barracuda CloudGen <-> Juniper SRX — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-SRX-B: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.10.1, neighbor 169.254.10.2 remote AS 65002 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-SRX-B-out / BC-SRX-B-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-SRX-B, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.10.1; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.10.2, BGP Routing Protocol Usage yes, AS Number 65002, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-SRX-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-SRX-B-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.10.2. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-SRX-B-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-SRX-B active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-SRX-B. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.10.2 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "BC-SRX-B to Barracuda CloudGen"
+set security zones security-zone BC-SRX-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone BC-SRX-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal BC-SRX-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal BC-SRX-B-IKE-P dh-group group20
+set security ike proposal BC-SRX-B-IKE-P authentication-algorithm sha-384
+set security ike proposal BC-SRX-B-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal BC-SRX-B-IKE-P lifetime-seconds 28800
+set security ike policy BC-SRX-B-IKE-POL proposals BC-SRX-B-IKE-P
+set security ike policy BC-SRX-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway BC-SRX-B-GW ike-policy BC-SRX-B-IKE-POL
+set security ike gateway BC-SRX-B-GW address 198.51.100.1
+set security ike gateway BC-SRX-B-GW external-interface ge-0/0/0.0
+set security ike gateway BC-SRX-B-GW local-address 198.51.100.2
+set security ike gateway BC-SRX-B-GW local-identity inet 198.51.100.2
+set security ike gateway BC-SRX-B-GW remote-identity inet 198.51.100.1
+set security ike gateway BC-SRX-B-GW version v2-only
+set security ike gateway BC-SRX-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway BC-SRX-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal BC-SRX-B-ESP-P protocol esp
+set security ipsec proposal BC-SRX-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal BC-SRX-B-ESP-P lifetime-seconds 3600
+set security ipsec policy BC-SRX-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy BC-SRX-B-ESP-POL proposals BC-SRX-B-ESP-P
+set security ipsec vpn BC-SRX-B bind-interface st0.10
+set security ipsec vpn BC-SRX-B ike gateway BC-SRX-B-GW
+set security ipsec vpn BC-SRX-B ike ipsec-policy BC-SRX-B-ESP-POL
+set security ipsec vpn BC-SRX-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.2.0.0/24 discard
+set routing-options autonomous-system 65002
+set routing-options router-id 169.254.10.2
+set policy-options policy-statement BC-SRX-B-EXPORT term nets from route-filter 10.2.0.0/24 exact
+set policy-options policy-statement BC-SRX-B-EXPORT term nets then accept
+set policy-options policy-statement BC-SRX-B-EXPORT term rest then reject
+set protocols bgp group BC-SRX-B type external
+set protocols bgp group BC-SRX-B local-address 169.254.10.2
+set protocols bgp group BC-SRX-B peer-as 65001
+set protocols bgp group BC-SRX-B export BC-SRX-B-EXPORT
+set protocols bgp group BC-SRX-B neighbor 169.254.10.1
+# --- Security policies (address book + both directions)
+set security address-book global address BC-SRX-B-L1 10.2.0.0/24
+set security address-book global address BC-SRX-B-R1 10.1.0.0/24
+set security policies from-zone trust to-zone BC-SRX-B-VPN policy BC-SRX-B-out match source-address [ BC-SRX-B-L1 ]
+set security policies from-zone trust to-zone BC-SRX-B-VPN policy BC-SRX-B-out match destination-address [ BC-SRX-B-R1 ]
+set security policies from-zone trust to-zone BC-SRX-B-VPN policy BC-SRX-B-out match application any
+set security policies from-zone trust to-zone BC-SRX-B-VPN policy BC-SRX-B-out then permit
+set security policies from-zone trust to-zone BC-SRX-B-VPN policy BC-SRX-B-out then log session-close
+set security policies from-zone BC-SRX-B-VPN to-zone trust policy BC-SRX-B-in match source-address [ BC-SRX-B-R1 ]
+set security policies from-zone BC-SRX-B-VPN to-zone trust policy BC-SRX-B-in match destination-address [ BC-SRX-B-L1 ]
+set security policies from-zone BC-SRX-B-VPN to-zone trust policy BC-SRX-B-in match application any
+set security policies from-zone BC-SRX-B-VPN to-zone trust policy BC-SRX-B-in then permit
+set security policies from-zone BC-SRX-B-VPN to-zone trust policy BC-SRX-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone BC-SRX-B-VPN); add "source-nat off" only if a rule set targets zone BC-SRX-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description BC-SRX-B. Then Security Policies & Objects > Zones/Screens > Add zone "BC-SRX-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal BC-SRX-B-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy BC-SRX-B-IKE-POL; Gateway BC-SRX-B-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal BC-SRX-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy BC-SRX-B-ESP-POL with PFS group20; VPN BC-SRX-B: gateway BC-SRX-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65002, router ID 169.254.10.2; Add group BC-SRX-B (External, peer AS 65001, local address 169.254.10.2) with neighbor 169.254.10.1; export policy BC-SRX-B-EXPORT (Network > Routing > Policies) accepting 10.2.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: BC-SRX-B-L1 10.2.0.0/24, BC-SRX-B-R1 10.1.0.0/24. Security Policies > Add: BC-SRX-B-out (trust -> BC-SRX-B-VPN) and BC-SRX-B-in (BC-SRX-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set BC-SRX-B-NONAT from zone trust to zone BC-SRX-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name BC-SRX-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.1
+show route receive-protocol bgp 169.254.10.1
+show route advertising-protocol bgp 169.254.10.1
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file BC-SRX-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log BC-SRX-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count
