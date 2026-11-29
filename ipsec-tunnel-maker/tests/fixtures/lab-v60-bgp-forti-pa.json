@@ -1,0 +1,63 @@
+{
+  "_comment": "Lab: BGP over a tunnel, FortiGate 61E (AS 65101) <-> PA-440 (AS 65102) on VLAN 60, test loopback nets only. Render-only fixture: FortiOS refuses a second phase 1 to the same remote gateway, so the live BGP runs use the existing tunnels (lab-v60-fips-bgp, lab-v60-fc8-bgp).",
+  "version": 1,
+  "name": "ITM-BGPFP",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65101,
+      "asB": 65102,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Lab FortiGate 61E",
+      "caps": "fortigate-74-strong",
+      "underlayIf": "internal7",
+      "underlayIp": "172.16.60.241/24",
+      "tunnelIf": "ITM-BGPFP",
+      "tunnelIp": "10.255.7.1/30",
+      "localNets": [
+        "10.255.31.0/24"
+      ],
+      "lanIf": "ITM-LO31",
+      "vdom": "root",
+      "testLoopback": {
+        "name": "ITM-LO31",
+        "ip": "10.255.31.1/32"
+      },
+      "blackhole": true
+    },
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.14",
+      "tunnelIp": "10.255.7.2/30",
+      "localNets": [
+        "10.255.41.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.14",
+        "ip": "10.255.41.1/32"
+      }
+    }
+  ]
+}

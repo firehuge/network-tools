@@ -1,0 +1,107 @@
+# Forcepoint NGFW <-> MikroTik RouterOS — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.1/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.1", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile FP-ROS-VPN-PROFILE (IKEv2 aes-256-cbc sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-ROS-EXT-GW")
+gw.external_endpoint.create(name="FP-ROS-EP", address="198.51.100.2")
+Network.create(name="FP-ROS-R1", ipv4_network="10.2.0.0/24")
+gw.vpn_site.create(name="FP-ROS-SITE", site_element=[Network("FP-ROS-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-ROS", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-ROS-VPN-PROFILE"))
+# --- Static routes: 10.2.0.0/24 via tunnel interface 1000 (next hop 169.254.10.2); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-ROS-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-ROS-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.1/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-ROS-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-ROS-EXT-GW": Endpoints tab: IP 198.51.100.2 (Phase-1 ID: IP address); Sites tab: 10.2.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-ROS": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-ROS-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-ROS-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add 10.2.0.0/24 (Network elements) via Tunnel Interface 1000, next hop 169.254.10.2. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-ROS-out source 10.1.0.0/24 -> destination 10.2.0.0/24, Allow; FP-ROS-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.2.0.0/24, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 198.51.100.2.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-ROS-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-ROS-EP","address":"198.51.100.2"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 10.2.0.0
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="FP-ROS tunnel address holder"
+/ip address add address=169.254.10.2/32 interface=ITM-T10 comment="FP-ROS"
+/ip ipsec profile add name=FP-ROS-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=FP-ROS-PEER address=198.51.100.1/32 local-address=198.51.100.2 exchange-mode=ike2 profile=FP-ROS-PROF send-initial-contact=yes comment="FP-ROS"
+/ip ipsec identity add peer=FP-ROS-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.2 remote-id=address:198.51.100.1 generate-policy=no comment="FP-ROS"
+/ip ipsec proposal add name=FP-ROS-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=FP-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=169.254.10.1/32 proposal=FP-ROS-PROP action=encrypt level=unique comment="FP-ROS tunnel address to peer tunnel address"
+/ip ipsec policy add peer=FP-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=10.1.0.0/24 proposal=FP-ROS-PROP action=encrypt level=unique comment="FP-ROS tunnel address to peer network"
+/ip ipsec policy add peer=FP-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=169.254.10.1/32 proposal=FP-ROS-PROP action=encrypt level=unique comment="FP-ROS network to peer tunnel address"
+/ip ipsec policy add peer=FP-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=10.1.0.0/24 proposal=FP-ROS-PROP action=encrypt level=unique comment="FP-ROS network to peer network"
+/ip route add dst-address=169.254.10.1/32 gateway=198.51.100.1 comment="FP-ROS-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.1 action=accept comment="FP-ROS ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.1 action=accept comment="FP-ROS esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="FP-ROS fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="FP-ROS fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^FP-ROS"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.2.0.0/24 -> 10.1.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 gateway=198.51.100.1 comment="FP-ROS"
+/ip route add dst-address=10.1.0.0/24 blackhole distance=254 comment="FP-ROS-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "FP-ROS-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "FP-ROS-PEER": Address 198.51.100.1/32, Local Address 198.51.100.2, Profile FP-ROS-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer FP-ROS-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.2, Remote ID address 198.51.100.1, Generate Policy no.
+Proposals > Add "FP-ROS-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.2/32, 10.2.0.0/24; destinations 169.254.10.1/32, 10.1.0.0/24): Peer FP-ROS-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal FP-ROS-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.2/32 on it; IP > Routes > Add 169.254.10.1/32 via gateway 198.51.100.1.
+IP > Routes > Add: 10.1.0.0/24 via gateway 198.51.100.1 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.1, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"FP-ROS"
+/ip route print where comment~"FP-ROS"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).

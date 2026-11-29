@@ -1,0 +1,199 @@
+# F5 BIG-IP <-> PAN-OS via Panorama — Static, IKEv2
+Status: Lab-tested (2026-11-29 — Panorama push)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## F5 BIG-IP — CLI
+
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-PANO-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-PANO-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-PANO-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-PANO-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-PANO-PROF defaults-from ipsec traffic-selector F5-PANO-TS
+tmsh create net tunnels tunnel ITM-TUN profile F5-PANO-PROF local-address 198.51.100.1 remote-address 198.51.100.2 mtu 1400 description "F5-PANO to Palo Alto PAN-OS (Panorama)"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-PANO-PEER remote-address 198.51.100.2 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 198.51.100.2 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-PANO-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-PANO-SELF address 169.254.10.1/30 vlan ITM-TUN allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route F5-PANO-RT1 network 10.2.0.0/24 interface ITM-TUN
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-PANO-FWD-OUT1 destination 10.2.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-PANO-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN } source 10.2.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 10.2.0.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-PANO-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+
+## F5 BIG-IP — GUI
+
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-PANO-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-PANO-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-PANO-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-PANO-PROF; Parent Profile ipsec; Traffic Selector F5-PANO-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN; Profile F5-PANO-PROF; Local Address 198.51.100.1; Remote Address Specify 198.51.100.2; MTU 1400. Network > Self IPs > Create: Name F5-PANO-SELF; IP Address 169.254.10.1; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-PANO-PEER; Remote Address 198.51.100.2; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 198.51.100.2; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-PANO-TS to Selected. Finished.
+[Static routes] Network > Routes > Add (one per network): Name F5-PANO-RT1, Destination 10.2.0.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-TUN.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-PANO-FWD-OUT1 destination 10.2.0.0/24, VLAN internal; F5-PANO-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.2.0.0/24.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 198.51.100.2. Network > Tunnels > Tunnel List > ITM-TUN: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+
+## F5 BIG-IP — API
+
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-PANO-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-PANO-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-PANO-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-PANO-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-PANO-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN","profile":"F5-PANO-PROF","localAddress":"198.51.100.1","remoteAddress":"198.51.100.2","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-PANO-PEER","remoteAddress":"198.51.100.2","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"198.51.100.2","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-PANO-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-PANO-SELF","address":"169.254.10.1/30","vlan":"ITM-TUN","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"F5-PANO-RT1","network":"10.2.0.0/24","interface":"/Common/ITM-TUN"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 198.51.100.2
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN
+tmsh list net route one-line | grep F5-PANO
+ping -c 5 169.254.10.2
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "F5-PANO to F5 BIG-IP"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone F5-PANO-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles F5-PANO-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles F5-PANO-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles F5-PANO-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles F5-PANO-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles F5-PANO-IPSEC esp encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles F5-PANO-IPSEC esp authentication sha384
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles F5-PANO-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles F5-PANO-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway F5-PANO-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway F5-PANO-GW protocol version ikev2
+set template ITM-TPL config network ike gateway F5-PANO-GW protocol ikev2 ike-crypto-profile F5-PANO-IKE
+set template ITM-TPL config network ike gateway F5-PANO-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway F5-PANO-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway F5-PANO-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway F5-PANO-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway F5-PANO-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec F5-PANO-TUN auto-key ike-gateway F5-PANO-GW
+set template ITM-TPL config network tunnel ipsec F5-PANO-TUN auto-key ipsec-crypto-profile F5-PANO-IPSEC
+set template ITM-TPL config network tunnel ipsec F5-PANO-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec F5-PANO-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route F5-PANO-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route F5-PANO-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route F5-PANO-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out from trust
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out to F5-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out source-user any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out category any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out application any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out service any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out action allow
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out log-end yes
+set device-group ITM-DG pre-rulebase security rules F5-PANO-out description "F5-PANO (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in from F5-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in to trust
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in source-user any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in category any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in application any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in service any
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in action allow
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in log-end yes
+set device-group ITM-DG pre-rulebase security rules F5-PANO-in description "F5-PANO (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $f5-pano-tun-ip / $f5-pano-local-ip / $f5-pano-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $f5-pano-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $f5-pano-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $f5-pano-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $f5-pano-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone F5-PANO-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "F5-PANO-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "F5-PANO-IPSEC": Protocol ESP; Encryption aes-256-cbc; Authentication sha384; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "F5-PANO-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile F5-PANO-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "F5-PANO-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway F5-PANO-GW; IPSec Crypto Profile F5-PANO-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: F5-PANO-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "F5-PANO-nonat" (trust -> F5-PANO-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "F5-PANO-out" (trust -> F5-PANO-VPN) and "F5-PANO-in" (F5-PANO-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $f5-pano-tun-ip (IP Netmask 169.254.10.2/30), $f5-pano-local-ip (198.51.100.2/30), $f5-pano-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>F5-PANO to F5 BIG-IP</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="F5-PANO-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="F5-PANO-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="F5-PANO-IPSEC"><esp><encryption><member>aes-256-cbc</member></encryption><authentication><member>sha384</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="F5-PANO-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>F5-PANO-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="F5-PANO-TUN"><auto-key><ike-gateway><entry name="F5-PANO-GW"/></ike-gateway><ipsec-crypto-profile>F5-PANO-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="F5-PANO-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="F5-PANO-out"><from><member>trust</member></from><to><member>F5-PANO-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>F5-PANO (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="F5-PANO-in"><from><member>F5-PANO-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>F5-PANO (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway F5-PANO-GW
+show vpn ipsec-sa tunnel F5-PANO-TUN
+test vpn ike-sa gateway F5-PANO-GW
+test vpn ipsec-sa tunnel F5-PANO-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

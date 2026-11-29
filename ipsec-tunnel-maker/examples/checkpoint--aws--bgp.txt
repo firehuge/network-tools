@@ -1,0 +1,181 @@
+# Check Point <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# ===== AWS tunnel 1 of 2 (active): Check Point 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-AWS-B-1-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-AWS-B-1-R1" subnet "10.100.0.0" mask-length 16 -s id.txt
+mgmt_cli add group name "CP-AWS-B-1-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-AWS-B-1-PEER" ip-address "203.0.113.10" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-AWS-B-1-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-AWS-B-1-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-AWS-B-1-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-AWS-B-1-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-AWS-B-1-out" source.1 "CP-AWS-B-1-L1" destination.1 "CP-AWS-B-1-R1" vpn.1 "CP-AWS-B-1-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-AWS-B-1-in" source.1 "CP-AWS-B-1-R1" destination.1 "CP-AWS-B-1-L1" vpn.1 "CP-AWS-B-1-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-AWS-B-1-bgp" source "Any" destination "<gateway object>" service.1 "BGP" vpn.1 "CP-AWS-B-1-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.100.2 remote 169.254.100.1 peer CP-AWS-B-1-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- BGP (Gaia accepts no BGP routes until an inbound route filter allows them)
+set static-route 10.1.0.0/24 nexthop blackhole on
+set as 65001
+set router-id 169.254.100.2
+set bgp external remote-as 64512 on
+set bgp external remote-as 64512 local-address 169.254.100.2
+set bgp external remote-as 64512 peer 169.254.100.1 on
+set inbound-route-filter bgp-policy 512 based-on-as as 64512 on
+set inbound-route-filter bgp-policy 512 accept-all-ipv4
+set route-redistribution to bgp-as 64512 from static-route 10.1.0.0/24 on
+save config
+# ===== AWS tunnel 2 of 2 (active): Check Point 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-AWS-B-2-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-AWS-B-2-R1" subnet "10.100.0.0" mask-length 16 -s id.txt
+mgmt_cli add group name "CP-AWS-B-2-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-AWS-B-2-PEER" ip-address "203.0.113.11" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-AWS-B-2-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-AWS-B-2-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-AWS-B-2-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-AWS-B-2-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-AWS-B-2-out" source.1 "CP-AWS-B-2-L1" destination.1 "CP-AWS-B-2-R1" vpn.1 "CP-AWS-B-2-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-AWS-B-2-in" source.1 "CP-AWS-B-2-R1" destination.1 "CP-AWS-B-2-L1" vpn.1 "CP-AWS-B-2-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-AWS-B-2-bgp" source "Any" destination "<gateway object>" service.1 "BGP" vpn.1 "CP-AWS-B-2-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 11 type numbered local 169.254.101.2 remote 169.254.101.1 peer CP-AWS-B-2-PEER
+set interface vpnt11 state on
+set interface vpnt11 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt11 appears), and install policy again.
+# --- BGP (Gaia accepts no BGP routes until an inbound route filter allows them)
+set as 65001
+set router-id 169.254.100.2
+set bgp external remote-as 64512 on
+set bgp external remote-as 64512 local-address 169.254.101.2
+set bgp external remote-as 64512 peer 169.254.101.1 on
+set inbound-route-filter bgp-policy 512 based-on-as as 64512 on
+set inbound-route-filter bgp-policy 512 accept-all-ipv4
+save config
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Check Point): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+# MTU / MSS (Check Point): tunnel interface MTU 1446 and TCP MSS clamp 1406 on vpnt10, vpnt11 (AWS).
+
+## Check Point — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-AWS-B-1-PEER (exact object name), Type Numbered, Local address 169.254.100.2, Remote address 169.254.100.1. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-AWS-B-1-PEER", IPv4 203.0.113.10; Topology > VPN Domain: Manually defined = empty group CP-AWS-B-1-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-AWS-B-1-COMM": center <gateway object>, satellite CP-AWS-B-1-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-AWS-B-1-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[BGP] Gaia Portal: Advanced Routing > BGP: Router ID 169.254.100.2, Local AS 65001; Peer Groups > Add: Peer AS 64512, External, Local address 169.254.100.2; Add Peer 169.254.100.1. Advanced Routing > Inbound Route Filters > Add BGP Policy (Based on AS) 64512: Accept. Advanced Routing > Route Redistribution > Add Redistribution From Static Route 10.1.0.0/24 (blackhole anchors) to BGP AS 64512.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-AWS-B-1-out (10.1.0.0/24 -> 10.100.0.0/16) and CP-AWS-B-1-in (reverse), VPN column = CP-AWS-B-1-COMM, plus BGP (TCP 179) to <gateway object>, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+--- AWS tunnel 2 of 2 (active) ---
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 11, Peer CP-AWS-B-2-PEER (exact object name), Type Numbered, Local address 169.254.101.2, Remote address 169.254.101.1. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-AWS-B-2-PEER", IPv4 203.0.113.11; Topology > VPN Domain: Manually defined = empty group CP-AWS-B-2-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-AWS-B-2-COMM": center <gateway object>, satellite CP-AWS-B-2-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-AWS-B-2-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[BGP] Gaia Portal: Advanced Routing > BGP: Router ID 169.254.100.2, Local AS 65001; Peer Groups > Add: Peer AS 64512, External, Local address 169.254.101.2; Add Peer 169.254.101.1. Advanced Routing > Inbound Route Filters > Add BGP Policy (Based on AS) 64512: Accept. Advanced Routing > Route Redistribution > Add Redistribution From Static Route 10.1.0.0/24 (blackhole anchors) to BGP AS 64512.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-AWS-B-2-out (10.1.0.0/24 -> 10.100.0.0/16) and CP-AWS-B-2-in (reverse), VPN column = CP-AWS-B-2-COMM, plus BGP (TCP 179) to <gateway object>, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+BGP multipath (Check Point): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Check Point): tunnel interface MTU 1446 and TCP MSS clamp 1406 on vpnt10, vpnt11 (AWS).
+
+## Check Point — API
+
+# tunnel 1
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+# tunnel 2
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+# tunnel 1
+vpn tu tlist -p 203.0.113.10
+show interface vpnt10
+cpstat vpn -f all
+show bgp summary
+show bgp peer 169.254.100.1 detailed
+show route bgp
+ping -I 169.254.100.2 169.254.100.1
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 203.0.113.10
+# SmartConsole: Logs & Monitor, filter "blade:VPN 203.0.113.10" (IKE failures show as "Key Install" / encryption failure entries).
+# tunnel 2
+vpn tu tlist -p 203.0.113.11
+show interface vpnt11
+cpstat vpn -f all
+show bgp summary
+show bgp peer 169.254.101.1 detailed
+show route bgp
+ping -I 169.254.101.2 169.254.101.1
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 203.0.113.11
+# SmartConsole: Logs & Monitor, filter "blade:VPN 203.0.113.11" (IKE failures show as "Key Install" / encryption failure entries).
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Check Point)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name CP-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=CP-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=CP-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-cbc/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name CP-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing CP-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > CP-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

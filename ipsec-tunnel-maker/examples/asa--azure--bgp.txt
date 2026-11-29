@@ -1,0 +1,190 @@
+# Cisco ASA (VTI) <-> Azure VPN Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+! ===== Azure tunnel 1 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-AZ-B-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASA-AZ-B-1-LOCAL
+ network-object object ASA-AZ-B-1-L1
+object-group network ASA-AZ-B-1-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-AZ-B-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-AZ-B-1-PROF
+ set ikev2 ipsec-proposal ASA-AZ-B-1-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.21.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.10
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-AZ-B-1-PROF
+ no shutdown
+group-policy ASA-AZ-B-1-GP internal
+group-policy ASA-AZ-B-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASA-AZ-B-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! --- Security policy
+access-list ASA-AZ-B-1-VTI-IN extended permit ip object-group ASA-AZ-B-1-REMOTE object-group ASA-AZ-B-1-LOCAL
+access-list ASA-AZ-B-1-VTI-IN extended permit icmp any any
+access-group ASA-AZ-B-1-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-AZ-B-1-LOCAL -> ASA-AZ-B-1-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-AZ-B-1-LOCAL ASA-AZ-B-1-LOCAL destination static ASA-AZ-B-1-REMOTE ASA-AZ-B-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Azure tunnel 2 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-AZ-B-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASA-AZ-B-2-LOCAL
+ network-object object ASA-AZ-B-2-L1
+object-group network ASA-AZ-B-2-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-AZ-B-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-AZ-B-2-PROF
+ set ikev2 ipsec-proposal ASA-AZ-B-2-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel11
+ nameif vti11
+ ip address 169.254.22.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.11
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-AZ-B-2-PROF
+ no shutdown
+group-policy ASA-AZ-B-2-GP internal
+group-policy ASA-AZ-B-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASA-AZ-B-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! --- Security policy
+access-list ASA-AZ-B-2-VTI-IN extended permit ip object-group ASA-AZ-B-2-REMOTE object-group ASA-AZ-B-2-LOCAL
+access-list ASA-AZ-B-2-VTI-IN extended permit icmp any any
+access-group ASA-AZ-B-2-VTI-IN in interface vti11
+! Traffic from inside to vti11 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-AZ-B-2-LOCAL -> ASA-AZ-B-2-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti11) 1 source static ASA-AZ-B-2-LOCAL ASA-AZ-B-2-LOCAL destination static ASA-AZ-B-2-REMOTE ASA-AZ-B-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Azure active-active BGP from one loopback address
+! Azure active-active BGP (Cisco ASA): add loopback 169.254.21.250/32, /32 routes to 169.254.21.1 via Tunnel10, 169.254.22.1 via Tunnel11, and BGP neighbors 169.254.21.1, 169.254.22.1 remote AS 65515 with eBGP multihop 2, update-source the loopback and multipath 2. The per-tunnel BGP neighbors in the blocks above are replaced by these.
+! ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1350 on Tunnel10, Tunnel11 (Azure).
+
+## Cisco ASA (VTI) — GUI
+
+--- Azure tunnel 1 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.21.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.10, Source interface outside, IPsec profile ASA-AZ-B-1-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-AZ-B-1-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-AZ-B-1-PROF: IKEv2 proposal ASA-AZ-B-1-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.10, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks , gateway 169.254.21.1, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-AZ-B-1-REMOTE -> ASA-AZ-B-1-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-AZ-B-1-LOCAL, original destination ASA-AZ-B-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+--- Azure tunnel 2 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 11, Interface name vti11, IP 169.254.22.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.11, Source interface outside, IPsec profile ASA-AZ-B-2-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-AZ-B-2-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-AZ-B-2-PROF: IKEv2 proposal ASA-AZ-B-2-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.11, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti11, networks , gateway 169.254.22.1, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti11 (incoming): ASA-AZ-B-2-REMOTE -> ASA-AZ-B-2-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti11, original source ASA-AZ-B-2-LOCAL, original destination ASA-AZ-B-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+Azure active-active BGP (Cisco ASA): add loopback 169.254.21.250/32, /32 routes to 169.254.21.1 via Tunnel10, 169.254.22.1 via Tunnel11, and BGP neighbors 169.254.21.1, 169.254.22.1 remote AS 65515 with eBGP multihop 2, update-source the loopback and multipath 2. The per-tunnel BGP neighbors in the blocks above are replaced by these.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1350 on Tunnel10, Tunnel11 (Azure).
+
+## Cisco ASA (VTI) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.21.1
+packet-tracer input inside icmp 10.1.0.10 8 0 169.254.21.1 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show interface Tunnel11
+show route vti11
+ping vti11 169.254.22.1
+packet-tracer input inside icmp 10.1.0.10 8 0 169.254.22.1 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n ASA-AZ-B-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n ASA-AZ-B-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n ASA-AZ-B-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses ASA-AZ-B-PIP1 ASA-AZ-B-PIP2 --asn 65515 --no-wait
+# Custom APIPA BGP addresses (instance 0, instance 1): 169.254.21.1, 169.254.22.1
+az network vnet-gateway update -g RG -n ASA-AZ-B-VNG --set bgpSettings.bgpPeeringAddresses[0].customBgpIpAddresses='["169.254.21.1"]' bgpSettings.bgpPeeringAddresses[1].customBgpIpAddresses='["169.254.22.1"]'
+az network local-gateway create -g RG -n ASA-AZ-B-LNG1 --gateway-ip-address 198.51.100.1 --asn 65001 --bgp-peering-address 169.254.21.250
+az network vpn-connection create -g RG -n ASA-AZ-B-CONN1 --vnet-gateway1 ASA-AZ-B-VNG --local-gateway2 ASA-AZ-B-LNG1 --shared-key "<PSK>" --enable-bgp
+az network vpn-connection update -g RG -n ASA-AZ-B-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name ASA-AZ-B-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP ASA-AZ-B-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP ASA-AZ-B-PIP2; Configure BGP Enabled, ASN 65515, Custom Azure APIPA BGP IP 169.254.21.1 / 169.254.22.1.
+Portal > Local network gateways > Create ASA-AZ-B-LNG1: Endpoint IP address 198.51.100.1; Address space empty; Advanced > Configure BGP settings Yes, ASN 65001, BGP peer IP 169.254.21.250.
+Virtual network gateway ASA-AZ-B-VNG > Connections > Add ASA-AZ-B-CONN1: Site-to-site (IPsec), local network gateway ASA-AZ-B-LNG1, Shared key <PSK>, IKE Protocol IKEv2, Enable BGP, (APIPA: on-prem initiates BGP).
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers shows the on-prem peer Connected; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n ASA-AZ-B-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name ASA-AZ-B-CONN1
+az network vnet-gateway list-bgp-peer-status -g RG -n ASA-AZ-B-VNG -o table
+az network vnet-gateway list-learned-routes -g RG -n ASA-AZ-B-VNG -o table
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

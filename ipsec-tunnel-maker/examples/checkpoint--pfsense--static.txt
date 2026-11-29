@@ -1,0 +1,231 @@
+# Check Point <-> pfSense — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-PF-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-PF-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-PF-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-PF-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-PF-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-PF-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-PF-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-PF-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-PF-out" source.1 "CP-PF-L1" destination.1 "CP-PF-R1" vpn.1 "CP-PF-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-PF-in" source.1 "CP-PF-R1" destination.1 "CP-PF-L1" vpn.1 "CP-PF-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-PF-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- Static routes
+set static-route 10.2.0.0/24 nexthop gateway address 169.254.10.2 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-PF-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-PF-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-PF-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-PF-COMM": center <gateway object>, satellite CP-PF-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-PF-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[Static routes] Gaia Portal: Network Management > IPv4 Static Routes > Add: 10.2.0.0/24, Next Hop Type Normal, gateway 169.254.10.2.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-PF-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-PF-in (reverse), VPN column = CP-PF-COMM, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show route static
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## pfSense — CLI
+
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "1",
+    "iketype": "ikev2",
+    "interface": "wan",
+    "remote-gateway": "198.51.100.1",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes",
+            "keylen": "256"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "CP-PF",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "1",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "1",
+    "localid": {
+      "type": "network",
+      "address": "169.254.10.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "169.254.10.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "CP-PF"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec1 as opt1
+$config["interfaces"]["opt1"] = array("if" => "ipsec1", "descr" => "CPPF", "enable" => true, "spoofmac" => "", "ipaddr" => "169.254.10.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt1", "gateway" => "169.254.10.1", "name" => "CP_PF_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "CP-PF", "monitor_disable" => "yes");
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "CP-PF allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt1",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "CP-PF allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2",
+      "port": "500-4500"
+    },
+    "descr": "CP-PF IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2"
+    },
+    "descr": "CP-PF ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: static routes through the VTI gateway
+init_config_arr(array("staticroutes", "route"));
+$config["staticroutes"]["route"][] = array("network" => "10.1.0.0/24", "gateway" => "CP_PF_GW", "descr" => "CP-PF");
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: CP-PF");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt1", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+
+## pfSense — GUI
+
+VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface WAN (wan, address 198.51.100.2), Remote Gateway 198.51.100.1, Description CP-PF. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES 256 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 169.254.10.2, Remote Address 169.254.10.1, Description CP-PF, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: CP-PF" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec1, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT1): Enable, Description CPPF (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 169.254.10.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+System > Routing > Gateways > Add: Interface OPT1, Name CP_PF_GW, Gateway 169.254.10.1, tick Disable Gateway Monitoring, Save, Apply.
+Routing (static): System > Routing > Static Routes > Add: Destination 10.1.0.0/24 (one entry each), Gateway CP_PF_GW, Description CP-PF, Save, Apply Changes.
+Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.1.0.0/24, Destination 10.2.0.0/24, Description CP-PF; the same Pass rule on the OPT1 tab (traffic arriving on a VTI is evaluated there); on the WAN tab Pass UDP from 198.51.100.1 to 198.51.100.2 ports 500 and 4500, and Pass ESP from 198.51.100.1. Apply Changes.
+NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 169.254.10.2, host 169.254.10.1), Diagnostics > Routes, Status > System Logs > IPsec for troubleshooting.
+
+## pfSense — Verify
+
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec1
+netstat -rn -f inet | grep ipsec1
+# Routing table (Diagnostics > Routes):
+netstat -rn -f inet | grep 169.254.10.1
+ping -S 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.

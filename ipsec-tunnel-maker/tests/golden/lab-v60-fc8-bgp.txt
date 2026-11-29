@@ -1,0 +1,187 @@
+# lab-v60-fc8-bgp
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+# Switching an existing static tunnel to BGP: first delete the old static routes to 10.255.80.0/24 (show router static | grep -B3 'comment "ITM-FC8"'), or they win over BGP (distance 10 vs 20).
+config router static
+    edit 0
+        set dst 10.255.70.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FC8 bgp anchor"
+    next
+    edit 0
+        set dst 10.255.80.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FC8 blackhole"
+    next
+end
+config router bgp
+    set as 65101
+    set router-id 10.255.30.1
+    config neighbor
+        edit "10.255.5.2"
+            set remote-as 65103
+            set soft-reconfiguration enable
+            set description "ITM-FC8"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.255.70.0 255.255.255.0
+        next
+    end
+end
+---- gui
+1. Network > Static Routes > Create New (anchors): 10.255.70.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.255.80.0/24.
+2. Network > BGP > Local AS 65101, Router ID 10.255.30.1; Neighbors > Create New: IP 10.255.5.2, Remote AS 65103, Soft reconfiguration on; Networks > Create New: 10.255.70.0/24. Apply.
+---- api
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.70.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FC8 bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.80.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FC8 blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65101,
+  "router-id": "10.255.30.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.5.2",
+  "remote-as": 65103,
+  "soft-reconfiguration": "enable",
+  "description": "ITM-FC8"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.255.70.0 255.255.255.0"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-FC8
+diagnose vpn tunnel list name ITM-FC8
+get router info bgp summary
+get router info bgp neighbors 10.255.5.2
+get router info routing-table bgp
+execute ping-options source 10.255.70.1
+execute ping 10.255.80.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-FC8" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-FC8 ; show firewall policy | grep -B2 ITM-FC8
+config firewall policy
+    delete <id of ITM-FC8-out>
+    delete <id of ITM-FC8-in>
+end
+config router static
+    delete <id(s) with comment ITM-FC8>
+end
+config firewall address
+    delete "ITM-FC8-L1"
+    delete "ITM-FC8-R1"
+end
+config router bgp
+    config neighbor
+        delete "10.255.5.2"
+    end
+    # delete the network entries for 10.255.70.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "ITM-FC8"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-FC8"
+end
+config system interface
+    delete "ITM-LO70"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! Switching an existing static tunnel to BGP: first remove the old static routes (no ip route <net> <mask> Tunnel15 10.255.5.1); distance 1 beats eBGP (20).
+ip route 10.255.80.0 255.255.255.0 Null0 name ITM-FC8-bgp-anchor
+ip route 10.255.70.0 255.255.255.0 Null0 254 name ITM-FC8-blackhole
+router bgp 65103
+ bgp router-id 10.255.5.2
+ bgp log-neighbor-changes
+ neighbor 10.255.5.1 remote-as 65101
+ neighbor 10.255.5.1 description ITM-FC8
+!
+ address-family ipv4
+  network 10.255.80.0 mask 255.255.255.0
+  neighbor 10.255.5.1 activate
+ exit-address-family
+!
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel15: 10.255.5.2/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.241, mode ipsec ipv4, tunnel protection ipsec profile ITM-FC8-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel15" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-FC8-IKE, match local address 172.16.60.245, remote 172.16.60.241, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-FC8-IPSEC" and "crypto ipsec profile ITM-FC8-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65103": neighbor 10.255.5.1 remote-as 65101, networks to advertise, address-family ipv4 activate.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel15 to a zone and permit 10.255.80.0/24 <-> 10.255.70.0/24 plus udp 500/4500 and esp from 172.16.60.241 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel15
+show crypto session remote 172.16.60.241 detail
+show interfaces Tunnel15
+show ip bgp summary
+show ip route bgp
+ping 10.255.70.1 source 10.255.80.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no router bgp 65103
+no ip route 10.255.80.0 255.255.255.0 Null0
+no ip route 10.255.70.0 255.255.255.0 Tunnel15 10.255.5.1
+no ip route 10.255.70.0 255.255.255.0 Null0 254
+no interface Tunnel15
+no crypto ipsec profile ITM-FC8-IPSEC-PROF
+no crypto ipsec transform-set ITM-FC8-IPSEC
+no crypto ikev2 profile ITM-FC8-PROF
+no crypto ikev2 keyring ITM-FC8-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-FC8-IKE
+ exit
+no crypto ikev2 proposal ITM-FC8-IKE
+no interface Loopback80
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E); using aes-256-cbc with sha384 instead.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

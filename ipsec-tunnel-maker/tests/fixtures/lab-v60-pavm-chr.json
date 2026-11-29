@@ -1,0 +1,64 @@
+{
+  "_comment": "Lab: Panorama-managed PA-VM <-> MikroTik CHR, 10.255.13.0/30.",
+  "version": 1,
+  "name": "ITM-VCH",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65501,
+      "asB": 65502,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.14",
+      "tunnelIp": "10.255.13.1/30",
+      "localNets": [
+        "10.255.105.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.14",
+        "ip": "10.255.105.1/32"
+      }
+    },
+    {
+      "vendor": "routeros",
+      "label": "Lab MikroTik CHR",
+      "caps": "routeros-7",
+      "underlayIf": "ether2",
+      "underlayIp": "172.16.60.247/24",
+      "tunnelIf": "ITM-T13",
+      "tunnelIp": "10.255.13.2/30",
+      "localNets": [
+        "10.255.93.0/24"
+      ],
+      "testLoopback": {
+        "name": "ITM-LO93",
+        "ip": "10.255.93.1/32"
+      },
+      "blackhole": true
+    }
+  ]
+}

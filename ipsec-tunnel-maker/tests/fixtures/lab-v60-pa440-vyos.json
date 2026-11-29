@@ -1,0 +1,61 @@
+{
+  "_comment": "Lab: PA-440 <-> VyOS, 10.255.16.0/30.",
+  "version": 1,
+  "name": "ITM-PVY",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65601,
+      "asB": 65106,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.15",
+      "tunnelIp": "10.255.16.1/30",
+      "localNets": [
+        "10.255.46.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.15",
+        "ip": "10.255.46.1/32"
+      }
+    },
+    {
+      "vendor": "vyos",
+      "label": "Lab VyOS",
+      "caps": "vyos-rolling",
+      "underlayIf": "eth1",
+      "underlayIp": "172.16.60.246/24",
+      "tunnelIf": "vti2",
+      "tunnelIp": "10.255.16.2/30",
+      "localNets": [
+        "10.255.112.0/24"
+      ],
+      "testLoopback": {
+        "name": "dum112",
+        "ip": "10.255.112.1/32"
+      },
+      "blackhole": true
+    }
+  ]
+}

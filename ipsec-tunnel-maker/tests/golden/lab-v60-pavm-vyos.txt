@@ -1,0 +1,232 @@
+# lab-v60-pavm-vyos
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+set template TPL-EXAMPLE config network profiles interface-management-profile MP-LAB-PING ping yes
+set template TPL-EXAMPLE config network interface tunnel units tunnel.15 ip 10.255.17.1/30
+set template TPL-EXAMPLE config network interface tunnel units tunnel.15 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network interface tunnel units tunnel.15 comment "ITM-VVY to Lab VyOS"
+set template TPL-EXAMPLE config network interface loopback units loopback.15 ip 10.255.106.1
+set template TPL-EXAMPLE config network interface loopback units loopback.15 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network virtual-router VR-LAB interface [ tunnel.15 loopback.15 ]
+set template TPL-EXAMPLE config vsys vsys1 import network interface [ tunnel.15 loopback.15 ]
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN network layer3 tunnel.15
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-LAN network layer3 loopback.15
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VVY-IKE encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VVY-IKE hash non-auth
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VVY-IKE dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VVY-IKE lifetime hours 8
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VVY-IPSEC esp encryption aes-256-gcm
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VVY-IPSEC esp authentication none
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VVY-IPSEC dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VVY-IPSEC lifetime hours 1
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW authentication pre-shared-key key <PSK>
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW protocol version ikev2
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW protocol ikev2 ike-crypto-profile ITM-VVY-IKE
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW protocol ikev2 dpd enable yes
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW protocol-common nat-traversal enable no
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW local-address interface ethernet1/1
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW local-address ip 172.16.60.2/24
+set template TPL-EXAMPLE config network ike gateway ITM-VVY-GW peer-address ip 172.16.60.246
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VVY-TUN auto-key ike-gateway ITM-VVY-GW
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VVY-TUN auto-key ipsec-crypto-profile ITM-VVY-IPSEC
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VVY-TUN tunnel-interface tunnel.15
+set template TPL-EXAMPLE config network tunnel ipsec ITM-VVY-TUN anti-replay yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-RT1 destination 10.255.113.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-RT1 interface tunnel.15
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-RT1 nexthop ip-address 10.255.17.2
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out from ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out to ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out source 10.255.106.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out destination 10.255.113.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out description "ITM-VVY (IPSEC Tunnel Maker)"
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in from ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in to ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in source 10.255.113.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in destination 10.255.106.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in description "ITM-VVY (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-vvy-tun-ip / $itm-vvy-local-ip / $itm-vvy-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-vvy-tun-ip type ip-netmask 10.255.17.1/30
+# set template-stack TS-EXAMPLE variable $itm-vvy-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-vvy-peer-ip type ip-netmask 172.16.60.246
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-vvy-tun-ip type ip-netmask 10.255.17.1/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. On Panorama select Template "TPL-EXAMPLE" in the Network tab (and Device Group "DG-EXAMPLE" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-EXAMPLE (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "MP-LAB-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.15: Virtual Router VR-LAB, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.17.1/30; Advanced > Management Profile MP-LAB-PING.
+4. Network > Interfaces > Loopback > Add loopback.15: VR VR-LAB, zone ITM-LAN, IPv4 10.255.106.1 (PAN-OS loopbacks take a host address), Management Profile MP-LAB-PING.
+5. Network > Network Profiles > IKE Crypto > Add "ITM-VVY-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+6. Network > Network Profiles > IPSec Crypto > Add "ITM-VVY-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+7. Network > IKE Gateways > Add "ITM-VVY-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 172.16.60.2/24; Peer IP Address Type IP, Peer Address 172.16.60.246; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-VVY-IKE; Liveness Check on.
+8. Network > IPSec Tunnels > Add "ITM-VVY-TUN": Tunnel Interface tunnel.15; Type Auto Key; IKE Gateway ITM-VVY-GW; IPSec Crypto Profile ITM-VVY-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+9. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-VVY-RT1 10.255.113.0/24; Interface tunnel.15; Next Hop IP Address 10.255.17.2.
+10. Policies > NAT > Add "ITM-VVY-nonat" (ITM-LAN -> ITM-VPN), source 10.255.106.0/24, destination 10.255.113.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+11. Policies > Security > Add "ITM-VVY-out" (ITM-LAN -> ITM-VPN) and "ITM-VVY-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+12. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-vvy-tun-ip (IP Netmask 10.255.17.1/30), $itm-vvy-local-ip (172.16.60.2/24), $itm-vvy-peer-ip (172.16.60.246); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+13. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+14. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="MP-LAB-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.15"><ip><entry name="10.255.17.1/30"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile><comment>ITM-VVY to Lab VyOS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.15"><ip><entry name="10.255.106.1"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><interface><member>tunnel.15</member><member>loopback.15</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.15</member><member>loopback.15</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.15</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.15</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-VVY-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-VVY-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-VVY-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-VVY-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>172.16.60.2/24</ip></local-address><peer-address><ip>172.16.60.246</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-VVY-TUN"><auto-key><ike-gateway><entry name="ITM-VVY-GW"/></ike-gateway><ipsec-crypto-profile>ITM-VVY-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.15</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-VVY-RT1"><destination>10.255.113.0/24</destination><interface>tunnel.15</interface><nexthop><ip-address>10.255.17.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-VVY-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.106.0/24</member></source><destination><member>10.255.113.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-VVY (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-VVY-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.113.0/24</member></source><destination><member>10.255.106.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-VVY (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-VVY-GW
+show vpn ipsec-sa tunnel ITM-VVY-TUN
+test vpn ike-sa gateway ITM-VVY-GW
+test vpn ipsec-sa tunnel ITM-VVY-TUN
+show routing route type static
+ping source 10.255.106.1 host 10.255.113.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-RT1
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-VVY-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-VVY-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VVY-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VVY-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.15
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.15
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.15
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.15
+delete template TPL-EXAMPLE config network interface loopback units loopback.15
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+set interfaces dummy dum113 address '10.255.113.1/32'
+set interfaces dummy dum113 description 'ITM-VVY test loopback'
+set vpn ipsec ike-group ITM-VVY-IKE key-exchange ikev2
+set vpn ipsec ike-group ITM-VVY-IKE lifetime 28800
+set vpn ipsec ike-group ITM-VVY-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ITM-VVY-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ITM-VVY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ITM-VVY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ITM-VVY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ITM-VVY-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ITM-VVY-ESP mode tunnel
+set vpn ipsec esp-group ITM-VVY-ESP lifetime 3600
+set vpn ipsec esp-group ITM-VVY-ESP pfs dh-group20
+set vpn ipsec esp-group ITM-VVY-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk ITM-VVY-PSK id '172.16.60.246'
+set vpn ipsec authentication psk ITM-VVY-PSK id '172.16.60.2'
+set vpn ipsec authentication psk ITM-VVY-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti3 address '10.255.17.2/30'
+set interfaces vti vti3 description 'ITM-VVY to Lab PA-VM'
+set vpn ipsec site-to-site peer ITM-VVY authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ITM-VVY authentication local-id '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-VVY authentication remote-id '172.16.60.2'
+set vpn ipsec site-to-site peer ITM-VVY connection-type initiate
+set vpn ipsec site-to-site peer ITM-VVY ike-group ITM-VVY-IKE
+set vpn ipsec site-to-site peer ITM-VVY default-esp-group ITM-VVY-ESP
+set vpn ipsec site-to-site peer ITM-VVY local-address '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-VVY remote-address '172.16.60.2'
+set vpn ipsec site-to-site peer ITM-VVY vti bind vti3
+set vpn ipsec site-to-site peer ITM-VVY vti esp-group ITM-VVY-ESP
+set system task-scheduler task ITM-up-vti3 interval 1
+set system task-scheduler task ITM-up-vti3 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti3 executable arguments 'link set dev vti3 up'
+set protocols static route 10.255.106.0/24 next-hop 10.255.17.1 interface vti3
+set protocols static route 10.255.106.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 130 action accept
+set firewall ipv4 input filter rule 130 protocol 'udp'
+set firewall ipv4 input filter rule 130 destination port '500,4500'
+set firewall ipv4 input filter rule 130 source address '172.16.60.2'
+set firewall ipv4 input filter rule 130 description 'ITM-VVY ike'
+set firewall ipv4 input filter rule 131 action accept
+set firewall ipv4 input filter rule 131 protocol 'esp'
+set firewall ipv4 input filter rule 131 source address '172.16.60.2'
+set firewall ipv4 input filter rule 131 description 'ITM-VVY esp'
+# Firewall: forwarded traffic through vti3 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti3.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti3 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti3 10.255.17.2/30 ("set interfaces vti vti3 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-VVY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-VVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-VVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti3".
+5. Routing (static): "set protocols static route <net> next-hop 10.255.17.1 interface vti3" for 10.255.106.0/24, plus distance-254 blackhole routes.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.2.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti3
+show ip route static
+ping 10.255.106.1 source-address 10.255.113.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.2   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols static route 10.255.106.0/24
+delete firewall ipv4 input filter rule 130
+delete firewall ipv4 input filter rule 131
+delete firewall ipv4 input filter rule 132
+delete vpn ipsec site-to-site peer ITM-VVY
+delete interfaces vti vti3
+delete system task-scheduler task ITM-up-vti3
+delete vpn ipsec authentication psk ITM-VVY-PSK
+delete vpn ipsec esp-group ITM-VVY-ESP
+delete vpn ipsec ike-group ITM-VVY-IKE
+delete interfaces dummy dum113
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

@@ -1,0 +1,323 @@
+# sim-forcepoint
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T8"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.33
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.34
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T8"
+        set phase1name "SIM-T8"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T8"
+        set vdom "root"
+        set ip 169.254.108.1 255.255.255.255
+        set remote-ip 169.254.108.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-FORCEPOI-L1"
+        set subnet 10.108.1.0 255.255.255.0
+    next
+    edit "SIM-FORCEPOI-R1"
+        set subnet 10.108.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.108.2.0 255.255.255.0
+        set device "SIM-T8"
+        set comment "SIM-FORCEPOI"
+    next
+    edit 0
+        set dst 10.108.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-FORCEPOI blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-FORCEPOI-out"
+        set srcintf "port2"
+        set dstintf "SIM-T8"
+        set srcaddr "SIM-FORCEPOI-L1"
+        set dstaddr "SIM-FORCEPOI-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-FORCEPOI-in"
+        set srcintf "SIM-T8"
+        set dstintf "port2"
+        set srcaddr "SIM-FORCEPOI-R1"
+        set dstaddr "SIM-FORCEPOI-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T8. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.34; Interface: port1; Local gateway: Specify 203.0.113.33; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T8: IP 169.254.108.1/32, Remote IP/Netmask 169.254.108.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-FORCEPOI-L1 = 10.108.1.0/24, SIM-FORCEPOI-R1 = 10.108.2.0/24.
+8. Network > Static Routes > Create New: 10.108.2.0/24 via interface SIM-T8. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-FORCEPOI-out (port2 -> SIM-T8) and SIM-FORCEPOI-in (SIM-T8 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T8 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T8",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.33",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.34",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T8",
+  "phase1name": "SIM-T8",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T8
+{
+  "ip": "169.254.108.1 255.255.255.255",
+  "remote-ip": "169.254.108.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-FORCEPOI-L1",
+  "subnet": "10.108.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-FORCEPOI-R1",
+  "subnet": "10.108.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.108.2.0 255.255.255.0",
+  "device": "SIM-T8",
+  "comment": "SIM-FORCEPOI"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.108.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-FORCEPOI blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-FORCEPOI-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T8"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-FORCEPOI-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-FORCEPOI-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-FORCEPOI-in",
+  "srcintf": [
+    {
+      "name": "SIM-T8"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-FORCEPOI-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-FORCEPOI-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T8
+diagnose vpn tunnel list name SIM-T8
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T8" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-FORCEPOI ; show firewall policy | grep -B2 SIM-FORCEPOI
+config firewall policy
+    delete <id of SIM-FORCEPOI-out>
+    delete <id of SIM-FORCEPOI-in>
+end
+config router static
+    delete <id(s) with comment SIM-FORCEPOI>
+end
+config firewall address
+    delete "SIM-FORCEPOI-L1"
+    delete "SIM-FORCEPOI-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T8"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T8"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim Forcepoint (Forcepoint NGFW, SMC)
+---- cli
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.108.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.108.2", network_value="169.254.108.0/30")
+# --- IKE / IPsec: VPN Profile SIM-FORCEPOI-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("SIM-FORCEPOI-EXT-GW")
+gw.external_endpoint.create(name="SIM-FORCEPOI-EP", address="203.0.113.33")
+Network.create(name="SIM-FORCEPOI-R1", ipv4_network="10.108.1.0/24")
+gw.vpn_site.create(name="SIM-FORCEPOI-SITE", site_element=[Network("SIM-FORCEPOI-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="SIM-FORCEPOI", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("SIM-FORCEPOI-VPN-PROFILE"))
+# --- Static routes: 10.108.1.0/24 via tunnel interface 1000 (next hop 169.254.108.1); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="SIM-FORCEPOI-out", sources=[local], destinations=[remote], action="allow") and the reverse SIM-FORCEPOI-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+---- gui
+1. [Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.108.2/30 to it. Save.
+2. [IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "SIM-FORCEPOI-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "SIM-FORCEPOI-EXT-GW": Endpoints tab: IP 203.0.113.33 (Phase-1 ID: IP address); Sites tab: 10.108.1.0/24 (documentation only; route-based traffic follows routing).
+3. [IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "SIM-FORCEPOI": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile SIM-FORCEPOI-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: SIM-FORCEPOI-EXT-GW. OK, Save.
+4. [Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add 10.108.1.0/24 (Network elements) via Tunnel Interface 1000, next hop 169.254.108.1. Save and Refresh Policy.
+5. [Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: SIM-FORCEPOI-out source 10.108.2.0/24 -> destination 10.108.1.0/24, Allow; SIM-FORCEPOI-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+6. [NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.108.2.0/24, destination 10.108.1.0/24, no translation.) when a source NAT / PAT rule covers 10.108.2.0/24 -> 10.108.1.0/24.
+7. [Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+8. [Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 203.0.113.33.
+---- api
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"SIM-FORCEPOI-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"SIM-FORCEPOI-EP","address":"203.0.113.33"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+---- verify
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 10.108.1.0
+ping -I 169.254.108.2 -c 5 169.254.108.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+---- rollback
+# Management Client, in this order:
+1. Delete Route-Based VPN Tunnel SIM-FORCEPOI.
+2. Delete the static routes via tunnel interface 1000.
+3. Delete access rules SIM-FORCEPOI-out / SIM-FORCEPOI-in.
+4. Delete tunnel interface 1000; delete External VPN Gateway SIM-FORCEPOI-EXT-GW and VPN Profile SIM-FORCEPOI-VPN-PROFILE.
+5. Refresh Policy on the engine.
+---- notes
+Forcepoint NGFW output is built from the Forcepoint NGFW 7.x product guide (route-based VPN, external gateways, BGP peering) and smc-python; simulated only. All configuration happens in the SMC; the engine CLI is diagnostics only.
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim Forcepoint: Route-based VPN tunnel (type VPN) to an External VPN Gateway; tunnel interface IDs start at 1000. BGP through engine dynamic routing.
+info fp-smc: Sim Forcepoint: Forcepoint engines are configured only from the SMC; refresh the policy after the change.
+info sim-only: Sim Forcepoint: Forcepoint NGFW (SMC) output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

@@ -1,0 +1,59 @@
+{
+  "_comment": "Lab: Lab VyOS <-> pfSense, 10.255.25.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-YPF",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65106,
+      "asB": 65107,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "vyos",
+      "label": "Lab VyOS",
+      "caps": "vyos-rolling",
+      "underlayIf": "eth1",
+      "underlayIp": "172.16.60.246/24",
+      "tunnelIf": "vti6",
+      "tunnelIp": "10.255.25.1/30",
+      "localNets": [
+        "10.255.116.0/24"
+      ],
+      "testLoopback": {
+        "name": "dum116",
+        "ip": "10.255.116.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.18.2"
+    },
+    {
+      "vendor": "pfsense",
+      "label": "Lab pfSense",
+      "caps": "pfsense-2",
+      "underlayIf": "lan",
+      "underlayIp": "172.16.60.248/24",
+      "tunnelIf": "ipsec6",
+      "tunnelIp": "10.255.25.2/30",
+      "localNets": [
+        "10.255.136.0/24"
+      ],
+      "testLoopback": {
+        "name": "lo0",
+        "ip": "10.255.136.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.20.2"
+    }
+  ],
+  "existingTunnel": true
+}

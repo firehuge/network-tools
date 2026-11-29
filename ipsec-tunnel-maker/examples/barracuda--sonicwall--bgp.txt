@@ -1,0 +1,135 @@
+# Barracuda CloudGen <-> SonicWall — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-SW-B: AES256 / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.10.1, neighbor 169.254.10.2 remote AS 65002 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-SW-B-out / BC-SW-B-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-SW-B, Initiates Tunnel Yes; Phase 1: Encryption AES256, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.10.1; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.10.2, BGP Routing Protocol Usage yes, AS Number 65002, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-SW-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-SW-B-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.10.2. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-SW-B-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-SW-B active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-SW-B. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.10.2 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 BC_SW_B_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 BC_SW_B_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 BC_SW_B_LOCAL
+ address-object ipv4 BC_SW_B_L1
+ exit
+address-group ipv4 BC_SW_B_REMOTE
+ address-object ipv4 BC_SW_B_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface BC_SW_B_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy BC_SW_B_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- BGP (needs Network > System > Dynamic Routing > Routing Mode = Advanced Routing, BGP enabled; then the ARS CLI)
+routing
+bgp
+configure terminal
+router bgp 65002
+bgp router-id 169.254.10.2
+neighbor 169.254.10.1 remote-as 65001
+neighbor 169.254.10.1 update-source 169.254.10.2
+neighbor 169.254.10.1 soft-reconfiguration inbound
+network 10.2.0.0/24
+end
+write
+exit
+exit
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object BC_SW_B_LOCAL service any destination address group-or-object BC_SW_B_REMOTE name BC_SW_B_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object BC_SW_B_REMOTE service any destination address group-or-object BC_SW_B_LOCAL name BC_SW_B_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name BC_SW_B_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy BC_SW_B_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[BGP] Network > System > Dynamic Routing: Routing Mode Advanced Routing, BGP Enabled (configure through CLI). Then the CLI tab "routing > bgp" block: router bgp 65002, neighbor 169.254.10.1 remote-as 65001, network 10.2.0.0/24.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN BC_SW_B_LOCAL -> BC_SW_B_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source BC_SW_B_LOCAL, Translated source Original, Original destination BC_SW_B_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy BC_SW_B_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+routing
+bgp
+show ip bgp summary
+show ip bgp neighbors 169.254.10.1 received-routes
+exit
+exit
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

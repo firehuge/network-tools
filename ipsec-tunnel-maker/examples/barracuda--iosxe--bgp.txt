@@ -1,0 +1,126 @@
+# Barracuda CloudGen <-> Cisco IOS XE — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-XE-B: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.10.1, neighbor 169.254.10.2 remote AS 65002 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-XE-B-out / BC-XE-B-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-XE-B, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.10.1; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.10.2, BGP Routing Protocol Usage yes, AS Number 65002, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-XE-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-XE-B-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.10.2. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-XE-B-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-XE-B active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-XE-B. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.10.2 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal BC-XE-B-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy BC-XE-B-POL
+ match address local 198.51.100.2
+ proposal BC-XE-B-IKE
+!
+crypto ikev2 keyring BC-XE-B-KR
+ peer BC-XE-B-PEER
+  address 198.51.100.1
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile BC-XE-B-PROF
+ match identity remote address 198.51.100.1 255.255.255.255
+ identity local address 198.51.100.2
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local BC-XE-B-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set BC-XE-B-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile BC-XE-B-IPSEC-PROF
+ set transform-set BC-XE-B-IPSEC
+ set ikev2-profile BC-XE-B-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description BC-XE-B to Barracuda CloudGen
+ ip address 169.254.10.2 255.255.255.252
+ tunnel source 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.1
+ tunnel protection ipsec profile BC-XE-B-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Null0 name BC-XE-B-bgp-anchor
+ip route 10.1.0.0 255.255.255.0 Null0 254 name BC-XE-B-blackhole
+router bgp 65002
+ bgp router-id 169.254.10.2
+ bgp log-neighbor-changes
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 description BC-XE-B
+!
+ address-family ipv4
+  network 10.2.0.0 mask 255.255.255.0
+  neighbor 169.254.10.1 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.1 to the self zone.
+! Networks to allow: 10.2.0.0/24 <-> 10.1.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.2/30, tunnel source 198.51.100.2 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.1, mode ipsec ipv4, tunnel protection ipsec profile BC-XE-B-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal BC-XE-B-IKE, match local address 198.51.100.2, remote 198.51.100.1, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set BC-XE-B-IPSEC" and "crypto ipsec profile BC-XE-B-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65002": neighbor 169.254.10.1 remote-as 65001, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.2.0.0/24 <-> 10.1.0.0/24 plus udp 500/4500 and esp from 198.51.100.1 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.1 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).

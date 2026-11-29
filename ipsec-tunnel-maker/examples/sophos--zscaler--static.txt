@@ -1,0 +1,163 @@
+# Sophos Firewall <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Sophos Firewall — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): Sophos Firewall 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.100.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-ZIA-1-PROFILE": IKEv2 AES256 / SHA256 DH20 86400s; ESP AES256GCM PFS 20 28800s).
+# --- Static routes: GUI only (Routing > Static routes: 0.0.0.0/1, 128.0.0.0/1 via 169.254.100.1 interface xfrm1).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-ZIA-1-out / SF-ZIA-1-in).
+# --- NAT exemption: not requested.
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): Sophos Firewall 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm2: 169.254.101.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-ZIA-2-PROFILE": IKEv2 AES256 / SHA256 DH20 86400s; ESP AES256GCM PFS 20 28800s).
+# --- Static routes: GUI only (Routing > Static routes:  via 169.254.101.1 interface xfrm2).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-ZIA-2-out / SF-ZIA-2-in).
+# --- NAT exemption: not requested.
+# ===== Steering internet traffic into ZIA
+# Steering into ZIA (Sophos Firewall): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via xfrm1 (primary) and the same via xfrm2 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+# MTU / MSS (Sophos Firewall): tunnel interface MTU 1400 and TCP MSS clamp 1360 on xfrm1, xfrm2 (Zscaler ZIA).
+
+## Sophos Firewall — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-ZIA-1-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 86400 s, DH group 20, Encryption AES256, Authentication SHA256; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 28800 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-ZIA-1, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-ZIA-1-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.10, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.10, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SF-ZIA-1) > IPv4 configuration: 169.254.100.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+[Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination 0.0.0.0/1, 128.0.0.0/1, Gateway 169.254.100.1, Interface xfrm1, Distance 0.
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-ZIA-1-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 0.0.0.0/1, 128.0.0.0/1; SF-ZIA-1-in the reverse; Services Any, Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 0.0.0.0/1, 128.0.0.0/1, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 0.0.0.0/1, 128.0.0.0/1.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-ZIA-2-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 86400 s, DH group 20, Encryption AES256, Authentication SHA256; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 28800 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-ZIA-2, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-ZIA-2-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.11, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.11, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm2 (created for SF-ZIA-2) > IPv4 configuration: 169.254.101.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+[Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination , Gateway 169.254.101.1, Interface xfrm2, Distance 0.
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-ZIA-2-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks ; SF-ZIA-2-in the reverse; Services Any, Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination , Translated source Original, Outbound interface xfrm2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+Steering into ZIA (Sophos Firewall): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via xfrm1 (primary) and the same via xfrm2 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+MTU / MSS (Sophos Firewall): tunnel interface MTU 1400 and TCP MSS clamp 1360 on xfrm1, xfrm2 (Zscaler ZIA).
+
+## Sophos Firewall — API
+
+# tunnel 1
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-ZIA-1-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>86400</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA256</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>28800</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-ZIA-1</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-ZIA-1-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.10</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.10</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-ZIA-1</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+# tunnel 2
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-ZIA-2-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>86400</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA256</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>28800</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-ZIA-2</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-ZIA-2-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.11</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.11</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-ZIA-2</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# tunnel 1
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-ZIA-1
+ip -s xfrm state
+ip addr show xfrm1
+ip route show | grep xfrm1
+ip route show
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+# tunnel 2
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-ZIA-2
+ip -s xfrm state
+ip addr show xfrm2
+ip route show | grep xfrm2
+ip route show
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name SF-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "SF-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "SF-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "SF-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=SF-ZIA
+GET /api/v1/locations?search=SF-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location SF-ZIA.

@@ -1,0 +1,211 @@
+# lab-v60-c8kv
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.13 ip 10.255.4.1/30
+set network interface tunnel units tunnel.13 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.13 comment "ITM-C8K to Lab Catalyst 8000V"
+set network interface loopback units loopback.13 ip 10.255.50.1
+set network interface loopback units loopback.13 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.13 loopback.13 ]
+set zone ITM-VPN network layer3 tunnel.13
+set zone ITM-LAN network layer3 loopback.13
+set network ike crypto-profiles ike-crypto-profiles ITM-C8K-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles ITM-C8K-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles ITM-C8K-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-C8K-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-C8K-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ITM-C8K-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ITM-C8K-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-C8K-IPSEC lifetime hours 1
+set network ike gateway ITM-C8K-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-C8K-GW protocol version ikev2
+set network ike gateway ITM-C8K-GW protocol ikev2 ike-crypto-profile ITM-C8K-IKE
+set network ike gateway ITM-C8K-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-C8K-GW protocol-common nat-traversal enable no
+set network ike gateway ITM-C8K-GW local-address interface ethernet1/7
+set network ike gateway ITM-C8K-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-C8K-GW peer-address ip 172.16.60.245
+set network tunnel ipsec ITM-C8K-TUN auto-key ike-gateway ITM-C8K-GW
+set network tunnel ipsec ITM-C8K-TUN auto-key ipsec-crypto-profile ITM-C8K-IPSEC
+set network tunnel ipsec ITM-C8K-TUN tunnel-interface tunnel.13
+set network tunnel ipsec ITM-C8K-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ITM-C8K-RT1 destination 10.255.60.0/24
+set network virtual-router default routing-table ip static-route ITM-C8K-RT1 interface tunnel.13
+set network virtual-router default routing-table ip static-route ITM-C8K-RT1 nexthop ip-address 10.255.4.2
+set rulebase security rules ITM-C8K-out from ITM-LAN
+set rulebase security rules ITM-C8K-out to ITM-VPN
+set rulebase security rules ITM-C8K-out source 10.255.50.0/24
+set rulebase security rules ITM-C8K-out destination 10.255.60.0/24
+set rulebase security rules ITM-C8K-out source-user any
+set rulebase security rules ITM-C8K-out category any
+set rulebase security rules ITM-C8K-out application any
+set rulebase security rules ITM-C8K-out service any
+set rulebase security rules ITM-C8K-out action allow
+set rulebase security rules ITM-C8K-out log-end yes
+set rulebase security rules ITM-C8K-out description "ITM-C8K (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-C8K-in from ITM-VPN
+set rulebase security rules ITM-C8K-in to ITM-LAN
+set rulebase security rules ITM-C8K-in source 10.255.60.0/24
+set rulebase security rules ITM-C8K-in destination 10.255.50.0/24
+set rulebase security rules ITM-C8K-in source-user any
+set rulebase security rules ITM-C8K-in category any
+set rulebase security rules ITM-C8K-in application any
+set rulebase security rules ITM-C8K-in service any
+set rulebase security rules ITM-C8K-in action allow
+set rulebase security rules ITM-C8K-in log-end yes
+set rulebase security rules ITM-C8K-in description "ITM-C8K (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.13: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.4.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.13: VR default, zone ITM-LAN, IPv4 10.255.50.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-C8K-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-C8K-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-C8K-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.245; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-C8K-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-C8K-TUN": Tunnel Interface tunnel.13; Type Auto Key; IKE Gateway ITM-C8K-GW; IPSec Crypto Profile ITM-C8K-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-C8K-RT1 10.255.60.0/24; Interface tunnel.13; Next Hop IP Address 10.255.4.2.
+9. Policies > NAT > Add "ITM-C8K-nonat" (ITM-LAN -> ITM-VPN), source 10.255.50.0/24, destination 10.255.60.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "ITM-C8K-out" (ITM-LAN -> ITM-VPN) and "ITM-C8K-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+11. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.13"><ip><entry name="10.255.4.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-C8K to Lab Catalyst 8000V</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.13"><ip><entry name="10.255.50.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.13</member><member>loopback.13</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.13</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.13</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-C8K-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-C8K-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-C8K-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-C8K-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.245</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-C8K-TUN"><auto-key><ike-gateway><entry name="ITM-C8K-GW"/></ike-gateway><ipsec-crypto-profile>ITM-C8K-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.13</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-C8K-RT1"><destination>10.255.60.0/24</destination><interface>tunnel.13</interface><nexthop><ip-address>10.255.4.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-C8K-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.50.0/24</member></source><destination><member>10.255.60.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-C8K (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-C8K-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.60.0/24</member></source><destination><member>10.255.50.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-C8K (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-C8K-GW
+show vpn ipsec-sa tunnel ITM-C8K-TUN
+test vpn ike-sa gateway ITM-C8K-GW
+test vpn ipsec-sa tunnel ITM-C8K-TUN
+show routing route type static
+ping source 10.255.50.1 host 10.255.60.1
+---- rollback
+configure
+delete rulebase security rules ITM-C8K-out
+delete rulebase security rules ITM-C8K-in
+delete network virtual-router default routing-table ip static-route ITM-C8K-RT1
+delete network tunnel ipsec ITM-C8K-TUN
+delete network ike gateway ITM-C8K-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-C8K-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-C8K-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.13
+delete network interface tunnel units tunnel.13
+delete network virtual-router default interface loopback.13
+delete network interface loopback units loopback.13
+commit
+---- notes
+
+==================== side 1: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+interface Loopback60
+ description ITM-C8K test loopback
+ ip address 10.255.60.1 255.255.255.255
+ no shutdown
+!
+crypto ikev2 proposal ITM-C8K-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy ITM-C8K-POL
+ match address local 172.16.60.245
+ proposal ITM-C8K-IKE
+!
+crypto ikev2 keyring ITM-C8K-KR
+ peer ITM-C8K-PEER
+  address 172.16.60.242
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ITM-C8K-PROF
+ match identity remote address 172.16.60.242 255.255.255.255
+ identity local address 172.16.60.245
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ITM-C8K-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ITM-C8K-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile ITM-C8K-IPSEC-PROF
+ set transform-set ITM-C8K-IPSEC
+ set ikev2-profile ITM-C8K-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel13
+ description ITM-C8K to Lab PA-440
+ ip address 10.255.4.2 255.255.255.252
+ tunnel source 172.16.60.245
+ tunnel mode ipsec ipv4
+ tunnel destination 172.16.60.242
+ tunnel protection ipsec profile ITM-C8K-IPSEC-PROF
+ no shutdown
+!
+ip route 10.255.50.0 255.255.255.0 Tunnel13 10.255.4.1 name ITM-C8K
+ip route 10.255.50.0 255.255.255.0 Null0 254 name ITM-C8K-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel13 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 172.16.60.242 to the self zone.
+! Networks to allow: 10.255.60.0/24 <-> 10.255.50.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel13: 10.255.4.2/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.242, mode ipsec ipv4, tunnel protection ipsec profile ITM-C8K-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel13" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-C8K-IKE, match local address 172.16.60.245, remote 172.16.60.242, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-C8K-IPSEC" and "crypto ipsec profile ITM-C8K-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.255.50.0/24 via Tunnel13 10.255.4.1, plus the distance-254 Null0 backups.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel13 to a zone and permit 10.255.60.0/24 <-> 10.255.50.0/24 plus udp 500/4500 and esp from 172.16.60.242 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel13
+show crypto session remote 172.16.60.242 detail
+show interfaces Tunnel13
+show ip route static
+ping 10.255.50.1 source 10.255.60.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no ip route 10.255.50.0 255.255.255.0 Tunnel13 10.255.4.1
+no ip route 10.255.50.0 255.255.255.0 Null0 254
+no interface Tunnel13
+no crypto ipsec profile ITM-C8K-IPSEC-PROF
+no crypto ipsec transform-set ITM-C8K-IPSEC
+no crypto ikev2 profile ITM-C8K-PROF
+no crypto ikev2 keyring ITM-C8K-KR
+no crypto ikev2 policy ITM-C8K-POL
+no crypto ikev2 proposal ITM-C8K-IKE
+no interface Loopback60
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.

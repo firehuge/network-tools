@@ -1,0 +1,107 @@
+# Barracuda CloudGen <-> IBM Cloud VPC VPN gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (active): Barracuda CloudGen 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.100.2/30, MTU 1398; shared IP 169.254.100.2.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-IBM-B-1: AES256 / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 203.0.113.10.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.100.1, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.100.2, neighbor 169.254.100.1 remote AS 64520 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-IBM-B-1-out / BC-IBM-B-1-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+# ===== IBM Cloud tunnel 2 of 2 (active): Barracuda CloudGen 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr11 (index 11) 169.254.101.2/30, MTU 1398; shared IP 169.254.101.2.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-IBM-B-2: AES256 / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 203.0.113.11.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.101.1, Interface Index 11.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.100.2, neighbor 169.254.101.1 remote AS 64520 update-source vpnr11, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-IBM-B-2-out / BC-IBM-B-2-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Barracuda CloudGen): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+# MTU / MSS (Barracuda CloudGen): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vpnr10, vpnr11 (IBM Cloud).
+
+## Barracuda CloudGen — GUI
+
+--- IBM Cloud tunnel 1 of 2 (active) ---
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.100.2/30. Then IP Configuration > Shared IPs > + 169.254.100.2 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-IBM-B-1, Initiates Tunnel Yes; Phase 1: Encryption AES256, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 203.0.113.10; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.100.1, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.100.2; Remote Gateway 203.0.113.10, Remote Network 169.254.100.1. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.100.2; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.100.1, BGP Routing Protocol Usage yes, AS Number 64520, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-IBM-B-1-out source 10.1.0.0/24 -> destination 10.100.0.0/16 and BC-IBM-B-1-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.100.1. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-IBM-B-1-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-IBM-B-1 active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.100.2); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+--- IBM Cloud tunnel 2 of 2 (active) ---
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 11, MTU 1398, IP Addresses 169.254.101.2/30. Then IP Configuration > Shared IPs > + 169.254.101.2 on interface vpnr11, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-IBM-B-2, Initiates Tunnel Yes; Phase 1: Encryption AES256, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 203.0.113.11; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.101.1, Interface Index 11. Local Gateway 198.51.100.1, Local Network 169.254.101.2; Remote Gateway 203.0.113.11, Remote Network 169.254.101.1. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.100.2; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.101.1, BGP Routing Protocol Usage yes, AS Number 64520, Update Source Interface, Update Source Interface vpnr11. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-IBM-B-2-out source 10.1.0.0/24 -> destination 10.100.0.0/16 and BC-IBM-B-2-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.101.1. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-IBM-B-2-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-IBM-B-2 active); FIREWALL > Live (sessions via vpnr11); CONTROL > Network (vpnr11 with 169.254.101.2); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+BGP multipath (Barracuda CloudGen): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Barracuda CloudGen): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vpnr10, vpnr11 (IBM Cloud).
+
+## Barracuda CloudGen — API
+
+# tunnel 1
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-IBM-B-1. Values: as in the GUI tab.
+
+# tunnel 2
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-IBM-B-2. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# tunnel 1
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.100.1"
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.100.1 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 203.0.113.10
+# tunnel 2
+# Box shell (SSH as root):
+ip addr show vpnr11
+ip route show | grep -E "vpnr11|169.254.101.1"
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.101.1 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 203.0.113.11
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create bc-ibm-b-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create bc-ibm-b-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create bc-ibm-b-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create bc-ibm-b-conn bc-ibm-b-gw 198.51.100.1 "<PSK>" --ike-policy bc-ibm-b-ike --ipsec-policy bc-ibm-b-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway bc-ibm-b-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+# Dynamic route-based (BGP): the gateway must be attached to a Transit Gateway; local ASN 64520 (default 64520), peer ASN 65001; tunnel interface IPs per member: IBM 169.254.100.1/30 / peer 169.254.100.2/30; IBM 169.254.101.1/30 / peer 169.254.101.2/30. Set them in the console (Connection > Routing protocol BGP) or the VPC API.
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create bc-ibm-b-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create bc-ibm-b-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, dynamic route (BGP), local ASN 64520, attach to a Transit Gateway.
+Add connection bc-ibm-b-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s, BGP peer ASN 65001, tunnel interface IPs 169.254.100.1/30 <-> 169.254.100.2/30, 169.254.101.1/30 <-> 169.254.101.2/30.
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection bc-ibm-b-gw bc-ibm-b-conn
+ibmcloud is vpn-gateway bc-ibm-b-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud tg connections <transit-gateway-id>   # BGP learned routes via Transit Gateway

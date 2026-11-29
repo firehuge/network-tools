@@ -1,0 +1,60 @@
+{
+  "_comment": "Lab (planned): FortiGate 61E internal7 <-> Catalyst 8000V GigabitEthernet2 over VLAN 60. Blocked until the C8000V has a licence boot level.",
+  "version": 1,
+  "name": "ITM-FC8",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65301,
+      "asB": 65302,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Lab FortiGate 61E",
+      "caps": "fortigate-74-strong",
+      "underlayIf": "internal7",
+      "underlayIp": "172.16.60.241/24",
+      "tunnelIf": "ITM-FC8",
+      "tunnelIp": "10.255.5.1/30",
+      "localNets": [
+        "10.255.70.0/24"
+      ],
+      "lanIf": "ITM-LO70",
+      "vdom": "root",
+      "testLoopback": {
+        "name": "ITM-LO70",
+        "ip": "10.255.70.1/32"
+      },
+      "blackhole": true
+    },
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel15",
+      "tunnelIp": "10.255.5.2/30",
+      "localNets": [
+        "10.255.80.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback80",
+        "ip": "10.255.80.1/32"
+      },
+      "blackhole": true,
+      "ikePolicy": "ITM-C8K-POL"
+    }
+  ]
+}

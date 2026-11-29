@@ -1,0 +1,243 @@
+# PAN-OS via Panorama <-> SonicWall — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.1/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "PANO-SW-B to SonicWall"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone PANO-SW-B-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SW-B-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SW-B-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SW-B-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SW-B-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SW-B-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SW-B-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SW-B-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SW-B-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway PANO-SW-B-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway PANO-SW-B-GW protocol version ikev2
+set template ITM-TPL config network ike gateway PANO-SW-B-GW protocol ikev2 ike-crypto-profile PANO-SW-B-IKE
+set template ITM-TPL config network ike gateway PANO-SW-B-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway PANO-SW-B-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway PANO-SW-B-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway PANO-SW-B-GW local-address ip 198.51.100.1/30
+set template ITM-TPL config network ike gateway PANO-SW-B-GW peer-address ip 198.51.100.2
+set template ITM-TPL config network tunnel ipsec PANO-SW-B-TUN auto-key ike-gateway PANO-SW-B-GW
+set template ITM-TPL config network tunnel ipsec PANO-SW-B-TUN auto-key ipsec-crypto-profile PANO-SW-B-IPSEC
+set template ITM-TPL config network tunnel ipsec PANO-SW-B-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec PANO-SW-B-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-SW-B-BGPA1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-SW-B-BGPA1 nexthop discard
+set template ITM-TPL config network virtual-router default protocol bgp enable yes
+set template ITM-TPL config network virtual-router default protocol bgp router-id 169.254.10.1
+set template ITM-TPL config network virtual-router default protocol bgp local-as 65001
+set template ITM-TPL config network virtual-router default protocol bgp install-route yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG enable yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG type ebgp remove-private-as no
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG type ebgp import-nexthop original
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG type ebgp export-nexthop resolve
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG peer PANO-SW-B-P1 enable yes
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG peer PANO-SW-B-P1 peer-as 65002
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG peer PANO-SW-B-P1 local-address interface tunnel.10
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG peer PANO-SW-B-P1 local-address ip 169.254.10.1/30
+set template ITM-TPL config network virtual-router default protocol bgp peer-group PANO-SW-B-PG peer PANO-SW-B-P1 peer-address ip 169.254.10.2
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-SW-B-ADV priority 10
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-SW-B-ADV filter type static
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-SW-B-ADV filter destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default protocol redist-profile PANO-SW-B-ADV action redist
+set template ITM-TPL config network virtual-router default protocol bgp redist-rules PANO-SW-B-ADV enable yes
+set template ITM-TPL config network virtual-router default protocol bgp redist-rules PANO-SW-B-ADV address-family-identifier ipv4
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out from trust
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out to PANO-SW-B-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out category any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out application any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out service any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out action allow
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-out description "PANO-SW-B (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in from PANO-SW-B-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in to trust
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in category any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in application any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in service any
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in action allow
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-SW-B-in description "PANO-SW-B (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $pano-sw-b-tun-ip / $pano-sw-b-local-ip / $pano-sw-b-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $pano-sw-b-tun-ip type ip-netmask 169.254.10.1/30
+# set template-stack ITM-STACK variable $pano-sw-b-local-ip type ip-netmask 198.51.100.1/30
+# set template-stack ITM-STACK variable $pano-sw-b-peer-ip type ip-netmask 198.51.100.2
+# set template-stack ITM-STACK devices <firewall serial> variable $pano-sw-b-tun-ip type ip-netmask 169.254.10.1/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PANO-SW-B-VPN (create it, Layer3); IPv4 169.254.10.1/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PANO-SW-B-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PANO-SW-B-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PANO-SW-B-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 198.51.100.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PANO-SW-B-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PANO-SW-B-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PANO-SW-B-GW; IPSec Crypto Profile PANO-SW-B-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PANO-SW-B-BGPA1 10.1.0.0/24; Next Hop: Discard (anchor for the advertisement).
+Network > Virtual Routers > default > Redistribution Profile > Add "PANO-SW-B-ADV": Priority 10; Type static; Destination 10.1.0.0/24; Redistribute.
+Network > Virtual Routers > default > BGP: Enable; Router ID 169.254.10.1; AS Number 65001; Install Route on. Peer Group > Add "PANO-SW-B-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PANO-SW-B-P1": Peer AS 65002; Local Address interface tunnel.10 IP 169.254.10.1/30; Peer Address 169.254.10.2; Enable.
+BGP > Redist Rules > Add: PANO-SW-B-ADV, Address Family IPv4, Enable.
+Policies > NAT > Add "PANO-SW-B-nonat" (trust -> PANO-SW-B-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PANO-SW-B-out" (trust -> PANO-SW-B-VPN) and "PANO-SW-B-in" (PANO-SW-B-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $pano-sw-b-tun-ip (IP Netmask 169.254.10.1/30), $pano-sw-b-local-ip (198.51.100.1/30), $pano-sw-b-peer-ip (198.51.100.2); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PANO-SW-B to SonicWall</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PANO-SW-B-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PANO-SW-B-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PANO-SW-B-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PANO-SW-B-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PANO-SW-B-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>198.51.100.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PANO-SW-B-TUN"><auto-key><ike-gateway><entry name="PANO-SW-B-GW"/></ike-gateway><ipsec-crypto-profile>PANO-SW-B-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PANO-SW-B-BGPA1"><destination>10.1.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>169.254.10.1</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PANO-SW-B-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PANO-SW-B-PG']/peer&element=<entry name="PANO-SW-B-P1"><enable>yes</enable><peer-as>65002</peer-as><local-address><interface>tunnel.10</interface><ip>169.254.10.1/30</ip></local-address><peer-address><ip>169.254.10.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="PANO-SW-B-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.1.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="PANO-SW-B-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-SW-B-out"><from><member>trust</member></from><to><member>PANO-SW-B-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-SW-B (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-SW-B-in"><from><member>PANO-SW-B-VPN</member></from><to><member>trust</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-SW-B (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway PANO-SW-B-GW
+show vpn ipsec-sa tunnel PANO-SW-B-TUN
+test vpn ike-sa gateway PANO-SW-B-GW
+test vpn ipsec-sa tunnel PANO-SW-B-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 PANO_SW_B_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 PANO_SW_B_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 PANO_SW_B_LOCAL
+ address-object ipv4 PANO_SW_B_L1
+ exit
+address-group ipv4 PANO_SW_B_REMOTE
+ address-object ipv4 PANO_SW_B_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface PANO_SW_B_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy PANO_SW_B_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- BGP (needs Network > System > Dynamic Routing > Routing Mode = Advanced Routing, BGP enabled; then the ARS CLI)
+routing
+bgp
+configure terminal
+router bgp 65002
+bgp router-id 169.254.10.2
+neighbor 169.254.10.1 remote-as 65001
+neighbor 169.254.10.1 update-source 169.254.10.2
+neighbor 169.254.10.1 soft-reconfiguration inbound
+network 10.2.0.0/24
+end
+write
+exit
+exit
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object PANO_SW_B_LOCAL service any destination address group-or-object PANO_SW_B_REMOTE name PANO_SW_B_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object PANO_SW_B_REMOTE service any destination address group-or-object PANO_SW_B_LOCAL name PANO_SW_B_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name PANO_SW_B_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy PANO_SW_B_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[BGP] Network > System > Dynamic Routing: Routing Mode Advanced Routing, BGP Enabled (configure through CLI). Then the CLI tab "routing > bgp" block: router bgp 65002, neighbor 169.254.10.1 remote-as 65001, network 10.2.0.0/24.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN PANO_SW_B_LOCAL -> PANO_SW_B_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source PANO_SW_B_LOCAL, Translated source Original, Original destination PANO_SW_B_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy PANO_SW_B_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+routing
+bgp
+show ip bgp summary
+show ip bgp neighbors 169.254.10.1 received-routes
+exit
+exit
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

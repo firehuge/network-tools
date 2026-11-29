@@ -1,0 +1,297 @@
+# F5 BIG-IP <-> Palo Alto Prisma Access — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## F5 BIG-IP — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (active): F5 BIG-IP 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-PR-B-1-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-PR-B-1-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-PR-B-1-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-PR-B-1-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-PR-B-1-PROF defaults-from ipsec traffic-selector F5-PR-B-1-TS
+tmsh create net tunnels tunnel ITM-TUN1 profile F5-PR-B-1-PROF local-address 198.51.100.1 remote-address 203.0.113.10 mtu 1400 description "F5-PR-B-1 to Prisma Access tunnel 1"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-PR-B-1-PEER remote-address 203.0.113.10 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 203.0.113.10 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-PR-B-1-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-PR-B-1-SELF address 10.255.251.2/30 vlan ITM-TUN1 allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 10.255.251.2
+ neighbor 10.255.251.1 remote-as 65534
+ neighbor 10.255.251.1 description F5-PR-B-1
+ neighbor 10.255.251.1 update-source 10.255.251.2
+ neighbor 10.255.251.1 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.1.0.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-PR-B-1-FWD-OUT1 destination 10.100.0.0:any mask 255.255.0.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-PR-B-1-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN1 } source 10.100.0.0/16 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 10.100.0.0/16 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-PR-B-1-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+# ===== Prisma Access tunnel 2 of 2 (active): F5 BIG-IP 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-PR-B-2-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-PR-B-2-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-PR-B-2-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-PR-B-2-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-PR-B-2-PROF defaults-from ipsec traffic-selector F5-PR-B-2-TS
+tmsh create net tunnels tunnel ITM-TUN2 profile F5-PR-B-2-PROF local-address 198.51.100.1 remote-address 203.0.113.11 mtu 1400 description "F5-PR-B-2 to Prisma Access tunnel 2"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-PR-B-2-PEER remote-address 203.0.113.11 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 203.0.113.11 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-PR-B-2-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-PR-B-2-SELF address 10.255.251.6/30 vlan ITM-TUN2 allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 10.255.251.2
+ neighbor 10.255.251.5 remote-as 65534
+ neighbor 10.255.251.5 description F5-PR-B-2
+ neighbor 10.255.251.5 update-source 10.255.251.6
+ neighbor 10.255.251.5 soft-reconfiguration inbound
+end
+write memory
+ITM_IMISH
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-PR-B-2-FWD-OUT1 destination 10.100.0.0:any mask 255.255.0.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-PR-B-2-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN2 } source 10.100.0.0/16 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 10.100.0.0/16 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-PR-B-2-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (F5 BIG-IP): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+# MTU / MSS (F5 BIG-IP): tunnel interface MTU 1400 and TCP MSS clamp 1360 on ITM-TUN1, ITM-TUN2 (Prisma Access).
+
+## F5 BIG-IP — GUI
+
+--- Prisma Access tunnel 1 of 2 (active) ---
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-PR-B-1-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-PR-B-1-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-PR-B-1-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-PR-B-1-PROF; Parent Profile ipsec; Traffic Selector F5-PR-B-1-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN1; Profile F5-PR-B-1-PROF; Local Address 198.51.100.1; Remote Address Specify 203.0.113.10; MTU 1400. Network > Self IPs > Create: Name F5-PR-B-1-SELF; IP Address 10.255.251.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN1; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-PR-B-1-PEER; Remote Address 203.0.113.10; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 203.0.113.10; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-PR-B-1-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65001" block from the CLI tab (neighbor 10.255.251.1 remote-as 65534, network 10.1.0.0/24), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-PR-B-1-FWD-OUT1 destination 10.100.0.0/16, VLAN internal; F5-PR-B-1-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN1; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.100.0.0/16.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 203.0.113.10. Network > Tunnels > Tunnel List > ITM-TUN1: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+--- Prisma Access tunnel 2 of 2 (active) ---
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-PR-B-2-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-PR-B-2-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-PR-B-2-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-PR-B-2-PROF; Parent Profile ipsec; Traffic Selector F5-PR-B-2-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN2; Profile F5-PR-B-2-PROF; Local Address 198.51.100.1; Remote Address Specify 203.0.113.11; MTU 1400. Network > Self IPs > Create: Name F5-PR-B-2-SELF; IP Address 10.255.251.6; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN2; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-PR-B-2-PEER; Remote Address 203.0.113.11; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 203.0.113.11; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-PR-B-2-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65001" block from the CLI tab (neighbor 10.255.251.5 remote-as 65534), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-PR-B-2-FWD-OUT1 destination 10.100.0.0/16, VLAN internal; F5-PR-B-2-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN2; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.100.0.0/16.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 203.0.113.11. Network > Tunnels > Tunnel List > ITM-TUN2: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+BGP multipath (F5 BIG-IP): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (F5 BIG-IP): tunnel interface MTU 1400 and TCP MSS clamp 1360 on ITM-TUN1, ITM-TUN2 (Prisma Access).
+
+## F5 BIG-IP — API
+
+# tunnel 1
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-PR-B-1-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-PR-B-1-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-PR-B-1-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-PR-B-1-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-PR-B-1-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN1","profile":"F5-PR-B-1-PROF","localAddress":"198.51.100.1","remoteAddress":"203.0.113.10","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-PR-B-1-PEER","remoteAddress":"203.0.113.10","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"203.0.113.10","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-PR-B-1-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-PR-B-1-SELF","address":"10.255.251.2/30","vlan":"ITM-TUN1","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+# tunnel 2
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-PR-B-2-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-PR-B-2-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-PR-B-2-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-PR-B-2-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-PR-B-2-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN2","profile":"F5-PR-B-2-PROF","localAddress":"198.51.100.1","remoteAddress":"203.0.113.11","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-PR-B-2-PEER","remoteAddress":"203.0.113.11","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"203.0.113.11","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-PR-B-2-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-PR-B-2-SELF","address":"10.255.251.6/30","vlan":"ITM-TUN2","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+# tunnel 1
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 203.0.113.10
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN1
+tmsh list net route one-line | grep F5-PR-B-1
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 10.255.251.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+# tunnel 2
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 203.0.113.11
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN2
+tmsh list net route one-line | grep F5-PR-B-2
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 10.255.251.5
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles F5-PR-B-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles F5-PR-B-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles F5-PR-B-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles F5-PR-B-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles F5-PR-B-IPSEC esp encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles F5-PR-B-IPSEC esp authentication sha384
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles F5-PR-B-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles F5-PR-B-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 protocol ikev2 ike-crypto-profile F5-PR-B-IKE
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec F5-PR-B-TUN1 auto-key ike-gateway F5-PR-B-GW1
+set template Remote_Network_Template config network tunnel ipsec F5-PR-B-TUN1 auto-key ipsec-crypto-profile F5-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec F5-PR-B-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 protocol ikev2 ike-crypto-profile F5-PR-B-IKE
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway F5-PR-B-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec F5-PR-B-TUN2 auto-key ike-gateway F5-PR-B-GW2
+set template Remote_Network_Template config network tunnel ipsec F5-PR-B-TUN2 auto-key ipsec-crypto-profile F5-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec F5-PR-B-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name F5-PR-B, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway F5-PR-B-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile F5-PR-B-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile F5-PR-B-IPSEC (ESP aes-256-cbc/sha384, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway F5-PR-B-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Dynamic (BGP): Peer IP Address 10.255.251.2 (your BGP router), Peer AS 65001, Local IP Address 10.255.251.1; Don't Advertise Prisma Access Routes off. Infrastructure BGP AS 65534 (Infrastructure Settings).
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add F5-PR-B-IKE; IPSec Crypto > Add F5-PR-B-IPSEC; Network > IKE Gateways > Add F5-PR-B-GW1..2; Network > IPSec Tunnels > Add F5-PR-B-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel F5-PR-B-TUN1, Secondary tunnel F5-PR-B-TUN2, Enable BGP: Peer AS 65001, Peer IP 10.255.251.2, Local IP 10.255.251.1. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "F5-PR-B-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "F5-PR-B-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-cbc"
+    ],
+    "authentication": [
+      "sha384"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, protocol.bgp {enable, peer_as 65001, peer_ip_address, local_ip_address})
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > F5-PR-B: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on F5-PR-B; Prisma Access Insights > Remote Networks.

@@ -1,0 +1,171 @@
+# Cisco IOS XE <-> PAN-OS (standalone) — Static, IKEv2
+Status: Lab-tested (2026-11-28)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-PA-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-PA-POL
+ match address local 198.51.100.1
+ proposal XE-PA-IKE
+!
+crypto ikev2 keyring XE-PA-KR
+ peer XE-PA-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-PA-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-PA-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-PA-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-PA-IPSEC-PROF
+ set transform-set XE-PA-IPSEC
+ set ikev2-profile XE-PA-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-PA to Palo Alto PAN-OS
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-PA-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-PA
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-PA-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-PA-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-PA-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-PA-IPSEC" and "crypto ipsec profile XE-PA-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "XE-PA to Cisco IOS XE"
+set network virtual-router default interface tunnel.10
+set zone XE-PA-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles XE-PA-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles XE-PA-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles XE-PA-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles XE-PA-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles XE-PA-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles XE-PA-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles XE-PA-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles XE-PA-IPSEC lifetime hours 1
+set network ike gateway XE-PA-GW authentication pre-shared-key key <PSK>
+set network ike gateway XE-PA-GW protocol version ikev2
+set network ike gateway XE-PA-GW protocol ikev2 ike-crypto-profile XE-PA-IKE
+set network ike gateway XE-PA-GW protocol ikev2 dpd enable yes
+set network ike gateway XE-PA-GW protocol-common nat-traversal enable no
+set network ike gateway XE-PA-GW local-address interface ethernet1/1
+set network ike gateway XE-PA-GW local-address ip 198.51.100.2/30
+set network ike gateway XE-PA-GW peer-address ip 198.51.100.1
+set network tunnel ipsec XE-PA-TUN auto-key ike-gateway XE-PA-GW
+set network tunnel ipsec XE-PA-TUN auto-key ipsec-crypto-profile XE-PA-IPSEC
+set network tunnel ipsec XE-PA-TUN tunnel-interface tunnel.10
+set network tunnel ipsec XE-PA-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route XE-PA-RT1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route XE-PA-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route XE-PA-RT1 nexthop ip-address 169.254.10.1
+set rulebase security rules XE-PA-out from trust
+set rulebase security rules XE-PA-out to XE-PA-VPN
+set rulebase security rules XE-PA-out source 10.2.0.0/24
+set rulebase security rules XE-PA-out destination 10.1.0.0/24
+set rulebase security rules XE-PA-out source-user any
+set rulebase security rules XE-PA-out category any
+set rulebase security rules XE-PA-out application any
+set rulebase security rules XE-PA-out service any
+set rulebase security rules XE-PA-out action allow
+set rulebase security rules XE-PA-out log-end yes
+set rulebase security rules XE-PA-out description "XE-PA (IPSEC Tunnel Maker)"
+set rulebase security rules XE-PA-in from XE-PA-VPN
+set rulebase security rules XE-PA-in to trust
+set rulebase security rules XE-PA-in source 10.1.0.0/24
+set rulebase security rules XE-PA-in destination 10.2.0.0/24
+set rulebase security rules XE-PA-in source-user any
+set rulebase security rules XE-PA-in category any
+set rulebase security rules XE-PA-in application any
+set rulebase security rules XE-PA-in service any
+set rulebase security rules XE-PA-in action allow
+set rulebase security rules XE-PA-in log-end yes
+set rulebase security rules XE-PA-in description "XE-PA (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone XE-PA-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "XE-PA-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "XE-PA-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "XE-PA-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile XE-PA-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "XE-PA-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway XE-PA-GW; IPSec Crypto Profile XE-PA-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: XE-PA-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "XE-PA-nonat" (trust -> XE-PA-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "XE-PA-out" (trust -> XE-PA-VPN) and "XE-PA-in" (XE-PA-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>XE-PA to Cisco IOS XE</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="XE-PA-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="XE-PA-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="XE-PA-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="XE-PA-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>XE-PA-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="XE-PA-TUN"><auto-key><ike-gateway><entry name="XE-PA-GW"/></ike-gateway><ipsec-crypto-profile>XE-PA-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="XE-PA-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="XE-PA-out"><from><member>trust</member></from><to><member>XE-PA-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>XE-PA (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="XE-PA-in"><from><member>XE-PA-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>XE-PA (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway XE-PA-GW
+show vpn ipsec-sa tunnel XE-PA-TUN
+test vpn ike-sa gateway XE-PA-GW
+test vpn ipsec-sa tunnel XE-PA-TUN
+show routing route type static

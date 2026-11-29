@@ -1,0 +1,398 @@
+# sample-cloud-gcp-iosxe
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":36000} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":10800}
+# Google Cloud HA VPN cannot do the selected profile exactly; nearest supported set used: IKE life 28800 -> 36000, ESP life 3600 -> 10800.
+
+==================== side 0: Cisco IOS XE to Google Cloud HA VPN
+---- cli
+! ===== Google Cloud tunnel 1 of 2 (active): Cisco IOS XE 198.51.100.13 <-> 203.0.113.40, inside 169.254.130.2/30 -> 169.254.130.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal GCP-1-1-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy GCP-1-1-POL
+ match address local 198.51.100.13
+ proposal GCP-1-1-IKE
+!
+crypto ikev2 keyring GCP-1-1-KR
+ peer GCP-1-1-PEER
+  address 203.0.113.40
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile GCP-1-1-PROF
+ match identity remote address 203.0.113.40 255.255.255.255
+ identity local address 198.51.100.13
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local GCP-1-1-KR
+ lifetime 36000
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set GCP-1-1-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile GCP-1-1-IPSEC-PROF
+ set transform-set GCP-1-1-IPSEC
+ set ikev2-profile GCP-1-1-PROF
+ set pfs group20
+ set security-association lifetime seconds 10800
+!
+interface Tunnel30
+ description GCP-1-1 to Google Cloud tunnel 1
+ ip address 169.254.130.2 255.255.255.252
+ tunnel source 198.51.100.13
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.40
+ tunnel protection ipsec profile GCP-1-1-IPSEC-PROF
+ no shutdown
+!
+ip route 10.4.0.0 255.255.255.0 Null0 name GCP-1-1-bgp-anchor
+ip route 10.130.0.0 255.255.0.0 Null0 254 name GCP-1-1-blackhole
+router bgp 65013
+ bgp router-id 169.254.130.2
+ bgp log-neighbor-changes
+ neighbor 169.254.130.1 remote-as 64514
+ neighbor 169.254.130.1 description GCP-1-1
+!
+ address-family ipv4
+  network 10.4.0.0 mask 255.255.255.0
+  neighbor 169.254.130.1 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel30 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.40 to the self zone.
+! Networks to allow: 10.4.0.0/24 <-> 10.130.0.0/16
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+! ===== Google Cloud tunnel 2 of 2 (active): Cisco IOS XE 198.51.100.13 <-> 203.0.113.41, inside 169.254.131.2/30 -> 169.254.131.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal GCP-1-2-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; GCP-1-1-POL already matches 198.51.100.13, so this tunnel's proposal is added to it.
+crypto ikev2 policy GCP-1-1-POL
+ proposal GCP-1-2-IKE
+!
+crypto ikev2 keyring GCP-1-2-KR
+ peer GCP-1-2-PEER
+  address 203.0.113.41
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile GCP-1-2-PROF
+ match identity remote address 203.0.113.41 255.255.255.255
+ identity local address 198.51.100.13
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local GCP-1-2-KR
+ lifetime 36000
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set GCP-1-2-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile GCP-1-2-IPSEC-PROF
+ set transform-set GCP-1-2-IPSEC
+ set ikev2-profile GCP-1-2-PROF
+ set pfs group20
+ set security-association lifetime seconds 10800
+!
+interface Tunnel31
+ description GCP-1-2 to Google Cloud tunnel 2
+ ip address 169.254.131.2 255.255.255.252
+ tunnel source 198.51.100.13
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.41
+ tunnel protection ipsec profile GCP-1-2-IPSEC-PROF
+ no shutdown
+!
+router bgp 65013
+ bgp router-id 169.254.130.2
+ bgp log-neighbor-changes
+ neighbor 169.254.131.1 remote-as 64514
+ neighbor 169.254.131.1 description GCP-1-2
+!
+ address-family ipv4
+  neighbor 169.254.131.1 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel31 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.41 to the self zone.
+! Networks to allow: 10.4.0.0/24 <-> 10.130.0.0/16
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+configure terminal
+! ===== BGP multipath across the 2 tunnels
+router bgp 65013
+ address-family ipv4
+  maximum-paths 2
+ exit-address-family
+! ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+interface Tunnel30
+ ip mtu 1460
+ ip tcp adjust-mss 1420
+ exit
+interface Tunnel31
+ ip mtu 1460
+ ip tcp adjust-mss 1420
+ exit
+end
+write memory
+---- gui
+1. --- Google Cloud tunnel 1 of 2 (active) ---
+2. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+3. Interfaces: Tunnel interface Tunnel30: 169.254.130.2/30, tunnel source 198.51.100.13 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.40, mode ipsec ipv4, tunnel protection ipsec profile GCP-1-1-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel30" block.)
+4. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal GCP-1-1-IKE, match local address 198.51.100.13, remote 203.0.113.40, pre-shared key, lifetime 36000.
+5. IPsec (Phase 2): paste the "crypto ipsec transform-set GCP-1-1-IPSEC" and "crypto ipsec profile GCP-1-1-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 10800s.
+6. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65013": neighbor 169.254.130.1 remote-as 64514, networks to advertise, address-family ipv4 activate.
+7. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel30 to a zone and permit 10.4.0.0/24 <-> 10.130.0.0/16 plus udp 500/4500 and esp from 203.0.113.40 to the self zone.
+8. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+9. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+10. --- Google Cloud tunnel 2 of 2 (active) ---
+11. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+12. Interfaces: Tunnel interface Tunnel31: 169.254.131.2/30, tunnel source 198.51.100.13 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.41, mode ipsec ipv4, tunnel protection ipsec profile GCP-1-2-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel31" block.)
+13. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal GCP-1-2-IKE, match local address 198.51.100.13, remote 203.0.113.41, pre-shared key, lifetime 36000.
+14. IPsec (Phase 2): paste the "crypto ipsec transform-set GCP-1-2-IPSEC" and "crypto ipsec profile GCP-1-2-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 10800s.
+15. Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65013": neighbor 169.254.131.1 remote-as 64514, networks to advertise, address-family ipv4 activate.
+16. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel31 to a zone and permit 10.4.0.0/24 <-> 10.130.0.0/16 plus udp 500/4500 and esp from 203.0.113.41 to the self zone.
+17. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+18. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+19. BGP > Advanced: maximum-paths 2.
+20. Google Cloud MTU/MSS: tunnel MTU 1460, TCP MSS 1420 (provider guidance for aes-256-gcm).
+---- api
+(none)
+---- verify
+! tunnel 1
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel30
+show crypto session remote 203.0.113.40 detail
+show interfaces Tunnel30
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+! tunnel 2
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel31
+show crypto session remote 203.0.113.41 detail
+show interfaces Tunnel31
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+! tunnel 2
+configure terminal
+no router bgp 65013
+no ip route 10.130.0.0 255.255.0.0 Tunnel31 169.254.131.1
+no interface Tunnel31
+no crypto ipsec profile GCP-1-2-IPSEC-PROF
+no crypto ipsec transform-set GCP-1-2-IPSEC
+no crypto ikev2 profile GCP-1-2-PROF
+no crypto ikev2 keyring GCP-1-2-KR
+crypto ikev2 policy GCP-1-1-POL
+ no proposal GCP-1-2-IKE
+ exit
+no crypto ikev2 proposal GCP-1-2-IKE
+end
+! tunnel 1
+configure terminal
+no router bgp 65013
+no ip route 10.4.0.0 255.255.255.0 Null0
+no ip route 10.130.0.0 255.255.0.0 Tunnel30 169.254.130.1
+no ip route 10.130.0.0 255.255.0.0 Null0 254
+no interface Tunnel30
+no crypto ipsec profile GCP-1-1-IPSEC-PROF
+no crypto ipsec transform-set GCP-1-1-IPSEC
+no crypto ikev2 profile GCP-1-1-PROF
+no crypto ikev2 keyring GCP-1-1-KR
+no crypto ikev2 policy GCP-1-1-POL
+no crypto ikev2 proposal GCP-1-1-IKE
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Google Cloud HA VPN (HA VPN (99.99% SLA, BGP))
+---- cli
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create gcp-1-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create gcp-1-peer --interfaces=0=198.51.100.13
+gcloud compute routers create gcp-1-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create gcp-1-t1 --region=REGION --vpn-gateway=gcp-1-havpn --interface=0 --peer-external-gateway=gcp-1-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=gcp-1-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create gcp-1-t2 --region=REGION --vpn-gateway=gcp-1-havpn --interface=1 --peer-external-gateway=gcp-1-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=gcp-1-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface gcp-1-cr --region=REGION --interface-name=gcp-1-if1 --vpn-tunnel=gcp-1-t1 --ip-address=169.254.130.1 --mask-length=30
+gcloud compute routers add-bgp-peer gcp-1-cr --region=REGION --peer-name=gcp-1-peer1 --interface=gcp-1-if1 --peer-ip-address=169.254.130.2 --peer-asn=65013
+gcloud compute routers add-interface gcp-1-cr --region=REGION --interface-name=gcp-1-if2 --vpn-tunnel=gcp-1-t2 --ip-address=169.254.131.1 --mask-length=30
+gcloud compute routers add-bgp-peer gcp-1-cr --region=REGION --peer-name=gcp-1-peer2 --interface=gcp-1-if2 --peer-ip-address=169.254.131.2 --peer-asn=65013
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create gcp-1-onprem --network=VPC --allow=all --source-ranges=10.4.0.0/24
+---- gui
+1. Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name gcp-1-havpn, network VPC, region REGION, IPv4.
+2. Peer VPN gateway > On-prem or Non Google Cloud > Create new: gcp-1-peer with 1 interface(s): 198.51.100.13 (SINGLE_IP_INTERNALLY_REDUNDANT).
+3. High availability: Create a pair of VPN tunnels; Cloud Router: create gcp-1-cr, Google ASN 64514.
+4. Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+5. Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+6. Configure BGP session for tunnel 1: Peer ASN 65013, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.130.1, BGP peer IP 169.254.130.2; Advertised routes: subnets of the VPC (10.130.0.0/16).
+7. Configure BGP session for tunnel 2: Peer ASN 65013, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.131.1, BGP peer IP 169.254.131.2; Advertised routes: subnets of the VPC (10.130.0.0/16).
+8. VPC network > Firewall: allow 10.4.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+---- api
+(none)
+---- terraform
+terraform {
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = ">= 6.0"
+    }
+  }
+}
+
+variable "network" {
+  type = string
+}
+variable "region" {
+  type = string
+}
+variable "psk" {
+  type      = string
+  sensitive = true
+}
+
+resource "google_compute_ha_vpn_gateway" "gcp_1" {
+  name    = "gcp-1-havpn"
+  network = var.network
+  region  = var.region
+}
+
+resource "google_compute_external_vpn_gateway" "gcp_1_peer" {
+  name            = "gcp-1-peer"
+  redundancy_type = "SINGLE_IP_INTERNALLY_REDUNDANT"
+  interface {
+    id         = 0
+    ip_address = "198.51.100.13"
+  }
+}
+
+resource "google_compute_router" "gcp_1" {
+  name    = "gcp-1-cr"
+  network = var.network
+  region  = var.region
+  bgp {
+    asn = 64514
+  }
+}
+
+resource "google_compute_vpn_tunnel" "gcp_1_t1" {
+  name                            = "gcp-1-t1"
+  region                          = var.region
+  vpn_gateway                     = google_compute_ha_vpn_gateway.gcp_1.id
+  vpn_gateway_interface           = 0
+  peer_external_gateway           = google_compute_external_vpn_gateway.gcp_1_peer.id
+  peer_external_gateway_interface = 0
+  shared_secret                   = var.psk
+  router                          = google_compute_router.gcp_1.id
+  ike_version                     = 2
+  cipher_suite {
+    phase1 {
+      encryption = ["AES-GCM-16-256"]
+      prf        = ["PRF-HMAC-SHA2-384"]
+      dh         = ["Group-20"]
+    }
+    phase2 {
+      encryption = ["AES-GCM-16-256"]
+      pfs        = ["Group-20"]
+    }
+  }
+}
+
+resource "google_compute_router_interface" "gcp_1_if1" {
+  name       = "gcp-1-if1"
+  router     = google_compute_router.gcp_1.name
+  region     = var.region
+  ip_range   = "169.254.130.1/30"
+  vpn_tunnel = google_compute_vpn_tunnel.gcp_1_t1.name
+}
+
+resource "google_compute_router_peer" "gcp_1_peer1" {
+  name            = "gcp-1-peer1"
+  router          = google_compute_router.gcp_1.name
+  region          = var.region
+  peer_ip_address = "169.254.130.2"
+  peer_asn        = 65013
+  interface       = google_compute_router_interface.gcp_1_if1.name
+}
+
+resource "google_compute_vpn_tunnel" "gcp_1_t2" {
+  name                            = "gcp-1-t2"
+  region                          = var.region
+  vpn_gateway                     = google_compute_ha_vpn_gateway.gcp_1.id
+  vpn_gateway_interface           = 1
+  peer_external_gateway           = google_compute_external_vpn_gateway.gcp_1_peer.id
+  peer_external_gateway_interface = 0
+  shared_secret                   = var.psk
+  router                          = google_compute_router.gcp_1.id
+  ike_version                     = 2
+  cipher_suite {
+    phase1 {
+      encryption = ["AES-GCM-16-256"]
+      prf        = ["PRF-HMAC-SHA2-384"]
+      dh         = ["Group-20"]
+    }
+    phase2 {
+      encryption = ["AES-GCM-16-256"]
+      pfs        = ["Group-20"]
+    }
+  }
+}
+
+resource "google_compute_router_interface" "gcp_1_if2" {
+  name       = "gcp-1-if2"
+  router     = google_compute_router.gcp_1.name
+  region     = var.region
+  ip_range   = "169.254.131.1/30"
+  vpn_tunnel = google_compute_vpn_tunnel.gcp_1_t2.name
+}
+
+resource "google_compute_router_peer" "gcp_1_peer2" {
+  name            = "gcp-1-peer2"
+  router          = google_compute_router.gcp_1.name
+  region          = var.region
+  peer_ip_address = "169.254.131.2"
+  peer_asn        = 65013
+  interface       = google_compute_router_interface.gcp_1_if2.name
+}
+
+---- verify
+gcloud compute vpn-tunnels list --filter="name~^gcp-1" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status gcp-1-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe gcp-1-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.
+---- rollback
+gcloud compute routers remove-bgp-peer gcp-1-cr --region=REGION --peer-name=gcp-1-peer1
+gcloud compute routers remove-bgp-peer gcp-1-cr --region=REGION --peer-name=gcp-1-peer2
+gcloud compute vpn-tunnels delete gcp-1-t1 --region=REGION --quiet
+gcloud compute vpn-tunnels delete gcp-1-t2 --region=REGION --quiet
+gcloud compute routers delete gcp-1-cr --region=REGION --quiet
+gcloud compute external-vpn-gateways delete gcp-1-peer --quiet
+gcloud compute vpn-gateways delete gcp-1-havpn --region=REGION --quiet
+---- notes
+Route-based (HA VPN); Classic VPN also supports policy-based selectors.
+Cloud VPN runs DPD; keep it on (on-idle) on the peer.
+Supported for peers behind NAT (one-to-one NAT).
+IKE versions: IKEv2 (IKEv1 only AES-128/SHA1/group 2).
+
+==================== pre-checks
+info ios-policy: Cisco IOS XE: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Cisco IOS XE: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Cisco IOS XE: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info cloud-crypto: Google Cloud HA VPN cannot do the selected profile exactly; nearest supported set used: IKE life 28800 -> 36000, ESP life 3600 -> 10800.
+info cloud-tunnels: Google Cloud: 2 tunnel(s). HA VPN: two interfaces; configure a tunnel on both for the 99.99% SLA. One peer IP -> SINGLE_IP_INTERNALLY_REDUNDANT (2 tunnels); two -> TWO_IPS_REDUNDANCY (2 tunnels); four -> FOUR_IPS_REDUNDANCY (4 tunnels).
+info cloud-asn: Google Cloud: Cloud Router uses a private ASN (64512-65534 or 4200000000-4294967294); 16550 is only for Partner Interconnect.
+info gcp-life: Google Cloud: Phase 1 lifetime 36000 s and Phase 2 10800 s are fixed on Google's side; the peer is set to match.
+info cloud-mtu: Google Cloud: tunnel MTU 1460, TCP MSS 1420 (rendered on the on-prem side).
+info cloud-docs: Google Cloud references: https://cloud.google.com/network-connectivity/docs/vpn/concepts/supported-ike-ciphers , https://cloud.google.com/network-connectivity/docs/vpn/how-to/creating-ha-vpn , https://cloud.google.com/network-connectivity/docs/vpn/how-to/configuring-peer-gateway , https://cloud.google.com/network-connectivity/docs/vpn/concepts/advanced , https://cloud.google.com/network-connectivity/docs/vpn/concepts/classic-vpn

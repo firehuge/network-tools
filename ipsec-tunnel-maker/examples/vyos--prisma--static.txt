@@ -1,0 +1,245 @@
+# VyOS <-> Palo Alto Prisma Access — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## VyOS — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (primary): VyOS 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+configure
+set vpn ipsec ike-group VY-PR-1-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-PR-1-IKE lifetime 28800
+set vpn ipsec ike-group VY-PR-1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group VY-PR-1-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-PR-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-PR-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-PR-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-PR-1-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-PR-1-ESP mode tunnel
+set vpn ipsec esp-group VY-PR-1-ESP lifetime 3600
+set vpn ipsec esp-group VY-PR-1-ESP pfs dh-group20
+set vpn ipsec esp-group VY-PR-1-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-PR-1-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-PR-1-PSK id '203.0.113.10'
+set vpn ipsec authentication psk VY-PR-1-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '10.255.251.2/30'
+set interfaces vti vti10 description 'VY-PR-1 to Prisma Access primary'
+set vpn ipsec site-to-site peer VY-PR-1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-PR-1 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-PR-1 authentication remote-id '203.0.113.10'
+set vpn ipsec site-to-site peer VY-PR-1 connection-type initiate
+set vpn ipsec site-to-site peer VY-PR-1 ike-group VY-PR-1-IKE
+set vpn ipsec site-to-site peer VY-PR-1 default-esp-group VY-PR-1-ESP
+set vpn ipsec site-to-site peer VY-PR-1 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-PR-1 remote-address '203.0.113.10'
+set vpn ipsec site-to-site peer VY-PR-1 vti bind vti10
+set vpn ipsec site-to-site peer VY-PR-1 vti esp-group VY-PR-1-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.100.0.0/16 next-hop 10.255.251.1 interface vti10
+set protocols static route 10.100.0.0/16 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '203.0.113.10'
+set firewall ipv4 input filter rule 200 description 'VY-PR-1 ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '203.0.113.10'
+set firewall ipv4 input filter rule 201 description 'VY-PR-1 esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+# ===== Prisma Access tunnel 2 of 2 (standby): VyOS 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+configure
+set vpn ipsec ike-group VY-PR-2-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-PR-2-IKE lifetime 28800
+set vpn ipsec ike-group VY-PR-2-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group VY-PR-2-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-PR-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-PR-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-PR-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-PR-2-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-PR-2-ESP mode tunnel
+set vpn ipsec esp-group VY-PR-2-ESP lifetime 3600
+set vpn ipsec esp-group VY-PR-2-ESP pfs dh-group20
+set vpn ipsec esp-group VY-PR-2-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-PR-2-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-PR-2-PSK id '203.0.113.11'
+set vpn ipsec authentication psk VY-PR-2-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti11 address '10.255.251.6/30'
+set interfaces vti vti11 description 'VY-PR-2 to Prisma Access standby'
+set vpn ipsec site-to-site peer VY-PR-2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-PR-2 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-PR-2 authentication remote-id '203.0.113.11'
+set vpn ipsec site-to-site peer VY-PR-2 connection-type initiate
+set vpn ipsec site-to-site peer VY-PR-2 ike-group VY-PR-2-IKE
+set vpn ipsec site-to-site peer VY-PR-2 default-esp-group VY-PR-2-ESP
+set vpn ipsec site-to-site peer VY-PR-2 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-PR-2 remote-address '203.0.113.11'
+set vpn ipsec site-to-site peer VY-PR-2 vti bind vti11
+set vpn ipsec site-to-site peer VY-PR-2 vti esp-group VY-PR-2-ESP
+set system task-scheduler task ITM-up-vti11 interval 1
+set system task-scheduler task ITM-up-vti11 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti11 executable arguments 'link set dev vti11 up'
+set firewall ipv4 input filter rule 210 action accept
+set firewall ipv4 input filter rule 210 protocol 'udp'
+set firewall ipv4 input filter rule 210 destination port '500,4500'
+set firewall ipv4 input filter rule 210 source address '203.0.113.11'
+set firewall ipv4 input filter rule 210 description 'VY-PR-2 ike'
+set firewall ipv4 input filter rule 211 action accept
+set firewall ipv4 input filter rule 211 protocol 'esp'
+set firewall ipv4 input filter rule 211 source address '203.0.113.11'
+set firewall ipv4 input filter rule 211 description 'VY-PR-2 esp'
+# Firewall: forwarded traffic through vti11 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti11.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti11 (set natExempt to render it).
+# ===== Standby routes via tunnel 2 (distance 20)
+set protocols static route 10.100.0.0/16 interface vti11 distance 20
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+set interfaces vti vti10 mtu 1400
+set interfaces vti vti10 ip adjust-mss 1360
+set interfaces vti vti11 mtu 1400
+set interfaces vti vti11 ip adjust-mss 1360
+commit
+save
+
+## VyOS — GUI
+
+--- Prisma Access tunnel 1 of 2 (primary) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 10.255.251.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-PR-1-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-PR-1".
+ESP (Phase 2): "set vpn ipsec esp-group VY-PR-1-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 10.255.251.1 interface vti10" for 10.100.0.0/16, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.10.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+--- Prisma Access tunnel 2 of 2 (standby) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti11 10.255.251.6/30 ("set interfaces vti vti11 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-PR-2-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-PR-2".
+ESP (Phase 2): "set vpn ipsec esp-group VY-PR-2-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti11".
+Routing (static): "set protocols static route <net> next-hop 10.255.251.5 interface vti11" for , plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.11.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+Static routes: 10.100.0.0/16 via vti11 distance 20 (standby).
+Prisma Access MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## VyOS — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 203.0.113.10   (or: sudo swanctl --list-sas)
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti11
+show ip route static
+# Debug only if needed: show log ipsec | match 203.0.113.11   (or: sudo swanctl --list-sas)
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles VY-PR-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles VY-PR-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles VY-PR-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles VY-PR-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles VY-PR-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles VY-PR-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles VY-PR-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles VY-PR-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 protocol ikev2 ike-crypto-profile VY-PR-IKE
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway VY-PR-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec VY-PR-TUN1 auto-key ike-gateway VY-PR-GW1
+set template Remote_Network_Template config network tunnel ipsec VY-PR-TUN1 auto-key ipsec-crypto-profile VY-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec VY-PR-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 protocol ikev2 ike-crypto-profile VY-PR-IKE
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway VY-PR-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec VY-PR-TUN2 auto-key ike-gateway VY-PR-GW2
+set template Remote_Network_Template config network tunnel ipsec VY-PR-TUN2 auto-key ipsec-crypto-profile VY-PR-IPSEC
+set template Remote_Network_Template config network tunnel ipsec VY-PR-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name VY-PR, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway VY-PR-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile VY-PR-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile VY-PR-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway VY-PR-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Static: Branch subnets 10.1.0.0/24.
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add VY-PR-IKE; IPSec Crypto > Add VY-PR-IPSEC; Network > IKE Gateways > Add VY-PR-GW1..2; Network > IPSec Tunnels > Add VY-PR-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel VY-PR-TUN1, Secondary tunnel VY-PR-TUN2, Static routes 10.1.0.0/24. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "VY-PR-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "VY-PR-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, subnets)
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > VY-PR: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on VY-PR; Prisma Access Insights > Remote Networks.

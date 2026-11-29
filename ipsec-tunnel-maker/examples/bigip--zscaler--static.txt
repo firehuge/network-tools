@@ -1,0 +1,227 @@
+# F5 BIG-IP <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## F5 BIG-IP — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): F5 BIG-IP 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-ZIA-1-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-ZIA-1-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 480
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-ZIA-1-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-ZIA-1-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-ZIA-1-PROF defaults-from ipsec traffic-selector F5-ZIA-1-TS
+tmsh create net tunnels tunnel ITM-TUN1 profile F5-ZIA-1-PROF local-address 198.51.100.1 remote-address 203.0.113.10 mtu 1400 description "F5-ZIA-1 to Zscaler ZIA primary ZEN"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-ZIA-1-PEER remote-address 203.0.113.10 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 203.0.113.10 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha256 prf sha256 phase1-perfect-forward-secrecy ecp384 lifetime 1440 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-ZIA-1-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-ZIA-1-SELF address 169.254.100.2/30 vlan ITM-TUN1 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route F5-ZIA-1-RT1 network 0.0.0.0/1 interface ITM-TUN1
+tmsh create net route F5-ZIA-1-RT2 network 128.0.0.0/1 interface ITM-TUN1
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-ZIA-1-FWD-OUT1 destination 0.0.0.0:any mask 128.0.0.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-ZIA-1-FWD-OUT2 destination 128.0.0.0:any mask 128.0.0.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-ZIA-1-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN1 } source 0.0.0.0/1 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 0.0.0.0/1, 128.0.0.0/1 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-ZIA-1-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): F5 BIG-IP 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-ZIA-2-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-ZIA-2-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 480
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-ZIA-2-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-ZIA-2-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-ZIA-2-PROF defaults-from ipsec traffic-selector F5-ZIA-2-TS
+tmsh create net tunnels tunnel ITM-TUN2 profile F5-ZIA-2-PROF local-address 198.51.100.1 remote-address 203.0.113.11 mtu 1400 description "F5-ZIA-2 to Zscaler ZIA secondary ZEN"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-ZIA-2-PEER remote-address 203.0.113.11 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 203.0.113.11 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha256 prf sha256 phase1-perfect-forward-secrecy ecp384 lifetime 1440 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-ZIA-2-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-ZIA-2-SELF address 169.254.101.2/30 vlan ITM-TUN2 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-ZIA-2-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN2 } source 10.1.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <->  in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-ZIA-2-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+# ===== Steering internet traffic into ZIA
+# Steering into ZIA (F5 BIG-IP): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via ITM-TUN1 (primary) and the same via ITM-TUN2 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+# MTU / MSS (F5 BIG-IP): tunnel interface MTU 1400 and TCP MSS clamp 1360 on ITM-TUN1, ITM-TUN2 (Zscaler ZIA).
+
+## F5 BIG-IP — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-ZIA-1-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 480 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-ZIA-1-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-ZIA-1-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-ZIA-1-PROF; Parent Profile ipsec; Traffic Selector F5-ZIA-1-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN1; Profile F5-ZIA-1-PROF; Local Address 198.51.100.1; Remote Address Specify 203.0.113.10; MTU 1400. Network > Self IPs > Create: Name F5-ZIA-1-SELF; IP Address 169.254.100.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN1; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-ZIA-1-PEER; Remote Address 203.0.113.10; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-256; Pseudo-Random Function SHA-256; Perfect Forward Secrecy ECP384; Lifetime 1440 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 203.0.113.10; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-ZIA-1-TS to Selected. Finished.
+[Static routes] Network > Routes > Add (one per network): Name F5-ZIA-1-RT1, Destination 0.0.0.0, Netmask 128.0.0.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-TUN1; Name F5-ZIA-1-RT2, Destination 128.0.0.0, Netmask 128.0.0.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-TUN1.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-ZIA-1-FWD-OUT1 destination 0.0.0.0/1, VLAN internal; F5-ZIA-1-FWD-OUT2 destination 128.0.0.0/1, VLAN internal; F5-ZIA-1-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN1; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 0.0.0.0/1, 128.0.0.0/1.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 203.0.113.10. Network > Tunnels > Tunnel List > ITM-TUN1: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-ZIA-2-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 480 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-ZIA-2-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-ZIA-2-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-ZIA-2-PROF; Parent Profile ipsec; Traffic Selector F5-ZIA-2-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN2; Profile F5-ZIA-2-PROF; Local Address 198.51.100.1; Remote Address Specify 203.0.113.11; MTU 1400. Network > Self IPs > Create: Name F5-ZIA-2-SELF; IP Address 169.254.101.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN2; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-ZIA-2-PEER; Remote Address 203.0.113.11; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-256; Pseudo-Random Function SHA-256; Perfect Forward Secrecy ECP384; Lifetime 1440 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 203.0.113.11; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-ZIA-2-TS to Selected. Finished.
+[Static routes] Network > Routes > Add (one per network): .
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-ZIA-2-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN2; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for .
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 203.0.113.11. Network > Tunnels > Tunnel List > ITM-TUN2: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+Steering into ZIA (F5 BIG-IP): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via ITM-TUN1 (primary) and the same via ITM-TUN2 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+MTU / MSS (F5 BIG-IP): tunnel interface MTU 1400 and TCP MSS clamp 1360 on ITM-TUN1, ITM-TUN2 (Zscaler ZIA).
+
+## F5 BIG-IP — API
+
+# tunnel 1
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-ZIA-1-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":480}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-ZIA-1-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-ZIA-1-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-ZIA-1-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-ZIA-1-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN1","profile":"F5-ZIA-1-PROF","localAddress":"198.51.100.1","remoteAddress":"203.0.113.10","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-ZIA-1-PEER","remoteAddress":"203.0.113.10","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"203.0.113.10","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha256","prf":"sha256","phase1PerfectForwardSecrecy":"ecp384","lifetime":1440,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-ZIA-1-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-ZIA-1-SELF","address":"169.254.100.2/30","vlan":"ITM-TUN1","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"F5-ZIA-1-RT1","network":"0.0.0.0/1","interface":"/Common/ITM-TUN1"}
+
+POST /mgmt/tm/net/route
+{"name":"F5-ZIA-1-RT2","network":"128.0.0.0/1","interface":"/Common/ITM-TUN1"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+# tunnel 2
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-ZIA-2-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":480}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-ZIA-2-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-ZIA-2-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-ZIA-2-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-ZIA-2-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN2","profile":"F5-ZIA-2-PROF","localAddress":"198.51.100.1","remoteAddress":"203.0.113.11","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-ZIA-2-PEER","remoteAddress":"203.0.113.11","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"203.0.113.11","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha256","prf":"sha256","phase1PerfectForwardSecrecy":"ecp384","lifetime":1440,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-ZIA-2-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-ZIA-2-SELF","address":"169.254.101.2/30","vlan":"ITM-TUN2","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+# tunnel 1
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 203.0.113.10
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN1
+tmsh list net route one-line | grep F5-ZIA-1
+ping -c 5 169.254.100.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+# tunnel 2
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 203.0.113.11
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN2
+tmsh list net route one-line | grep F5-ZIA-2
+ping -c 5 169.254.101.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256 / SHA-384 / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-CBC needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name F5-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "F5-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "F5-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "F5-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=F5-ZIA
+GET /api/v1/locations?search=F5-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location F5-ZIA.

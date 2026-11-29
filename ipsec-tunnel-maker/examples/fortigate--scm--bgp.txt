@@ -1,0 +1,414 @@
+# FortiGate <-> PAN-OS via Strata Cloud Manager — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-SCM-B"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-SCM-B"
+        set phase1name "FG-SCM-B"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-SCM-B"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-SCM-B-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-SCM-B-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-SCM-B bgp anchor"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-SCM-B blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.10.1
+    config neighbor
+        edit "169.254.10.2"
+            set remote-as 65002
+            set soft-reconfiguration enable
+            set description "FG-SCM-B"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-SCM-B-out"
+        set srcintf "internal"
+        set dstintf "FG-SCM-B"
+        set srcaddr "FG-SCM-B-L1"
+        set dstaddr "FG-SCM-B-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-SCM-B-in"
+        set srcintf "FG-SCM-B"
+        set dstintf "internal"
+        set srcaddr "FG-SCM-B-R1"
+        set dstaddr "FG-SCM-B-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-SCM-B. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-SCM-B: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-SCM-B-L1 = 10.1.0.0/24, FG-SCM-B-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.2.0.0/24.
+Network > BGP > Local AS 65001, Router ID 169.254.10.1; Neighbors > Create New: IP 169.254.10.2, Remote AS 65002, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-SCM-B-out (internal -> FG-SCM-B) and FG-SCM-B-in (FG-SCM-B -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-SCM-B > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-SCM-B",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-SCM-B",
+  "phase1name": "FG-SCM-B",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-SCM-B
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-SCM-B-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-SCM-B-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-SCM-B bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-SCM-B blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.10.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.10.2",
+  "remote-as": 65002,
+  "soft-reconfiguration": "enable",
+  "description": "FG-SCM-B"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-SCM-B-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-SCM-B"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-SCM-B-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-SCM-B-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-SCM-B-in",
+  "srcintf": [
+    {
+      "name": "FG-SCM-B"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-SCM-B-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-SCM-B-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-SCM-B
+diagnose vpn tunnel list name FG-SCM-B
+get router info bgp summary
+get router info bgp neighbors 169.254.10.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-SCM-B" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "FG-SCM-B to FortiGate"
+# set network virtual-router default interface tunnel.10
+# set zone FG-SCM-B-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles FG-SCM-B-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles FG-SCM-B-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles FG-SCM-B-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles FG-SCM-B-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles FG-SCM-B-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles FG-SCM-B-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles FG-SCM-B-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles FG-SCM-B-IPSEC lifetime hours 1
+# set network ike gateway FG-SCM-B-GW authentication pre-shared-key key <PSK>
+# set network ike gateway FG-SCM-B-GW protocol version ikev2
+# set network ike gateway FG-SCM-B-GW protocol ikev2 ike-crypto-profile FG-SCM-B-IKE
+# set network ike gateway FG-SCM-B-GW protocol ikev2 dpd enable yes
+# set network ike gateway FG-SCM-B-GW protocol-common nat-traversal enable no
+# set network ike gateway FG-SCM-B-GW local-address interface ethernet1/1
+# set network ike gateway FG-SCM-B-GW local-address ip 198.51.100.2/30
+# set network ike gateway FG-SCM-B-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec FG-SCM-B-TUN auto-key ike-gateway FG-SCM-B-GW
+# set network tunnel ipsec FG-SCM-B-TUN auto-key ipsec-crypto-profile FG-SCM-B-IPSEC
+# set network tunnel ipsec FG-SCM-B-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec FG-SCM-B-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route FG-SCM-B-BGPA1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route FG-SCM-B-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.10.2
+# set network virtual-router default protocol bgp local-as 65002
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG enable yes
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG peer FG-SCM-B-P1 enable yes
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG peer FG-SCM-B-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG peer FG-SCM-B-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG peer FG-SCM-B-P1 local-address ip 169.254.10.2/30
+# set network virtual-router default protocol bgp peer-group FG-SCM-B-PG peer FG-SCM-B-P1 peer-address ip 169.254.10.1
+# set network virtual-router default protocol redist-profile FG-SCM-B-ADV priority 10
+# set network virtual-router default protocol redist-profile FG-SCM-B-ADV filter type static
+# set network virtual-router default protocol redist-profile FG-SCM-B-ADV filter destination 10.2.0.0/24
+# set network virtual-router default protocol redist-profile FG-SCM-B-ADV action redist
+# set network virtual-router default protocol bgp redist-rules FG-SCM-B-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules FG-SCM-B-ADV address-family-identifier ipv4
+# set rulebase security rules FG-SCM-B-out from trust
+# set rulebase security rules FG-SCM-B-out to FG-SCM-B-VPN
+# set rulebase security rules FG-SCM-B-out source 10.2.0.0/24
+# set rulebase security rules FG-SCM-B-out destination 10.1.0.0/24
+# set rulebase security rules FG-SCM-B-out source-user any
+# set rulebase security rules FG-SCM-B-out category any
+# set rulebase security rules FG-SCM-B-out application any
+# set rulebase security rules FG-SCM-B-out service any
+# set rulebase security rules FG-SCM-B-out action allow
+# set rulebase security rules FG-SCM-B-out log-end yes
+# set rulebase security rules FG-SCM-B-out description "FG-SCM-B (IPSEC Tunnel Maker)"
+# set rulebase security rules FG-SCM-B-in from FG-SCM-B-VPN
+# set rulebase security rules FG-SCM-B-in to trust
+# set rulebase security rules FG-SCM-B-in source 10.1.0.0/24
+# set rulebase security rules FG-SCM-B-in destination 10.2.0.0/24
+# set rulebase security rules FG-SCM-B-in source-user any
+# set rulebase security rules FG-SCM-B-in category any
+# set rulebase security rules FG-SCM-B-in application any
+# set rulebase security rules FG-SCM-B-in service any
+# set rulebase security rules FG-SCM-B-in action allow
+# set rulebase security rules FG-SCM-B-in log-end yes
+# set rulebase security rules FG-SCM-B-in description "FG-SCM-B (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone FG-SCM-B-VPN.
+Device Settings > Zones > Add "FG-SCM-B-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "FG-SCM-B-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "FG-SCM-B-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "FG-SCM-B-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto FG-SCM-B-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "FG-SCM-B-TUN": Tunnel interface tunnel.10; IKE gateway FG-SCM-B-GW; IPSec crypto FG-SCM-B-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.10.2; Local AS 65002; Peer group "FG-SCM-B-PG" (eBGP) with peer "FG-SCM-B-P1": Peer AS 65001, Local address tunnel.10 169.254.10.2/30, Peer address 169.254.10.1. Network: 10.2.0.0/24.
+Security Services > Security Policy > Add pre-rules "FG-SCM-B-out" (trust -> FG-SCM-B-VPN) and "FG-SCM-B-in" (FG-SCM-B-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "FG-SCM-B-nonat" (trust -> FG-SCM-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"FG-SCM-B-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"FG-SCM-B-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"FG-SCM-B-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"FG-SCM-B-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"FG-SCM-B-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"FG-SCM-B-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"FG-SCM-B-GW"}],"ipsec_crypto_profile":"FG-SCM-B-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.10.2","local_as":"65002","install_route":true,"peer_group":[{"name":"FG-SCM-B-PG","type":{"ebgp":{}},"peer":[{"name":"FG-SCM-B-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.10.2/30"},"peer_address":{"ip":"169.254.10.1"}}]}],"network":[{"name":"10.2.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"FG-SCM-B-out","folder":"All Firewalls","from":["trust"],"to":["FG-SCM-B-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"FG-SCM-B-in","folder":"All Firewalls","from":["FG-SCM-B-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM FG-SCM-B"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway FG-SCM-B-GW
+show vpn ipsec-sa tunnel FG-SCM-B-TUN
+test vpn ike-sa gateway FG-SCM-B-GW
+test vpn ipsec-sa tunnel FG-SCM-B-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

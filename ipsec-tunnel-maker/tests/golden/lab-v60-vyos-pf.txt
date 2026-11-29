@@ -1,0 +1,271 @@
+# lab-v60-vyos-pf
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab VyOS (VyOS)
+---- cli
+configure
+set interfaces dummy dum116 address '10.255.116.1/32'
+set interfaces dummy dum116 description 'ITM-YPF test loopback'
+set vpn ipsec ike-group ITM-YPF-IKE key-exchange ikev2
+set vpn ipsec ike-group ITM-YPF-IKE lifetime 28800
+set vpn ipsec ike-group ITM-YPF-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ITM-YPF-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ITM-YPF-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ITM-YPF-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ITM-YPF-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ITM-YPF-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ITM-YPF-ESP mode tunnel
+set vpn ipsec esp-group ITM-YPF-ESP lifetime 3600
+set vpn ipsec esp-group ITM-YPF-ESP pfs dh-group20
+set vpn ipsec esp-group ITM-YPF-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk ITM-YPF-PSK id '172.16.60.246'
+set vpn ipsec authentication psk ITM-YPF-PSK id '172.16.60.248'
+set vpn ipsec authentication psk ITM-YPF-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti6 address '10.255.25.1/30'
+set interfaces vti vti6 description 'ITM-YPF to Lab pfSense'
+set vpn ipsec site-to-site peer ITM-YPF authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ITM-YPF authentication local-id '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-YPF authentication remote-id '172.16.60.248'
+set vpn ipsec site-to-site peer ITM-YPF connection-type initiate
+set vpn ipsec site-to-site peer ITM-YPF ike-group ITM-YPF-IKE
+set vpn ipsec site-to-site peer ITM-YPF default-esp-group ITM-YPF-ESP
+set vpn ipsec site-to-site peer ITM-YPF local-address '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-YPF remote-address '172.16.60.248'
+set vpn ipsec site-to-site peer ITM-YPF vti bind vti6
+set vpn ipsec site-to-site peer ITM-YPF vti esp-group ITM-YPF-ESP
+set system task-scheduler task ITM-up-vti6 interval 1
+set system task-scheduler task ITM-up-vti6 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti6 executable arguments 'link set dev vti6 up'
+set protocols static route 10.255.136.0/24 next-hop 10.255.25.2 interface vti6
+set protocols static route 10.255.136.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 160 action accept
+set firewall ipv4 input filter rule 160 protocol 'udp'
+set firewall ipv4 input filter rule 160 destination port '500,4500'
+set firewall ipv4 input filter rule 160 source address '172.16.60.248'
+set firewall ipv4 input filter rule 160 description 'ITM-YPF ike'
+set firewall ipv4 input filter rule 161 action accept
+set firewall ipv4 input filter rule 161 protocol 'esp'
+set firewall ipv4 input filter rule 161 source address '172.16.60.248'
+set firewall ipv4 input filter rule 161 description 'ITM-YPF esp'
+# Firewall: forwarded traffic through vti6 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti6.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti6 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti6 10.255.25.1/30 ("set interfaces vti vti6 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-YPF-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-YPF".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-YPF-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti6".
+5. Routing (static): "set protocols static route <net> next-hop 10.255.25.2 interface vti6" for 10.255.136.0/24, plus distance-254 blackhole routes.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.248.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti6
+show ip route static
+ping 10.255.136.1 source-address 10.255.116.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.248   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols static route 10.255.136.0/24
+delete firewall ipv4 input filter rule 160
+delete firewall ipv4 input filter rule 161
+delete firewall ipv4 input filter rule 162
+delete vpn ipsec site-to-site peer ITM-YPF
+delete interfaces vti vti6
+delete system task-scheduler task ITM-up-vti6
+delete vpn ipsec authentication psk ITM-YPF-PSK
+delete vpn ipsec esp-group ITM-YPF-ESP
+delete vpn ipsec ike-group ITM-YPF-IKE
+delete interfaces dummy dum116
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== side 1: Lab pfSense (pfSense)
+---- cli
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "6",
+    "iketype": "ikev2",
+    "interface": "lan",
+    "remote-gateway": "172.16.60.246",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes256gcm",
+            "keylen": "128"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "ITM-YPF",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "6",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "6",
+    "localid": {
+      "type": "network",
+      "address": "10.255.25.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "10.255.25.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "ITM-YPF"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec6 as opt6
+$config["interfaces"]["opt6"] = array("if" => "ipsec6", "descr" => "ITMYPF", "enable" => true, "spoofmac" => "", "ipaddr" => "10.255.25.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt6", "gateway" => "10.255.25.1", "name" => "ITM_YPF_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "ITM-YPF", "monitor_disable" => "yes");
+// -- Test loopback: IP alias on the Localhost interface (Firewall > Virtual IPs)
+init_config_arr(array("virtualip", "vip")); $config["virtualip"]["vip"][] = array("mode" => "ipalias", "interface" => "lo0", "type" => "single", "subnet" => "10.255.136.1", "subnet_bits" => "32", "descr" => "ITM-YPF test loopback"); interface_ipalias_configure(end($config["virtualip"]["vip"]));
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ITM-YPF allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt6",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ITM-YPF allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "172.16.60.246"
+    },
+    "destination": {
+      "address": "172.16.60.248",
+      "port": "500-4500"
+    },
+    "descr": "ITM-YPF IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "172.16.60.246"
+    },
+    "destination": {
+      "address": "172.16.60.248"
+    },
+    "descr": "ITM-YPF ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: static routes through the VTI gateway
+init_config_arr(array("staticroutes", "route"));
+$config["staticroutes"]["route"][] = array("network" => "10.255.116.0/24", "gateway" => "ITM_YPF_GW", "descr" => "ITM-YPF");
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: ITM-YPF");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt6", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+---- gui
+1. VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface LAN (lan, address 172.16.60.248), Remote Gateway 172.16.60.246, Description ITM-YPF. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES256GCM 128 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+2. VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 10.255.25.2, Remote Address 10.255.25.1, Description ITM-YPF, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+3. Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: ITM-YPF" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec6, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT6): Enable, Description ITMYPF (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 10.255.25.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+4. System > Routing > Gateways > Add: Interface OPT6, Name ITM_YPF_GW, Gateway 10.255.25.1, tick Disable Gateway Monitoring, Save, Apply.
+5. Routing (static): System > Routing > Static Routes > Add: Destination 10.255.116.0/24 (one entry each), Gateway ITM_YPF_GW, Description ITM-YPF, Save, Apply Changes.
+6. Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.255.116.0/24, Destination 10.255.136.0/24, Description ITM-YPF; the same Pass rule on the OPT6 tab (traffic arriving on a VTI is evaluated there); on the LAN tab Pass UDP from 172.16.60.246 to 172.16.60.248 ports 500 and 4500, and Pass ESP from 172.16.60.246. Apply Changes.
+7. NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+8. Test loopback: Firewall > Virtual IPs > Add: Type IP Alias, Interface Localhost, Address 10.255.136.1/32, Description ITM-YPF test loopback, Save, Apply.
+9. Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 10.255.136.1, host 10.255.116.1), Diagnostics > Routes, Status > System Logs > IPsec for troubleshooting.
+---- api
+(none)
+---- verify
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec6
+netstat -rn -f inet | grep ipsec6
+# Routing table (Diagnostics > Routes):
+netstat -rn -f inet | grep 10.255.25.1
+ping -S 10.255.136.1 -c 5 10.255.116.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.
+---- rollback
+# GUI, in this order, then Apply Changes after each page:
+#  1. Firewall > Rules > IPsec tab, OPT6 tab and LAN tab: delete the "ITM-YPF" rules
+#  2. System > Routing > Static Routes: delete the "ITM-YPF" routes; System > Routing > Gateways: delete ITM_YPF_GW
+#  3. Interfaces > OPT6: Delete (frees ipsec6)
+#  4. VPN > IPsec > Tunnels: delete Phase 2 "ITM-YPF", then Phase 1 "ITM-YPF"
+# Or restore the saved config: Diagnostics > Backup & Restore > Restore (config.xml saved before the change), then reboot.
+---- notes
+pfSense output targets CE 2.9.x / Plus 24.x+. The primary route is the GUI steps; the CLI tab is a pfSsh.php script that makes the same config.xml changes as root (a non-root admin account cannot write the config). Verified live in the lab through the web GUI, not through the script.
+
+==================== pre-checks
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info pf-root: Lab pfSense: a non-root pfSense admin cannot write config.xml from the shell (no sudo); use the web GUI, or root with the pfSsh.php script. BGP needs the FRR package.
+info caps-note: Lab pfSense: pfSense IPsec uses a Routed (VTI) Phase 2, which becomes an ipsecN interface you assign and route over (gateway + static routes). BGP needs the FRR package. A non-root admin cannot write the config from the shell: use the GUI (or root + pfSsh.php).

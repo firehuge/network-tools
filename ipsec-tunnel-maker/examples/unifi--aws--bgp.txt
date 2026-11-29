@@ -1,0 +1,164 @@
+# UniFi Gateway <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## UniFi Gateway — CLI
+
+# ===== AWS tunnel 1 of 2 (active): UniFi Gateway (UDM / UXG / UCG) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name UF-AWS-B-1, VPN Method Route Based, Tunnel IP 169.254.100.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.1). Remote IP / Hostname: 203.0.113.10.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65001
+bgp router-id 169.254.100.2
+!
+network 10.1.0.0 mask 255.255.255.0
+!
+neighbor 169.254.100.1 remote-as 64512
+neighbor 169.254.100.1 description UF-AWS-B-1
+!
+address-family ipv4
+neighbor 169.254.100.1 activate
+neighbor 169.254.100.1 soft-reconfiguration inbound
+neighbor 169.254.100.1 route-map ACCEPT_ROUTES in
+neighbor 169.254.100.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.1.0.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+# ===== AWS tunnel 2 of 2 (active): UniFi Gateway (UDM / UXG / UCG) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name UF-AWS-B-2, VPN Method Route Based, Tunnel IP 169.254.101.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti65). Local IP: select WAN1 (or enter 198.51.100.1). Remote IP / Hostname: 203.0.113.11.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65001
+bgp router-id 169.254.100.2
+!
+neighbor 169.254.101.1 remote-as 64512
+neighbor 169.254.101.1 description UF-AWS-B-2
+!
+address-family ipv4
+neighbor 169.254.101.1 activate
+neighbor 169.254.101.1 soft-reconfiguration inbound
+neighbor 169.254.101.1 route-map ACCEPT_ROUTES in
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (UniFi Gateway (UDM / UXG / UCG)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (AWS: MTU 1422, MSS 1382)
+# MTU / MSS (UniFi Gateway (UDM / UXG / UCG)): tunnel interface MTU 1422 and TCP MSS clamp 1382 on vti64, vti65 (AWS).
+
+## UniFi Gateway — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: UF-AWS-B-1. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.1. Remote IP / Hostname: 203.0.113.10. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.100.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65001, neighbor 169.254.100.1 remote-as 64512, networks 10.1.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.1.0.0/24 <-> 10.100.0.0/16 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: UF-AWS-B-1 Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.10.
+--- AWS tunnel 2 of 2 (active) ---
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: UF-AWS-B-2. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.1. Remote IP / Hostname: 203.0.113.11. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.101.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65001, neighbor 169.254.101.1 remote-as 64512, networks 10.1.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.1.0.0/24 <-> 10.100.0.0/16 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: UF-AWS-B-2 Status Online (or Connected). Settings > Routing: remote prefixes via vti65; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti65 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.11.
+BGP multipath (UniFi Gateway (UDM / UXG / UCG)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (UniFi Gateway (UDM / UXG / UCG)): tunnel interface MTU 1422 and TCP MSS clamp 1382 on vti64, vti65 (AWS).
+
+## UniFi Gateway — API
+
+# tunnel 1
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+# tunnel 2
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# tunnel 1
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, UF-AWS-B-1 should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, UF-AWS-B-2 should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti65
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your UniFi Gateway (UDM / UXG / UCG))
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name UF-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=UF-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=UF-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-cbc/sha384/DH20, ESP aes-256-cbc/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name UF-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing UF-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256, Phase 2 integrity SHA2-384, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256, Phase 2 integrity SHA2-384, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > UF-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

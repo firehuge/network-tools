@@ -1,0 +1,389 @@
+# sim-pan-panorama
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T11"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.45
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.46
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T11"
+        set phase1name "SIM-T11"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T11"
+        set vdom "root"
+        set ip 169.254.111.1 255.255.255.255
+        set remote-ip 169.254.111.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-PANPANOR-L1"
+        set subnet 10.111.1.0 255.255.255.0
+    next
+    edit "SIM-PANPANOR-R1"
+        set subnet 10.111.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.111.2.0 255.255.255.0
+        set device "SIM-T11"
+        set comment "SIM-PANPANOR"
+    next
+    edit 0
+        set dst 10.111.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-PANPANOR blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-PANPANOR-out"
+        set srcintf "port2"
+        set dstintf "SIM-T11"
+        set srcaddr "SIM-PANPANOR-L1"
+        set dstaddr "SIM-PANPANOR-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-PANPANOR-in"
+        set srcintf "SIM-T11"
+        set dstintf "port2"
+        set srcaddr "SIM-PANPANOR-R1"
+        set dstaddr "SIM-PANPANOR-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T11. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.46; Interface: port1; Local gateway: Specify 203.0.113.45; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T11: IP 169.254.111.1/32, Remote IP/Netmask 169.254.111.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-PANPANOR-L1 = 10.111.1.0/24, SIM-PANPANOR-R1 = 10.111.2.0/24.
+8. Network > Static Routes > Create New: 10.111.2.0/24 via interface SIM-T11. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-PANPANOR-out (port2 -> SIM-T11) and SIM-PANPANOR-in (SIM-T11 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T11 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T11",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.45",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.46",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T11",
+  "phase1name": "SIM-T11",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T11
+{
+  "ip": "169.254.111.1 255.255.255.255",
+  "remote-ip": "169.254.111.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-PANPANOR-L1",
+  "subnet": "10.111.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-PANPANOR-R1",
+  "subnet": "10.111.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.111.2.0 255.255.255.0",
+  "device": "SIM-T11",
+  "comment": "SIM-PANPANOR"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.111.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-PANPANOR blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-PANPANOR-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T11"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-PANPANOR-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-PANPANOR-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-PANPANOR-in",
+  "srcintf": [
+    {
+      "name": "SIM-T11"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-PANPANOR-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-PANPANOR-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T11
+diagnose vpn tunnel list name SIM-T11
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T11" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-PANPANOR ; show firewall policy | grep -B2 SIM-PANPANOR
+config firewall policy
+    delete <id of SIM-PANPANOR-out>
+    delete <id of SIM-PANPANOR-in>
+end
+config router static
+    delete <id(s) with comment SIM-PANPANOR>
+end
+config firewall address
+    delete "SIM-PANPANOR-L1"
+    delete "SIM-PANPANOR-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T11"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T11"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim PA via Panorama (PAN-OS via Panorama: template TPL-NET, stack TS-EDGE, DG DG-EDGE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-NET" (member of template stack "TS-EDGE"), rules to device group "DG-EDGE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; 000000000001 is in template stack TS-EDGE AND device group DG-EDGE (Panorama > Managed Devices > Summary);
+# zone untrust, interface ethernet1/1 and virtual router VR-EDGE exist in template TPL-NET (or another template of TS-EDGE).
+set template TPL-NET config network profiles interface-management-profile ITM-PING ping yes
+set template TPL-NET config network interface tunnel units tunnel.10 ip 169.254.111.2/30
+set template TPL-NET config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template TPL-NET config network interface tunnel units tunnel.10 comment "SIM-PANPANOR to Sim FortiGate"
+set template TPL-NET config network virtual-router VR-EDGE interface tunnel.10
+set template TPL-NET config vsys vsys1 import network interface tunnel.10
+set template TPL-NET config vsys vsys1 zone SIM-PANPANOR-VPN network layer3 tunnel.10
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles SIM-PANPANOR-IKE encryption aes-256-gcm
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles SIM-PANPANOR-IKE hash non-auth
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles SIM-PANPANOR-IKE dh-group group20
+set template TPL-NET config network ike crypto-profiles ike-crypto-profiles SIM-PANPANOR-IKE lifetime hours 8
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles SIM-PANPANOR-IPSEC esp encryption aes-256-gcm
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles SIM-PANPANOR-IPSEC esp authentication none
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles SIM-PANPANOR-IPSEC dh-group group20
+set template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles SIM-PANPANOR-IPSEC lifetime hours 1
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW authentication pre-shared-key key <PSK>
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW protocol version ikev2
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW protocol ikev2 ike-crypto-profile SIM-PANPANOR-IKE
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW protocol ikev2 dpd enable yes
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW protocol-common nat-traversal enable no
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW local-address interface ethernet1/1
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW local-address ip 203.0.113.46/30
+set template TPL-NET config network ike gateway SIM-PANPANOR-GW peer-address ip 203.0.113.45
+set template TPL-NET config network tunnel ipsec SIM-PANPANOR-TUN auto-key ike-gateway SIM-PANPANOR-GW
+set template TPL-NET config network tunnel ipsec SIM-PANPANOR-TUN auto-key ipsec-crypto-profile SIM-PANPANOR-IPSEC
+set template TPL-NET config network tunnel ipsec SIM-PANPANOR-TUN tunnel-interface tunnel.10
+set template TPL-NET config network tunnel ipsec SIM-PANPANOR-TUN anti-replay yes
+set template TPL-NET config network virtual-router VR-EDGE routing-table ip static-route SIM-PANPANOR-RT1 destination 10.111.1.0/24
+set template TPL-NET config network virtual-router VR-EDGE routing-table ip static-route SIM-PANPANOR-RT1 interface tunnel.10
+set template TPL-NET config network virtual-router VR-EDGE routing-table ip static-route SIM-PANPANOR-RT1 nexthop ip-address 169.254.111.1
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out from untrust
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out to SIM-PANPANOR-VPN
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out source 10.111.2.0/24
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out destination 10.111.1.0/24
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out source-user any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out category any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out application any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out service any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out action allow
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out log-end yes
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out description "SIM-PANPANOR (IPSEC Tunnel Maker)"
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in from SIM-PANPANOR-VPN
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in to untrust
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in source 10.111.1.0/24
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in destination 10.111.2.0/24
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in source-user any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in category any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in application any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in service any
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in action allow
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in log-end yes
+set device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in description "SIM-PANPANOR (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $sim-panpanor-tun-ip / $sim-panpanor-local-ip / $sim-panpanor-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EDGE variable $sim-panpanor-tun-ip type ip-netmask 169.254.111.2/30
+# set template-stack TS-EDGE variable $sim-panpanor-local-ip type ip-netmask 203.0.113.46/30
+# set template-stack TS-EDGE variable $sim-panpanor-peer-ip type ip-netmask 203.0.113.45
+# set template-stack TS-EDGE devices 000000000001 variable $sim-panpanor-tun-ip type ip-netmask 169.254.111.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EDGE
+commit-all shared-policy device-group DG-EDGE
+---- gui
+1. On Panorama select Template "TPL-NET" in the Network tab (and Device Group "DG-EDGE" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-NET (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router VR-EDGE, Security Zone SIM-PANPANOR-VPN (create it, Layer3); IPv4 169.254.111.2/30; Advanced > Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "SIM-PANPANOR-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "SIM-PANPANOR-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "SIM-PANPANOR-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 203.0.113.46/30; Peer IP Address Type IP, Peer Address 203.0.113.45; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile SIM-PANPANOR-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "SIM-PANPANOR-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway SIM-PANPANOR-GW; IPSec Crypto Profile SIM-PANPANOR-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > VR-EDGE > Static Routes > Add: SIM-PANPANOR-RT1 10.111.1.0/24; Interface tunnel.10; Next Hop IP Address 169.254.111.1.
+9. Policies > NAT > Add "SIM-PANPANOR-nonat" (untrust -> SIM-PANPANOR-VPN), source 10.111.2.0/24, destination 10.111.1.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "SIM-PANPANOR-out" (untrust -> SIM-PANPANOR-VPN) and "SIM-PANPANOR-in" (SIM-PANPANOR-VPN -> untrust), sources/destinations as the protected networks, action Allow.
+11. Panorama > Templates > Manage (Variables column) of template stack TS-EDGE (optional): add $sim-panpanor-tun-ip (IP Netmask 169.254.111.2/30), $sim-panpanor-local-ip (203.0.113.46/30), $sim-panpanor-peer-ip (203.0.113.45); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of 000000000001 > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+12. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+13. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EDGE and Templates TS-EDGE (select firewall 000000000001), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.111.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>SIM-PANPANOR to Sim FortiGate</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-EDGE"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="SIM-PANPANOR-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="SIM-PANPANOR-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="SIM-PANPANOR-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="SIM-PANPANOR-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>SIM-PANPANOR-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>203.0.113.46/30</ip></local-address><peer-address><ip>203.0.113.45</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="SIM-PANPANOR-TUN"><auto-key><ike-gateway><entry name="SIM-PANPANOR-GW"/></ike-gateway><ipsec-crypto-profile>SIM-PANPANOR-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-NET']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-EDGE']/routing-table/ip/static-route&element=<entry name="SIM-PANPANOR-RT1"><destination>10.111.1.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.111.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EDGE']/pre-rulebase/security/rules&element=<entry name="SIM-PANPANOR-out"><from><member>untrust</member></from><to><member>SIM-PANPANOR-VPN</member></to><source><member>10.111.2.0/24</member></source><destination><member>10.111.1.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SIM-PANPANOR (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EDGE']/pre-rulebase/security/rules&element=<entry name="SIM-PANPANOR-in"><from><member>SIM-PANPANOR-VPN</member></from><to><member>untrust</member></to><source><member>10.111.1.0/24</member></source><destination><member>10.111.2.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SIM-PANPANOR (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EDGE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EDGE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway SIM-PANPANOR-GW
+show vpn ipsec-sa tunnel SIM-PANPANOR-TUN
+test vpn ike-sa gateway SIM-PANPANOR-GW
+test vpn ipsec-sa tunnel SIM-PANPANOR-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EDGE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-out
+delete device-group DG-EDGE pre-rulebase security rules SIM-PANPANOR-in
+delete template TPL-NET config network virtual-router VR-EDGE routing-table ip static-route SIM-PANPANOR-RT1
+delete template TPL-NET config network tunnel ipsec SIM-PANPANOR-TUN
+delete template TPL-NET config network ike gateway SIM-PANPANOR-GW
+delete template TPL-NET config network ike crypto-profiles ipsec-crypto-profiles SIM-PANPANOR-IPSEC
+delete template TPL-NET config network ike crypto-profiles ike-crypto-profiles SIM-PANPANOR-IKE
+delete template TPL-NET config vsys vsys1 zone SIM-PANPANOR-VPN
+delete template TPL-NET config vsys vsys1 import network interface tunnel.10
+delete template TPL-NET config network virtual-router VR-EDGE interface tunnel.10
+delete template TPL-NET config network interface tunnel units tunnel.10
+commit ; then commit-all template-stack name TS-EDGE and commit-all shared-policy device-group DG-EDGE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EDGE and device group DG-EDGE.
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info pan-mgmt-profile: Sim PA via Panorama: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pano-membership: Sim PA via Panorama: confirm the firewall 000000000001 is in template stack TS-EDGE and device group DG-EDGE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Sim PA via Panorama: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

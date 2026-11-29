@@ -1,0 +1,130 @@
+# lab-v60-mesh-bgp-pa440-chr
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (ITM-PCH-RT1) under virtual-router default, or they win over BGP.
+set network virtual-router default routing-table ip static-route ITM-PCH-BGPA1 destination 10.255.45.0/24
+set network virtual-router default routing-table ip static-route ITM-PCH-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.2.2
+set network virtual-router default protocol bgp local-as 65102
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG enable yes
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG peer ITM-PCH-P1 enable yes
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG peer ITM-PCH-P1 peer-as 65105
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG peer ITM-PCH-P1 local-address interface tunnel.14
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG peer ITM-PCH-P1 local-address ip 10.255.12.1/30
+set network virtual-router default protocol bgp peer-group ITM-PCH-PG peer ITM-PCH-P1 peer-address ip 10.255.12.2
+set network virtual-router default protocol redist-profile ITM-PCH-ADV priority 10
+set network virtual-router default protocol redist-profile ITM-PCH-ADV filter type static
+set network virtual-router default protocol redist-profile ITM-PCH-ADV filter destination 10.255.45.0/24
+set network virtual-router default protocol redist-profile ITM-PCH-ADV action redist
+set network virtual-router default protocol bgp redist-rules ITM-PCH-ADV enable yes
+set network virtual-router default protocol bgp redist-rules ITM-PCH-ADV address-family-identifier ipv4
+commit
+---- gui
+1. Network > Virtual Routers > default > Static Routes > Add: ITM-PCH-BGPA1 10.255.45.0/24; Next Hop: Discard (anchor for the advertisement).
+2. Network > Virtual Routers > default > Redistribution Profile > Add "ITM-PCH-ADV": Priority 10; Type static; Destination 10.255.45.0/24; Redistribute.
+3. Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.2.2; AS Number 65102; Install Route on. Peer Group > Add "ITM-PCH-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-PCH-P1": Peer AS 65105; Local Address interface tunnel.14 IP 10.255.12.1/30; Peer Address 10.255.12.2; Enable.
+4. BGP > Redist Rules > Add: ITM-PCH-ADV, Address Family IPv4, Enable.
+5. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-PCH-BGPA1"><destination>10.255.45.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.2.2</router-id><local-as>65102</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="ITM-PCH-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='ITM-PCH-PG']/peer&element=<entry name="ITM-PCH-P1"><enable>yes</enable><peer-as>65105</peer-as><local-address><interface>tunnel.14</interface><ip>10.255.12.1/30</ip></local-address><peer-address><ip>10.255.12.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="ITM-PCH-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.45.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="ITM-PCH-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-PCH-GW
+show vpn ipsec-sa tunnel ITM-PCH-TUN
+test vpn ike-sa gateway ITM-PCH-GW
+test vpn ipsec-sa tunnel ITM-PCH-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.45.1 host 10.255.92.1
+---- rollback
+configure
+delete rulebase security rules ITM-PCH-out
+delete rulebase security rules ITM-PCH-in
+delete network virtual-router default protocol bgp peer-group ITM-PCH-PG
+delete network virtual-router default protocol bgp redist-rules ITM-PCH-ADV
+delete network virtual-router default protocol redist-profile ITM-PCH-ADV
+delete network virtual-router default routing-table ip static-route ITM-PCH-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec ITM-PCH-TUN
+delete network ike gateway ITM-PCH-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-PCH-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-PCH-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.14
+delete network interface tunnel units tunnel.14
+delete network virtual-router default interface loopback.14
+delete network interface loopback units loopback.14
+commit
+---- notes
+
+==================== side 1: Lab MikroTik CHR (MikroTik RouterOS 7)
+---- cli
+# Switching an existing static tunnel to BGP: first remove the old static routes (/ip route remove [find comment="ITM-PCH"]); distance 1 beats eBGP (20).
+/ip route add dst-address=10.255.92.0/24 blackhole comment="ITM-PCH-bgp-anchor"
+/ip firewall address-list add list=ITM-PCH-ADV address=10.255.92.0/24
+/ip route add dst-address=10.255.45.0/24 blackhole distance=254 comment="ITM-PCH-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65105 router-id=10.255.11.2 }
+/routing bgp connection add name=ITM-PCH instance=ITM-BGP remote.address=10.255.12.1 remote.as=65102 local.address=10.255.12.2 local.role=ebgp multihop=yes output.network=ITM-PCH-ADV comment="ITM-PCH"
+---- gui
+1. WinBox / WebFig: IP > IPsec.
+2. Profiles > Add "ITM-PCH-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+3. Peers > Add "ITM-PCH-PEER": Address 172.16.60.242/32, Local Address 172.16.60.247, Profile ITM-PCH-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+4. Identities > Add: Peer ITM-PCH-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 172.16.60.247, Remote ID address 172.16.60.242, Generate Policy no.
+5. Proposals > Add "ITM-PCH-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+6. Policies > Add, one per source/destination pair (sources 10.255.12.2/32, 10.255.92.0/24; destinations 10.255.12.1/32, 10.255.45.0/24): Peer ITM-PCH-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ITM-PCH-PROP.
+7. Bridge > Add "ITM-T12" (no ports); IP > Addresses > Add 10.255.12.2/32 on it; IP > Routes > Add 10.255.12.1/32 via gateway 172.16.60.242.
+8. Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ITM-PCH": Remote 10.255.12.1 AS 65102, Local 10.255.12.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ITM-PCH-ADV.
+9. IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 172.16.60.242, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+10. IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+11. Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+---- api
+(none)
+---- verify
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ITM-PCH"
+/routing bgp session print
+/ip route print where bgp
+/ping 10.255.45.1 src-address=10.255.92.1 count=5
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+---- rollback
+/routing bgp connection remove [find name="ITM-PCH"]
+/ip firewall address-list remove [find list="ITM-PCH-ADV"]
+/ip firewall filter remove [find comment~"^ITM-PCH"]
+/ip firewall nat remove [find comment~"^ITM-PCH"]
+/ip route remove [find comment~"^ITM-PCH"]
+/ip ipsec policy remove [find comment~"^ITM-PCH"]
+/ip ipsec identity remove [find peer="ITM-PCH-PEER"]
+/ip ipsec peer remove [find name="ITM-PCH-PEER"]
+/ip ipsec proposal remove [find name="ITM-PCH-PROP"]
+/ip ipsec profile remove [find name="ITM-PCH-PROF"]
+/ip address remove [find comment="ITM-PCH"]
+/interface bridge remove [find name="ITM-T12"]
+/ip address remove [find interface="ITM-LO92"]
+/interface bridge remove [find name="ITM-LO92"]
+---- notes
+RouterOS output (7.x syntax) is designed for the lab CHR. RouterOS has no route-based IPsec interface: the tunnel is a policy per source network with destination 0.0.0.0/0, so the peer must accept narrower selectors than its own 0.0.0.0/0 and each tunnel to a different peer needs its own source networks.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info ros-selectors: Lab MikroTik CHR: RouterOS has no route-based IPsec interface. The tunnel is policies (level unique) with source = this side's tunnel address and protected networks and destination = the peer's tunnel address and networks, one child SA each. The peer must accept several child SAs, and a second tunnel to another peer needs different source networks, because RouterOS picks the first matching policy.
+info ros-pan: Lab MikroTik CHR: PAN-OS peer "Lab PA-440": the generated gateway turns NAT Traversal on and Passive Mode on, because RouterOS floats IKE to UDP 4500 and can only act as initiator against a 0.0.0.0/0 child SA.
+info caps-note: Lab MikroTik CHR: RouterOS IKE (phase 1) offers AES-CBC only, not AES-GCM; ESP supports AES-GCM. ESP integrity for CBC is sha1/sha256/sha512 (no sha384). There is no route-based VTI: the tunnel is a policy whose source is this side's own addresses, so each tunnel to a different peer needs its own source networks.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

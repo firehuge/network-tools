@@ -1,0 +1,212 @@
+# lab-v60-f5-pa440
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.17 ip 10.255.26.5/30
+set network interface tunnel units tunnel.17 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.17 comment "ITM-F5P to Lab BIG-IP VE"
+set network interface loopback units loopback.17 ip 10.255.151.1
+set network interface loopback units loopback.17 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.17 loopback.17 ]
+set zone ITM-VPN network layer3 tunnel.17
+set zone ITM-LAN network layer3 loopback.17
+set network ike crypto-profiles ike-crypto-profiles ITM-F5P-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles ITM-F5P-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles ITM-F5P-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-F5P-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-F5P-IPSEC esp encryption aes-256-cbc
+set network ike crypto-profiles ipsec-crypto-profiles ITM-F5P-IPSEC esp authentication sha384
+set network ike crypto-profiles ipsec-crypto-profiles ITM-F5P-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-F5P-IPSEC lifetime hours 1
+set network ike gateway ITM-F5P-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-F5P-GW protocol version ikev2
+set network ike gateway ITM-F5P-GW protocol ikev2 ike-crypto-profile ITM-F5P-IKE
+set network ike gateway ITM-F5P-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-F5P-GW protocol-common nat-traversal enable no
+set network ike gateway ITM-F5P-GW local-address interface ethernet1/7
+set network ike gateway ITM-F5P-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-F5P-GW peer-address ip 172.16.60.249
+set network tunnel ipsec ITM-F5P-TUN auto-key ike-gateway ITM-F5P-GW
+set network tunnel ipsec ITM-F5P-TUN auto-key ipsec-crypto-profile ITM-F5P-IPSEC
+set network tunnel ipsec ITM-F5P-TUN tunnel-interface tunnel.17
+set network tunnel ipsec ITM-F5P-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ITM-F5P-RT1 destination 10.255.141.0/24
+set network virtual-router default routing-table ip static-route ITM-F5P-RT1 interface tunnel.17
+set network virtual-router default routing-table ip static-route ITM-F5P-RT1 nexthop ip-address 10.255.26.6
+set rulebase security rules ITM-F5P-out from ITM-LAN
+set rulebase security rules ITM-F5P-out to ITM-VPN
+set rulebase security rules ITM-F5P-out source 10.255.151.0/24
+set rulebase security rules ITM-F5P-out destination 10.255.141.0/24
+set rulebase security rules ITM-F5P-out source-user any
+set rulebase security rules ITM-F5P-out category any
+set rulebase security rules ITM-F5P-out application any
+set rulebase security rules ITM-F5P-out service any
+set rulebase security rules ITM-F5P-out action allow
+set rulebase security rules ITM-F5P-out log-end yes
+set rulebase security rules ITM-F5P-out description "ITM-F5P (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-F5P-in from ITM-VPN
+set rulebase security rules ITM-F5P-in to ITM-LAN
+set rulebase security rules ITM-F5P-in source 10.255.141.0/24
+set rulebase security rules ITM-F5P-in destination 10.255.151.0/24
+set rulebase security rules ITM-F5P-in source-user any
+set rulebase security rules ITM-F5P-in category any
+set rulebase security rules ITM-F5P-in application any
+set rulebase security rules ITM-F5P-in service any
+set rulebase security rules ITM-F5P-in action allow
+set rulebase security rules ITM-F5P-in log-end yes
+set rulebase security rules ITM-F5P-in description "ITM-F5P (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.17: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.26.5/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.17: VR default, zone ITM-LAN, IPv4 10.255.151.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-F5P-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-F5P-IPSEC": Protocol ESP; Encryption aes-256-cbc; Authentication sha384; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-F5P-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.249; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-F5P-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-F5P-TUN": Tunnel Interface tunnel.17; Type Auto Key; IKE Gateway ITM-F5P-GW; IPSec Crypto Profile ITM-F5P-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-F5P-RT1 10.255.141.0/24; Interface tunnel.17; Next Hop IP Address 10.255.26.6.
+9. Policies > NAT > Add "ITM-F5P-nonat" (ITM-LAN -> ITM-VPN), source 10.255.151.0/24, destination 10.255.141.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "ITM-F5P-out" (ITM-LAN -> ITM-VPN) and "ITM-F5P-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+11. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.17"><ip><entry name="10.255.26.5/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-F5P to Lab BIG-IP VE</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.17"><ip><entry name="10.255.151.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.17</member><member>loopback.17</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.17</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.17</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-F5P-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-F5P-IPSEC"><esp><encryption><member>aes-256-cbc</member></encryption><authentication><member>sha384</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-F5P-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-F5P-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.249</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-F5P-TUN"><auto-key><ike-gateway><entry name="ITM-F5P-GW"/></ike-gateway><ipsec-crypto-profile>ITM-F5P-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.17</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-F5P-RT1"><destination>10.255.141.0/24</destination><interface>tunnel.17</interface><nexthop><ip-address>10.255.26.6</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-F5P-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.151.0/24</member></source><destination><member>10.255.141.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-F5P (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-F5P-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.141.0/24</member></source><destination><member>10.255.151.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-F5P (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-F5P-GW
+show vpn ipsec-sa tunnel ITM-F5P-TUN
+test vpn ike-sa gateway ITM-F5P-GW
+test vpn ipsec-sa tunnel ITM-F5P-TUN
+show routing route type static
+ping source 10.255.151.1 host 10.255.141.1
+---- rollback
+configure
+delete rulebase security rules ITM-F5P-out
+delete rulebase security rules ITM-F5P-in
+delete network virtual-router default routing-table ip static-route ITM-F5P-RT1
+delete network tunnel ipsec ITM-F5P-TUN
+delete network ike gateway ITM-F5P-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-F5P-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-F5P-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.17
+delete network interface tunnel units tunnel.17
+delete network virtual-router default interface loopback.17
+delete network interface loopback units loopback.17
+commit
+---- notes
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5P-*. Partition /Common.
+# --- Underlay: the self IP that owns 172.16.60.249 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+tmsh modify net self ITM-V60 allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy ITM-F5P-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector ITM-F5P-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy ITM-F5P-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec ITM-F5P-PROF defaults-from ipsec traffic-selector ITM-F5P-TS
+tmsh create net tunnels tunnel ITM-F5P profile ITM-F5P-PROF local-address 172.16.60.249 remote-address 172.16.60.242 mtu 1400 description "ITM-F5P to Lab PA-440"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer ITM-F5P-PEER remote-address 172.16.60.242 version replace-all-with { v2 } my-id-type address my-id-value 172.16.60.249 peers-id-type address peers-id-value 172.16.60.242 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { ITM-F5P-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self ITM-F5P-SELF address 10.255.26.6/30 vlan ITM-F5P allow-service none traffic-group traffic-group-local-only
+# --- Test loopback: BIG-IP has no loopback interface; a self IP on a VLAN with no members answers ping
+tmsh create net vlan ITM-LO141 description "ITM-F5P test loopback"
+tmsh create net self ITM-LO141-SELF address 10.255.141.1/24 vlan ITM-LO141 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route ITM-F5P-RT1 network 10.255.151.0/24 interface ITM-F5P
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual ITM-F5P-FWD-OUT1 destination 10.255.151.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-LO141 } source 10.255.141.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual ITM-F5P-FWD-IN1 destination 10.255.141.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-F5P } source 10.255.151.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.255.141.0/24 <-> 10.255.151.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 ITM-F5P-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5P-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5P-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5P-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5P-PROF; Parent Profile ipsec; Traffic Selector ITM-F5P-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5P; Profile ITM-F5P-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.242; MTU 1400. Network > Self IPs > Create: Name ITM-F5P-SELF; IP Address 10.255.26.6; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5P; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5P-PEER; Remote Address 172.16.60.242; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.242; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5P-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO141 with no interfaces; Network > Self IPs > Create ITM-LO141-SELF 10.255.141.1/24 on VLAN ITM-LO141, Port Lockdown Allow None.
+7. [Static routes] Network > Routes > Add (one per network): Name ITM-F5P-RT1, Destination 10.255.151.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-F5P.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5P-FWD-OUT1 destination 10.255.151.0/24, VLAN ITM-LO141; ITM-F5P-FWD-IN1 destination 10.255.141.0/24, VLAN ITM-F5P; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.151.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.242. Network > Tunnels > Tunnel List > ITM-F5P: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"ITM-F5P-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"ITM-F5P-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"ITM-F5P-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"ITM-F5P-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"ITM-F5P-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-F5P","profile":"ITM-F5P-PROF","localAddress":"172.16.60.249","remoteAddress":"172.16.60.242","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"ITM-F5P-PEER","remoteAddress":"172.16.60.242","version":["v2"],"myIdType":"address","myIdValue":"172.16.60.249","peersIdType":"address","peersIdValue":"172.16.60.242","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["ITM-F5P-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"ITM-F5P-SELF","address":"10.255.26.6/30","vlan":"ITM-F5P","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"ITM-F5P-RT1","network":"10.255.151.0/24","interface":"/Common/ITM-F5P"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.242
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5P
+tmsh list net route one-line | grep ITM-F5P
+ping -c 5 -I 10.255.141.1 10.255.151.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+tmsh delete net route ITM-F5P-RT1
+tmsh delete ltm virtual ITM-F5P-FWD-OUT1
+tmsh delete ltm virtual ITM-F5P-FWD-IN1
+tmsh delete net self ITM-LO141-SELF
+tmsh delete net vlan ITM-LO141
+tmsh delete net self ITM-F5P-SELF
+tmsh delete net ipsec ike-peer ITM-F5P-PEER
+tmsh delete net tunnels tunnel ITM-F5P
+tmsh delete net tunnels ipsec ITM-F5P-PROF
+tmsh delete net ipsec traffic-selector ITM-F5P-TS
+tmsh delete net ipsec ipsec-policy ITM-F5P-P2
+# (if no other IPsec peer uses it) tmsh modify net self ITM-V60 allow-service delete { udp:500 udp:4500 50:0 }
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.

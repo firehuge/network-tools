@@ -1,0 +1,158 @@
+# Ubiquiti EdgeRouter (policy-based) <-> Oracle Cloud Site-to-Site VPN — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- Selectors: protected networks, mirrored (Oracle Cloud Site-to-Site VPN: encryption domain)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter (policy-based) — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (primary): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group ERp-OCI-1-IKE key-exchange ikev2
+set vpn ipsec ike-group ERp-OCI-1-IKE lifetime 28800
+set vpn ipsec ike-group ERp-OCI-1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ERp-OCI-1-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ERp-OCI-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ERp-OCI-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ERp-OCI-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ERp-OCI-1-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ERp-OCI-1-ESP lifetime 3600
+set vpn ipsec esp-group ERp-OCI-1-ESP pfs dh-group20
+set vpn ipsec esp-group ERp-OCI-1-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.10 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.10 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.10 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 authentication remote-id 203.0.113.10
+set vpn ipsec site-to-site peer 203.0.113.10 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.10 description "ERp-OCI-1"
+set vpn ipsec site-to-site peer 203.0.113.10 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 ike-group ERp-OCI-1-IKE
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 local prefix 10.1.0.0/24
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 remote prefix 10.100.0.0/16
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 esp-group ERp-OCI-1-ESP
+# --- Static routes
+set protocols static route 10.100.0.0/16 next-hop 203.0.113.10
+set protocols static route 10.100.0.0/16 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.10.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.100.0.0/16.
+commit ; save
+# ===== Oracle Cloud tunnel 2 of 2 (standby): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group ERp-OCI-2-IKE key-exchange ikev2
+set vpn ipsec ike-group ERp-OCI-2-IKE lifetime 28800
+set vpn ipsec ike-group ERp-OCI-2-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ERp-OCI-2-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ERp-OCI-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ERp-OCI-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ERp-OCI-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ERp-OCI-2-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ERp-OCI-2-ESP lifetime 3600
+set vpn ipsec esp-group ERp-OCI-2-ESP pfs dh-group20
+set vpn ipsec esp-group ERp-OCI-2-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.11 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.11 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.11 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 authentication remote-id 203.0.113.11
+set vpn ipsec site-to-site peer 203.0.113.11 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.11 description "ERp-OCI-2"
+set vpn ipsec site-to-site peer 203.0.113.11 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 ike-group ERp-OCI-2-IKE
+# --- Static routes
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.11.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to .
+commit ; save
+# ===== Standby routes
+# Standby (Ubiquiti EdgeRouter (EdgeOS)): route 10.100.0.0/16 via vti1 with a higher administrative distance / metric (20) than via vti0, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+# MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1430 and TCP MSS clamp 1387 on vti0, vti1 (Oracle Cloud).
+
+## Ubiquiti EdgeRouter (policy-based) — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (primary) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ERp-OCI-1-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.10: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ERp-OCI-1-IKE, id 198.51.100.1, remote-id 203.0.113.10.
+[IPsec] Config Tree > vpn > ipsec > esp-group ERp-OCI-1-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.10 > tunnel N: local/remote prefix pairs 10.1.0.0/24 <-> 10.100.0.0/16, esp-group ERp-OCI-1-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.100.0.0/16 next-hop 203.0.113.10; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.10 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+--- Oracle Cloud tunnel 2 of 2 (standby) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ERp-OCI-2-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.11: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ERp-OCI-2-IKE, id 198.51.100.1, remote-id 203.0.113.11.
+[IPsec] Config Tree > vpn > ipsec > esp-group ERp-OCI-2-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.11 > tunnel N: local/remote prefix pairs 10.1.0.0/24 <-> , esp-group ERp-OCI-2-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.11 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+Standby (Ubiquiti EdgeRouter (EdgeOS)): route 10.100.0.0/16 via vti1 with a higher administrative distance / metric (20) than via vti0, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1430 and TCP MSS clamp 1387 on vti0, vti1 (Oracle Cloud).
+
+## Ubiquiti EdgeRouter (policy-based) — API
+
+# tunnel 1
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+# tunnel 2
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter (policy-based) — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 10.255.250.1 source-address 10.255.250.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 10.255.250.5 source-address 10.255.250.6 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name ERp-OCI-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name ERp-OCI --static-routes '["10.1.0.0/24"]' --tunnel-configuration '[{"displayName":"ERp-OCI-T1","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"ERp-OCI-T2","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE ERp-OCI-CPE, DRG, static route CIDRs 10.1.0.0/24.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

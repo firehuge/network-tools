@@ -1,0 +1,141 @@
+# Check Point <-> F5 BIG-IP — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-F5-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-F5-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-F5-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-F5-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-F5-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-F5-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-F5-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-256" ike-phase-2.data-integrity "sha384" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-F5-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-F5-out" source.1 "CP-F5-L1" destination.1 "CP-F5-R1" vpn.1 "CP-F5-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-F5-in" source.1 "CP-F5-R1" destination.1 "CP-F5-L1" vpn.1 "CP-F5-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-F5-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- Static routes
+set static-route 10.2.0.0/24 nexthop gateway address 169.254.10.2 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-F5-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-F5-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-F5-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-F5-COMM": center <gateway object>, satellite CP-F5-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-F5-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-256, SHA384; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[Static routes] Gaia Portal: Network Management > IPv4 Static Routes > Add: 10.2.0.0/24, Next Hop Type Normal, gateway 169.254.10.2.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-F5-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-F5-in (reverse), VPN column = CP-F5-COMM, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show route static
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## F5 BIG-IP — CLI
+
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: CP-F5-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.2 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.2> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy CP-F5-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector CP-F5-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy CP-F5-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec CP-F5-PROF defaults-from ipsec traffic-selector CP-F5-TS
+tmsh create net tunnels tunnel ITM-TUN profile CP-F5-PROF local-address 198.51.100.2 remote-address 198.51.100.1 mtu 1400 description "CP-F5 to Check Point"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer CP-F5-PEER remote-address 198.51.100.1 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.2 peers-id-type address peers-id-value 198.51.100.1 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { CP-F5-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self CP-F5-SELF address 169.254.10.2/30 vlan ITM-TUN allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route CP-F5-RT1 network 10.1.0.0/24 interface ITM-TUN
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual CP-F5-FWD-OUT1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.2.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual CP-F5-FWD-IN1 destination 10.2.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN } source 10.1.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.2.0.0/24 <-> 10.1.0.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 CP-F5-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+
+## F5 BIG-IP — GUI
+
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.2 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name CP-F5-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name CP-F5-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name CP-F5-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name CP-F5-PROF; Parent Profile ipsec; Traffic Selector CP-F5-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN; Profile CP-F5-PROF; Local Address 198.51.100.2; Remote Address Specify 198.51.100.1; MTU 1400. Network > Self IPs > Create: Name CP-F5-SELF; IP Address 169.254.10.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name CP-F5-PEER; Remote Address 198.51.100.1; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.2; Peer's Identifier Type Address 198.51.100.1; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move CP-F5-TS to Selected. Finished.
+[Static routes] Network > Routes > Add (one per network): Name CP-F5-RT1, Destination 10.1.0.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-TUN.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: CP-F5-FWD-OUT1 destination 10.1.0.0/24, VLAN internal; CP-F5-FWD-IN1 destination 10.2.0.0/24, VLAN ITM-TUN; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.1.0.0/24.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 198.51.100.1. Network > Tunnels > Tunnel List > ITM-TUN: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+
+## F5 BIG-IP — API
+
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"CP-F5-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"CP-F5-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"CP-F5-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"CP-F5-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"CP-F5-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN","profile":"CP-F5-PROF","localAddress":"198.51.100.2","remoteAddress":"198.51.100.1","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"CP-F5-PEER","remoteAddress":"198.51.100.1","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.2","peersIdType":"address","peersIdValue":"198.51.100.1","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["CP-F5-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"CP-F5-SELF","address":"169.254.10.2/30","vlan":"ITM-TUN","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"CP-F5-RT1","network":"10.1.0.0/24","interface":"/Common/ITM-TUN"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 198.51.100.1
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN
+tmsh list net route one-line | grep CP-F5
+ping -c 5 169.254.10.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).

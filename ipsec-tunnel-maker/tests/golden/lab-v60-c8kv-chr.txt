@@ -1,0 +1,166 @@
+# lab-v60-c8kv-chr
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+interface Loopback85
+ description ITM-CCH test loopback
+ ip address 10.255.85.1 255.255.255.255
+ no shutdown
+!
+crypto ikev2 proposal ITM-CCH-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; ITM-C8K-POL already matches 172.16.60.245, so this tunnel's proposal is added to it.
+crypto ikev2 policy ITM-C8K-POL
+ proposal ITM-CCH-IKE
+!
+crypto ikev2 keyring ITM-CCH-KR
+ peer ITM-CCH-PEER
+  address 172.16.60.247
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ITM-CCH-PROF
+ match identity remote address 172.16.60.247 255.255.255.255
+ identity local address 172.16.60.245
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ITM-CCH-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ITM-CCH-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile ITM-CCH-IPSEC-PROF
+ set transform-set ITM-CCH-IPSEC
+ set ikev2-profile ITM-CCH-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel21
+ description ITM-CCH to Lab MikroTik CHR
+ ip address 10.255.14.1 255.255.255.252
+ tunnel source 172.16.60.245
+ tunnel mode ipsec ipv4
+ tunnel destination 172.16.60.247
+ tunnel protection ipsec profile ITM-CCH-IPSEC-PROF
+ no shutdown
+!
+ip route 10.255.94.0 255.255.255.0 Tunnel21 10.255.14.2 name ITM-CCH
+ip route 10.255.94.0 255.255.255.0 Null0 254 name ITM-CCH-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel21 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 172.16.60.247 to the self zone.
+! Networks to allow: 10.255.85.0/24 <-> 10.255.94.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel21: 10.255.14.1/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.247, mode ipsec ipv4, tunnel protection ipsec profile ITM-CCH-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel21" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-CCH-IKE, match local address 172.16.60.245, remote 172.16.60.247, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-CCH-IPSEC" and "crypto ipsec profile ITM-CCH-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.255.94.0/24 via Tunnel21 10.255.14.2, plus the distance-254 Null0 backups.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel21 to a zone and permit 10.255.85.0/24 <-> 10.255.94.0/24 plus udp 500/4500 and esp from 172.16.60.247 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel21
+show crypto session remote 172.16.60.247 detail
+show interfaces Tunnel21
+show ip route static
+ping 10.255.94.1 source 10.255.85.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no ip route 10.255.94.0 255.255.255.0 Tunnel21 10.255.14.2
+no ip route 10.255.94.0 255.255.255.0 Null0 254
+no interface Tunnel21
+no crypto ipsec profile ITM-CCH-IPSEC-PROF
+no crypto ipsec transform-set ITM-CCH-IPSEC
+no crypto ikev2 profile ITM-CCH-PROF
+no crypto ikev2 keyring ITM-CCH-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-CCH-IKE
+ exit
+no crypto ikev2 proposal ITM-CCH-IKE
+no interface Loopback85
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab MikroTik CHR (MikroTik RouterOS 7)
+---- cli
+/interface bridge add name=ITM-LO94 comment="ITM-CCH test loopback"
+/ip address add address=10.255.94.1/32 interface=ITM-LO94 comment="ITM-CCH test loopback"
+/interface bridge add name=ITM-T14 comment="ITM-CCH tunnel address holder"
+/ip address add address=10.255.14.2/32 interface=ITM-T14 comment="ITM-CCH"
+/ip ipsec profile add name=ITM-CCH-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ITM-CCH-PEER address=172.16.60.245/32 local-address=172.16.60.247 exchange-mode=ike2 profile=ITM-CCH-PROF send-initial-contact=yes comment="ITM-CCH"
+/ip ipsec identity add peer=ITM-CCH-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:172.16.60.247 remote-id=address:172.16.60.245 generate-policy=no comment="ITM-CCH"
+/ip ipsec proposal add name=ITM-CCH-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ITM-CCH-PEER tunnel=yes src-address=10.255.14.2/32 dst-address=10.255.14.1/32 proposal=ITM-CCH-PROP action=encrypt level=unique comment="ITM-CCH tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ITM-CCH-PEER tunnel=yes src-address=10.255.14.2/32 dst-address=10.255.85.0/24 proposal=ITM-CCH-PROP action=encrypt level=unique comment="ITM-CCH tunnel address to peer network"
+/ip ipsec policy add peer=ITM-CCH-PEER tunnel=yes src-address=10.255.94.0/24 dst-address=10.255.14.1/32 proposal=ITM-CCH-PROP action=encrypt level=unique comment="ITM-CCH network to peer tunnel address"
+/ip ipsec policy add peer=ITM-CCH-PEER tunnel=yes src-address=10.255.94.0/24 dst-address=10.255.85.0/24 proposal=ITM-CCH-PROP action=encrypt level=unique comment="ITM-CCH network to peer network"
+/ip route add dst-address=10.255.14.1/32 gateway=172.16.60.245 comment="ITM-CCH-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=172.16.60.245 action=accept comment="ITM-CCH ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=172.16.60.245 action=accept comment="ITM-CCH esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ITM-CCH fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ITM-CCH fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ITM-CCH"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.255.94.0/24 -> 10.255.85.0/24 (set natExempt to render it).
+/ip route add dst-address=10.255.85.0/24 gateway=172.16.60.245 comment="ITM-CCH"
+/ip route add dst-address=10.255.85.0/24 blackhole distance=254 comment="ITM-CCH-blackhole"
+---- gui
+1. WinBox / WebFig: IP > IPsec.
+2. Profiles > Add "ITM-CCH-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+3. Peers > Add "ITM-CCH-PEER": Address 172.16.60.245/32, Local Address 172.16.60.247, Profile ITM-CCH-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+4. Identities > Add: Peer ITM-CCH-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 172.16.60.247, Remote ID address 172.16.60.245, Generate Policy no.
+5. Proposals > Add "ITM-CCH-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+6. Policies > Add, one per source/destination pair (sources 10.255.14.2/32, 10.255.94.0/24; destinations 10.255.14.1/32, 10.255.85.0/24): Peer ITM-CCH-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ITM-CCH-PROP.
+7. Bridge > Add "ITM-T14" (no ports); IP > Addresses > Add 10.255.14.2/32 on it; IP > Routes > Add 10.255.14.1/32 via gateway 172.16.60.245.
+8. IP > Routes > Add: 10.255.85.0/24 via gateway 172.16.60.245 (the peer's underlay address).
+9. IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 172.16.60.245, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+10. IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+11. Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+---- api
+(none)
+---- verify
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ITM-CCH"
+/ip route print where comment~"ITM-CCH"
+/ping 10.255.85.1 src-address=10.255.94.1 count=5
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+---- rollback
+/ip firewall filter remove [find comment~"^ITM-CCH"]
+/ip firewall nat remove [find comment~"^ITM-CCH"]
+/ip route remove [find comment~"^ITM-CCH"]
+/ip ipsec policy remove [find comment~"^ITM-CCH"]
+/ip ipsec identity remove [find peer="ITM-CCH-PEER"]
+/ip ipsec peer remove [find name="ITM-CCH-PEER"]
+/ip ipsec proposal remove [find name="ITM-CCH-PROP"]
+/ip ipsec profile remove [find name="ITM-CCH-PROF"]
+/ip address remove [find comment="ITM-CCH"]
+/interface bridge remove [find name="ITM-T14"]
+/ip address remove [find interface="ITM-LO94"]
+/interface bridge remove [find name="ITM-LO94"]
+---- notes
+RouterOS output (7.x syntax) is designed for the lab CHR. RouterOS has no route-based IPsec interface: the tunnel is a policy per source network with destination 0.0.0.0/0, so the peer must accept narrower selectors than its own 0.0.0.0/0 and each tunnel to a different peer needs its own source networks.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info ros-selectors: Lab MikroTik CHR: RouterOS has no route-based IPsec interface. The tunnel is policies (level unique) with source = this side's tunnel address and protected networks and destination = the peer's tunnel address and networks, one child SA each. The peer must accept several child SAs, and a second tunnel to another peer needs different source networks, because RouterOS picks the first matching policy.
+info caps-note: Lab MikroTik CHR: RouterOS IKE (phase 1) offers AES-CBC only, not AES-GCM; ESP supports AES-GCM. ESP integrity for CBC is sha1/sha256/sha512 (no sha384). There is no route-based VTI: the tunnel is a policy whose source is this side's own addresses, so each tunnel to a different peer needs its own source networks.

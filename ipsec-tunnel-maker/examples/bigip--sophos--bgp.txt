@@ -1,0 +1,157 @@
+# F5 BIG-IP <-> Sophos Firewall — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## F5 BIG-IP — CLI
+
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: F5-SF-B-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.1 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.1> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy F5-SF-B-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector F5-SF-B-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy F5-SF-B-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec F5-SF-B-PROF defaults-from ipsec traffic-selector F5-SF-B-TS
+tmsh create net tunnels tunnel ITM-TUN profile F5-SF-B-PROF local-address 198.51.100.1 remote-address 198.51.100.2 mtu 1400 description "F5-SF-B to Sophos Firewall"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer F5-SF-B-PEER remote-address 198.51.100.2 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.1 peers-id-type address peers-id-value 198.51.100.2 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { F5-SF-B-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self F5-SF-B-SELF address 169.254.10.1/30 vlan ITM-TUN allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.10.1
+ neighbor 169.254.10.2 remote-as 65002
+ neighbor 169.254.10.2 description F5-SF-B
+ neighbor 169.254.10.2 update-source 169.254.10.1
+ neighbor 169.254.10.2 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.1.0.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual F5-SF-B-FWD-OUT1 destination 10.2.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.1.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual F5-SF-B-FWD-IN1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN } source 10.2.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.1.0.0/24 <-> 10.2.0.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 F5-SF-B-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+
+## F5 BIG-IP — GUI
+
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.1 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name F5-SF-B-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name F5-SF-B-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name F5-SF-B-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name F5-SF-B-PROF; Parent Profile ipsec; Traffic Selector F5-SF-B-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN; Profile F5-SF-B-PROF; Local Address 198.51.100.1; Remote Address Specify 198.51.100.2; MTU 1400. Network > Self IPs > Create: Name F5-SF-B-SELF; IP Address 169.254.10.1; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name F5-SF-B-PEER; Remote Address 198.51.100.2; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.1; Peer's Identifier Type Address 198.51.100.2; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move F5-SF-B-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65001" block from the CLI tab (neighbor 169.254.10.2 remote-as 65002, network 10.1.0.0/24), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: F5-SF-B-FWD-OUT1 destination 10.2.0.0/24, VLAN internal; F5-SF-B-FWD-IN1 destination 10.1.0.0/24, VLAN ITM-TUN; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.2.0.0/24.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 198.51.100.2. Network > Tunnels > Tunnel List > ITM-TUN: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+
+## F5 BIG-IP — API
+
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"F5-SF-B-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"F5-SF-B-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"F5-SF-B-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"F5-SF-B-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"F5-SF-B-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN","profile":"F5-SF-B-PROF","localAddress":"198.51.100.1","remoteAddress":"198.51.100.2","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"F5-SF-B-PEER","remoteAddress":"198.51.100.2","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.1","peersIdType":"address","peersIdValue":"198.51.100.2","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["F5-SF-B-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"F5-SF-B-SELF","address":"169.254.10.1/30","vlan":"ITM-TUN","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 198.51.100.2
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN
+tmsh list net route one-line | grep F5-SF-B
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 169.254.10.2
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+
+## Sophos Firewall — CLI
+
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.10.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "F5-SF-B-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256 / SHA384 PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 activate
+ network 10.2.0.0/24
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.10.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules F5-SF-B-out / F5-SF-B-in).
+# --- NAT exemption: not requested.
+
+## Sophos Firewall — GUI
+
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "F5-SF-B-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256 / SHA384. Site-to-site VPN > IPsec > Add: Name F5-SF-B, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile F5-SF-B-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.2), Gateway address 198.51.100.1, Local ID type IP address 198.51.100.2, Remote ID type IP address 198.51.100.1, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for F5-SF-B) > IPv4 configuration: 169.254.10.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.10.2, Local AS 65002, Apply; Neighbors > Add: IPv4 169.254.10.1, Remote AS 65001; Networks > Add: 10.2.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: F5-SF-B-out source zone LAN networks 10.2.0.0/24 -> destination zone VPN networks 10.1.0.0/24; F5-SF-B-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.2.0.0/24, Original destination 10.1.0.0/24, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+
+## Sophos Firewall — API
+
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>F5-SF-B-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>F5-SF-B</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>F5-SF-B-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>198.51.100.1</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.2</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>198.51.100.1</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>F5-SF-B</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# Advanced shell (console menu 5 > 3):
+ipsec statusall F5-SF-B
+ip -s xfrm state
+ip addr show xfrm1
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.10.1 received-routes
+ip route show
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.

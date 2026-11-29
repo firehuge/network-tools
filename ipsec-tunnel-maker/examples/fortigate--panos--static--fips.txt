@@ -1,0 +1,335 @@
+# FortiGate <-> PAN-OS (standalone) — Static, IKEv2, FIPS 140-3
+Status: Lab-tested (2026-11-28)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-PA-FP"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-PA-FP"
+        set phase1name "FG-PA-FP"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-PA-FP"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-PA-FP-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-PA-FP-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set device "FG-PA-FP"
+        set comment "FG-PA-FP"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-PA-FP blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-PA-FP-out"
+        set srcintf "internal"
+        set dstintf "FG-PA-FP"
+        set srcaddr "FG-PA-FP-L1"
+        set dstaddr "FG-PA-FP-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-PA-FP-in"
+        set srcintf "FG-PA-FP"
+        set dstintf "internal"
+        set srcaddr "FG-PA-FP-R1"
+        set dstaddr "FG-PA-FP-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-PA-FP. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-PA-FP: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-PA-FP-L1 = 10.1.0.0/24, FG-PA-FP-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New: 10.2.0.0/24 via interface FG-PA-FP. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-PA-FP-out (internal -> FG-PA-FP) and FG-PA-FP-in (FG-PA-FP -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-PA-FP > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-PA-FP",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-PA-FP",
+  "phase1name": "FG-PA-FP",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-PA-FP
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PA-FP-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PA-FP-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "device": "FG-PA-FP",
+  "comment": "FG-PA-FP"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-PA-FP blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PA-FP-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-PA-FP"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PA-FP-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PA-FP-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PA-FP-in",
+  "srcintf": [
+    {
+      "name": "FG-PA-FP"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PA-FP-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PA-FP-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-PA-FP
+diagnose vpn tunnel list name FG-PA-FP
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-PA-FP" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "FG-PA-FP to FortiGate"
+set network virtual-router default interface tunnel.10
+set zone FG-PA-FP-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles FG-PA-FP-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles FG-PA-FP-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles FG-PA-FP-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles FG-PA-FP-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles FG-PA-FP-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles FG-PA-FP-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles FG-PA-FP-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles FG-PA-FP-IPSEC lifetime hours 1
+set network ike gateway FG-PA-FP-GW authentication pre-shared-key key <PSK>
+set network ike gateway FG-PA-FP-GW protocol version ikev2
+set network ike gateway FG-PA-FP-GW protocol ikev2 ike-crypto-profile FG-PA-FP-IKE
+set network ike gateway FG-PA-FP-GW protocol ikev2 dpd enable yes
+set network ike gateway FG-PA-FP-GW protocol-common nat-traversal enable no
+set network ike gateway FG-PA-FP-GW local-address interface ethernet1/1
+set network ike gateway FG-PA-FP-GW local-address ip 198.51.100.2/30
+set network ike gateway FG-PA-FP-GW peer-address ip 198.51.100.1
+set network tunnel ipsec FG-PA-FP-TUN auto-key ike-gateway FG-PA-FP-GW
+set network tunnel ipsec FG-PA-FP-TUN auto-key ipsec-crypto-profile FG-PA-FP-IPSEC
+set network tunnel ipsec FG-PA-FP-TUN tunnel-interface tunnel.10
+set network tunnel ipsec FG-PA-FP-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route FG-PA-FP-RT1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route FG-PA-FP-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route FG-PA-FP-RT1 nexthop ip-address 169.254.10.1
+set rulebase security rules FG-PA-FP-out from trust
+set rulebase security rules FG-PA-FP-out to FG-PA-FP-VPN
+set rulebase security rules FG-PA-FP-out source 10.2.0.0/24
+set rulebase security rules FG-PA-FP-out destination 10.1.0.0/24
+set rulebase security rules FG-PA-FP-out source-user any
+set rulebase security rules FG-PA-FP-out category any
+set rulebase security rules FG-PA-FP-out application any
+set rulebase security rules FG-PA-FP-out service any
+set rulebase security rules FG-PA-FP-out action allow
+set rulebase security rules FG-PA-FP-out log-end yes
+set rulebase security rules FG-PA-FP-out description "FG-PA-FP (IPSEC Tunnel Maker)"
+set rulebase security rules FG-PA-FP-in from FG-PA-FP-VPN
+set rulebase security rules FG-PA-FP-in to trust
+set rulebase security rules FG-PA-FP-in source 10.1.0.0/24
+set rulebase security rules FG-PA-FP-in destination 10.2.0.0/24
+set rulebase security rules FG-PA-FP-in source-user any
+set rulebase security rules FG-PA-FP-in category any
+set rulebase security rules FG-PA-FP-in application any
+set rulebase security rules FG-PA-FP-in service any
+set rulebase security rules FG-PA-FP-in action allow
+set rulebase security rules FG-PA-FP-in log-end yes
+set rulebase security rules FG-PA-FP-in description "FG-PA-FP (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone FG-PA-FP-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "FG-PA-FP-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "FG-PA-FP-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "FG-PA-FP-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile FG-PA-FP-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "FG-PA-FP-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway FG-PA-FP-GW; IPSec Crypto Profile FG-PA-FP-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: FG-PA-FP-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "FG-PA-FP-nonat" (trust -> FG-PA-FP-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "FG-PA-FP-out" (trust -> FG-PA-FP-VPN) and "FG-PA-FP-in" (FG-PA-FP-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>FG-PA-FP to FortiGate</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="FG-PA-FP-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="FG-PA-FP-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="FG-PA-FP-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="FG-PA-FP-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>FG-PA-FP-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="FG-PA-FP-TUN"><auto-key><ike-gateway><entry name="FG-PA-FP-GW"/></ike-gateway><ipsec-crypto-profile>FG-PA-FP-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="FG-PA-FP-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="FG-PA-FP-out"><from><member>trust</member></from><to><member>FG-PA-FP-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FG-PA-FP (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="FG-PA-FP-in"><from><member>FG-PA-FP-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FG-PA-FP (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway FG-PA-FP-GW
+show vpn ipsec-sa tunnel FG-PA-FP-TUN
+test vpn ike-sa gateway FG-PA-FP-GW
+test vpn ipsec-sa tunnel FG-PA-FP-TUN
+show routing route type static

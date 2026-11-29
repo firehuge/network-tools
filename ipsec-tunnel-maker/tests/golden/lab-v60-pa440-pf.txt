@@ -1,0 +1,293 @@
+# lab-v60-pa440-pf
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.16 ip 10.255.21.1/30
+set network interface tunnel units tunnel.16 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.16 comment "ITM-PPF to Lab pfSense"
+set network interface loopback units loopback.16 ip 10.255.47.1
+set network interface loopback units loopback.16 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.16 loopback.16 ]
+set zone ITM-VPN network layer3 tunnel.16
+set zone ITM-LAN network layer3 loopback.16
+set network ike crypto-profiles ike-crypto-profiles ITM-PPF-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles ITM-PPF-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles ITM-PPF-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-PPF-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PPF-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PPF-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PPF-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PPF-IPSEC lifetime hours 1
+set network ike gateway ITM-PPF-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-PPF-GW protocol version ikev2
+set network ike gateway ITM-PPF-GW protocol ikev2 ike-crypto-profile ITM-PPF-IKE
+set network ike gateway ITM-PPF-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-PPF-GW protocol-common nat-traversal enable no
+set network ike gateway ITM-PPF-GW local-address interface ethernet1/7
+set network ike gateway ITM-PPF-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-PPF-GW peer-address ip 172.16.60.248
+set network tunnel ipsec ITM-PPF-TUN auto-key ike-gateway ITM-PPF-GW
+set network tunnel ipsec ITM-PPF-TUN auto-key ipsec-crypto-profile ITM-PPF-IPSEC
+set network tunnel ipsec ITM-PPF-TUN tunnel-interface tunnel.16
+set network tunnel ipsec ITM-PPF-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ITM-PPF-RT1 destination 10.255.132.0/24
+set network virtual-router default routing-table ip static-route ITM-PPF-RT1 interface tunnel.16
+set network virtual-router default routing-table ip static-route ITM-PPF-RT1 nexthop ip-address 10.255.21.2
+set rulebase security rules ITM-PPF-out from ITM-LAN
+set rulebase security rules ITM-PPF-out to ITM-VPN
+set rulebase security rules ITM-PPF-out source 10.255.47.0/24
+set rulebase security rules ITM-PPF-out destination 10.255.132.0/24
+set rulebase security rules ITM-PPF-out source-user any
+set rulebase security rules ITM-PPF-out category any
+set rulebase security rules ITM-PPF-out application any
+set rulebase security rules ITM-PPF-out service any
+set rulebase security rules ITM-PPF-out action allow
+set rulebase security rules ITM-PPF-out log-end yes
+set rulebase security rules ITM-PPF-out description "ITM-PPF (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-PPF-in from ITM-VPN
+set rulebase security rules ITM-PPF-in to ITM-LAN
+set rulebase security rules ITM-PPF-in source 10.255.132.0/24
+set rulebase security rules ITM-PPF-in destination 10.255.47.0/24
+set rulebase security rules ITM-PPF-in source-user any
+set rulebase security rules ITM-PPF-in category any
+set rulebase security rules ITM-PPF-in application any
+set rulebase security rules ITM-PPF-in service any
+set rulebase security rules ITM-PPF-in action allow
+set rulebase security rules ITM-PPF-in log-end yes
+set rulebase security rules ITM-PPF-in description "ITM-PPF (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.16: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.21.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.16: VR default, zone ITM-LAN, IPv4 10.255.47.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-PPF-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-PPF-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-PPF-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.248; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-PPF-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-PPF-TUN": Tunnel Interface tunnel.16; Type Auto Key; IKE Gateway ITM-PPF-GW; IPSec Crypto Profile ITM-PPF-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-PPF-RT1 10.255.132.0/24; Interface tunnel.16; Next Hop IP Address 10.255.21.2.
+9. Policies > NAT > Add "ITM-PPF-nonat" (ITM-LAN -> ITM-VPN), source 10.255.47.0/24, destination 10.255.132.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "ITM-PPF-out" (ITM-LAN -> ITM-VPN) and "ITM-PPF-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+11. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.16"><ip><entry name="10.255.21.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-PPF to Lab pfSense</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.16"><ip><entry name="10.255.47.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.16</member><member>loopback.16</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.16</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.16</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-PPF-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-PPF-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-PPF-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-PPF-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.248</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-PPF-TUN"><auto-key><ike-gateway><entry name="ITM-PPF-GW"/></ike-gateway><ipsec-crypto-profile>ITM-PPF-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.16</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-PPF-RT1"><destination>10.255.132.0/24</destination><interface>tunnel.16</interface><nexthop><ip-address>10.255.21.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-PPF-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.47.0/24</member></source><destination><member>10.255.132.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-PPF (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-PPF-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.132.0/24</member></source><destination><member>10.255.47.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-PPF (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-PPF-GW
+show vpn ipsec-sa tunnel ITM-PPF-TUN
+test vpn ike-sa gateway ITM-PPF-GW
+test vpn ipsec-sa tunnel ITM-PPF-TUN
+show routing route type static
+ping source 10.255.47.1 host 10.255.132.1
+---- rollback
+configure
+delete rulebase security rules ITM-PPF-out
+delete rulebase security rules ITM-PPF-in
+delete network virtual-router default routing-table ip static-route ITM-PPF-RT1
+delete network tunnel ipsec ITM-PPF-TUN
+delete network ike gateway ITM-PPF-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-PPF-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-PPF-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.16
+delete network interface tunnel units tunnel.16
+delete network virtual-router default interface loopback.16
+delete network interface loopback units loopback.16
+commit
+---- notes
+
+==================== side 1: Lab pfSense (pfSense)
+---- cli
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "2",
+    "iketype": "ikev2",
+    "interface": "lan",
+    "remote-gateway": "172.16.60.242",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes256gcm",
+            "keylen": "128"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "ITM-PPF",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "2",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "2",
+    "localid": {
+      "type": "network",
+      "address": "10.255.21.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "10.255.21.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "ITM-PPF"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec2 as opt2
+$config["interfaces"]["opt2"] = array("if" => "ipsec2", "descr" => "ITMPPF", "enable" => true, "spoofmac" => "", "ipaddr" => "10.255.21.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt2", "gateway" => "10.255.21.1", "name" => "ITM_PPF_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "ITM-PPF", "monitor_disable" => "yes");
+// -- Test loopback: IP alias on the Localhost interface (Firewall > Virtual IPs)
+init_config_arr(array("virtualip", "vip")); $config["virtualip"]["vip"][] = array("mode" => "ipalias", "interface" => "lo0", "type" => "single", "subnet" => "10.255.132.1", "subnet_bits" => "32", "descr" => "ITM-PPF test loopback"); interface_ipalias_configure(end($config["virtualip"]["vip"]));
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ITM-PPF allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt2",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "ITM-PPF allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "172.16.60.242"
+    },
+    "destination": {
+      "address": "172.16.60.248",
+      "port": "500-4500"
+    },
+    "descr": "ITM-PPF IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "172.16.60.242"
+    },
+    "destination": {
+      "address": "172.16.60.248"
+    },
+    "descr": "ITM-PPF ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: static routes through the VTI gateway
+init_config_arr(array("staticroutes", "route"));
+$config["staticroutes"]["route"][] = array("network" => "10.255.47.0/24", "gateway" => "ITM_PPF_GW", "descr" => "ITM-PPF");
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: ITM-PPF");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt2", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+---- gui
+1. VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface LAN (lan, address 172.16.60.248), Remote Gateway 172.16.60.242, Description ITM-PPF. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES256GCM 128 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+2. VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 10.255.21.2, Remote Address 10.255.21.1, Description ITM-PPF, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+3. Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: ITM-PPF" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec2, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT2): Enable, Description ITMPPF (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 10.255.21.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+4. System > Routing > Gateways > Add: Interface OPT2, Name ITM_PPF_GW, Gateway 10.255.21.1, tick Disable Gateway Monitoring, Save, Apply.
+5. Routing (static): System > Routing > Static Routes > Add: Destination 10.255.47.0/24 (one entry each), Gateway ITM_PPF_GW, Description ITM-PPF, Save, Apply Changes.
+6. Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.255.47.0/24, Destination 10.255.132.0/24, Description ITM-PPF; the same Pass rule on the OPT2 tab (traffic arriving on a VTI is evaluated there); on the LAN tab Pass UDP from 172.16.60.242 to 172.16.60.248 ports 500 and 4500, and Pass ESP from 172.16.60.242. Apply Changes.
+7. NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+8. Test loopback: Firewall > Virtual IPs > Add: Type IP Alias, Interface Localhost, Address 10.255.132.1/32, Description ITM-PPF test loopback, Save, Apply.
+9. Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 10.255.132.1, host 10.255.47.1), Diagnostics > Routes, Status > System Logs > IPsec for troubleshooting.
+---- api
+(none)
+---- verify
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec2
+netstat -rn -f inet | grep ipsec2
+# Routing table (Diagnostics > Routes):
+netstat -rn -f inet | grep 10.255.21.1
+ping -S 10.255.132.1 -c 5 10.255.47.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.
+---- rollback
+# GUI, in this order, then Apply Changes after each page:
+#  1. Firewall > Rules > IPsec tab, OPT2 tab and LAN tab: delete the "ITM-PPF" rules
+#  2. System > Routing > Static Routes: delete the "ITM-PPF" routes; System > Routing > Gateways: delete ITM_PPF_GW
+#  3. Interfaces > OPT2: Delete (frees ipsec2)
+#  4. VPN > IPsec > Tunnels: delete Phase 2 "ITM-PPF", then Phase 1 "ITM-PPF"
+# Or restore the saved config: Diagnostics > Backup & Restore > Restore (config.xml saved before the change), then reboot.
+---- notes
+pfSense output targets CE 2.9.x / Plus 24.x+. The primary route is the GUI steps; the CLI tab is a pfSsh.php script that makes the same config.xml changes as root (a non-root admin account cannot write the config). Verified live in the lab through the web GUI, not through the script.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info pf-root: Lab pfSense: a non-root pfSense admin cannot write config.xml from the shell (no sudo); use the web GUI, or root with the pfSsh.php script. BGP needs the FRR package.
+info caps-note: Lab pfSense: pfSense IPsec uses a Routed (VTI) Phase 2, which becomes an ipsecN interface you assign and route over (gateway + static routes). BGP needs the FRR package. A non-root admin cannot write the config from the shell: use the GUI (or root + pfSsh.php).

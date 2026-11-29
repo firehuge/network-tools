@@ -1,0 +1,567 @@
+# FortiGate <-> IBM Cloud VPC VPN gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (active): FortiGate 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+config vpn ipsec phase1-interface
+    edit "FG-IBM-B-1"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.10
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-IBM-B-1"
+        set phase1name "FG-IBM-B-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-IBM-B-1"
+        set vdom "root"
+        set ip 169.254.100.2 255.255.255.255
+        set remote-ip 169.254.100.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-IBM-B-1-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-IBM-B-1-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-IBM-B-1 bgp anchor"
+    next
+    edit 0
+        set dst 10.100.0.0 255.255.0.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-IBM-B-1 blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.100.2
+    config neighbor
+        edit "169.254.100.1"
+            set remote-as 64520
+            set soft-reconfiguration enable
+            set description "FG-IBM-B-1"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-IBM-B-1-out"
+        set srcintf "internal"
+        set dstintf "FG-IBM-B-1"
+        set srcaddr "FG-IBM-B-1-L1"
+        set dstaddr "FG-IBM-B-1-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-IBM-B-1-in"
+        set srcintf "FG-IBM-B-1"
+        set dstintf "internal"
+        set srcaddr "FG-IBM-B-1-R1"
+        set dstaddr "FG-IBM-B-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== IBM Cloud tunnel 2 of 2 (active): FortiGate 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+config vpn ipsec phase1-interface
+    edit "FG-IBM-B-2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.11
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-IBM-B-2"
+        set phase1name "FG-IBM-B-2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-IBM-B-2"
+        set vdom "root"
+        set ip 169.254.101.2 255.255.255.255
+        set remote-ip 169.254.101.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-IBM-B-2-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-IBM-B-2-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.100.2
+    config neighbor
+        edit "169.254.101.1"
+            set remote-as 64520
+            set soft-reconfiguration enable
+            set description "FG-IBM-B-2"
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-IBM-B-2-out"
+        set srcintf "internal"
+        set dstintf "FG-IBM-B-2"
+        set srcaddr "FG-IBM-B-2-L1"
+        set dstaddr "FG-IBM-B-2-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-IBM-B-2-in"
+        set srcintf "FG-IBM-B-2"
+        set dstintf "internal"
+        set srcaddr "FG-IBM-B-2-R1"
+        set dstaddr "FG-IBM-B-2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== BGP multipath across the 2 tunnels
+config router bgp
+    set ebgp-multipath enable
+end
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+config system interface
+    edit "FG-IBM-B-1"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1360
+    next
+end
+config system interface
+    edit "FG-IBM-B-2"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1360
+    next
+end
+
+## FortiGate — GUI
+
+--- IBM Cloud tunnel 1 of 2 (active) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-IBM-B-1. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.10; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-IBM-B-1: IP 169.254.100.2/32, Remote IP/Netmask 169.254.100.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-IBM-B-1-L1 = 10.1.0.0/24, FG-IBM-B-1-R1 = 10.100.0.0/16.
+Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.100.0.0/16.
+Network > BGP > Local AS 65001, Router ID 169.254.100.2; Neighbors > Create New: IP 169.254.100.1, Remote AS 64520, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-IBM-B-1-out (internal -> FG-IBM-B-1) and FG-IBM-B-1-in (FG-IBM-B-1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-IBM-B-1 > Bring Up > All Phase 2 Selectors.
+--- IBM Cloud tunnel 2 of 2 (active) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-IBM-B-2. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.11; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-IBM-B-2: IP 169.254.101.2/32, Remote IP/Netmask 169.254.101.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-IBM-B-2-L1 = 10.1.0.0/24, FG-IBM-B-2-R1 = 10.100.0.0/16.
+Network > Static Routes > Create New (anchors): 
+Network > BGP > Local AS 65001, Router ID 169.254.100.2; Neighbors > Create New: IP 169.254.101.1, Remote AS 64520, Soft reconfiguration on. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-IBM-B-2-out (internal -> FG-IBM-B-2) and FG-IBM-B-2-in (FG-IBM-B-2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-IBM-B-2 > Bring Up > All Phase 2 Selectors.
+Network > BGP > Advanced: EBGP multipath on (ECMP across the cloud tunnels).
+IBM Cloud MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## FortiGate — API
+
+# tunnel 1
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-IBM-B-1",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.10",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-IBM-B-1",
+  "phase1name": "FG-IBM-B-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-IBM-B-1
+{
+  "ip": "169.254.100.2 255.255.255.255",
+  "remote-ip": "169.254.100.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-IBM-B-1-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-IBM-B-1-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-IBM-B-1 bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.100.0.0 255.255.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-IBM-B-1 blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.100.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.100.1",
+  "remote-as": 64520,
+  "soft-reconfiguration": "enable",
+  "description": "FG-IBM-B-1"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-IBM-B-1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-IBM-B-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-IBM-B-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-IBM-B-1-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-IBM-B-1-in",
+  "srcintf": [
+    {
+      "name": "FG-IBM-B-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-IBM-B-1-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-IBM-B-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+# tunnel 2
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-IBM-B-2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.11",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-IBM-B-2",
+  "phase1name": "FG-IBM-B-2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-IBM-B-2
+{
+  "ip": "169.254.101.2 255.255.255.255",
+  "remote-ip": "169.254.101.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-IBM-B-2-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-IBM-B-2-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.100.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.101.1",
+  "remote-as": 64520,
+  "soft-reconfiguration": "enable",
+  "description": "FG-IBM-B-2"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-IBM-B-2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-IBM-B-2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-IBM-B-2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-IBM-B-2-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-IBM-B-2-in",
+  "srcintf": [
+    {
+      "name": "FG-IBM-B-2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-IBM-B-2-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-IBM-B-2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+# tunnel 1
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-IBM-B-1
+diagnose vpn tunnel list name FG-IBM-B-1
+get router info bgp summary
+get router info bgp neighbors 169.254.100.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-IBM-B-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+# tunnel 2
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-IBM-B-2
+diagnose vpn tunnel list name FG-IBM-B-2
+get router info bgp summary
+get router info bgp neighbors 169.254.101.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-IBM-B-2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create fg-ibm-b-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create fg-ibm-b-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create fg-ibm-b-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create fg-ibm-b-conn fg-ibm-b-gw 198.51.100.1 "<PSK>" --ike-policy fg-ibm-b-ike --ipsec-policy fg-ibm-b-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway fg-ibm-b-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+# Dynamic route-based (BGP): the gateway must be attached to a Transit Gateway; local ASN 64520 (default 64520), peer ASN 65001; tunnel interface IPs per member: IBM 169.254.100.1/30 / peer 169.254.100.2/30; IBM 169.254.101.1/30 / peer 169.254.101.2/30. Set them in the console (Connection > Routing protocol BGP) or the VPC API.
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create fg-ibm-b-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create fg-ibm-b-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, dynamic route (BGP), local ASN 64520, attach to a Transit Gateway.
+Add connection fg-ibm-b-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s, BGP peer ASN 65001, tunnel interface IPs 169.254.100.1/30 <-> 169.254.100.2/30, 169.254.101.1/30 <-> 169.254.101.2/30.
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection fg-ibm-b-gw fg-ibm-b-conn
+ibmcloud is vpn-gateway fg-ibm-b-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud tg connections <transit-gateway-id>   # BGP learned routes via Transit Gateway

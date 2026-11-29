@@ -1,0 +1,151 @@
+# Sophos Firewall <-> Google Cloud HA VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 36000 s on both ends
+- ESP lifetime 10800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Sophos Firewall — CLI
+
+# ===== Google Cloud tunnel 1 of 2 (active): Sophos Firewall 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.100.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-GCP-B-1-PROFILE": IKEv2 AES256 / SHA384 DH20 36000s; ESP AES256GCM PFS 20 10800s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.100.2
+ neighbor 169.254.100.1 remote-as 64514
+ neighbor 169.254.100.1 activate
+ network 10.1.0.0/24
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.100.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-GCP-B-1-out / SF-GCP-B-1-in).
+# --- NAT exemption: not requested.
+# ===== Google Cloud tunnel 2 of 2 (active): Sophos Firewall 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm2: 169.254.101.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SF-GCP-B-2-PROFILE": IKEv2 AES256 / SHA384 DH20 36000s; ESP AES256GCM PFS 20 10800s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65001
+ bgp router-id 169.254.100.2
+ neighbor 169.254.101.1 remote-as 64514
+ neighbor 169.254.101.1 activate
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.101.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SF-GCP-B-2-out / SF-GCP-B-2-in).
+# --- NAT exemption: not requested.
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Sophos Firewall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+# MTU / MSS (Sophos Firewall): tunnel interface MTU 1460 and TCP MSS clamp 1420 on xfrm1, xfrm2 (Google Cloud).
+
+## Sophos Firewall — GUI
+
+--- Google Cloud tunnel 1 of 2 (active) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-GCP-B-1-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 36000 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 10800 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-GCP-B-1, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-GCP-B-1-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.10, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.10, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SF-GCP-B-1) > IPv4 configuration: 169.254.100.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.100.2, Local AS 65001, Apply; Neighbors > Add: IPv4 169.254.100.1, Remote AS 64514; Networks > Add: 10.1.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-GCP-B-1-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-GCP-B-1-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+--- Google Cloud tunnel 2 of 2 (active) ---
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SF-GCP-B-2-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 36000 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 10800 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SF-GCP-B-2, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SF-GCP-B-2-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.1), Gateway address 203.0.113.11, Local ID type IP address 198.51.100.1, Remote ID type IP address 203.0.113.11, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm2 (created for SF-GCP-B-2) > IPv4 configuration: 169.254.101.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.100.2, Local AS 65001, Apply; Neighbors > Add: IPv4 169.254.101.1, Remote AS 64514; Networks > Add: 10.1.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SF-GCP-B-2-out source zone LAN networks 10.1.0.0/24 -> destination zone VPN networks 10.100.0.0/16; SF-GCP-B-2-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.1.0.0/24, Original destination 10.100.0.0/16, Translated source Original, Outbound interface xfrm2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+BGP multipath (Sophos Firewall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Sophos Firewall): tunnel interface MTU 1460 and TCP MSS clamp 1420 on xfrm1, xfrm2 (Google Cloud).
+
+## Sophos Firewall — API
+
+# tunnel 1
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-GCP-B-1-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>36000</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>10800</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-GCP-B-1</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-GCP-B-1-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.10</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.10</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-GCP-B-1</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+# tunnel 2
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SF-GCP-B-2-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>36000</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>10800</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SF-GCP-B-2</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SF-GCP-B-2-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>203.0.113.11</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.1</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>203.0.113.11</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SF-GCP-B-2</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# tunnel 1
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-GCP-B-1
+ip -s xfrm state
+ip addr show xfrm1
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.100.1 received-routes
+ip route show
+ping -I 169.254.100.2 -c 5 169.254.100.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+# tunnel 2
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SF-GCP-B-2
+ip -s xfrm state
+ip addr show xfrm2
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.101.1 received-routes
+ip route show
+ping -I 169.254.101.2 -c 5 169.254.101.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.
+
+## Google Cloud HA VPN — CLI
+
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create sf-gcp-b-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create sf-gcp-b-peer --interfaces=0=198.51.100.1
+gcloud compute routers create sf-gcp-b-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create sf-gcp-b-t1 --region=REGION --vpn-gateway=sf-gcp-b-havpn --interface=0 --peer-external-gateway=sf-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=sf-gcp-b-cr --phase1-encryption=AES-CBC-256 --phase1-integrity=HMAC-SHA2-384-192 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create sf-gcp-b-t2 --region=REGION --vpn-gateway=sf-gcp-b-havpn --interface=1 --peer-external-gateway=sf-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=sf-gcp-b-cr --phase1-encryption=AES-CBC-256 --phase1-integrity=HMAC-SHA2-384-192 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface sf-gcp-b-cr --region=REGION --interface-name=sf-gcp-b-if1 --vpn-tunnel=sf-gcp-b-t1 --ip-address=169.254.100.1 --mask-length=30
+gcloud compute routers add-bgp-peer sf-gcp-b-cr --region=REGION --peer-name=sf-gcp-b-peer1 --interface=sf-gcp-b-if1 --peer-ip-address=169.254.100.2 --peer-asn=65001
+gcloud compute routers add-interface sf-gcp-b-cr --region=REGION --interface-name=sf-gcp-b-if2 --vpn-tunnel=sf-gcp-b-t2 --ip-address=169.254.101.1 --mask-length=30
+gcloud compute routers add-bgp-peer sf-gcp-b-cr --region=REGION --peer-name=sf-gcp-b-peer2 --interface=sf-gcp-b-if2 --peer-ip-address=169.254.101.2 --peer-asn=65001
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create sf-gcp-b-onprem --network=VPC --allow=all --source-ranges=10.1.0.0/24
+
+## Google Cloud HA VPN — GUI
+
+Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name sf-gcp-b-havpn, network VPC, region REGION, IPv4.
+Peer VPN gateway > On-prem or Non Google Cloud > Create new: sf-gcp-b-peer with 1 interface(s): 198.51.100.1 (SINGLE_IP_INTERNALLY_REDUNDANT).
+High availability: Create a pair of VPN tunnels; Cloud Router: create sf-gcp-b-cr, Google ASN 64514.
+Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-CBC-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-CBC-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Configure BGP session for tunnel 1: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.100.1, BGP peer IP 169.254.100.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+Configure BGP session for tunnel 2: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.101.1, BGP peer IP 169.254.101.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+VPC network > Firewall: allow 10.1.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+
+## Google Cloud HA VPN — Verify
+
+gcloud compute vpn-tunnels list --filter="name~^sf-gcp-b" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status sf-gcp-b-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe sf-gcp-b-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.

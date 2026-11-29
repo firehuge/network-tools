@@ -1,0 +1,199 @@
+# lab-v60-f5-c8kv
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+interface Loopback153
+ description ITM-F5C test loopback
+ ip address 10.255.153.1 255.255.255.255
+ no shutdown
+!
+crypto ikev2 proposal ITM-F5C-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; ITM-C8K-POL already matches 172.16.60.245, so this tunnel's proposal is added to it.
+crypto ikev2 policy ITM-C8K-POL
+ proposal ITM-F5C-IKE
+!
+crypto ikev2 keyring ITM-F5C-KR
+ peer ITM-F5C-PEER
+  address 172.16.60.249
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ITM-F5C-PROF
+ match identity remote address 172.16.60.249 255.255.255.255
+ identity local address 172.16.60.245
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ITM-F5C-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ITM-F5C-IPSEC esp-aes 256 esp-sha384-hmac
+ mode tunnel
+!
+crypto ipsec profile ITM-F5C-IPSEC-PROF
+ set transform-set ITM-F5C-IPSEC
+ set ikev2-profile ITM-F5C-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel24
+ description ITM-F5C to Lab BIG-IP VE
+ ip address 10.255.26.13 255.255.255.252
+ tunnel source 172.16.60.245
+ tunnel mode ipsec ipv4
+ tunnel destination 172.16.60.249
+ tunnel protection ipsec profile ITM-F5C-IPSEC-PROF
+ no shutdown
+!
+ip route 10.255.143.0 255.255.255.0 Tunnel24 10.255.26.14 name ITM-F5C
+ip route 10.255.143.0 255.255.255.0 Null0 254 name ITM-F5C-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel24 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 172.16.60.249 to the self zone.
+! Networks to allow: 10.255.153.0/24 <-> 10.255.143.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel24: 10.255.26.13/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.249, mode ipsec ipv4, tunnel protection ipsec profile ITM-F5C-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel24" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-F5C-IKE, match local address 172.16.60.245, remote 172.16.60.249, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-F5C-IPSEC" and "crypto ipsec profile ITM-F5C-IPSEC-PROF" blocks: transform esp-aes 256 esp-sha384-hmac, PFS group 20, lifetime 3600s.
+5. Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.255.143.0/24 via Tunnel24 10.255.26.14, plus the distance-254 Null0 backups.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel24 to a zone and permit 10.255.153.0/24 <-> 10.255.143.0/24 plus udp 500/4500 and esp from 172.16.60.249 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel24
+show crypto session remote 172.16.60.249 detail
+show interfaces Tunnel24
+show ip route static
+ping 10.255.143.1 source 10.255.153.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no ip route 10.255.143.0 255.255.255.0 Tunnel24 10.255.26.14
+no ip route 10.255.143.0 255.255.255.0 Null0 254
+no interface Tunnel24
+no crypto ipsec profile ITM-F5C-IPSEC-PROF
+no crypto ipsec transform-set ITM-F5C-IPSEC
+no crypto ikev2 profile ITM-F5C-PROF
+no crypto ikev2 keyring ITM-F5C-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-F5C-IKE
+ exit
+no crypto ikev2 proposal ITM-F5C-IKE
+no interface Loopback153
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5C-*. Partition /Common.
+# --- Underlay: the self IP that owns 172.16.60.249 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+tmsh modify net self ITM-V60 allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy ITM-F5C-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector ITM-F5C-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy ITM-F5C-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec ITM-F5C-PROF defaults-from ipsec traffic-selector ITM-F5C-TS
+tmsh create net tunnels tunnel ITM-F5C profile ITM-F5C-PROF local-address 172.16.60.249 remote-address 172.16.60.245 mtu 1400 description "ITM-F5C to Lab Catalyst 8000V"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer ITM-F5C-PEER remote-address 172.16.60.245 version replace-all-with { v2 } my-id-type address my-id-value 172.16.60.249 peers-id-type address peers-id-value 172.16.60.245 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { ITM-F5C-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self ITM-F5C-SELF address 10.255.26.14/30 vlan ITM-F5C allow-service none traffic-group traffic-group-local-only
+# --- Test loopback: BIG-IP has no loopback interface; a self IP on a VLAN with no members answers ping
+tmsh create net vlan ITM-LO143 description "ITM-F5C test loopback"
+tmsh create net self ITM-LO143-SELF address 10.255.143.1/24 vlan ITM-LO143 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route ITM-F5C-RT1 network 10.255.153.0/24 interface ITM-F5C
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual ITM-F5C-FWD-OUT1 destination 10.255.153.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-LO143 } source 10.255.143.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual ITM-F5C-FWD-IN1 destination 10.255.143.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-F5C } source 10.255.153.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.255.143.0/24 <-> 10.255.153.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 ITM-F5C-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5C-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5C-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5C-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5C-PROF; Parent Profile ipsec; Traffic Selector ITM-F5C-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5C; Profile ITM-F5C-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.245; MTU 1400. Network > Self IPs > Create: Name ITM-F5C-SELF; IP Address 10.255.26.14; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5C; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5C-PEER; Remote Address 172.16.60.245; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.245; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5C-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO143 with no interfaces; Network > Self IPs > Create ITM-LO143-SELF 10.255.143.1/24 on VLAN ITM-LO143, Port Lockdown Allow None.
+7. [Static routes] Network > Routes > Add (one per network): Name ITM-F5C-RT1, Destination 10.255.153.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-F5C.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5C-FWD-OUT1 destination 10.255.153.0/24, VLAN ITM-LO143; ITM-F5C-FWD-IN1 destination 10.255.143.0/24, VLAN ITM-F5C; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.153.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.245. Network > Tunnels > Tunnel List > ITM-F5C: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"ITM-F5C-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"ITM-F5C-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"ITM-F5C-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"ITM-F5C-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"ITM-F5C-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-F5C","profile":"ITM-F5C-PROF","localAddress":"172.16.60.249","remoteAddress":"172.16.60.245","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"ITM-F5C-PEER","remoteAddress":"172.16.60.245","version":["v2"],"myIdType":"address","myIdValue":"172.16.60.249","peersIdType":"address","peersIdValue":"172.16.60.245","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["ITM-F5C-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"ITM-F5C-SELF","address":"10.255.26.14/30","vlan":"ITM-F5C","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"ITM-F5C-RT1","network":"10.255.153.0/24","interface":"/Common/ITM-F5C"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.245
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5C
+tmsh list net route one-line | grep ITM-F5C
+ping -c 5 -I 10.255.143.1 10.255.153.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+tmsh delete net route ITM-F5C-RT1
+tmsh delete ltm virtual ITM-F5C-FWD-OUT1
+tmsh delete ltm virtual ITM-F5C-FWD-IN1
+tmsh delete net self ITM-LO143-SELF
+tmsh delete net vlan ITM-LO143
+tmsh delete net self ITM-F5C-SELF
+tmsh delete net ipsec ike-peer ITM-F5C-PEER
+tmsh delete net tunnels tunnel ITM-F5C
+tmsh delete net tunnels ipsec ITM-F5C-PROF
+tmsh delete net ipsec traffic-selector ITM-F5C-TS
+tmsh delete net ipsec ipsec-policy ITM-F5C-P2
+# (if no other IPsec peer uses it) tmsh modify net self ITM-V60 allow-service delete { udp:500 udp:4500 50:0 }
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.

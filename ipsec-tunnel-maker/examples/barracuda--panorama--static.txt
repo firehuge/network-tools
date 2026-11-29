@@ -1,0 +1,156 @@
+# Barracuda CloudGen <-> PAN-OS via Panorama — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-PANO: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- Static routes: 10.2.0.0/24 gateway 169.254.10.2.
+# --- Security policy: forwarding Pass rules BC-PANO-out / BC-PANO-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-PANO, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[Static routes] Box > Network > Routing > IPv4 Routing Table > + (one per network): Target 10.2.0.0/24, Route Type gateway, Gateway 169.254.10.2, Trust Level Trusted. Send Changes > Activate (network activation Failsafe).
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-PANO-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-PANO-in the reverse. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-PANO-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-PANO active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-PANO. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Routes: Firewall Admin > CONTROL > Network (routing table)
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "BC-PANO to Barracuda CloudGen"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone BC-PANO-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles BC-PANO-IKE encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles BC-PANO-IKE hash non-auth
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles BC-PANO-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles BC-PANO-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles BC-PANO-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles BC-PANO-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles BC-PANO-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles BC-PANO-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway BC-PANO-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway BC-PANO-GW protocol version ikev2
+set template ITM-TPL config network ike gateway BC-PANO-GW protocol ikev2 ike-crypto-profile BC-PANO-IKE
+set template ITM-TPL config network ike gateway BC-PANO-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway BC-PANO-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway BC-PANO-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway BC-PANO-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway BC-PANO-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec BC-PANO-TUN auto-key ike-gateway BC-PANO-GW
+set template ITM-TPL config network tunnel ipsec BC-PANO-TUN auto-key ipsec-crypto-profile BC-PANO-IPSEC
+set template ITM-TPL config network tunnel ipsec BC-PANO-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec BC-PANO-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route BC-PANO-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route BC-PANO-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route BC-PANO-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out from trust
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out to BC-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out source-user any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out category any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out application any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out service any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out action allow
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out log-end yes
+set device-group ITM-DG pre-rulebase security rules BC-PANO-out description "BC-PANO (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in from BC-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in to trust
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in source-user any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in category any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in application any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in service any
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in action allow
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in log-end yes
+set device-group ITM-DG pre-rulebase security rules BC-PANO-in description "BC-PANO (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $bc-pano-tun-ip / $bc-pano-local-ip / $bc-pano-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $bc-pano-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $bc-pano-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $bc-pano-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $bc-pano-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone BC-PANO-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "BC-PANO-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "BC-PANO-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "BC-PANO-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile BC-PANO-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "BC-PANO-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway BC-PANO-GW; IPSec Crypto Profile BC-PANO-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: BC-PANO-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "BC-PANO-nonat" (trust -> BC-PANO-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "BC-PANO-out" (trust -> BC-PANO-VPN) and "BC-PANO-in" (BC-PANO-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $bc-pano-tun-ip (IP Netmask 169.254.10.2/30), $bc-pano-local-ip (198.51.100.2/30), $bc-pano-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>BC-PANO to Barracuda CloudGen</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="BC-PANO-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="BC-PANO-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="BC-PANO-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="BC-PANO-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>BC-PANO-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="BC-PANO-TUN"><auto-key><ike-gateway><entry name="BC-PANO-GW"/></ike-gateway><ipsec-crypto-profile>BC-PANO-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="BC-PANO-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="BC-PANO-out"><from><member>trust</member></from><to><member>BC-PANO-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>BC-PANO (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="BC-PANO-in"><from><member>BC-PANO-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>BC-PANO (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway BC-PANO-GW
+show vpn ipsec-sa tunnel BC-PANO-TUN
+test vpn ike-sa gateway BC-PANO-GW
+test vpn ipsec-sa tunnel BC-PANO-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

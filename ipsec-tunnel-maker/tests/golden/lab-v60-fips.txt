@@ -1,0 +1,402 @@
+# lab-v60-fips
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+config system interface
+    edit "ITM-LO30"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.30.1 255.255.255.255
+        set allowaccess ping
+        set status up
+    next
+end
+config vpn ipsec phase1-interface
+    edit "ITM-FIPS"
+        set interface "internal7"
+        set ike-version 2
+        set local-gw 172.16.60.241
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 172.16.60.242
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ITM-FIPS"
+        set phase1name "ITM-FIPS"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ITM-FIPS"
+        set vdom "root"
+        set ip 10.255.2.1 255.255.255.255
+        set remote-ip 10.255.2.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ITM-FIPS-L1"
+        set subnet 10.255.30.0 255.255.255.0
+    next
+    edit "ITM-FIPS-R1"
+        set subnet 10.255.40.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.255.40.0 255.255.255.0
+        set device "ITM-FIPS"
+        set comment "ITM-FIPS"
+    next
+    edit 0
+        set dst 10.255.40.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FIPS blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "ITM-FIPS-out"
+        set srcintf "ITM-LO30"
+        set dstintf "ITM-FIPS"
+        set srcaddr "ITM-FIPS-L1"
+        set dstaddr "ITM-FIPS-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ITM-FIPS-in"
+        set srcintf "ITM-FIPS"
+        set dstintf "ITM-LO30"
+        set srcaddr "ITM-FIPS-R1"
+        set dstaddr "ITM-FIPS-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ITM-FIPS. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 172.16.60.242; Interface: internal7; Local gateway: Specify 172.16.60.241; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand internal7 > edit tunnel ITM-FIPS: IP 10.255.2.1/32, Remote IP/Netmask 10.255.2.2/30; Administrative access: PING.
+7. Network > Interfaces > Create New > Interface: ITM-LO30, Type Loopback Interface, IP 10.255.30.1/32, Administrative access PING, Status Enabled.
+8. Policy & Objects > Addresses: create ITM-FIPS-L1 = 10.255.30.0/24, ITM-FIPS-R1 = 10.255.40.0/24.
+9. Network > Static Routes > Create New: 10.255.40.0/24 via interface ITM-FIPS. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+10. Policy & Objects > Firewall Policy > Create New: ITM-FIPS-out (ITM-LO30 -> ITM-FIPS) and ITM-FIPS-in (ITM-FIPS -> ITM-LO30), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ITM-FIPS > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/system/interface
+{
+  "name": "ITM-LO30",
+  "vdom": "root",
+  "type": "loopback",
+  "ip": "10.255.30.1 255.255.255.255",
+  "allowaccess": "ping"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-LO30
+{
+  "status": "up"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ITM-FIPS",
+  "interface": "internal7",
+  "ike-version": "2",
+  "local-gw": "172.16.60.241",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "172.16.60.242",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ITM-FIPS",
+  "phase1name": "ITM-FIPS",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-FIPS
+{
+  "ip": "10.255.2.1 255.255.255.255",
+  "remote-ip": "10.255.2.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-FIPS-L1",
+  "subnet": "10.255.30.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-FIPS-R1",
+  "subnet": "10.255.40.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.40.0 255.255.255.0",
+  "device": "ITM-FIPS",
+  "comment": "ITM-FIPS"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.40.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FIPS blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-FIPS-out",
+  "srcintf": [
+    {
+      "name": "ITM-LO30"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-FIPS"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-FIPS-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-FIPS-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-FIPS-in",
+  "srcintf": [
+    {
+      "name": "ITM-FIPS"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-LO30"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-FIPS-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-FIPS-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-FIPS
+diagnose vpn tunnel list name ITM-FIPS
+get router info routing-table static
+execute ping-options source 10.255.30.1
+execute ping 10.255.40.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-FIPS" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-FIPS ; show firewall policy | grep -B2 ITM-FIPS
+config firewall policy
+    delete <id of ITM-FIPS-out>
+    delete <id of ITM-FIPS-in>
+end
+config router static
+    delete <id(s) with comment ITM-FIPS>
+end
+config firewall address
+    delete "ITM-FIPS-L1"
+    delete "ITM-FIPS-R1"
+end
+config vpn ipsec phase2-interface
+    delete "ITM-FIPS"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-FIPS"
+end
+config system interface
+    delete "ITM-LO30"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.12 ip 10.255.2.2/30
+set network interface tunnel units tunnel.12 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.12 comment "ITM-FIPS to Lab FortiGate 61E"
+set network interface loopback units loopback.12 ip 10.255.40.1
+set network interface loopback units loopback.12 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.12 loopback.12 ]
+set zone ITM-VPN network layer3 tunnel.12
+set zone ITM-LAN network layer3 loopback.12
+set network ike crypto-profiles ike-crypto-profiles ITM-FIPS-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles ITM-FIPS-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles ITM-FIPS-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-FIPS-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-FIPS-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ITM-FIPS-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ITM-FIPS-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-FIPS-IPSEC lifetime hours 1
+set network ike gateway ITM-FIPS-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-FIPS-GW protocol version ikev2
+set network ike gateway ITM-FIPS-GW protocol ikev2 ike-crypto-profile ITM-FIPS-IKE
+set network ike gateway ITM-FIPS-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-FIPS-GW protocol-common nat-traversal enable no
+set network ike gateway ITM-FIPS-GW local-address interface ethernet1/7
+set network ike gateway ITM-FIPS-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-FIPS-GW peer-address ip 172.16.60.241
+set network tunnel ipsec ITM-FIPS-TUN auto-key ike-gateway ITM-FIPS-GW
+set network tunnel ipsec ITM-FIPS-TUN auto-key ipsec-crypto-profile ITM-FIPS-IPSEC
+set network tunnel ipsec ITM-FIPS-TUN tunnel-interface tunnel.12
+set network tunnel ipsec ITM-FIPS-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ITM-FIPS-RT1 destination 10.255.30.0/24
+set network virtual-router default routing-table ip static-route ITM-FIPS-RT1 interface tunnel.12
+set network virtual-router default routing-table ip static-route ITM-FIPS-RT1 nexthop ip-address 10.255.2.1
+set rulebase security rules ITM-FIPS-out from ITM-LAN
+set rulebase security rules ITM-FIPS-out to ITM-VPN
+set rulebase security rules ITM-FIPS-out source 10.255.40.0/24
+set rulebase security rules ITM-FIPS-out destination 10.255.30.0/24
+set rulebase security rules ITM-FIPS-out source-user any
+set rulebase security rules ITM-FIPS-out category any
+set rulebase security rules ITM-FIPS-out application any
+set rulebase security rules ITM-FIPS-out service any
+set rulebase security rules ITM-FIPS-out action allow
+set rulebase security rules ITM-FIPS-out log-end yes
+set rulebase security rules ITM-FIPS-out description "ITM-FIPS (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-FIPS-in from ITM-VPN
+set rulebase security rules ITM-FIPS-in to ITM-LAN
+set rulebase security rules ITM-FIPS-in source 10.255.30.0/24
+set rulebase security rules ITM-FIPS-in destination 10.255.40.0/24
+set rulebase security rules ITM-FIPS-in source-user any
+set rulebase security rules ITM-FIPS-in category any
+set rulebase security rules ITM-FIPS-in application any
+set rulebase security rules ITM-FIPS-in service any
+set rulebase security rules ITM-FIPS-in action allow
+set rulebase security rules ITM-FIPS-in log-end yes
+set rulebase security rules ITM-FIPS-in description "ITM-FIPS (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.12: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.2.2/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.12: VR default, zone ITM-LAN, IPv4 10.255.40.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-FIPS-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-FIPS-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-FIPS-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.241; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-FIPS-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-FIPS-TUN": Tunnel Interface tunnel.12; Type Auto Key; IKE Gateway ITM-FIPS-GW; IPSec Crypto Profile ITM-FIPS-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-FIPS-RT1 10.255.30.0/24; Interface tunnel.12; Next Hop IP Address 10.255.2.1.
+9. Policies > NAT > Add "ITM-FIPS-nonat" (ITM-LAN -> ITM-VPN), source 10.255.40.0/24, destination 10.255.30.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "ITM-FIPS-out" (ITM-LAN -> ITM-VPN) and "ITM-FIPS-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+11. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.12"><ip><entry name="10.255.2.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-FIPS to Lab FortiGate 61E</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.12"><ip><entry name="10.255.40.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.12</member><member>loopback.12</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.12</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.12</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-FIPS-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-FIPS-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-FIPS-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-FIPS-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.241</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-FIPS-TUN"><auto-key><ike-gateway><entry name="ITM-FIPS-GW"/></ike-gateway><ipsec-crypto-profile>ITM-FIPS-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.12</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-FIPS-RT1"><destination>10.255.30.0/24</destination><interface>tunnel.12</interface><nexthop><ip-address>10.255.2.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-FIPS-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.40.0/24</member></source><destination><member>10.255.30.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-FIPS (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-FIPS-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.30.0/24</member></source><destination><member>10.255.40.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-FIPS (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-FIPS-GW
+show vpn ipsec-sa tunnel ITM-FIPS-TUN
+test vpn ike-sa gateway ITM-FIPS-GW
+test vpn ipsec-sa tunnel ITM-FIPS-TUN
+show routing route type static
+ping source 10.255.40.1 host 10.255.30.1
+---- rollback
+configure
+delete rulebase security rules ITM-FIPS-out
+delete rulebase security rules ITM-FIPS-in
+delete network virtual-router default routing-table ip static-route ITM-FIPS-RT1
+delete network tunnel ipsec ITM-FIPS-TUN
+delete network ike gateway ITM-FIPS-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-FIPS-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-FIPS-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.12
+delete network interface tunnel units tunnel.12
+delete network virtual-router default interface loopback.12
+delete network interface loopback units loopback.12
+commit
+---- notes
+
+==================== pre-checks
+warn fips-mode: FIPS profile: the algorithms are aligned, but each device must run in FIPS-CC mode for a compliant deployment (select the FIPS-CC capability when it does).
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.

@@ -1,0 +1,56 @@
+{
+  "_comment": "Lab: Lab MikroTik CHR <-> pfSense, 10.255.24.0/30.",
+  "version": 1,
+  "name": "ITM-RPF",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65601,
+      "asB": 65106,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "routeros",
+      "label": "Lab MikroTik CHR",
+      "caps": "routeros-7",
+      "underlayIf": "ether2",
+      "underlayIp": "172.16.60.247/24",
+      "tunnelIf": "ITM-T24",
+      "tunnelIp": "10.255.24.1/30",
+      "localNets": [
+        "10.255.96.0/24"
+      ],
+      "testLoopback": {
+        "name": "ITM-LO96",
+        "ip": "10.255.96.1/32"
+      },
+      "blackhole": true
+    },
+    {
+      "vendor": "pfsense",
+      "label": "Lab pfSense",
+      "caps": "pfsense-2",
+      "underlayIf": "lan",
+      "underlayIp": "172.16.60.248/24",
+      "tunnelIf": "ipsec5",
+      "tunnelIp": "10.255.24.2/30",
+      "localNets": [
+        "10.255.135.0/24"
+      ],
+      "testLoopback": {
+        "name": "lo0",
+        "ip": "10.255.135.1/32"
+      },
+      "blackhole": true
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+# MikroTik RouterOS <-> SonicWall — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ROS-SW tunnel address holder"
+/ip address add address=169.254.10.1/32 interface=ITM-T10 comment="ROS-SW"
+/ip ipsec profile add name=ROS-SW-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-SW-PEER address=198.51.100.2/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-SW-PROF send-initial-contact=yes comment="ROS-SW"
+/ip ipsec identity add peer=ROS-SW-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:198.51.100.2 generate-policy=no comment="ROS-SW"
+/ip ipsec proposal add name=ROS-SW-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-SW-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=169.254.10.2/32 proposal=ROS-SW-PROP action=encrypt level=unique comment="ROS-SW tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-SW-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=10.2.0.0/24 proposal=ROS-SW-PROP action=encrypt level=unique comment="ROS-SW tunnel address to peer network"
+/ip ipsec policy add peer=ROS-SW-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.10.2/32 proposal=ROS-SW-PROP action=encrypt level=unique comment="ROS-SW network to peer tunnel address"
+/ip ipsec policy add peer=ROS-SW-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.2.0.0/24 proposal=ROS-SW-PROP action=encrypt level=unique comment="ROS-SW network to peer network"
+/ip route add dst-address=169.254.10.2/32 gateway=198.51.100.2 comment="ROS-SW-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.2 action=accept comment="ROS-SW ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.2 action=accept comment="ROS-SW esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-SW fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-SW fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-SW"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.2.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.2.0.0/24 gateway=198.51.100.2 comment="ROS-SW"
+/ip route add dst-address=10.2.0.0/24 blackhole distance=254 comment="ROS-SW-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-SW-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-SW-PEER": Address 198.51.100.2/32, Local Address 198.51.100.1, Profile ROS-SW-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-SW-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 198.51.100.2, Generate Policy no.
+Proposals > Add "ROS-SW-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.1/32, 10.1.0.0/24; destinations 169.254.10.2/32, 10.2.0.0/24): Peer ROS-SW-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-SW-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.1/32 on it; IP > Routes > Add 169.254.10.2/32 via gateway 198.51.100.2.
+IP > Routes > Add: 10.2.0.0/24 via gateway 198.51.100.2 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.2, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-SW"
+/ip route print where comment~"ROS-SW"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 ROS_SW_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 ROS_SW_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 ROS_SW_LOCAL
+ address-object ipv4 ROS_SW_L1
+ exit
+address-group ipv4 ROS_SW_REMOTE
+ address-object ipv4 ROS_SW_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface ROS_SW_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy ROS_SW_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+route-policy ipv4 interface ITM_TI metric 1 source any destination name ROS_SW_R1 service any gateway host 169.254.10.1 name ROS_SW_RT1
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object ROS_SW_LOCAL service any destination address group-or-object ROS_SW_REMOTE name ROS_SW_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object ROS_SW_REMOTE service any destination address group-or-object ROS_SW_LOCAL name ROS_SW_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name ROS_SW_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy ROS_SW_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination 10.1.0.0/24 (address objects in zone VPN), Service Any, Interface ITM_TI, Gateway 169.254.10.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN ROS_SW_LOCAL -> ROS_SW_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source ROS_SW_LOCAL, Translated source Original, Original destination ROS_SW_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy ROS_SW_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

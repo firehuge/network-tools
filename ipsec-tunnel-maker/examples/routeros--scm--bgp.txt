@@ -1,0 +1,200 @@
+# MikroTik RouterOS <-> PAN-OS via Strata Cloud Manager — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ROS-SCM-B tunnel address holder"
+/ip address add address=169.254.10.1/32 interface=ITM-T10 comment="ROS-SCM-B"
+/ip ipsec profile add name=ROS-SCM-B-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-SCM-B-PEER address=198.51.100.2/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-SCM-B-PROF send-initial-contact=yes comment="ROS-SCM-B"
+/ip ipsec identity add peer=ROS-SCM-B-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:198.51.100.2 generate-policy=no comment="ROS-SCM-B"
+/ip ipsec proposal add name=ROS-SCM-B-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-SCM-B-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=169.254.10.2/32 proposal=ROS-SCM-B-PROP action=encrypt level=unique comment="ROS-SCM-B tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-SCM-B-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=10.2.0.0/24 proposal=ROS-SCM-B-PROP action=encrypt level=unique comment="ROS-SCM-B tunnel address to peer network"
+/ip ipsec policy add peer=ROS-SCM-B-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.10.2/32 proposal=ROS-SCM-B-PROP action=encrypt level=unique comment="ROS-SCM-B network to peer tunnel address"
+/ip ipsec policy add peer=ROS-SCM-B-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.2.0.0/24 proposal=ROS-SCM-B-PROP action=encrypt level=unique comment="ROS-SCM-B network to peer network"
+/ip route add dst-address=169.254.10.2/32 gateway=198.51.100.2 comment="ROS-SCM-B-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.2 action=accept comment="ROS-SCM-B ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.2 action=accept comment="ROS-SCM-B esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=169.254.10.2 action=accept comment="ROS-SCM-B bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-SCM-B fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-SCM-B fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-SCM-B"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.2.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 blackhole comment="ROS-SCM-B-bgp-anchor"
+/ip firewall address-list add list=ROS-SCM-B-ADV address=10.1.0.0/24
+/ip route add dst-address=10.2.0.0/24 blackhole distance=254 comment="ROS-SCM-B-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65001 router-id=169.254.10.1 }
+/routing bgp connection add name=ROS-SCM-B instance=ITM-BGP remote.address=169.254.10.2 remote.as=65002 local.address=169.254.10.1 local.role=ebgp multihop=yes output.network=ROS-SCM-B-ADV comment="ROS-SCM-B"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-SCM-B-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-SCM-B-PEER": Address 198.51.100.2/32, Local Address 198.51.100.1, Profile ROS-SCM-B-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-SCM-B-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 198.51.100.2, Generate Policy no.
+Proposals > Add "ROS-SCM-B-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.1/32, 10.1.0.0/24; destinations 169.254.10.2/32, 10.2.0.0/24): Peer ROS-SCM-B-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-SCM-B-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.1/32 on it; IP > Routes > Add 169.254.10.2/32 via gateway 198.51.100.2.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ROS-SCM-B": Remote 169.254.10.2 AS 65002, Local 169.254.10.1, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ROS-SCM-B-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.2, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-SCM-B"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "ROS-SCM-B to MikroTik RouterOS"
+# set network virtual-router default interface tunnel.10
+# set zone ROS-SCM-B-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles ROS-SCM-B-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles ROS-SCM-B-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles ROS-SCM-B-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles ROS-SCM-B-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles ROS-SCM-B-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles ROS-SCM-B-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles ROS-SCM-B-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles ROS-SCM-B-IPSEC lifetime hours 1
+# set network ike gateway ROS-SCM-B-GW authentication pre-shared-key key <PSK>
+# set network ike gateway ROS-SCM-B-GW protocol version ikev2
+# set network ike gateway ROS-SCM-B-GW protocol ikev2 ike-crypto-profile ROS-SCM-B-IKE
+# set network ike gateway ROS-SCM-B-GW protocol ikev2 dpd enable yes
+# set network ike gateway ROS-SCM-B-GW protocol-common nat-traversal enable yes
+# set network ike gateway ROS-SCM-B-GW protocol-common passive-mode yes
+# set network ike gateway ROS-SCM-B-GW local-address interface ethernet1/1
+# set network ike gateway ROS-SCM-B-GW local-address ip 198.51.100.2/30
+# set network ike gateway ROS-SCM-B-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key ike-gateway ROS-SCM-B-GW
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key ipsec-crypto-profile ROS-SCM-B-IPSEC
+# set network tunnel ipsec ROS-SCM-B-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec ROS-SCM-B-TUN anti-replay yes
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P1 local 169.254.10.2/32
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P1 remote 169.254.10.1/32
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P1 protocol any
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P2 local 169.254.10.2/32
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P2 remote 10.1.0.0/24
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P2 protocol any
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P3 local 10.2.0.0/24
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P3 remote 169.254.10.1/32
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P3 protocol any
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P4 local 10.2.0.0/24
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P4 remote 10.1.0.0/24
+# set network tunnel ipsec ROS-SCM-B-TUN auto-key proxy-id ROS-SCM-B-P4 protocol any
+# set network virtual-router default routing-table ip static-route ROS-SCM-B-BGPA1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route ROS-SCM-B-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.10.2
+# set network virtual-router default protocol bgp local-as 65002
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG enable yes
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG peer ROS-SCM-B-P1 enable yes
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG peer ROS-SCM-B-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG peer ROS-SCM-B-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG peer ROS-SCM-B-P1 local-address ip 169.254.10.2/30
+# set network virtual-router default protocol bgp peer-group ROS-SCM-B-PG peer ROS-SCM-B-P1 peer-address ip 169.254.10.1
+# set network virtual-router default protocol redist-profile ROS-SCM-B-ADV priority 10
+# set network virtual-router default protocol redist-profile ROS-SCM-B-ADV filter type static
+# set network virtual-router default protocol redist-profile ROS-SCM-B-ADV filter destination 10.2.0.0/24
+# set network virtual-router default protocol redist-profile ROS-SCM-B-ADV action redist
+# set network virtual-router default protocol bgp redist-rules ROS-SCM-B-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules ROS-SCM-B-ADV address-family-identifier ipv4
+# set rulebase security rules ROS-SCM-B-out from trust
+# set rulebase security rules ROS-SCM-B-out to ROS-SCM-B-VPN
+# set rulebase security rules ROS-SCM-B-out source 10.2.0.0/24
+# set rulebase security rules ROS-SCM-B-out destination 10.1.0.0/24
+# set rulebase security rules ROS-SCM-B-out source-user any
+# set rulebase security rules ROS-SCM-B-out category any
+# set rulebase security rules ROS-SCM-B-out application any
+# set rulebase security rules ROS-SCM-B-out service any
+# set rulebase security rules ROS-SCM-B-out action allow
+# set rulebase security rules ROS-SCM-B-out log-end yes
+# set rulebase security rules ROS-SCM-B-out description "ROS-SCM-B (IPSEC Tunnel Maker)"
+# set rulebase security rules ROS-SCM-B-in from ROS-SCM-B-VPN
+# set rulebase security rules ROS-SCM-B-in to trust
+# set rulebase security rules ROS-SCM-B-in source 10.1.0.0/24
+# set rulebase security rules ROS-SCM-B-in destination 10.2.0.0/24
+# set rulebase security rules ROS-SCM-B-in source-user any
+# set rulebase security rules ROS-SCM-B-in category any
+# set rulebase security rules ROS-SCM-B-in application any
+# set rulebase security rules ROS-SCM-B-in service any
+# set rulebase security rules ROS-SCM-B-in action allow
+# set rulebase security rules ROS-SCM-B-in log-end yes
+# set rulebase security rules ROS-SCM-B-in description "ROS-SCM-B (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone ROS-SCM-B-VPN.
+Device Settings > Zones > Add "ROS-SCM-B-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "ROS-SCM-B-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "ROS-SCM-B-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "ROS-SCM-B-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto ROS-SCM-B-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "ROS-SCM-B-TUN": Tunnel interface tunnel.10; IKE gateway ROS-SCM-B-GW; IPSec crypto ROS-SCM-B-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.10.2; Local AS 65002; Peer group "ROS-SCM-B-PG" (eBGP) with peer "ROS-SCM-B-P1": Peer AS 65001, Local address tunnel.10 169.254.10.2/30, Peer address 169.254.10.1. Network: 10.2.0.0/24.
+Security Services > Security Policy > Add pre-rules "ROS-SCM-B-out" (trust -> ROS-SCM-B-VPN) and "ROS-SCM-B-in" (ROS-SCM-B-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "ROS-SCM-B-nonat" (trust -> ROS-SCM-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"ROS-SCM-B-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"ROS-SCM-B-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"ROS-SCM-B-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"ROS-SCM-B-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"ROS-SCM-B-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"ROS-SCM-B-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"ROS-SCM-B-GW"}],"ipsec_crypto_profile":"ROS-SCM-B-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.10.2","local_as":"65002","install_route":true,"peer_group":[{"name":"ROS-SCM-B-PG","type":{"ebgp":{}},"peer":[{"name":"ROS-SCM-B-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.10.2/30"},"peer_address":{"ip":"169.254.10.1"}}]}],"network":[{"name":"10.2.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"ROS-SCM-B-out","folder":"All Firewalls","from":["trust"],"to":["ROS-SCM-B-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"ROS-SCM-B-in","folder":"All Firewalls","from":["ROS-SCM-B-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM ROS-SCM-B"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway ROS-SCM-B-GW
+show vpn ipsec-sa tunnel ROS-SCM-B-TUN
+test vpn ike-sa gateway ROS-SCM-B-GW
+test vpn ipsec-sa tunnel ROS-SCM-B-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

@@ -1,0 +1,220 @@
+# PAN-OS (standalone) <-> Azure VPN Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+# ===== Azure tunnel 1 of 2 (primary): Palo Alto PAN-OS 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.21.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-AZ-1 to Azure primary"
+set network virtual-router default interface tunnel.10
+set zone PA-AZ-1-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-1-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-1-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-1-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-1-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-1-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-1-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-1-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-1-IPSEC lifetime hours 1
+set network ike gateway PA-AZ-1-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-AZ-1-GW protocol version ikev2
+set network ike gateway PA-AZ-1-GW protocol ikev2 ike-crypto-profile PA-AZ-1-IKE
+set network ike gateway PA-AZ-1-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-AZ-1-GW protocol-common nat-traversal enable no
+set network ike gateway PA-AZ-1-GW local-address interface ethernet1/1
+set network ike gateway PA-AZ-1-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-AZ-1-GW peer-address ip 203.0.113.10
+set network tunnel ipsec PA-AZ-1-TUN auto-key ike-gateway PA-AZ-1-GW
+set network tunnel ipsec PA-AZ-1-TUN auto-key ipsec-crypto-profile PA-AZ-1-IPSEC
+set network tunnel ipsec PA-AZ-1-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-AZ-1-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-AZ-1-RT1 destination 10.100.0.0/16
+set network virtual-router default routing-table ip static-route PA-AZ-1-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route PA-AZ-1-RT1 nexthop ip-address 169.254.21.1
+set rulebase security rules PA-AZ-1-out from trust
+set rulebase security rules PA-AZ-1-out to PA-AZ-1-VPN
+set rulebase security rules PA-AZ-1-out source 10.1.0.0/24
+set rulebase security rules PA-AZ-1-out destination 10.100.0.0/16
+set rulebase security rules PA-AZ-1-out source-user any
+set rulebase security rules PA-AZ-1-out category any
+set rulebase security rules PA-AZ-1-out application any
+set rulebase security rules PA-AZ-1-out service any
+set rulebase security rules PA-AZ-1-out action allow
+set rulebase security rules PA-AZ-1-out log-end yes
+set rulebase security rules PA-AZ-1-out description "PA-AZ-1 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-AZ-1-in from PA-AZ-1-VPN
+set rulebase security rules PA-AZ-1-in to trust
+set rulebase security rules PA-AZ-1-in source 10.100.0.0/16
+set rulebase security rules PA-AZ-1-in destination 10.1.0.0/24
+set rulebase security rules PA-AZ-1-in source-user any
+set rulebase security rules PA-AZ-1-in category any
+set rulebase security rules PA-AZ-1-in application any
+set rulebase security rules PA-AZ-1-in service any
+set rulebase security rules PA-AZ-1-in action allow
+set rulebase security rules PA-AZ-1-in log-end yes
+set rulebase security rules PA-AZ-1-in description "PA-AZ-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== Azure tunnel 2 of 2 (standby): Palo Alto PAN-OS 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.11 ip 169.254.22.2/30
+set network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.11 comment "PA-AZ-2 to Azure standby"
+set network virtual-router default interface tunnel.11
+set zone PA-AZ-2-VPN network layer3 tunnel.11
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-2-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-2-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-2-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-AZ-2-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-2-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-2-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-2-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-AZ-2-IPSEC lifetime hours 1
+set network ike gateway PA-AZ-2-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-AZ-2-GW protocol version ikev2
+set network ike gateway PA-AZ-2-GW protocol ikev2 ike-crypto-profile PA-AZ-2-IKE
+set network ike gateway PA-AZ-2-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-AZ-2-GW protocol-common nat-traversal enable no
+set network ike gateway PA-AZ-2-GW local-address interface ethernet1/1
+set network ike gateway PA-AZ-2-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-AZ-2-GW peer-address ip 203.0.113.11
+set network tunnel ipsec PA-AZ-2-TUN auto-key ike-gateway PA-AZ-2-GW
+set network tunnel ipsec PA-AZ-2-TUN auto-key ipsec-crypto-profile PA-AZ-2-IPSEC
+set network tunnel ipsec PA-AZ-2-TUN tunnel-interface tunnel.11
+set network tunnel ipsec PA-AZ-2-TUN anti-replay yes
+set rulebase security rules PA-AZ-2-out from trust
+set rulebase security rules PA-AZ-2-out to PA-AZ-2-VPN
+set rulebase security rules PA-AZ-2-out source 10.1.0.0/24
+set rulebase security rules PA-AZ-2-out destination any
+set rulebase security rules PA-AZ-2-out source-user any
+set rulebase security rules PA-AZ-2-out category any
+set rulebase security rules PA-AZ-2-out application any
+set rulebase security rules PA-AZ-2-out service any
+set rulebase security rules PA-AZ-2-out action allow
+set rulebase security rules PA-AZ-2-out log-end yes
+set rulebase security rules PA-AZ-2-out description "PA-AZ-2 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-AZ-2-in from PA-AZ-2-VPN
+set rulebase security rules PA-AZ-2-in to trust
+set rulebase security rules PA-AZ-2-in source any
+set rulebase security rules PA-AZ-2-in destination 10.1.0.0/24
+set rulebase security rules PA-AZ-2-in source-user any
+set rulebase security rules PA-AZ-2-in category any
+set rulebase security rules PA-AZ-2-in application any
+set rulebase security rules PA-AZ-2-in service any
+set rulebase security rules PA-AZ-2-in action allow
+set rulebase security rules PA-AZ-2-in log-end yes
+set rulebase security rules PA-AZ-2-in description "PA-AZ-2 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== Standby routes via tunnel 2 (distance 20)
+set network virtual-router default routing-table ip static-route PA-AZ-2-RT1 destination 10.100.0.0/16
+set network virtual-router default routing-table ip static-route PA-AZ-2-RT1 interface tunnel.11
+set network virtual-router default routing-table ip static-route PA-AZ-2-RT1 metric 200
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+set network interface tunnel units tunnel.10 mtu 1400
+set network interface tunnel units tunnel.11 mtu 1400
+# PAN-OS: also set Adjust TCP MSS on the LAN-facing Layer3 interface (Advanced > Other Info) so MSS <= 1350.
+commit
+
+## PAN-OS (standalone) — GUI
+
+--- Azure tunnel 1 of 2 (primary) ---
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-AZ-1-VPN (create it, Layer3); IPv4 169.254.21.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-AZ-1-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-AZ-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-AZ-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.10; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-AZ-1-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-AZ-1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-AZ-1-GW; IPSec Crypto Profile PA-AZ-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PA-AZ-1-RT1 10.100.0.0/16; Interface tunnel.10; Next Hop IP Address 169.254.21.1.
+Policies > NAT > Add "PA-AZ-1-nonat" (trust -> PA-AZ-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-AZ-1-out" (trust -> PA-AZ-1-VPN) and "PA-AZ-1-in" (PA-AZ-1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+--- Azure tunnel 2 of 2 (standby) ---
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.11: Virtual Router default, Security Zone PA-AZ-2-VPN (create it, Layer3); IPv4 169.254.22.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-AZ-2-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-AZ-2-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-AZ-2-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.11; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-AZ-2-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-AZ-2-TUN": Tunnel Interface tunnel.11; Type Auto Key; IKE Gateway PA-AZ-2-GW; IPSec Crypto Profile PA-AZ-2-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: ; Interface tunnel.11; Next Hop IP Address 169.254.22.1.
+Policies > NAT > Add "PA-AZ-2-nonat" (trust -> PA-AZ-2-VPN), source 10.1.0.0/24, destination , service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-AZ-2-out" (trust -> PA-AZ-2-VPN) and "PA-AZ-2-in" (PA-AZ-2-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+Network > Virtual Routers > default > Static Routes > Add: 10.100.0.0/16, Interface tunnel.11, Metric 200; enable Path Monitoring (or Tunnel Monitor on the IPSec tunnel) so the primary route is withdrawn when tunnel 1 fails.
+Azure MTU/MSS: tunnel MTU 1400, TCP MSS 1350 (provider guidance for aes-256-gcm).
+
+## PAN-OS (standalone) — API
+
+# tunnel 1
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.21.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-AZ-1 to Azure primary</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-AZ-1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-AZ-1-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-AZ-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-AZ-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-AZ-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.10</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-AZ-1-TUN"><auto-key><ike-gateway><entry name="PA-AZ-1-GW"/></ike-gateway><ipsec-crypto-profile>PA-AZ-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-AZ-1-RT1"><destination>10.100.0.0/16</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.21.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AZ-1-out"><from><member>trust</member></from><to><member>PA-AZ-1-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AZ-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AZ-1-in"><from><member>PA-AZ-1-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AZ-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+# tunnel 2
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.11"><ip><entry name="169.254.22.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-AZ-2 to Azure standby</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.11</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-AZ-2-VPN"><network><layer3><member>tunnel.11</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-AZ-2-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-AZ-2-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-AZ-2-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-AZ-2-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.11</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-AZ-2-TUN"><auto-key><ike-gateway><entry name="PA-AZ-2-GW"/></ike-gateway><ipsec-crypto-profile>PA-AZ-2-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.11</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AZ-2-out"><from><member>trust</member></from><to><member>PA-AZ-2-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>any</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AZ-2 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-AZ-2-in"><from><member>PA-AZ-2-VPN</member></from><to><member>trust</member></to><source><member>any</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-AZ-2 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+# tunnel 1
+show vpn ike-sa gateway PA-AZ-1-GW
+show vpn ipsec-sa tunnel PA-AZ-1-TUN
+test vpn ike-sa gateway PA-AZ-1-GW
+test vpn ipsec-sa tunnel PA-AZ-1-TUN
+show routing route type static
+# tunnel 2
+show vpn ike-sa gateway PA-AZ-2-GW
+show vpn ipsec-sa tunnel PA-AZ-2-TUN
+test vpn ike-sa gateway PA-AZ-2-GW
+test vpn ipsec-sa tunnel PA-AZ-2-TUN
+show routing route type static
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n PA-AZ-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n PA-AZ-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n PA-AZ-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses PA-AZ-PIP1 PA-AZ-PIP2 --no-wait
+az network local-gateway create -g RG -n PA-AZ-LNG1 --gateway-ip-address 198.51.100.1 --local-address-prefixes 10.1.0.0/24
+az network vpn-connection create -g RG -n PA-AZ-CONN1 --vnet-gateway1 PA-AZ-VNG --local-gateway2 PA-AZ-LNG1 --shared-key "<PSK>"
+az network vpn-connection update -g RG -n PA-AZ-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name PA-AZ-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP PA-AZ-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP PA-AZ-PIP2; Configure BGP Disabled.
+Portal > Local network gateways > Create PA-AZ-LNG1: Endpoint IP address 198.51.100.1; Address space 10.1.0.0/24.
+Virtual network gateway PA-AZ-VNG > Connections > Add PA-AZ-CONN1: Site-to-site (IPsec), local network gateway PA-AZ-LNG1, Shared key <PSK>, IKE Protocol IKEv2.
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n PA-AZ-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name PA-AZ-CONN1
+az network vnet-gateway show -g RG -n PA-AZ-VNG --query "ipConfigurations[].publicIpAddress"
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

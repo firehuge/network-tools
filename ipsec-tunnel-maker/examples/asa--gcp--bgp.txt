@@ -1,0 +1,225 @@
+# Cisco ASA (VTI) <-> Google Cloud HA VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE lifetime 36000 s on both ends
+- ESP lifetime 10800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+! ===== Google Cloud tunnel 1 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-GCP-B-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-GCP-B-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-GCP-B-1-LOCAL
+ network-object object ASA-GCP-B-1-L1
+object-group network ASA-GCP-B-1-REMOTE
+ network-object object ASA-GCP-B-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 36000
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-GCP-B-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-GCP-B-1-PROF
+ set ikev2 ipsec-proposal ASA-GCP-B-1-PROP
+ set pfs group20
+ set security-association lifetime seconds 10800
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.100.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.10
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-GCP-B-1-PROF
+ no shutdown
+group-policy ASA-GCP-B-1-GP internal
+group-policy ASA-GCP-B-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASA-GCP-B-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.100.2
+ address-family ipv4 unicast
+  neighbor 169.254.100.1 remote-as 64514
+  neighbor 169.254.100.1 description ASA-GCP-B-1
+  neighbor 169.254.100.1 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-GCP-B-1-VTI-IN extended permit ip object-group ASA-GCP-B-1-REMOTE object-group ASA-GCP-B-1-LOCAL
+access-list ASA-GCP-B-1-VTI-IN extended permit tcp host 169.254.100.1 host 169.254.100.2 eq bgp
+access-list ASA-GCP-B-1-VTI-IN extended permit icmp any any
+access-group ASA-GCP-B-1-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-GCP-B-1-LOCAL -> ASA-GCP-B-1-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-GCP-B-1-LOCAL ASA-GCP-B-1-LOCAL destination static ASA-GCP-B-1-REMOTE ASA-GCP-B-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Google Cloud tunnel 2 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-GCP-B-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-GCP-B-2-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-GCP-B-2-LOCAL
+ network-object object ASA-GCP-B-2-L1
+object-group network ASA-GCP-B-2-REMOTE
+ network-object object ASA-GCP-B-2-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 36000
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-GCP-B-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-GCP-B-2-PROF
+ set ikev2 ipsec-proposal ASA-GCP-B-2-PROP
+ set pfs group20
+ set security-association lifetime seconds 10800
+! --- Interface: static VTI
+interface Tunnel11
+ nameif vti11
+ ip address 169.254.101.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.11
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-GCP-B-2-PROF
+ no shutdown
+group-policy ASA-GCP-B-2-GP internal
+group-policy ASA-GCP-B-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASA-GCP-B-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.100.2
+ address-family ipv4 unicast
+  neighbor 169.254.101.1 remote-as 64514
+  neighbor 169.254.101.1 description ASA-GCP-B-2
+  neighbor 169.254.101.1 activate
+ exit-address-family
+! --- Security policy
+access-list ASA-GCP-B-2-VTI-IN extended permit ip object-group ASA-GCP-B-2-REMOTE object-group ASA-GCP-B-2-LOCAL
+access-list ASA-GCP-B-2-VTI-IN extended permit tcp host 169.254.101.1 host 169.254.101.2 eq bgp
+access-list ASA-GCP-B-2-VTI-IN extended permit icmp any any
+access-group ASA-GCP-B-2-VTI-IN in interface vti11
+! Traffic from inside to vti11 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-GCP-B-2-LOCAL -> ASA-GCP-B-2-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti11) 1 source static ASA-GCP-B-2-LOCAL ASA-GCP-B-2-LOCAL destination static ASA-GCP-B-2-REMOTE ASA-GCP-B-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== BGP multipath across the 2 tunnels
+! BGP multipath (Cisco ASA): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+! ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1460 and TCP MSS clamp 1420 on Tunnel10, Tunnel11 (Google Cloud).
+
+## Cisco ASA (VTI) — GUI
+
+--- Google Cloud tunnel 1 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.100.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.10, Source interface outside, IPsec profile ASA-GCP-B-1-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 36000 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-GCP-B-1-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-GCP-B-1-PROF: IKEv2 proposal ASA-GCP-B-1-PROP, PFS group 20, lifetime 10800 s. Connection Profiles > Add: Peer IP 203.0.113.10, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.100.2; IPv4 Family > Neighbor > Add 169.254.100.1, remote AS 64514, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-GCP-B-1-REMOTE -> ASA-GCP-B-1-LOCAL any, TCP 179 from 169.254.100.1, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-GCP-B-1-LOCAL, original destination ASA-GCP-B-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+--- Google Cloud tunnel 2 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 11, Interface name vti11, IP 169.254.101.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.11, Source interface outside, IPsec profile ASA-GCP-B-2-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 36000 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-GCP-B-2-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-GCP-B-2-PROF: IKEv2 proposal ASA-GCP-B-2-PROP, PFS group 20, lifetime 10800 s. Connection Profiles > Add: Peer IP 203.0.113.11, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.100.2; IPv4 Family > Neighbor > Add 169.254.101.1, remote AS 64514, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti11 (incoming): ASA-GCP-B-2-REMOTE -> ASA-GCP-B-2-LOCAL any, TCP 179 from 169.254.101.1, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti11, original source ASA-GCP-B-2-LOCAL, original destination ASA-GCP-B-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+BGP multipath (Cisco ASA): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1460 and TCP MSS clamp 1420 on Tunnel10, Tunnel11 (Google Cloud).
+
+## Cisco ASA (VTI) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.100.1 routes
+show route bgp
+ping vti10 169.254.100.1
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show interface Tunnel11
+show bgp summary
+show bgp neighbors 169.254.101.1 routes
+show route bgp
+ping vti11 169.254.101.1
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Google Cloud HA VPN — CLI
+
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create asa-gcp-b-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create asa-gcp-b-peer --interfaces=0=198.51.100.1
+gcloud compute routers create asa-gcp-b-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create asa-gcp-b-t1 --region=REGION --vpn-gateway=asa-gcp-b-havpn --interface=0 --peer-external-gateway=asa-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=asa-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create asa-gcp-b-t2 --region=REGION --vpn-gateway=asa-gcp-b-havpn --interface=1 --peer-external-gateway=asa-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=asa-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface asa-gcp-b-cr --region=REGION --interface-name=asa-gcp-b-if1 --vpn-tunnel=asa-gcp-b-t1 --ip-address=169.254.100.1 --mask-length=30
+gcloud compute routers add-bgp-peer asa-gcp-b-cr --region=REGION --peer-name=asa-gcp-b-peer1 --interface=asa-gcp-b-if1 --peer-ip-address=169.254.100.2 --peer-asn=65001
+gcloud compute routers add-interface asa-gcp-b-cr --region=REGION --interface-name=asa-gcp-b-if2 --vpn-tunnel=asa-gcp-b-t2 --ip-address=169.254.101.1 --mask-length=30
+gcloud compute routers add-bgp-peer asa-gcp-b-cr --region=REGION --peer-name=asa-gcp-b-peer2 --interface=asa-gcp-b-if2 --peer-ip-address=169.254.101.2 --peer-asn=65001
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create asa-gcp-b-onprem --network=VPC --allow=all --source-ranges=10.1.0.0/24
+
+## Google Cloud HA VPN — GUI
+
+Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name asa-gcp-b-havpn, network VPC, region REGION, IPv4.
+Peer VPN gateway > On-prem or Non Google Cloud > Create new: asa-gcp-b-peer with 1 interface(s): 198.51.100.1 (SINGLE_IP_INTERNALLY_REDUNDANT).
+High availability: Create a pair of VPN tunnels; Cloud Router: create asa-gcp-b-cr, Google ASN 64514.
+Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Configure BGP session for tunnel 1: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.100.1, BGP peer IP 169.254.100.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+Configure BGP session for tunnel 2: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.101.1, BGP peer IP 169.254.101.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+VPC network > Firewall: allow 10.1.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+
+## Google Cloud HA VPN — Verify
+
+gcloud compute vpn-tunnels list --filter="name~^asa-gcp-b" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status asa-gcp-b-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe asa-gcp-b-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.

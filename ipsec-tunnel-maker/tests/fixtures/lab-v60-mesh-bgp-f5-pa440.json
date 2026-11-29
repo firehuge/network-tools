@@ -1,0 +1,66 @@
+{
+  "_comment": "Lab: Lab PA-440 <-> BIG-IP VE, 10.255.26.4/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-F5P",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65102,
+      "asB": 65108,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.17",
+      "tunnelIp": "10.255.26.5/30",
+      "localNets": [
+        "10.255.151.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.17",
+        "ip": "10.255.151.1/32"
+      },
+      "bgpRouterId": "10.255.2.2"
+    },
+    {
+      "vendor": "bigip",
+      "label": "Lab BIG-IP VE",
+      "caps": "bigip-17",
+      "underlayIf": "FAKE-WAN",
+      "underlaySelf": "ITM-V60",
+      "underlayIp": "172.16.60.249/24",
+      "tunnelIf": "ITM-F5P",
+      "tunnelIp": "10.255.26.6/30",
+      "localNets": [
+        "10.255.141.0/24"
+      ],
+      "lanIf": "ITM-LO141",
+      "routeDomain": 0,
+      "testLoopback": {
+        "name": "ITM-LO141",
+        "ip": "10.255.141.1/32"
+      },
+      "bgpRouterId": "10.255.140.1"
+    }
+  ],
+  "existingTunnel": true
+}

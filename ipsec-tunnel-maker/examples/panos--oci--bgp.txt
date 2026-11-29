@@ -1,0 +1,265 @@
+# PAN-OS (standalone) <-> Oracle Cloud Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (active): Palo Alto PAN-OS 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 10.255.250.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-OCI-B-1 to Oracle Cloud tunnel 1"
+set network virtual-router default interface tunnel.10
+set zone PA-OCI-B-1-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-1-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-1-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-1-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-1-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-1-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-1-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-1-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-1-IPSEC lifetime hours 1
+set network ike gateway PA-OCI-B-1-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-OCI-B-1-GW protocol version ikev2
+set network ike gateway PA-OCI-B-1-GW protocol ikev2 ike-crypto-profile PA-OCI-B-1-IKE
+set network ike gateway PA-OCI-B-1-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-OCI-B-1-GW protocol-common nat-traversal enable no
+set network ike gateway PA-OCI-B-1-GW local-address interface ethernet1/1
+set network ike gateway PA-OCI-B-1-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-OCI-B-1-GW peer-address ip 203.0.113.10
+set network tunnel ipsec PA-OCI-B-1-TUN auto-key ike-gateway PA-OCI-B-1-GW
+set network tunnel ipsec PA-OCI-B-1-TUN auto-key ipsec-crypto-profile PA-OCI-B-1-IPSEC
+set network tunnel ipsec PA-OCI-B-1-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-OCI-B-1-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-OCI-B-1-BGPA1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route PA-OCI-B-1-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.250.2
+set network virtual-router default protocol bgp local-as 65001
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG enable yes
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG peer PA-OCI-B-1-P1 enable yes
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG peer PA-OCI-B-1-P1 peer-as 31898
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG peer PA-OCI-B-1-P1 local-address interface tunnel.10
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG peer PA-OCI-B-1-P1 local-address ip 10.255.250.2/30
+set network virtual-router default protocol bgp peer-group PA-OCI-B-1-PG peer PA-OCI-B-1-P1 peer-address ip 10.255.250.1
+set network virtual-router default protocol redist-profile PA-OCI-B-1-ADV priority 10
+set network virtual-router default protocol redist-profile PA-OCI-B-1-ADV filter type static
+set network virtual-router default protocol redist-profile PA-OCI-B-1-ADV filter destination 10.1.0.0/24
+set network virtual-router default protocol redist-profile PA-OCI-B-1-ADV action redist
+set network virtual-router default protocol bgp redist-rules PA-OCI-B-1-ADV enable yes
+set network virtual-router default protocol bgp redist-rules PA-OCI-B-1-ADV address-family-identifier ipv4
+set rulebase security rules PA-OCI-B-1-out from trust
+set rulebase security rules PA-OCI-B-1-out to PA-OCI-B-1-VPN
+set rulebase security rules PA-OCI-B-1-out source 10.1.0.0/24
+set rulebase security rules PA-OCI-B-1-out destination 10.100.0.0/16
+set rulebase security rules PA-OCI-B-1-out source-user any
+set rulebase security rules PA-OCI-B-1-out category any
+set rulebase security rules PA-OCI-B-1-out application any
+set rulebase security rules PA-OCI-B-1-out service any
+set rulebase security rules PA-OCI-B-1-out action allow
+set rulebase security rules PA-OCI-B-1-out log-end yes
+set rulebase security rules PA-OCI-B-1-out description "PA-OCI-B-1 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-OCI-B-1-in from PA-OCI-B-1-VPN
+set rulebase security rules PA-OCI-B-1-in to trust
+set rulebase security rules PA-OCI-B-1-in source 10.100.0.0/16
+set rulebase security rules PA-OCI-B-1-in destination 10.1.0.0/24
+set rulebase security rules PA-OCI-B-1-in source-user any
+set rulebase security rules PA-OCI-B-1-in category any
+set rulebase security rules PA-OCI-B-1-in application any
+set rulebase security rules PA-OCI-B-1-in service any
+set rulebase security rules PA-OCI-B-1-in action allow
+set rulebase security rules PA-OCI-B-1-in log-end yes
+set rulebase security rules PA-OCI-B-1-in description "PA-OCI-B-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== Oracle Cloud tunnel 2 of 2 (active): Palo Alto PAN-OS 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.11 ip 10.255.250.6/30
+set network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.11 comment "PA-OCI-B-2 to Oracle Cloud tunnel 2"
+set network virtual-router default interface tunnel.11
+set zone PA-OCI-B-2-VPN network layer3 tunnel.11
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-2-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-2-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-2-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-OCI-B-2-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-2-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-2-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-2-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-OCI-B-2-IPSEC lifetime hours 1
+set network ike gateway PA-OCI-B-2-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-OCI-B-2-GW protocol version ikev2
+set network ike gateway PA-OCI-B-2-GW protocol ikev2 ike-crypto-profile PA-OCI-B-2-IKE
+set network ike gateway PA-OCI-B-2-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-OCI-B-2-GW protocol-common nat-traversal enable no
+set network ike gateway PA-OCI-B-2-GW local-address interface ethernet1/1
+set network ike gateway PA-OCI-B-2-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-OCI-B-2-GW peer-address ip 203.0.113.11
+set network tunnel ipsec PA-OCI-B-2-TUN auto-key ike-gateway PA-OCI-B-2-GW
+set network tunnel ipsec PA-OCI-B-2-TUN auto-key ipsec-crypto-profile PA-OCI-B-2-IPSEC
+set network tunnel ipsec PA-OCI-B-2-TUN tunnel-interface tunnel.11
+set network tunnel ipsec PA-OCI-B-2-TUN anti-replay yes
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.250.2
+set network virtual-router default protocol bgp local-as 65001
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG enable yes
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG peer PA-OCI-B-2-P1 enable yes
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG peer PA-OCI-B-2-P1 peer-as 31898
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG peer PA-OCI-B-2-P1 local-address interface tunnel.11
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG peer PA-OCI-B-2-P1 local-address ip 10.255.250.6/30
+set network virtual-router default protocol bgp peer-group PA-OCI-B-2-PG peer PA-OCI-B-2-P1 peer-address ip 10.255.250.5
+set rulebase security rules PA-OCI-B-2-out from trust
+set rulebase security rules PA-OCI-B-2-out to PA-OCI-B-2-VPN
+set rulebase security rules PA-OCI-B-2-out source 10.1.0.0/24
+set rulebase security rules PA-OCI-B-2-out destination 10.100.0.0/16
+set rulebase security rules PA-OCI-B-2-out source-user any
+set rulebase security rules PA-OCI-B-2-out category any
+set rulebase security rules PA-OCI-B-2-out application any
+set rulebase security rules PA-OCI-B-2-out service any
+set rulebase security rules PA-OCI-B-2-out action allow
+set rulebase security rules PA-OCI-B-2-out log-end yes
+set rulebase security rules PA-OCI-B-2-out description "PA-OCI-B-2 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-OCI-B-2-in from PA-OCI-B-2-VPN
+set rulebase security rules PA-OCI-B-2-in to trust
+set rulebase security rules PA-OCI-B-2-in source 10.100.0.0/16
+set rulebase security rules PA-OCI-B-2-in destination 10.1.0.0/24
+set rulebase security rules PA-OCI-B-2-in source-user any
+set rulebase security rules PA-OCI-B-2-in category any
+set rulebase security rules PA-OCI-B-2-in application any
+set rulebase security rules PA-OCI-B-2-in service any
+set rulebase security rules PA-OCI-B-2-in action allow
+set rulebase security rules PA-OCI-B-2-in log-end yes
+set rulebase security rules PA-OCI-B-2-in description "PA-OCI-B-2 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== BGP multipath across the 2 tunnels
+set network virtual-router default ecmp enable yes
+set network virtual-router default ecmp max-path 2
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+set network interface tunnel units tunnel.10 mtu 1430
+set network interface tunnel units tunnel.11 mtu 1430
+# PAN-OS: also set Adjust TCP MSS on the LAN-facing Layer3 interface (Advanced > Other Info) so MSS <= 1387.
+commit
+
+## PAN-OS (standalone) — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (active) ---
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-OCI-B-1-VPN (create it, Layer3); IPv4 10.255.250.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-OCI-B-1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-OCI-B-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-OCI-B-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.10; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-OCI-B-1-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-OCI-B-1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-OCI-B-1-GW; IPSec Crypto Profile PA-OCI-B-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PA-OCI-B-1-BGPA1 10.1.0.0/24; Next Hop: Discard (anchor for the advertisement).
+Network > Virtual Routers > default > Redistribution Profile > Add "PA-OCI-B-1-ADV": Priority 10; Type static; Destination 10.1.0.0/24; Redistribute.
+Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.250.2; AS Number 65001; Install Route on. Peer Group > Add "PA-OCI-B-1-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PA-OCI-B-1-P1": Peer AS 31898; Local Address interface tunnel.10 IP 10.255.250.2/30; Peer Address 10.255.250.1; Enable.
+BGP > Redist Rules > Add: PA-OCI-B-1-ADV, Address Family IPv4, Enable.
+Policies > NAT > Add "PA-OCI-B-1-nonat" (trust -> PA-OCI-B-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-OCI-B-1-out" (trust -> PA-OCI-B-1-VPN) and "PA-OCI-B-1-in" (PA-OCI-B-1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+--- Oracle Cloud tunnel 2 of 2 (active) ---
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.11: Virtual Router default, Security Zone PA-OCI-B-2-VPN (create it, Layer3); IPv4 10.255.250.6/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-OCI-B-2-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-OCI-B-2-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-OCI-B-2-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 203.0.113.11; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-OCI-B-2-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-OCI-B-2-TUN": Tunnel Interface tunnel.11; Type Auto Key; IKE Gateway PA-OCI-B-2-GW; IPSec Crypto Profile PA-OCI-B-2-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.250.2; AS Number 65001; Install Route on. Peer Group > Add "PA-OCI-B-2-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PA-OCI-B-2-P1": Peer AS 31898; Local Address interface tunnel.11 IP 10.255.250.6/30; Peer Address 10.255.250.5; Enable.
+Policies > NAT > Add "PA-OCI-B-2-nonat" (trust -> PA-OCI-B-2-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-OCI-B-2-out" (trust -> PA-OCI-B-2-VPN) and "PA-OCI-B-2-in" (PA-OCI-B-2-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+Network > Virtual Routers > default > Router Settings > ECMP: Enable, Max Path 2.
+Oracle Cloud MTU/MSS: tunnel MTU 1430, TCP MSS 1387 (provider guidance for aes-256-gcm).
+
+## PAN-OS (standalone) — API
+
+# tunnel 1
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="10.255.250.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-OCI-B-1 to Oracle Cloud tunnel 1</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-OCI-B-1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-OCI-B-1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-OCI-B-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-OCI-B-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-OCI-B-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.10</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-OCI-B-1-TUN"><auto-key><ike-gateway><entry name="PA-OCI-B-1-GW"/></ike-gateway><ipsec-crypto-profile>PA-OCI-B-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-OCI-B-1-BGPA1"><destination>10.1.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.250.2</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PA-OCI-B-1-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PA-OCI-B-1-PG']/peer&element=<entry name="PA-OCI-B-1-P1"><enable>yes</enable><peer-as>31898</peer-as><local-address><interface>tunnel.10</interface><ip>10.255.250.2/30</ip></local-address><peer-address><ip>10.255.250.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="PA-OCI-B-1-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.1.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="PA-OCI-B-1-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-OCI-B-1-out"><from><member>trust</member></from><to><member>PA-OCI-B-1-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-OCI-B-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-OCI-B-1-in"><from><member>PA-OCI-B-1-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-OCI-B-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+# tunnel 2
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.11"><ip><entry name="10.255.250.6/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-OCI-B-2 to Oracle Cloud tunnel 2</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.11</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-OCI-B-2-VPN"><network><layer3><member>tunnel.11</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-OCI-B-2-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-OCI-B-2-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-OCI-B-2-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-OCI-B-2-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>203.0.113.11</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-OCI-B-2-TUN"><auto-key><ike-gateway><entry name="PA-OCI-B-2-GW"/></ike-gateway><ipsec-crypto-profile>PA-OCI-B-2-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.11</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.250.2</router-id><local-as>65001</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PA-OCI-B-2-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PA-OCI-B-2-PG']/peer&element=<entry name="PA-OCI-B-2-P1"><enable>yes</enable><peer-as>31898</peer-as><local-address><interface>tunnel.11</interface><ip>10.255.250.6/30</ip></local-address><peer-address><ip>10.255.250.5</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-OCI-B-2-out"><from><member>trust</member></from><to><member>PA-OCI-B-2-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.100.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-OCI-B-2 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-OCI-B-2-in"><from><member>PA-OCI-B-2-VPN</member></from><to><member>trust</member></to><source><member>10.100.0.0/16</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-OCI-B-2 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+# tunnel 1
+show vpn ike-sa gateway PA-OCI-B-1-GW
+show vpn ipsec-sa tunnel PA-OCI-B-1-TUN
+test vpn ike-sa gateway PA-OCI-B-1-GW
+test vpn ipsec-sa tunnel PA-OCI-B-1-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+# tunnel 2
+show vpn ike-sa gateway PA-OCI-B-2-GW
+show vpn ipsec-sa tunnel PA-OCI-B-2-TUN
+test vpn ike-sa gateway PA-OCI-B-2-GW
+test vpn ipsec-sa tunnel PA-OCI-B-2-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name PA-OCI-B-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name PA-OCI-B --static-routes '["0.0.0.0/0"]' --tunnel-configuration '[{"displayName":"PA-OCI-B-T1","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.2/30","oracleInterfaceIp":"10.255.250.1/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"PA-OCI-B-T2","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.6/30","oracleInterfaceIp":"10.255.250.5/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE PA-OCI-B-CPE, DRG, routing BGP per tunnel.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.2/30, Oracle 10.255.250.1/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.6/30, Oracle 10.255.250.5/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up, IPv4 BGP status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

@@ -1,0 +1,61 @@
+{
+  "_comment": "Lab: Catalyst 8000V <-> MikroTik CHR, 10.255.14.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-CCH",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65103,
+      "asB": 65105,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel21",
+      "tunnelIp": "10.255.14.1/30",
+      "localNets": [
+        "10.255.85.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback85",
+        "ip": "10.255.85.1/32"
+      },
+      "blackhole": true,
+      "ikePolicy": "ITM-C8K-POL",
+      "bgpRouterId": "10.255.5.2"
+    },
+    {
+      "vendor": "routeros",
+      "label": "Lab MikroTik CHR",
+      "caps": "routeros-7",
+      "underlayIf": "ether2",
+      "underlayIp": "172.16.60.247/24",
+      "tunnelIf": "ITM-T14",
+      "tunnelIp": "10.255.14.2/30",
+      "localNets": [
+        "10.255.94.0/24"
+      ],
+      "testLoopback": {
+        "name": "ITM-LO94",
+        "ip": "10.255.94.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.11.2"
+    }
+  ],
+  "existingTunnel": true
+}

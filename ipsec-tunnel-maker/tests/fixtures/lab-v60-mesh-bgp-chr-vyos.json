@@ -1,0 +1,59 @@
+{
+  "_comment": "Lab: MikroTik CHR <-> VyOS, 10.255.19.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-RVY",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65105,
+      "asB": 65106,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "routeros",
+      "label": "Lab MikroTik CHR",
+      "caps": "routeros-7",
+      "underlayIf": "ether2",
+      "underlayIp": "172.16.60.247/24",
+      "tunnelIf": "ITM-T19",
+      "tunnelIp": "10.255.19.1/30",
+      "localNets": [
+        "10.255.95.0/24"
+      ],
+      "testLoopback": {
+        "name": "ITM-LO95",
+        "ip": "10.255.95.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.11.2"
+    },
+    {
+      "vendor": "vyos",
+      "label": "Lab VyOS",
+      "caps": "vyos-rolling",
+      "underlayIf": "eth1",
+      "underlayIp": "172.16.60.246/24",
+      "tunnelIf": "vti5",
+      "tunnelIp": "10.255.19.2/30",
+      "localNets": [
+        "10.255.115.0/24"
+      ],
+      "testLoopback": {
+        "name": "dum115",
+        "ip": "10.255.115.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.18.2"
+    }
+  ],
+  "existingTunnel": true
+}

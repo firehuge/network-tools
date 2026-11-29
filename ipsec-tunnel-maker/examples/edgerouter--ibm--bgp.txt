@@ -1,0 +1,175 @@
+# Ubiquiti EdgeRouter <-> IBM Cloud VPC VPN gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter — CLI
+
+# ===== IBM Cloud tunnel 1 of 2 (active): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.100.2/30
+set interfaces vti vti0 description "ER-IBM-B-1 to IBM Cloud tunnel 1"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group ER-IBM-B-1-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-IBM-B-1-IKE lifetime 28800
+set vpn ipsec ike-group ER-IBM-B-1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ER-IBM-B-1-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ER-IBM-B-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-IBM-B-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-IBM-B-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-IBM-B-1-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ER-IBM-B-1-ESP lifetime 3600
+set vpn ipsec esp-group ER-IBM-B-1-ESP pfs dh-group20
+set vpn ipsec esp-group ER-IBM-B-1-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.10 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.10 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.10 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 authentication remote-id 203.0.113.10
+set vpn ipsec site-to-site peer 203.0.113.10 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.10 description "ER-IBM-B-1"
+set vpn ipsec site-to-site peer 203.0.113.10 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 ike-group ER-IBM-B-1-IKE
+set vpn ipsec site-to-site peer 203.0.113.10 vti bind vti0
+set vpn ipsec site-to-site peer 203.0.113.10 vti esp-group ER-IBM-B-1-ESP
+# --- BGP (eBGP over the VTI)
+set protocols bgp 65001 parameters router-id 169.254.100.2
+set protocols bgp 65001 neighbor 169.254.100.1 remote-as 64520
+set protocols bgp 65001 neighbor 169.254.100.1 description "ER-IBM-B-1"
+set protocols bgp 65001 neighbor 169.254.100.1 soft-reconfiguration inbound
+set protocols bgp 65001 neighbor 169.254.100.1 update-source 169.254.100.2
+set protocols static route 10.1.0.0/24 blackhole
+set protocols bgp 65001 network 10.1.0.0/24
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.10, and tcp 179 from 169.254.100.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.100.0.0/16.
+commit ; save
+# ===== IBM Cloud tunnel 2 of 2 (active): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti1 address 169.254.101.2/30
+set interfaces vti vti1 description "ER-IBM-B-2 to IBM Cloud tunnel 2"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group ER-IBM-B-2-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-IBM-B-2-IKE lifetime 28800
+set vpn ipsec ike-group ER-IBM-B-2-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ER-IBM-B-2-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ER-IBM-B-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-IBM-B-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-IBM-B-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-IBM-B-2-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ER-IBM-B-2-ESP lifetime 3600
+set vpn ipsec esp-group ER-IBM-B-2-ESP pfs dh-group20
+set vpn ipsec esp-group ER-IBM-B-2-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.11 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.11 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.11 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 authentication remote-id 203.0.113.11
+set vpn ipsec site-to-site peer 203.0.113.11 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.11 description "ER-IBM-B-2"
+set vpn ipsec site-to-site peer 203.0.113.11 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 ike-group ER-IBM-B-2-IKE
+set vpn ipsec site-to-site peer 203.0.113.11 vti bind vti1
+set vpn ipsec site-to-site peer 203.0.113.11 vti esp-group ER-IBM-B-2-ESP
+# --- BGP (eBGP over the VTI)
+set protocols bgp 65001 parameters router-id 169.254.100.2
+set protocols bgp 65001 neighbor 169.254.101.1 remote-as 64520
+set protocols bgp 65001 neighbor 169.254.101.1 description "ER-IBM-B-2"
+set protocols bgp 65001 neighbor 169.254.101.1 soft-reconfiguration inbound
+set protocols bgp 65001 neighbor 169.254.101.1 update-source 169.254.101.2
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.11, and tcp 179 from 169.254.101.1.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.100.0.0/16.
+commit ; save
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Ubiquiti EdgeRouter (EdgeOS)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (IBM Cloud: MTU 1400, MSS 1360)
+# MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vti0, vti1 (IBM Cloud).
+
+## Ubiquiti EdgeRouter — GUI
+
+--- IBM Cloud tunnel 1 of 2 (active) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.100.2/30. WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ER-IBM-B-1-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.10: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ER-IBM-B-1-IKE, id 198.51.100.1, remote-id 203.0.113.10.
+[IPsec] Config Tree > vpn > ipsec > esp-group ER-IBM-B-1-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.10 > vti bind vti0, vti esp-group ER-IBM-B-1-ESP.
+[BGP] Routing > BGP (or Config Tree > protocols > bgp 65001): parameters router-id 169.254.100.2; neighbor 169.254.100.1 remote-as 64520, soft-reconfiguration inbound, update-source 169.254.100.2; network 10.1.0.0/24 (with a local blackhole / connected route so the network statement has a match).
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.10 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer, and TCP 179 from the BGP neighbor.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip bgp summary. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+--- IBM Cloud tunnel 2 of 2 (active) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti1 address 169.254.101.2/30. WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ER-IBM-B-2-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.11: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ER-IBM-B-2-IKE, id 198.51.100.1, remote-id 203.0.113.11.
+[IPsec] Config Tree > vpn > ipsec > esp-group ER-IBM-B-2-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.11 > vti bind vti1, vti esp-group ER-IBM-B-2-ESP.
+[BGP] Routing > BGP (or Config Tree > protocols > bgp 65001): parameters router-id 169.254.100.2; neighbor 169.254.101.1 remote-as 64520, soft-reconfiguration inbound, update-source 169.254.101.2.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.11 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer, and TCP 179 from the BGP neighbor.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti1 ; show ip bgp summary. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+BGP multipath (Ubiquiti EdgeRouter (EdgeOS)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vti0, vti1 (IBM Cloud).
+
+## Ubiquiti EdgeRouter — API
+
+# tunnel 1
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+# tunnel 2
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip bgp summary
+show ip bgp
+ping 169.254.100.1 source-address 169.254.100.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti1
+show ip bgp summary
+show ip bgp
+ping 169.254.101.1 source-address 169.254.101.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## IBM Cloud VPC VPN gateway — CLI
+
+# ibmcloud is (VPC infrastructure plugin). Subnet <subnet-id> in the VPC; region set with ibmcloud target -r.
+ibmcloud is ike-policy-create er-ibm-b-ike sha384 20 aes256 2 --key-lifetime 28800
+ibmcloud is ipsec-policy-create er-ibm-b-ipsec disabled aes256gcm16 group_20 --key-lifetime 3600
+ibmcloud is vpn-gateway-create er-ibm-b-gw <subnet-id> --mode route
+ibmcloud is vpn-gateway-connection-create er-ibm-b-conn er-ibm-b-gw 198.51.100.1 "<PSK>" --ike-policy er-ibm-b-ike --ipsec-policy er-ibm-b-ipsec --dead-peer-detection-action restart --dead-peer-detection-interval 2 --dead-peer-detection-timeout 10
+ibmcloud is vpn-gateway er-ibm-b-gw   # member public IPs (this design: 203.0.113.10, 203.0.113.11) and tunnel status
+# Dynamic route-based (BGP): the gateway must be attached to a Transit Gateway; local ASN 64520 (default 64520), peer ASN 65001; tunnel interface IPs per member: IBM 169.254.100.1/30 / peer 169.254.100.2/30; IBM 169.254.101.1/30 / peer 169.254.101.2/30. Set them in the console (Connection > Routing protocol BGP) or the VPC API.
+# Security groups / ACLs: allow 10.1.0.0/24.
+
+## IBM Cloud VPC VPN gateway — GUI
+
+VPC Infrastructure > VPNs > Site-to-site gateways > IKE policies > Create er-ibm-b-ike: IKEv2, encryption aes256, authentication sha384, DH group 20, key lifetime 28800.
+IPsec policies > Create er-ibm-b-ipsec: encryption aes256gcm16, authentication disabled, PFS group_20, key lifetime 3600.
+VPN gateways > Create: Route-based mode, subnet, dynamic route (BGP), local ASN 64520, attach to a Transit Gateway.
+Add connection er-ibm-b-conn: peer gateway address 198.51.100.1, pre-shared key <PSK>, IKE/IPsec policies above, DPD restart 2 s / 10 s, BGP peer ASN 65001, tunnel interface IPs 169.254.100.1/30 <-> 169.254.100.2/30, 169.254.101.1/30 <-> 169.254.101.2/30.
+VPN gateway > Connections: status Up on both members' tunnels.
+
+## IBM Cloud VPC VPN gateway — Verify
+
+ibmcloud is vpn-gateway-connection er-ibm-b-gw er-ibm-b-conn
+ibmcloud is vpn-gateway er-ibm-b-gw --output json
+# Troubleshooting: IBM Cloud Logs (VPN gateway logs) shows IKE negotiation; ibmcloud is vpn-gateway-connection-peer-cidrs for policy mode.
+ibmcloud tg connections <transit-gateway-id>   # BGP learned routes via Transit Gateway

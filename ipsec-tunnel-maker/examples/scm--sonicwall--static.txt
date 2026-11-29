@@ -1,0 +1,194 @@
+# PAN-OS via Strata Cloud Manager <-> SonicWall — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-SW to SonicWall"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-SW-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-SW-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-SW-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles SCM-SW-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-SW-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SW-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SW-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SW-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SW-IPSEC lifetime hours 1
+# set network ike gateway SCM-SW-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-SW-GW protocol version ikev2
+# set network ike gateway SCM-SW-GW protocol ikev2 ike-crypto-profile SCM-SW-IKE
+# set network ike gateway SCM-SW-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-SW-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-SW-GW local-address interface ethernet1/1
+# set network ike gateway SCM-SW-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-SW-GW peer-address ip 198.51.100.2
+# set network tunnel ipsec SCM-SW-TUN auto-key ike-gateway SCM-SW-GW
+# set network tunnel ipsec SCM-SW-TUN auto-key ipsec-crypto-profile SCM-SW-IPSEC
+# set network tunnel ipsec SCM-SW-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-SW-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-SW-RT1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route SCM-SW-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-SW-RT1 nexthop ip-address 169.254.10.2
+# set rulebase security rules SCM-SW-out from trust
+# set rulebase security rules SCM-SW-out to SCM-SW-VPN
+# set rulebase security rules SCM-SW-out source 10.1.0.0/24
+# set rulebase security rules SCM-SW-out destination 10.2.0.0/24
+# set rulebase security rules SCM-SW-out source-user any
+# set rulebase security rules SCM-SW-out category any
+# set rulebase security rules SCM-SW-out application any
+# set rulebase security rules SCM-SW-out service any
+# set rulebase security rules SCM-SW-out action allow
+# set rulebase security rules SCM-SW-out log-end yes
+# set rulebase security rules SCM-SW-out description "SCM-SW (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-SW-in from SCM-SW-VPN
+# set rulebase security rules SCM-SW-in to trust
+# set rulebase security rules SCM-SW-in source 10.2.0.0/24
+# set rulebase security rules SCM-SW-in destination 10.1.0.0/24
+# set rulebase security rules SCM-SW-in source-user any
+# set rulebase security rules SCM-SW-in category any
+# set rulebase security rules SCM-SW-in application any
+# set rulebase security rules SCM-SW-in service any
+# set rulebase security rules SCM-SW-in action allow
+# set rulebase security rules SCM-SW-in log-end yes
+# set rulebase security rules SCM-SW-in description "SCM-SW (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.1/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-SW-VPN.
+Device Settings > Zones > Add "SCM-SW-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-SW-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-SW-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-SW-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 198.51.100.2; Pre-shared key (paste twice); IKE crypto SCM-SW-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-SW-TUN": Tunnel interface tunnel.10; IKE gateway SCM-SW-GW; IPSec crypto SCM-SW-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-SW-RT1 10.2.0.0/24 via tunnel.10 next hop 169.254.10.2.
+Security Services > Security Policy > Add pre-rules "SCM-SW-out" (trust -> SCM-SW-VPN) and "SCM-SW-in" (SCM-SW-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-SW-nonat" (trust -> SCM-SW-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-SW-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-SW-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.1/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-SW-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-SW-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.2"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-SW-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-SW-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-SW-GW"}],"ipsec_crypto_profile":"SCM-SW-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-SW-RT1","destination":"10.2.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.2"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-SW-out","folder":"All Firewalls","from":["trust"],"to":["SCM-SW-VPN"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-SW-in","folder":"All Firewalls","from":["SCM-SW-VPN"],"to":["trust"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-SW"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-SW-GW
+show vpn ipsec-sa tunnel SCM-SW-TUN
+test vpn ike-sa gateway SCM-SW-GW
+test vpn ipsec-sa tunnel SCM-SW-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 SCM_SW_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 SCM_SW_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 SCM_SW_LOCAL
+ address-object ipv4 SCM_SW_L1
+ exit
+address-group ipv4 SCM_SW_REMOTE
+ address-object ipv4 SCM_SW_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SCM_SW_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy SCM_SW_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+route-policy ipv4 interface ITM_TI metric 1 source any destination name SCM_SW_R1 service any gateway host 169.254.10.1 name SCM_SW_RT1
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SCM_SW_LOCAL service any destination address group-or-object SCM_SW_REMOTE name SCM_SW_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SCM_SW_REMOTE service any destination address group-or-object SCM_SW_LOCAL name SCM_SW_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SCM_SW_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SCM_SW_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination 10.1.0.0/24 (address objects in zone VPN), Service Any, Interface ITM_TI, Gateway 169.254.10.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SCM_SW_LOCAL -> SCM_SW_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SCM_SW_LOCAL, Translated source Original, Original destination SCM_SW_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy SCM_SW_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

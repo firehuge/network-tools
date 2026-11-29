@@ -1,0 +1,60 @@
+{
+  "_comment": "Lab: Catalyst 8000V <-> VyOS (ITM-CVY) converted from static to eBGP; routing part only (existingTunnel).",
+  "version": 1,
+  "name": "ITM-CVY",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65103,
+      "asB": 65106,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel22",
+      "tunnelIp": "10.255.18.1/30",
+      "localNets": [
+        "10.255.86.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback86",
+        "ip": "10.255.86.1/32"
+      },
+      "blackhole": true,
+      "ikePolicy": "ITM-C8K-POL",
+      "bgpRouterId": "10.255.5.2"
+    },
+    {
+      "vendor": "vyos",
+      "label": "Lab VyOS",
+      "caps": "vyos-rolling",
+      "underlayIf": "eth1",
+      "underlayIp": "172.16.60.246/24",
+      "tunnelIf": "vti4",
+      "tunnelIp": "10.255.18.2/30",
+      "localNets": [
+        "10.255.114.0/24"
+      ],
+      "testLoopback": {
+        "name": "dum114",
+        "ip": "10.255.114.1/32"
+      },
+      "blackhole": true
+    }
+  ],
+  "existingTunnel": true
+}

@@ -1,0 +1,143 @@
+# PAN-OS (standalone) <-> UniFi Gateway (policy-based) — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+- Selectors: protected networks, mirrored (PAN-OS (standalone): proxy IDs)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-UFp to UniFi Gateway (UDM / UXG / UCG)"
+set network virtual-router default interface tunnel.10
+set zone PA-UFp-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-UFp-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles PA-UFp-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles PA-UFp-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-UFp-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-UFp-IPSEC esp encryption aes-256-cbc
+set network ike crypto-profiles ipsec-crypto-profiles PA-UFp-IPSEC esp authentication sha384
+set network ike crypto-profiles ipsec-crypto-profiles PA-UFp-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-UFp-IPSEC lifetime hours 1
+set network ike gateway PA-UFp-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-UFp-GW protocol version ikev2
+set network ike gateway PA-UFp-GW protocol ikev2 ike-crypto-profile PA-UFp-IKE
+set network ike gateway PA-UFp-GW protocol ikev2 dpd enable yes
+set network ike gateway PA-UFp-GW protocol-common nat-traversal enable no
+set network ike gateway PA-UFp-GW local-address interface ethernet1/1
+set network ike gateway PA-UFp-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-UFp-GW peer-address ip 198.51.100.2
+set network tunnel ipsec PA-UFp-TUN auto-key ike-gateway PA-UFp-GW
+set network tunnel ipsec PA-UFp-TUN auto-key ipsec-crypto-profile PA-UFp-IPSEC
+set network tunnel ipsec PA-UFp-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-UFp-TUN anti-replay yes
+set network tunnel ipsec PA-UFp-TUN auto-key proxy-id PA-UFp-P1 local 10.1.0.0/24
+set network tunnel ipsec PA-UFp-TUN auto-key proxy-id PA-UFp-P1 remote 10.2.0.0/24
+set network tunnel ipsec PA-UFp-TUN auto-key proxy-id PA-UFp-P1 protocol any
+set network virtual-router default routing-table ip static-route PA-UFp-RT1 destination 10.2.0.0/24
+set network virtual-router default routing-table ip static-route PA-UFp-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route PA-UFp-RT1 nexthop ip-address 169.254.10.2
+set rulebase security rules PA-UFp-out from trust
+set rulebase security rules PA-UFp-out to PA-UFp-VPN
+set rulebase security rules PA-UFp-out source 10.1.0.0/24
+set rulebase security rules PA-UFp-out destination 10.2.0.0/24
+set rulebase security rules PA-UFp-out source-user any
+set rulebase security rules PA-UFp-out category any
+set rulebase security rules PA-UFp-out application any
+set rulebase security rules PA-UFp-out service any
+set rulebase security rules PA-UFp-out action allow
+set rulebase security rules PA-UFp-out log-end yes
+set rulebase security rules PA-UFp-out description "PA-UFp (IPSEC Tunnel Maker)"
+set rulebase security rules PA-UFp-in from PA-UFp-VPN
+set rulebase security rules PA-UFp-in to trust
+set rulebase security rules PA-UFp-in source 10.2.0.0/24
+set rulebase security rules PA-UFp-in destination 10.1.0.0/24
+set rulebase security rules PA-UFp-in source-user any
+set rulebase security rules PA-UFp-in category any
+set rulebase security rules PA-UFp-in application any
+set rulebase security rules PA-UFp-in service any
+set rulebase security rules PA-UFp-in action allow
+set rulebase security rules PA-UFp-in log-end yes
+set rulebase security rules PA-UFp-in description "PA-UFp (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-UFp-VPN (create it, Layer3); IPv4 169.254.10.1/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-UFp-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-UFp-IPSEC": Protocol ESP; Encryption aes-256-cbc; Authentication sha384; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-UFp-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 198.51.100.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PA-UFp-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PA-UFp-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-UFp-GW; IPSec Crypto Profile PA-UFp-IPSEC; Proxy IDs: 10.1.0.0/24 <-> 10.2.0.0/24.
+Network > Virtual Routers > default > Static Routes > Add: PA-UFp-RT1 10.2.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.2.
+Policies > NAT > Add "PA-UFp-nonat" (trust -> PA-UFp-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-UFp-out" (trust -> PA-UFp-VPN) and "PA-UFp-in" (PA-UFp-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-UFp to UniFi Gateway (UDM / UXG / UCG)</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-UFp-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-UFp-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-UFp-IPSEC"><esp><encryption><member>aes-256-cbc</member></encryption><authentication><member>sha384</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-UFp-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PA-UFp-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>198.51.100.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-UFp-TUN"><auto-key><ike-gateway><entry name="PA-UFp-GW"/></ike-gateway><ipsec-crypto-profile>PA-UFp-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='PA-UFp-TUN']/auto-key/proxy-id&element=<entry name="PA-UFp-P1"><local>10.1.0.0/24</local><remote>10.2.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-UFp-RT1"><destination>10.2.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-UFp-out"><from><member>trust</member></from><to><member>PA-UFp-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-UFp (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-UFp-in"><from><member>PA-UFp-VPN</member></from><to><member>trust</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-UFp (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway PA-UFp-GW
+show vpn ipsec-sa tunnel PA-UFp-TUN
+test vpn ike-sa gateway PA-UFp-GW
+test vpn ipsec-sa tunnel PA-UFp-TUN
+show routing route type static
+
+## UniFi Gateway (policy-based) — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name PA-UFp, VPN Method Policy Based). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors are the local and remote networks (10.2.0.0/24 <-> 10.1.0.0/24) and must match the peer exactly.
+# --- Static routes: GUI only (Remote Networks: 10.1.0.0/24; or Settings > Policy Table / Routing > Create New > Static Route, destination 10.1.0.0/24, next hop the VPN / vti64).
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway (policy-based) — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: PA-UFp. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Policy Based. Remote Networks: 10.1.0.0/24. Restrict Local Networks to 10.2.0.0/24 (UniFi otherwise shares every local network; the selectors must match the peer exactly).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use policy based.
+[Static routes] Remote Networks on the VPN form (10.1.0.0/24) creates the routes automatically. To add or change them later: Settings > Policy Table (Network 9) or Settings > Routing (Network 8) > Create New > Static Route. Destination: each of 10.1.0.0/24. Type: Interface / VPN, interface vti64 (or next hop 169.254.10.1).
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: PA-UFp Status Online (or Connected). Settings > Routing: remote prefixes via vti64. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway (policy-based) — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway (policy-based) — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, PA-UFp should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+# Policy-based: no VTI. ip xfrm state ; ip xfrm policy
+ip route | grep -E '10\.1\.0\.0/24|vti64'
+ip route
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

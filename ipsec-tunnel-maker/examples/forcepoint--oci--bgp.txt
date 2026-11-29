@@ -1,0 +1,151 @@
+# Forcepoint NGFW <-> Oracle Cloud Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (active): Forcepoint NGFW 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 10.255.250.2/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="10.255.250.2", network_value="10.255.250.0/30")
+# --- IKE / IPsec: VPN Profile FP-OCI-B-1-VPN-PROFILE (IKEv2 aes-256-cbc sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-OCI-B-1-EXT-GW")
+gw.external_endpoint.create(name="FP-OCI-B-1-EP", address="203.0.113.10")
+Network.create(name="FP-OCI-B-1-R1", ipv4_network="10.100.0.0/16")
+gw.vpn_site.create(name="FP-OCI-B-1-SITE", site_element=[Network("FP-OCI-B-1-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-OCI-B-1", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-OCI-B-1-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65001, router ID 10.255.250.2, announced 10.1.0.0/24) and add External BGP Peer 10.255.250.1 AS 31898 under tunnel interface 1000 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-OCI-B-1-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-OCI-B-1-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+# ===== Oracle Cloud tunnel 2 of 2 (active): Forcepoint NGFW 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1001 with 10.255.250.6/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1001, address="10.255.250.6", network_value="10.255.250.4/30")
+# --- IKE / IPsec: VPN Profile FP-OCI-B-2-VPN-PROFILE (IKEv2 aes-256-cbc sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-OCI-B-2-EXT-GW")
+gw.external_endpoint.create(name="FP-OCI-B-2-EP", address="203.0.113.11")
+Network.create(name="FP-OCI-B-2-R1", ipv4_network="10.100.0.0/16")
+gw.vpn_site.create(name="FP-OCI-B-2-SITE", site_element=[Network("FP-OCI-B-2-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1001))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-OCI-B-2", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-OCI-B-2-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65001, router ID 10.255.250.2, announced 10.1.0.0/24) and add External BGP Peer 10.255.250.5 AS 31898 under tunnel interface 1001 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-OCI-B-2-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-OCI-B-2-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Forcepoint NGFW): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+# MTU / MSS (Forcepoint NGFW): tunnel interface MTU 1430 and TCP MSS clamp 1387 on 1000, 1001 (Oracle Cloud).
+
+## Forcepoint NGFW — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (active) ---
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 10.255.250.2/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-OCI-B-1-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-OCI-B-1-EXT-GW": Endpoints tab: IP 203.0.113.10 (Phase-1 ID: IP address); Sites tab: 10.100.0.0/16 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-OCI-B-1": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-OCI-B-1-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-OCI-B-1-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65001, Router ID 10.255.250.2, Announced Networks 10.1.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1000 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 10.255.250.1, AS element 31898. An Access rule must allow BGP (TCP 179) from 10.255.250.1 to 10.255.250.2.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-OCI-B-1-out source 10.1.0.0/24 -> destination 10.100.0.0/16, Allow; FP-OCI-B-1-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.100.0.0/16, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 203.0.113.10.
+--- Oracle Cloud tunnel 2 of 2 (active) ---
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1001; then add IPv4 address 10.255.250.6/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-OCI-B-2-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-OCI-B-2-EXT-GW": Endpoints tab: IP 203.0.113.11 (Phase-1 ID: IP address); Sites tab: 10.100.0.0/16 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-OCI-B-2": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-OCI-B-2-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1001; Remote: FP-OCI-B-2-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65001, Router ID 10.255.250.2, Announced Networks 10.1.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1001 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 10.255.250.5, AS element 31898. An Access rule must allow BGP (TCP 179) from 10.255.250.5 to 10.255.250.6.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-OCI-B-2-out source 10.1.0.0/24 -> destination 10.100.0.0/16, Allow; FP-OCI-B-2-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.100.0.0/16, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 203.0.113.11.
+BGP multipath (Forcepoint NGFW): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Forcepoint NGFW): tunnel interface MTU 1430 and TCP MSS clamp 1387 on 1000, 1001 (Oracle Cloud).
+
+## Forcepoint NGFW — API
+
+# tunnel 1
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-OCI-B-1-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-OCI-B-1-EP","address":"203.0.113.10"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+# tunnel 2
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-OCI-B-2-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-OCI-B-2-EP","address":"203.0.113.11"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# tunnel 1
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 10.255.250.2 -c 5 10.255.250.1
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+# tunnel 2
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 10.255.250.6 -c 5 10.255.250.5
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name FP-OCI-B-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name FP-OCI-B --static-routes '["0.0.0.0/0"]' --tunnel-configuration '[{"displayName":"FP-OCI-B-T1","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.2/30","oracleInterfaceIp":"10.255.250.1/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"FP-OCI-B-T2","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.6/30","oracleInterfaceIp":"10.255.250.5/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE FP-OCI-B-CPE, DRG, routing BGP per tunnel.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.2/30, Oracle 10.255.250.1/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.6/30, Oracle 10.255.250.5/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up, IPv4 BGP status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

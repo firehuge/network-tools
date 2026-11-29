@@ -1,0 +1,232 @@
+# PAN-OS via Panorama <-> PAN-OS via Strata Cloud Manager — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.1/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "PANO-SCM to Palo Alto PAN-OS (Strata Cloud Manager)"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone PANO-SCM-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE hash non-auth
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway PANO-SCM-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway PANO-SCM-GW protocol version ikev2
+set template ITM-TPL config network ike gateway PANO-SCM-GW protocol ikev2 ike-crypto-profile PANO-SCM-IKE
+set template ITM-TPL config network ike gateway PANO-SCM-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway PANO-SCM-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway PANO-SCM-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway PANO-SCM-GW local-address ip 198.51.100.1/30
+set template ITM-TPL config network ike gateway PANO-SCM-GW peer-address ip 198.51.100.2
+set template ITM-TPL config network tunnel ipsec PANO-SCM-TUN auto-key ike-gateway PANO-SCM-GW
+set template ITM-TPL config network tunnel ipsec PANO-SCM-TUN auto-key ipsec-crypto-profile PANO-SCM-IPSEC
+set template ITM-TPL config network tunnel ipsec PANO-SCM-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec PANO-SCM-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-SCM-RT1 destination 10.2.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-SCM-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route PANO-SCM-RT1 nexthop ip-address 169.254.10.2
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out from trust
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out to PANO-SCM-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out category any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out application any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out service any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out action allow
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-out description "PANO-SCM (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in from PANO-SCM-VPN
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in to trust
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in source-user any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in category any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in application any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in service any
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in action allow
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in log-end yes
+set device-group ITM-DG pre-rulebase security rules PANO-SCM-in description "PANO-SCM (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $pano-scm-tun-ip / $pano-scm-local-ip / $pano-scm-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $pano-scm-tun-ip type ip-netmask 169.254.10.1/30
+# set template-stack ITM-STACK variable $pano-scm-local-ip type ip-netmask 198.51.100.1/30
+# set template-stack ITM-STACK variable $pano-scm-peer-ip type ip-netmask 198.51.100.2
+# set template-stack ITM-STACK devices <firewall serial> variable $pano-scm-tun-ip type ip-netmask 169.254.10.1/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PANO-SCM-VPN (create it, Layer3); IPv4 169.254.10.1/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PANO-SCM-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PANO-SCM-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PANO-SCM-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 198.51.100.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PANO-SCM-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "PANO-SCM-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PANO-SCM-GW; IPSec Crypto Profile PANO-SCM-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PANO-SCM-RT1 10.2.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.2.
+Policies > NAT > Add "PANO-SCM-nonat" (trust -> PANO-SCM-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PANO-SCM-out" (trust -> PANO-SCM-VPN) and "PANO-SCM-in" (PANO-SCM-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $pano-scm-tun-ip (IP Netmask 169.254.10.1/30), $pano-scm-local-ip (198.51.100.1/30), $pano-scm-peer-ip (198.51.100.2); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PANO-SCM to Palo Alto PAN-OS (Strata Cloud Manager)</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PANO-SCM-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PANO-SCM-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PANO-SCM-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PANO-SCM-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PANO-SCM-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>198.51.100.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PANO-SCM-TUN"><auto-key><ike-gateway><entry name="PANO-SCM-GW"/></ike-gateway><ipsec-crypto-profile>PANO-SCM-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PANO-SCM-RT1"><destination>10.2.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-SCM-out"><from><member>trust</member></from><to><member>PANO-SCM-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-SCM (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="PANO-SCM-in"><from><member>PANO-SCM-VPN</member></from><to><member>trust</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PANO-SCM (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway PANO-SCM-GW
+show vpn ipsec-sa tunnel PANO-SCM-TUN
+test vpn ike-sa gateway PANO-SCM-GW
+test vpn ipsec-sa tunnel PANO-SCM-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "PANO-SCM to Palo Alto PAN-OS (Panorama)"
+# set network virtual-router default interface tunnel.10
+# set zone PANO-SCM-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles PANO-SCM-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles PANO-SCM-IPSEC lifetime hours 1
+# set network ike gateway PANO-SCM-GW authentication pre-shared-key key <PSK>
+# set network ike gateway PANO-SCM-GW protocol version ikev2
+# set network ike gateway PANO-SCM-GW protocol ikev2 ike-crypto-profile PANO-SCM-IKE
+# set network ike gateway PANO-SCM-GW protocol ikev2 dpd enable yes
+# set network ike gateway PANO-SCM-GW protocol-common nat-traversal enable no
+# set network ike gateway PANO-SCM-GW local-address interface ethernet1/1
+# set network ike gateway PANO-SCM-GW local-address ip 198.51.100.2/30
+# set network ike gateway PANO-SCM-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec PANO-SCM-TUN auto-key ike-gateway PANO-SCM-GW
+# set network tunnel ipsec PANO-SCM-TUN auto-key ipsec-crypto-profile PANO-SCM-IPSEC
+# set network tunnel ipsec PANO-SCM-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec PANO-SCM-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route PANO-SCM-RT1 destination 10.1.0.0/24
+# set network virtual-router default routing-table ip static-route PANO-SCM-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route PANO-SCM-RT1 nexthop ip-address 169.254.10.1
+# set rulebase security rules PANO-SCM-out from trust
+# set rulebase security rules PANO-SCM-out to PANO-SCM-VPN
+# set rulebase security rules PANO-SCM-out source 10.2.0.0/24
+# set rulebase security rules PANO-SCM-out destination 10.1.0.0/24
+# set rulebase security rules PANO-SCM-out source-user any
+# set rulebase security rules PANO-SCM-out category any
+# set rulebase security rules PANO-SCM-out application any
+# set rulebase security rules PANO-SCM-out service any
+# set rulebase security rules PANO-SCM-out action allow
+# set rulebase security rules PANO-SCM-out log-end yes
+# set rulebase security rules PANO-SCM-out description "PANO-SCM (IPSEC Tunnel Maker)"
+# set rulebase security rules PANO-SCM-in from PANO-SCM-VPN
+# set rulebase security rules PANO-SCM-in to trust
+# set rulebase security rules PANO-SCM-in source 10.1.0.0/24
+# set rulebase security rules PANO-SCM-in destination 10.2.0.0/24
+# set rulebase security rules PANO-SCM-in source-user any
+# set rulebase security rules PANO-SCM-in category any
+# set rulebase security rules PANO-SCM-in application any
+# set rulebase security rules PANO-SCM-in service any
+# set rulebase security rules PANO-SCM-in action allow
+# set rulebase security rules PANO-SCM-in log-end yes
+# set rulebase security rules PANO-SCM-in description "PANO-SCM (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone PANO-SCM-VPN.
+Device Settings > Zones > Add "PANO-SCM-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "PANO-SCM-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "PANO-SCM-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "PANO-SCM-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto PANO-SCM-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "PANO-SCM-TUN": Tunnel interface tunnel.10; IKE gateway PANO-SCM-GW; IPSec crypto PANO-SCM-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: PANO-SCM-RT1 10.1.0.0/24 via tunnel.10 next hop 169.254.10.1.
+Security Services > Security Policy > Add pre-rules "PANO-SCM-out" (trust -> PANO-SCM-VPN) and "PANO-SCM-in" (PANO-SCM-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "PANO-SCM-nonat" (trust -> PANO-SCM-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"PANO-SCM-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"PANO-SCM-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"PANO-SCM-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"PANO-SCM-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"PANO-SCM-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"PANO-SCM-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"PANO-SCM-GW"}],"ipsec_crypto_profile":"PANO-SCM-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"PANO-SCM-RT1","destination":"10.1.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.1"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"PANO-SCM-out","folder":"All Firewalls","from":["trust"],"to":["PANO-SCM-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"PANO-SCM-in","folder":"All Firewalls","from":["PANO-SCM-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM PANO-SCM"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway PANO-SCM-GW
+show vpn ipsec-sa tunnel PANO-SCM-TUN
+test vpn ike-sa gateway PANO-SCM-GW
+test vpn ipsec-sa tunnel PANO-SCM-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

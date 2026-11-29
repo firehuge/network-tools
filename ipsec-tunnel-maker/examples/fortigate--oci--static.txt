@@ -1,0 +1,494 @@
+# FortiGate <-> Oracle Cloud Site-to-Site VPN — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (primary): FortiGate 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+config vpn ipsec phase1-interface
+    edit "FG-OCI-1"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.10
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-OCI-1"
+        set phase1name "FG-OCI-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-OCI-1"
+        set vdom "root"
+        set ip 10.255.250.2 255.255.255.255
+        set remote-ip 10.255.250.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-OCI-1-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-OCI-1-R1"
+        set subnet 10.100.0.0 255.255.0.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.100.0.0 255.255.0.0
+        set device "FG-OCI-1"
+        set comment "FG-OCI-1"
+    next
+    edit 0
+        set dst 10.100.0.0 255.255.0.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-OCI-1 blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-OCI-1-out"
+        set srcintf "internal"
+        set dstintf "FG-OCI-1"
+        set srcaddr "FG-OCI-1-L1"
+        set dstaddr "FG-OCI-1-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-OCI-1-in"
+        set srcintf "FG-OCI-1"
+        set dstintf "internal"
+        set srcaddr "FG-OCI-1-R1"
+        set dstaddr "FG-OCI-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Oracle Cloud tunnel 2 of 2 (standby): FortiGate 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+config vpn ipsec phase1-interface
+    edit "FG-OCI-2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.11
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-OCI-2"
+        set phase1name "FG-OCI-2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-OCI-2"
+        set vdom "root"
+        set ip 10.255.250.6 255.255.255.255
+        set remote-ip 10.255.250.5 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-OCI-2-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-OCI-2-out"
+        set srcintf "internal"
+        set dstintf "FG-OCI-2"
+        set srcaddr "FG-OCI-2-L1"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-OCI-2-in"
+        set srcintf "FG-OCI-2"
+        set dstintf "internal"
+        set srcaddr "all"
+        set dstaddr "FG-OCI-2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Standby routes via tunnel 2 (distance 20)
+config router static
+    edit 0
+        set dst 10.100.0.0 255.255.0.0
+        set device "FG-OCI-2"
+        set distance 20
+        set comment "FG-OCI-2 standby"
+    next
+end
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+config system interface
+    edit "FG-OCI-1"
+        set mtu-override enable
+        set mtu 1430
+        set tcp-mss 1387
+    next
+end
+config system interface
+    edit "FG-OCI-2"
+        set mtu-override enable
+        set mtu 1430
+        set tcp-mss 1387
+    next
+end
+
+## FortiGate — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (primary) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-OCI-1. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.10; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-OCI-1: IP 10.255.250.2/32, Remote IP/Netmask 10.255.250.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-OCI-1-L1 = 10.1.0.0/24, FG-OCI-1-R1 = 10.100.0.0/16.
+Network > Static Routes > Create New: 10.100.0.0/16 via interface FG-OCI-1. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-OCI-1-out (internal -> FG-OCI-1) and FG-OCI-1-in (FG-OCI-1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-OCI-1 > Bring Up > All Phase 2 Selectors.
+--- Oracle Cloud tunnel 2 of 2 (standby) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-OCI-2. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.11; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-OCI-2: IP 10.255.250.6/32, Remote IP/Netmask 10.255.250.5/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-OCI-2-L1 = 10.1.0.0/24.
+Network > Static Routes > Create New:  via interface FG-OCI-2. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-OCI-2-out (internal -> FG-OCI-2) and FG-OCI-2-in (FG-OCI-2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-OCI-2 > Bring Up > All Phase 2 Selectors.
+Network > Static Routes > Create New: 10.100.0.0/16 via FG-OCI-2, Administrative distance 20 (standby path, used only when tunnel 1 is down).
+Oracle Cloud MTU/MSS: tunnel MTU 1430, TCP MSS 1387 (provider guidance for aes-256-gcm).
+
+## FortiGate — API
+
+# tunnel 1
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-OCI-1",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.10",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-OCI-1",
+  "phase1name": "FG-OCI-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-OCI-1
+{
+  "ip": "10.255.250.2 255.255.255.255",
+  "remote-ip": "10.255.250.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-OCI-1-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-OCI-1-R1",
+  "subnet": "10.100.0.0 255.255.0.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.100.0.0 255.255.0.0",
+  "device": "FG-OCI-1",
+  "comment": "FG-OCI-1"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.100.0.0 255.255.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-OCI-1 blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-OCI-1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-OCI-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-OCI-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-OCI-1-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-OCI-1-in",
+  "srcintf": [
+    {
+      "name": "FG-OCI-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-OCI-1-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-OCI-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+# tunnel 2
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-OCI-2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.11",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-OCI-2",
+  "phase1name": "FG-OCI-2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-OCI-2
+{
+  "ip": "10.255.250.6 255.255.255.255",
+  "remote-ip": "10.255.250.5 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-OCI-2-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-OCI-2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-OCI-2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-OCI-2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-OCI-2-in",
+  "srcintf": [
+    {
+      "name": "FG-OCI-2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-OCI-2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+# tunnel 1
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-OCI-1
+diagnose vpn tunnel list name FG-OCI-1
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-OCI-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+# tunnel 2
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-OCI-2
+diagnose vpn tunnel list name FG-OCI-2
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-OCI-2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name FG-OCI-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name FG-OCI --static-routes '["10.1.0.0/24"]' --tunnel-configuration '[{"displayName":"FG-OCI-T1","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"FG-OCI-T2","ikeVersion":"V2","routing":"STATIC","sharedSecret":"<PSK>","phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_GCM","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE FG-OCI-CPE, DRG, static route CIDRs 10.1.0.0/24.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing Static; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_GCM, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

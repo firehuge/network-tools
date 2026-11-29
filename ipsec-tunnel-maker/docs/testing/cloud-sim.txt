@@ -1,0 +1,49 @@
+# Cloud simulation run, 2026-11-29 00:28 CST, sudo node sim/sim.mjs (strongSwan 6.0.1, FRR 10.3); synthetic addresses only
+PASS cloud-aws-forti-bgp:best-practice: tunnels 1:up 2:up; BGP 169.254.100.1:Established 169.254.101.1:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384 | cloud (aws CLI output) IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-aws-forti-bgp:fips: tunnels 1:up 2:up; BGP 169.254.100.1:Established 169.254.101.1:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (aws CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-aws-tgw-palo-ecmp:best-practice: tunnels 1:up 2:up 3:up 4:up; BGP 169.254.110.1:Established 169.254.111.1:Established 169.254.112.1:Established 169.254.113.1:Established; 4 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384 | cloud (aws CLI output) IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t3 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t4 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-aws-tgw-palo-ecmp:fips: tunnels 1:up 2:up 3:up 4:up; BGP 169.254.110.1:Established 169.254.111.1:Established 169.254.112.1:Established 169.254.113.1:Established; 4 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (aws CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t3 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t4 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-azure-aa-forti:best-practice: tunnels 1:up 2:up; BGP 169.254.21.1:Established 169.254.22.1:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384 | cloud (azure CLI output) IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-azure-aa-forti:fips: tunnels 1:up 2:up; BGP 169.254.21.1:Established 169.254.22.1:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (azure CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-gcp-iosxe:best-practice: tunnels 1:up 2:up; BGP 169.254.130.1:Established 169.254.131.1:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384 | cloud (gcp CLI output) IKE aes256gcm16-prfsha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-gcp-iosxe:fips: tunnels 1:up 2:up; BGP 169.254.130.1:Established 169.254.131.1:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (gcp CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-oci-vyos:best-practice: tunnels 1:up 2:up; BGP 10.255.250.1:Established 10.255.250.5:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (oci CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-oci-vyos:fips: tunnels 1:up 2:up; BGP 10.255.250.1:Established 10.255.250.5:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (oci CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-ibm-pfsense:best-practice: tunnels 1:up 2:up; static; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (ibm CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-ibm-pfsense:fips: tunnels 1:up 2:up; static; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (ibm CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-zscaler-forti:best-practice: tunnels 1:up 2:up; static; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha256-ecp384 ESP aes256gcm16-ecp384 | cloud (Zscaler documented proposal set) IKE aes256-aes128-sha256-sha1-ecp384-ecp256-ecp521-modp2048-modp1536-modp1024,aes256-aes128-sha512-sha384-modp2048 ESP aes256gcm16-aes128gcm16-ecp384-ecp256-ecp521-modp2048-modp1536-modp1024-noesn,aes256-aes128-sha256-sha1-ecp384-ecp256-modp2048-noesn
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_256_128/PRF_HMAC_SHA2_256/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_256_128/PRF_HMAC_SHA2_256/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-zscaler-forti:fips: tunnels 1:up 2:up; static; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha256-ecp384 ESP aes256gcm16-ecp384 | cloud (Zscaler documented proposal set) IKE aes256-aes128-sha256-sha1-ecp384-ecp256-ecp521-modp2048-modp1536-modp1024,aes256-aes128-sha512-sha384-modp2048 ESP aes256gcm16-aes128gcm16-ecp384-ecp256-ecp521-modp2048-modp1536-modp1024-noesn,aes256-aes128-sha256-sha1-ecp384-ecp256-modp2048-noesn
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_256_128/PRF_HMAC_SHA2_256/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_256_128/PRF_HMAC_SHA2_256/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-prisma-palo-rn:best-practice: tunnels 1:up 2:up; BGP 10.255.251.1:Established 10.255.251.5:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (prisma CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384
+PASS cloud-prisma-palo-rn:fips: tunnels 1:up 2:up; BGP 10.255.251.1:Established 10.255.251.5:Established; 2 next hop(s) for the cloud prefix; ping ok; after losing tunnel 1 traffic still flows
+     on-prem IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384 | cloud (prisma CLI output) IKE aes256-sha384-ecp384 ESP aes256gcm16-ecp384
+     negotiated: t1 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384; t2 AES_CBC-256/HMAC_SHA2_384_192/PRF_HMAC_SHA2_384/ECP_384 / ESP:AES_GCM_16-256/ECP_384

@@ -1,0 +1,171 @@
+# Barracuda CloudGen <-> PAN-OS via Strata Cloud Manager — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-SCM-B: AES256-GCM / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.10.1, neighbor 169.254.10.2 remote AS 65002 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-SCM-B-out / BC-SCM-B-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-SCM-B, Initiates Tunnel Yes; Phase 1: Encryption AES256-GCM, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.10.1; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.10.2, BGP Routing Protocol Usage yes, AS Number 65002, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-SCM-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-SCM-B-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.10.2. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-SCM-B-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-SCM-B active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-SCM-B. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.10.2 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "BC-SCM-B to Barracuda CloudGen"
+# set network virtual-router default interface tunnel.10
+# set zone BC-SCM-B-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles BC-SCM-B-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles BC-SCM-B-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles BC-SCM-B-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles BC-SCM-B-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles BC-SCM-B-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles BC-SCM-B-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles BC-SCM-B-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles BC-SCM-B-IPSEC lifetime hours 1
+# set network ike gateway BC-SCM-B-GW authentication pre-shared-key key <PSK>
+# set network ike gateway BC-SCM-B-GW protocol version ikev2
+# set network ike gateway BC-SCM-B-GW protocol ikev2 ike-crypto-profile BC-SCM-B-IKE
+# set network ike gateway BC-SCM-B-GW protocol ikev2 dpd enable yes
+# set network ike gateway BC-SCM-B-GW protocol-common nat-traversal enable no
+# set network ike gateway BC-SCM-B-GW local-address interface ethernet1/1
+# set network ike gateway BC-SCM-B-GW local-address ip 198.51.100.2/30
+# set network ike gateway BC-SCM-B-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec BC-SCM-B-TUN auto-key ike-gateway BC-SCM-B-GW
+# set network tunnel ipsec BC-SCM-B-TUN auto-key ipsec-crypto-profile BC-SCM-B-IPSEC
+# set network tunnel ipsec BC-SCM-B-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec BC-SCM-B-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route BC-SCM-B-BGPA1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route BC-SCM-B-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.10.2
+# set network virtual-router default protocol bgp local-as 65002
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG enable yes
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG peer BC-SCM-B-P1 enable yes
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG peer BC-SCM-B-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG peer BC-SCM-B-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG peer BC-SCM-B-P1 local-address ip 169.254.10.2/30
+# set network virtual-router default protocol bgp peer-group BC-SCM-B-PG peer BC-SCM-B-P1 peer-address ip 169.254.10.1
+# set network virtual-router default protocol redist-profile BC-SCM-B-ADV priority 10
+# set network virtual-router default protocol redist-profile BC-SCM-B-ADV filter type static
+# set network virtual-router default protocol redist-profile BC-SCM-B-ADV filter destination 10.2.0.0/24
+# set network virtual-router default protocol redist-profile BC-SCM-B-ADV action redist
+# set network virtual-router default protocol bgp redist-rules BC-SCM-B-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules BC-SCM-B-ADV address-family-identifier ipv4
+# set rulebase security rules BC-SCM-B-out from trust
+# set rulebase security rules BC-SCM-B-out to BC-SCM-B-VPN
+# set rulebase security rules BC-SCM-B-out source 10.2.0.0/24
+# set rulebase security rules BC-SCM-B-out destination 10.1.0.0/24
+# set rulebase security rules BC-SCM-B-out source-user any
+# set rulebase security rules BC-SCM-B-out category any
+# set rulebase security rules BC-SCM-B-out application any
+# set rulebase security rules BC-SCM-B-out service any
+# set rulebase security rules BC-SCM-B-out action allow
+# set rulebase security rules BC-SCM-B-out log-end yes
+# set rulebase security rules BC-SCM-B-out description "BC-SCM-B (IPSEC Tunnel Maker)"
+# set rulebase security rules BC-SCM-B-in from BC-SCM-B-VPN
+# set rulebase security rules BC-SCM-B-in to trust
+# set rulebase security rules BC-SCM-B-in source 10.1.0.0/24
+# set rulebase security rules BC-SCM-B-in destination 10.2.0.0/24
+# set rulebase security rules BC-SCM-B-in source-user any
+# set rulebase security rules BC-SCM-B-in category any
+# set rulebase security rules BC-SCM-B-in application any
+# set rulebase security rules BC-SCM-B-in service any
+# set rulebase security rules BC-SCM-B-in action allow
+# set rulebase security rules BC-SCM-B-in log-end yes
+# set rulebase security rules BC-SCM-B-in description "BC-SCM-B (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone BC-SCM-B-VPN.
+Device Settings > Zones > Add "BC-SCM-B-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "BC-SCM-B-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "BC-SCM-B-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "BC-SCM-B-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto BC-SCM-B-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "BC-SCM-B-TUN": Tunnel interface tunnel.10; IKE gateway BC-SCM-B-GW; IPSec crypto BC-SCM-B-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.10.2; Local AS 65002; Peer group "BC-SCM-B-PG" (eBGP) with peer "BC-SCM-B-P1": Peer AS 65001, Local address tunnel.10 169.254.10.2/30, Peer address 169.254.10.1. Network: 10.2.0.0/24.
+Security Services > Security Policy > Add pre-rules "BC-SCM-B-out" (trust -> BC-SCM-B-VPN) and "BC-SCM-B-in" (BC-SCM-B-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "BC-SCM-B-nonat" (trust -> BC-SCM-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"BC-SCM-B-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"BC-SCM-B-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"BC-SCM-B-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"BC-SCM-B-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"BC-SCM-B-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"BC-SCM-B-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"BC-SCM-B-GW"}],"ipsec_crypto_profile":"BC-SCM-B-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.10.2","local_as":"65002","install_route":true,"peer_group":[{"name":"BC-SCM-B-PG","type":{"ebgp":{}},"peer":[{"name":"BC-SCM-B-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.10.2/30"},"peer_address":{"ip":"169.254.10.1"}}]}],"network":[{"name":"10.2.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"BC-SCM-B-out","folder":"All Firewalls","from":["trust"],"to":["BC-SCM-B-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"BC-SCM-B-in","folder":"All Firewalls","from":["BC-SCM-B-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM BC-SCM-B"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway BC-SCM-B-GW
+show vpn ipsec-sa tunnel BC-SCM-B-TUN
+test vpn ike-sa gateway BC-SCM-B-GW
+test vpn ipsec-sa tunnel BC-SCM-B-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

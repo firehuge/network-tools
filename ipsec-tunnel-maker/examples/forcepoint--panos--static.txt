@@ -1,0 +1,154 @@
+# Forcepoint NGFW <-> PAN-OS (standalone) — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.1/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.1", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile FP-PA-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-PA-EXT-GW")
+gw.external_endpoint.create(name="FP-PA-EP", address="198.51.100.2")
+Network.create(name="FP-PA-R1", ipv4_network="10.2.0.0/24")
+gw.vpn_site.create(name="FP-PA-SITE", site_element=[Network("FP-PA-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-PA", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-PA-VPN-PROFILE"))
+# --- Static routes: 10.2.0.0/24 via tunnel interface 1000 (next hop 169.254.10.2); add in Engine Editor > Routing or with engine.routing (smc.routing) for your SMC version.
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-PA-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-PA-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.1/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-PA-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-PA-EXT-GW": Endpoints tab: IP 198.51.100.2 (Phase-1 ID: IP address); Sites tab: 10.2.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-PA": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-PA-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-PA-EXT-GW. OK, Save.
+[Static routes] Engine Editor > Routing > Static Routes (SMC 7.x): add 10.2.0.0/24 (Network elements) via Tunnel Interface 1000, next hop 169.254.10.2. Save and Refresh Policy.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-PA-out source 10.1.0.0/24 -> destination 10.2.0.0/24, Allow; FP-PA-in the reverse. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.2.0.0/24, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing; Logs view filtered on the VPN facility and 198.51.100.2.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-PA-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-PA-EP","address":"198.51.100.2"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+ip route get 10.2.0.0
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "FP-PA to Forcepoint NGFW"
+set network virtual-router default interface tunnel.10
+set zone FP-PA-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles FP-PA-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles FP-PA-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles FP-PA-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles FP-PA-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles FP-PA-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles FP-PA-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles FP-PA-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles FP-PA-IPSEC lifetime hours 1
+set network ike gateway FP-PA-GW authentication pre-shared-key key <PSK>
+set network ike gateway FP-PA-GW protocol version ikev2
+set network ike gateway FP-PA-GW protocol ikev2 ike-crypto-profile FP-PA-IKE
+set network ike gateway FP-PA-GW protocol ikev2 dpd enable yes
+set network ike gateway FP-PA-GW protocol-common nat-traversal enable no
+set network ike gateway FP-PA-GW local-address interface ethernet1/1
+set network ike gateway FP-PA-GW local-address ip 198.51.100.2/30
+set network ike gateway FP-PA-GW peer-address ip 198.51.100.1
+set network tunnel ipsec FP-PA-TUN auto-key ike-gateway FP-PA-GW
+set network tunnel ipsec FP-PA-TUN auto-key ipsec-crypto-profile FP-PA-IPSEC
+set network tunnel ipsec FP-PA-TUN tunnel-interface tunnel.10
+set network tunnel ipsec FP-PA-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route FP-PA-RT1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route FP-PA-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route FP-PA-RT1 nexthop ip-address 169.254.10.1
+set rulebase security rules FP-PA-out from trust
+set rulebase security rules FP-PA-out to FP-PA-VPN
+set rulebase security rules FP-PA-out source 10.2.0.0/24
+set rulebase security rules FP-PA-out destination 10.1.0.0/24
+set rulebase security rules FP-PA-out source-user any
+set rulebase security rules FP-PA-out category any
+set rulebase security rules FP-PA-out application any
+set rulebase security rules FP-PA-out service any
+set rulebase security rules FP-PA-out action allow
+set rulebase security rules FP-PA-out log-end yes
+set rulebase security rules FP-PA-out description "FP-PA (IPSEC Tunnel Maker)"
+set rulebase security rules FP-PA-in from FP-PA-VPN
+set rulebase security rules FP-PA-in to trust
+set rulebase security rules FP-PA-in source 10.1.0.0/24
+set rulebase security rules FP-PA-in destination 10.2.0.0/24
+set rulebase security rules FP-PA-in source-user any
+set rulebase security rules FP-PA-in category any
+set rulebase security rules FP-PA-in application any
+set rulebase security rules FP-PA-in service any
+set rulebase security rules FP-PA-in action allow
+set rulebase security rules FP-PA-in log-end yes
+set rulebase security rules FP-PA-in description "FP-PA (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone FP-PA-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "FP-PA-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "FP-PA-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "FP-PA-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile FP-PA-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "FP-PA-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway FP-PA-GW; IPSec Crypto Profile FP-PA-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: FP-PA-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "FP-PA-nonat" (trust -> FP-PA-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "FP-PA-out" (trust -> FP-PA-VPN) and "FP-PA-in" (FP-PA-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>FP-PA to Forcepoint NGFW</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="FP-PA-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="FP-PA-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="FP-PA-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="FP-PA-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>FP-PA-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="FP-PA-TUN"><auto-key><ike-gateway><entry name="FP-PA-GW"/></ike-gateway><ipsec-crypto-profile>FP-PA-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="FP-PA-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="FP-PA-out"><from><member>trust</member></from><to><member>FP-PA-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FP-PA (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="FP-PA-in"><from><member>FP-PA-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>FP-PA (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway FP-PA-GW
+show vpn ipsec-sa tunnel FP-PA-TUN
+test vpn ike-sa gateway FP-PA-GW
+test vpn ipsec-sa tunnel FP-PA-TUN
+show routing route type static

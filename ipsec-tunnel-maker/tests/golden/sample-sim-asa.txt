@@ -1,0 +1,362 @@
+# sample-sim-asa
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T2"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.9
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.10
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T2"
+        set phase1name "SIM-T2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T2"
+        set vdom "root"
+        set ip 169.254.102.1 255.255.255.255
+        set remote-ip 169.254.102.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-ASA-L1"
+        set subnet 10.102.1.0 255.255.255.0
+    next
+    edit "SIM-ASA-R1"
+        set subnet 10.102.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.102.2.0 255.255.255.0
+        set device "SIM-T2"
+        set comment "SIM-ASA"
+    next
+    edit 0
+        set dst 10.102.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-ASA blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-ASA-out"
+        set srcintf "port2"
+        set dstintf "SIM-T2"
+        set srcaddr "SIM-ASA-L1"
+        set dstaddr "SIM-ASA-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-ASA-in"
+        set srcintf "SIM-T2"
+        set dstintf "port2"
+        set srcaddr "SIM-ASA-R1"
+        set dstaddr "SIM-ASA-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T2. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.10; Interface: port1; Local gateway: Specify 203.0.113.9; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T2: IP 169.254.102.1/32, Remote IP/Netmask 169.254.102.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-ASA-L1 = 10.102.1.0/24, SIM-ASA-R1 = 10.102.2.0/24.
+8. Network > Static Routes > Create New: 10.102.2.0/24 via interface SIM-T2. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-ASA-out (port2 -> SIM-T2) and SIM-ASA-in (SIM-T2 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T2 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T2",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.9",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.10",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T2",
+  "phase1name": "SIM-T2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T2
+{
+  "ip": "169.254.102.1 255.255.255.255",
+  "remote-ip": "169.254.102.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-ASA-L1",
+  "subnet": "10.102.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-ASA-R1",
+  "subnet": "10.102.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.102.2.0 255.255.255.0",
+  "device": "SIM-T2",
+  "comment": "SIM-ASA"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.102.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-ASA blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-ASA-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-ASA-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-ASA-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-ASA-in",
+  "srcintf": [
+    {
+      "name": "SIM-T2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-ASA-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-ASA-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T2
+diagnose vpn tunnel list name SIM-T2
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-ASA ; show firewall policy | grep -B2 SIM-ASA
+config firewall policy
+    delete <id of SIM-ASA-out>
+    delete <id of SIM-ASA-in>
+end
+config router static
+    delete <id(s) with comment SIM-ASA>
+end
+config firewall address
+    delete "SIM-ASA-L1"
+    delete "SIM-ASA-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T2"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T2"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim ASAv (Cisco ASA, VTI)
+---- cli
+configure terminal
+! --- Objects (protected networks)
+object network SIM-ASA-L1
+ subnet 10.102.2.0 255.255.255.0
+object network SIM-ASA-R1
+ subnet 10.102.1.0 255.255.255.0
+object-group network SIM-ASA-LOCAL
+ network-object object SIM-ASA-L1
+object-group network SIM-ASA-REMOTE
+ network-object object SIM-ASA-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal SIM-ASA-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile SIM-ASA-PROF
+ set ikev2 ipsec-proposal SIM-ASA-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.102.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.9
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile SIM-ASA-PROF
+ no shutdown
+group-policy SIM-ASA-GP internal
+group-policy SIM-ASA-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.9 type ipsec-l2l
+tunnel-group 203.0.113.9 general-attributes
+ default-group-policy SIM-ASA-GP
+tunnel-group 203.0.113.9 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.102.1.0 255.255.255.0 169.254.102.1 1
+! --- Security policy
+access-list SIM-ASA-VTI-IN extended permit ip object-group SIM-ASA-REMOTE object-group SIM-ASA-LOCAL
+access-list SIM-ASA-VTI-IN extended permit icmp any any
+access-group SIM-ASA-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit SIM-ASA-LOCAL -> SIM-ASA-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static SIM-ASA-LOCAL SIM-ASA-LOCAL destination static SIM-ASA-REMOTE SIM-ASA-REMOTE no-proxy-arp route-lookup
+end
+write memory
+---- gui
+1. [Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.102.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.9, Source interface outside, IPsec profile SIM-ASA-PROF.
+2. [IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+3. [IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add SIM-ASA-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add SIM-ASA-PROF: IKEv2 proposal SIM-ASA-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.9, IKEv2, local and remote pre-shared keys.
+4. [Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.102.1.0/24, gateway 169.254.102.1, metric 1.
+5. [Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): SIM-ASA-REMOTE -> SIM-ASA-LOCAL any, ICMP; and on inside if restrictive.
+6. [NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source SIM-ASA-LOCAL, original destination SIM-ASA-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+7. [Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.9
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.9
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.102.1
+packet-tracer input inside icmp 10.102.2.10 8 0 10.102.1.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.9 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+---- rollback
+configure terminal
+clear configure crypto ikev2 policy 10
+no interface Tunnel10
+no crypto ipsec profile SIM-ASA-PROF
+no crypto ipsec ikev2 ipsec-proposal SIM-ASA-PROP
+clear configure tunnel-group 203.0.113.9
+clear configure group-policy SIM-ASA-GP
+no route vti10 10.102.1.0 255.255.255.0 169.254.102.1 1
+no nat (inside,vti10) 1 source static SIM-ASA-LOCAL SIM-ASA-LOCAL destination static SIM-ASA-REMOTE SIM-ASA-REMOTE no-proxy-arp route-lookup
+clear configure access-list SIM-ASA-VTI-IN
+clear configure access-list SIM-ASA-IN
+no object-group network SIM-ASA-LOCAL
+no object-group network SIM-ASA-REMOTE
+no object network SIM-ASA-L1
+no object network SIM-ASA-R1
+! crypto ikev2 enable outside stays (other tunnels may use it).
+end
+write memory
+---- notes
+Cisco ASA output (route-based VTI) is built from the ASA 9.x VPN CLI guide and is simulated only. VTI needs 9.7(1)+, IKEv2 VTI and BGP over VTI 9.8(1)+. ASAv needs the Strong Encryption (export-controlled) entitlement for AES. The ASA REST API is end-of-life; use the CLI or ASDM.
+
+==================== pre-checks
+warn asa-licence: Sim ASAv: confirm the ASA/ASAv has the Strong Encryption (export-controlled) entitlement; without it IKEv2 with AES fails.
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim ASAv: ASAv needs the Strong Encryption (export-controlled) entitlement before AES works. VTI needs 9.7(1)+, IKEv2 VTI and BGP over VTI 9.8(1)+.
+info sim-only: Sim ASAv: Cisco ASA / ASAv output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

@@ -1,0 +1,189 @@
+# Cisco IOS XE <-> F5 BIG-IP — BGP, IKEv2
+Status: Lab-tested (2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-F5-B-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+crypto ikev2 policy XE-F5-B-POL
+ match address local 198.51.100.1
+ proposal XE-F5-B-IKE
+!
+crypto ikev2 keyring XE-F5-B-KR
+ peer XE-F5-B-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-F5-B-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-F5-B-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-F5-B-IPSEC esp-aes 256 esp-sha384-hmac
+ mode tunnel
+!
+crypto ipsec profile XE-F5-B-IPSEC-PROF
+ set transform-set XE-F5-B-IPSEC
+ set ikev2-profile XE-F5-B-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-F5-B to F5 BIG-IP
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-F5-B-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Null0 name XE-F5-B-bgp-anchor
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-F5-B-blackhole
+router bgp 65001
+ bgp router-id 169.254.10.1
+ bgp log-neighbor-changes
+ neighbor 169.254.10.2 remote-as 65002
+ neighbor 169.254.10.2 description XE-F5-B
+!
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.10.2 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-F5-B-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-F5-B-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-F5-B-IPSEC" and "crypto ipsec profile XE-F5-B-IPSEC-PROF" blocks: transform esp-aes 256 esp-sha384-hmac, PFS group 20, lifetime 3600s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.10.2 remote-as 65002, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## F5 BIG-IP — CLI
+
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: XE-F5-B-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.2 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.2> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy XE-F5-B-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector XE-F5-B-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy XE-F5-B-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec XE-F5-B-PROF defaults-from ipsec traffic-selector XE-F5-B-TS
+tmsh create net tunnels tunnel ITM-TUN profile XE-F5-B-PROF local-address 198.51.100.2 remote-address 198.51.100.1 mtu 1400 description "XE-F5-B to Cisco IOS XE"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer XE-F5-B-PEER remote-address 198.51.100.1 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.2 peers-id-type address peers-id-value 198.51.100.1 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { XE-F5-B-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self XE-F5-B-SELF address 169.254.10.2/30 vlan ITM-TUN allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 description XE-F5-B
+ neighbor 169.254.10.1 update-source 169.254.10.2
+ neighbor 169.254.10.1 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.2.0.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual XE-F5-B-FWD-OUT1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.2.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual XE-F5-B-FWD-IN1 destination 10.2.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN } source 10.1.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.2.0.0/24 <-> 10.1.0.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 XE-F5-B-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+
+## F5 BIG-IP — GUI
+
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.2 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name XE-F5-B-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name XE-F5-B-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name XE-F5-B-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name XE-F5-B-PROF; Parent Profile ipsec; Traffic Selector XE-F5-B-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN; Profile XE-F5-B-PROF; Local Address 198.51.100.2; Remote Address Specify 198.51.100.1; MTU 1400. Network > Self IPs > Create: Name XE-F5-B-SELF; IP Address 169.254.10.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name XE-F5-B-PEER; Remote Address 198.51.100.1; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.2; Peer's Identifier Type Address 198.51.100.1; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move XE-F5-B-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65002" block from the CLI tab (neighbor 169.254.10.1 remote-as 65001, network 10.2.0.0/24), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: XE-F5-B-FWD-OUT1 destination 10.1.0.0/24, VLAN internal; XE-F5-B-FWD-IN1 destination 10.2.0.0/24, VLAN ITM-TUN; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.1.0.0/24.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 198.51.100.1. Network > Tunnels > Tunnel List > ITM-TUN: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+
+## F5 BIG-IP — API
+
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"XE-F5-B-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"XE-F5-B-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"XE-F5-B-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"XE-F5-B-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"XE-F5-B-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN","profile":"XE-F5-B-PROF","localAddress":"198.51.100.2","remoteAddress":"198.51.100.1","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"XE-F5-B-PEER","remoteAddress":"198.51.100.1","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.2","peersIdType":"address","peersIdValue":"198.51.100.1","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["XE-F5-B-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"XE-F5-B-SELF","address":"169.254.10.2/30","vlan":"ITM-TUN","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 198.51.100.1
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN
+tmsh list net route one-line | grep XE-F5-B
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 169.254.10.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).

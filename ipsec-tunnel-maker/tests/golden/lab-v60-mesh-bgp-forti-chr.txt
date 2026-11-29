@@ -1,0 +1,177 @@
+# lab-v60-mesh-bgp-forti-chr
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E), MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+# Switching an existing static tunnel to BGP: first delete the old static routes to 10.255.91.0/24 (show router static | grep -B3 'comment "ITM-FCH"'), or they win over BGP (distance 10 vs 20).
+config router static
+    edit 0
+        set dst 10.255.35.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FCH bgp anchor"
+    next
+    edit 0
+        set dst 10.255.91.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-FCH blackhole"
+    next
+end
+config router bgp
+    set as 65101
+    set router-id 10.255.30.1
+    config neighbor
+        edit "10.255.11.2"
+            set remote-as 65105
+            set soft-reconfiguration enable
+            set description "ITM-FCH"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.255.35.0 255.255.255.0
+        next
+    end
+end
+---- gui
+1. Network > Static Routes > Create New (anchors): 10.255.35.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.255.91.0/24.
+2. Network > BGP > Local AS 65101, Router ID 10.255.30.1; Neighbors > Create New: IP 10.255.11.2, Remote AS 65105, Soft reconfiguration on; Networks > Create New: 10.255.35.0/24. Apply.
+---- api
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.35.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FCH bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.91.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-FCH blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65101,
+  "router-id": "10.255.30.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.11.2",
+  "remote-as": 65105,
+  "soft-reconfiguration": "enable",
+  "description": "ITM-FCH"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.255.35.0 255.255.255.0"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-FCH
+diagnose vpn tunnel list name ITM-FCH
+get router info bgp summary
+get router info bgp neighbors 10.255.11.2
+get router info routing-table bgp
+execute ping-options source 10.255.35.1
+execute ping 10.255.91.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-FCH" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-FCH ; show firewall policy | grep -B2 ITM-FCH
+config firewall policy
+    delete <id of ITM-FCH-out>
+    delete <id of ITM-FCH-in>
+end
+config router static
+    delete <id(s) with comment ITM-FCH>
+end
+config firewall address
+    delete "ITM-FCH-L1"
+    delete "ITM-FCH-R1"
+end
+config router bgp
+    config neighbor
+        delete "10.255.11.2"
+    end
+    # delete the network entries for 10.255.35.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "ITM-FCH"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-FCH"
+end
+config system interface
+    delete "ITM-LO35"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab MikroTik CHR (MikroTik RouterOS 7)
+---- cli
+# Switching an existing static tunnel to BGP: first remove the old static routes (/ip route remove [find comment="ITM-FCH"]); distance 1 beats eBGP (20).
+/ip route add dst-address=10.255.91.0/24 blackhole comment="ITM-FCH-bgp-anchor"
+/ip firewall address-list add list=ITM-FCH-ADV address=10.255.91.0/24
+/ip route add dst-address=10.255.35.0/24 blackhole distance=254 comment="ITM-FCH-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65105 router-id=10.255.11.2 }
+/routing bgp connection add name=ITM-FCH instance=ITM-BGP remote.address=10.255.11.1 remote.as=65101 local.address=10.255.11.2 local.role=ebgp multihop=yes output.network=ITM-FCH-ADV comment="ITM-FCH"
+---- gui
+1. WinBox / WebFig: IP > IPsec.
+2. Profiles > Add "ITM-FCH-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+3. Peers > Add "ITM-FCH-PEER": Address 172.16.60.241/32, Local Address 172.16.60.247, Profile ITM-FCH-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+4. Identities > Add: Peer ITM-FCH-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 172.16.60.247, Remote ID address 172.16.60.241, Generate Policy no.
+5. Proposals > Add "ITM-FCH-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+6. Policies > Add, one per source/destination pair (sources 10.255.11.2/32, 10.255.91.0/24; destinations 10.255.11.1/32, 10.255.35.0/24): Peer ITM-FCH-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ITM-FCH-PROP.
+7. Bridge > Add "ITM-T11" (no ports); IP > Addresses > Add 10.255.11.2/32 on it; IP > Routes > Add 10.255.11.1/32 via gateway 172.16.60.241.
+8. Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ITM-FCH": Remote 10.255.11.1 AS 65101, Local 10.255.11.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ITM-FCH-ADV.
+9. IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 172.16.60.241, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+10. IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+11. Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+---- api
+(none)
+---- verify
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ITM-FCH"
+/routing bgp session print
+/ip route print where bgp
+/ping 10.255.35.1 src-address=10.255.91.1 count=5
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+---- rollback
+/routing bgp connection remove [find name="ITM-FCH"]
+/ip firewall address-list remove [find list="ITM-FCH-ADV"]
+/ip firewall filter remove [find comment~"^ITM-FCH"]
+/ip firewall nat remove [find comment~"^ITM-FCH"]
+/ip route remove [find comment~"^ITM-FCH"]
+/ip ipsec policy remove [find comment~"^ITM-FCH"]
+/ip ipsec identity remove [find peer="ITM-FCH-PEER"]
+/ip ipsec peer remove [find name="ITM-FCH-PEER"]
+/ip ipsec proposal remove [find name="ITM-FCH-PROP"]
+/ip ipsec profile remove [find name="ITM-FCH-PROF"]
+/ip address remove [find comment="ITM-FCH"]
+/interface bridge remove [find name="ITM-T11"]
+/ip address remove [find interface="ITM-LO91"]
+/interface bridge remove [find name="ITM-LO91"]
+---- notes
+RouterOS output (7.x syntax) is designed for the lab CHR. RouterOS has no route-based IPsec interface: the tunnel is a policy per source network with destination 0.0.0.0/0, so the peer must accept narrower selectors than its own 0.0.0.0/0 and each tunnel to a different peer needs its own source networks.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E), MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info ros-selectors: Lab MikroTik CHR: RouterOS has no route-based IPsec interface. The tunnel is policies (level unique) with source = this side's tunnel address and protected networks and destination = the peer's tunnel address and networks, one child SA each. The peer must accept several child SAs, and a second tunnel to another peer needs different source networks, because RouterOS picks the first matching policy.
+info caps-note: Lab MikroTik CHR: RouterOS IKE (phase 1) offers AES-CBC only, not AES-GCM; ESP supports AES-GCM. ESP integrity for CBC is sha1/sha256/sha512 (no sha384). There is no route-based VTI: the tunnel is a policy whose source is this side's own addresses, so each tunnel to a different peer needs its own source networks.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

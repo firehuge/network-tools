@@ -1,0 +1,229 @@
+# UniFi Gateway <-> Palo Alto Prisma Access — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## UniFi Gateway — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (active): UniFi Gateway (UDM / UXG / UCG) 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name UF-PR-B-1, VPN Method Route Based, Tunnel IP 10.255.251.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.1). Remote IP / Hostname: 203.0.113.10.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65001
+bgp router-id 10.255.251.2
+!
+network 10.1.0.0 mask 255.255.255.0
+!
+neighbor 10.255.251.1 remote-as 65534
+neighbor 10.255.251.1 description UF-PR-B-1
+!
+address-family ipv4
+neighbor 10.255.251.1 activate
+neighbor 10.255.251.1 soft-reconfiguration inbound
+neighbor 10.255.251.1 route-map ACCEPT_ROUTES in
+neighbor 10.255.251.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.1.0.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+# ===== Prisma Access tunnel 2 of 2 (active): UniFi Gateway (UDM / UXG / UCG) 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name UF-PR-B-2, VPN Method Route Based, Tunnel IP 10.255.251.6/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti65). Local IP: select WAN1 (or enter 198.51.100.1). Remote IP / Hostname: 203.0.113.11.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65001
+bgp router-id 10.255.251.2
+!
+neighbor 10.255.251.5 remote-as 65534
+neighbor 10.255.251.5 description UF-PR-B-2
+!
+address-family ipv4
+neighbor 10.255.251.5 activate
+neighbor 10.255.251.5 soft-reconfiguration inbound
+neighbor 10.255.251.5 route-map ACCEPT_ROUTES in
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (UniFi Gateway (UDM / UXG / UCG)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+# MTU / MSS (UniFi Gateway (UDM / UXG / UCG)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vti64, vti65 (Prisma Access).
+
+## UniFi Gateway — GUI
+
+--- Prisma Access tunnel 1 of 2 (active) ---
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: UF-PR-B-1. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.1. Remote IP / Hostname: 203.0.113.10. VPN Method: Route Based. Enable a Tunnel IP and set 10.255.251.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65001, neighbor 10.255.251.1 remote-as 65534, networks 10.1.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.1.0.0/24 <-> 10.100.0.0/16 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: UF-PR-B-1 Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.10.
+--- Prisma Access tunnel 2 of 2 (active) ---
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: UF-PR-B-2. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.1. Remote IP / Hostname: 203.0.113.11. VPN Method: Route Based. Enable a Tunnel IP and set 10.255.251.6/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65001, neighbor 10.255.251.5 remote-as 65534, networks 10.1.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.1.0.0/24 <-> 10.100.0.0/16 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: UF-PR-B-2 Status Online (or Connected). Settings > Routing: remote prefixes via vti65; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti65 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.11.
+BGP multipath (UniFi Gateway (UDM / UXG / UCG)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (UniFi Gateway (UDM / UXG / UCG)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on vti64, vti65 (Prisma Access).
+
+## UniFi Gateway — API
+
+# tunnel 1
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+# tunnel 2
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# tunnel 1
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, UF-PR-B-1 should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 10.255.251.2 -c 5 10.255.251.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, UF-PR-B-2 should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti65
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 10.255.251.6 -c 5 10.255.251.5
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles UF-PR-B-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles UF-PR-B-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles UF-PR-B-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles UF-PR-B-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles UF-PR-B-IPSEC esp encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles UF-PR-B-IPSEC esp authentication sha384
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles UF-PR-B-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles UF-PR-B-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 protocol ikev2 ike-crypto-profile UF-PR-B-IKE
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec UF-PR-B-TUN1 auto-key ike-gateway UF-PR-B-GW1
+set template Remote_Network_Template config network tunnel ipsec UF-PR-B-TUN1 auto-key ipsec-crypto-profile UF-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec UF-PR-B-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 protocol ikev2 ike-crypto-profile UF-PR-B-IKE
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway UF-PR-B-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec UF-PR-B-TUN2 auto-key ike-gateway UF-PR-B-GW2
+set template Remote_Network_Template config network tunnel ipsec UF-PR-B-TUN2 auto-key ipsec-crypto-profile UF-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec UF-PR-B-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name UF-PR-B, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway UF-PR-B-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile UF-PR-B-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile UF-PR-B-IPSEC (ESP aes-256-cbc/sha384, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway UF-PR-B-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Dynamic (BGP): Peer IP Address 10.255.251.2 (your BGP router), Peer AS 65001, Local IP Address 10.255.251.1; Don't Advertise Prisma Access Routes off. Infrastructure BGP AS 65534 (Infrastructure Settings).
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add UF-PR-B-IKE; IPSec Crypto > Add UF-PR-B-IPSEC; Network > IKE Gateways > Add UF-PR-B-GW1..2; Network > IPSec Tunnels > Add UF-PR-B-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel UF-PR-B-TUN1, Secondary tunnel UF-PR-B-TUN2, Enable BGP: Peer AS 65001, Peer IP 10.255.251.2, Local IP 10.255.251.1. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "UF-PR-B-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "UF-PR-B-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-cbc"
+    ],
+    "authentication": [
+      "sha384"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, protocol.bgp {enable, peer_as 65001, peer_ip_address, local_ip_address})
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > UF-PR-B: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on UF-PR-B; Prisma Access Insights > Remote Networks.

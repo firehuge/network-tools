@@ -1,0 +1,115 @@
+# lab-v60-mesh-bgp-chr-vyos
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab MikroTik CHR (MikroTik RouterOS 7)
+---- cli
+# Switching an existing static tunnel to BGP: first remove the old static routes (/ip route remove [find comment="ITM-RVY"]); distance 1 beats eBGP (20).
+/ip route add dst-address=10.255.95.0/24 blackhole comment="ITM-RVY-bgp-anchor"
+/ip firewall address-list add list=ITM-RVY-ADV address=10.255.95.0/24
+/ip route add dst-address=10.255.115.0/24 blackhole distance=254 comment="ITM-RVY-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65105 router-id=10.255.11.2 }
+/routing bgp connection add name=ITM-RVY instance=ITM-BGP remote.address=10.255.19.2 remote.as=65106 local.address=10.255.19.1 local.role=ebgp multihop=yes output.network=ITM-RVY-ADV comment="ITM-RVY"
+---- gui
+1. WinBox / WebFig: IP > IPsec.
+2. Profiles > Add "ITM-RVY-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+3. Peers > Add "ITM-RVY-PEER": Address 172.16.60.246/32, Local Address 172.16.60.247, Profile ITM-RVY-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+4. Identities > Add: Peer ITM-RVY-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 172.16.60.247, Remote ID address 172.16.60.246, Generate Policy no.
+5. Proposals > Add "ITM-RVY-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+6. Policies > Add, one per source/destination pair (sources 10.255.19.1/32, 10.255.95.0/24; destinations 10.255.19.2/32, 10.255.115.0/24): Peer ITM-RVY-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ITM-RVY-PROP.
+7. Bridge > Add "ITM-T19" (no ports); IP > Addresses > Add 10.255.19.1/32 on it; IP > Routes > Add 10.255.19.2/32 via gateway 172.16.60.246.
+8. Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ITM-RVY": Remote 10.255.19.2 AS 65106, Local 10.255.19.1, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ITM-RVY-ADV.
+9. IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 172.16.60.246, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+10. IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+11. Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+---- api
+(none)
+---- verify
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ITM-RVY"
+/routing bgp session print
+/ip route print where bgp
+/ping 10.255.115.1 src-address=10.255.95.1 count=5
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+---- rollback
+/routing bgp connection remove [find name="ITM-RVY"]
+/ip firewall address-list remove [find list="ITM-RVY-ADV"]
+/ip firewall filter remove [find comment~"^ITM-RVY"]
+/ip firewall nat remove [find comment~"^ITM-RVY"]
+/ip route remove [find comment~"^ITM-RVY"]
+/ip ipsec policy remove [find comment~"^ITM-RVY"]
+/ip ipsec identity remove [find peer="ITM-RVY-PEER"]
+/ip ipsec peer remove [find name="ITM-RVY-PEER"]
+/ip ipsec proposal remove [find name="ITM-RVY-PROP"]
+/ip ipsec profile remove [find name="ITM-RVY-PROF"]
+/ip address remove [find comment="ITM-RVY"]
+/interface bridge remove [find name="ITM-T19"]
+/ip address remove [find interface="ITM-LO95"]
+/interface bridge remove [find name="ITM-LO95"]
+---- notes
+RouterOS output (7.x syntax) is designed for the lab CHR. RouterOS has no route-based IPsec interface: the tunnel is a policy per source network with destination 0.0.0.0/0, so the peer must accept narrower selectors than its own 0.0.0.0/0 and each tunnel to a different peer needs its own source networks.
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (delete protocols static route <net> next-hop 10.255.19.1); distance 1 beats eBGP (20).
+set protocols static route 10.255.115.0/24 blackhole
+set protocols static route 10.255.95.0/24 blackhole distance 254
+set protocols bgp system-as 65106
+set protocols bgp parameters router-id 10.255.18.2
+set protocols bgp neighbor 10.255.19.1 remote-as 65105
+set protocols bgp neighbor 10.255.19.1 description 'ITM-RVY'
+set protocols bgp neighbor 10.255.19.1 update-source '10.255.19.2'
+set protocols bgp neighbor 10.255.19.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.255.115.0/24
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti5 10.255.19.2/30 ("set interfaces vti vti5 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-RVY-IKE ..." (IKEv2, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-RVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-RVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti5".
+5. Routing (BGP): "set protocols bgp system-as ..., neighbor 10.255.19.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 10.255.19.2.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.247, tcp 179 from the BGP peer.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti5
+show ip bgp summary
+show ip route bgp
+ping 10.255.95.1 source-address 10.255.115.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.247   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols bgp neighbor 10.255.19.1
+delete protocols bgp address-family ipv4-unicast network 10.255.115.0/24
+delete protocols static route 10.255.115.0/24
+delete protocols static route 10.255.95.0/24
+delete firewall ipv4 input filter rule 150
+delete firewall ipv4 input filter rule 151
+delete firewall ipv4 input filter rule 152
+delete vpn ipsec site-to-site peer ITM-RVY
+delete interfaces vti vti5
+delete system task-scheduler task ITM-up-vti5
+delete vpn ipsec authentication psk ITM-RVY-PSK
+delete vpn ipsec esp-group ITM-RVY-ESP
+delete vpn ipsec ike-group ITM-RVY-IKE
+delete interfaces dummy dum115
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+info ros-selectors: Lab MikroTik CHR: RouterOS has no route-based IPsec interface. The tunnel is policies (level unique) with source = this side's tunnel address and protected networks and destination = the peer's tunnel address and networks, one child SA each. The peer must accept several child SAs, and a second tunnel to another peer needs different source networks, because RouterOS picks the first matching policy.
+info caps-note: Lab MikroTik CHR: RouterOS IKE (phase 1) offers AES-CBC only, not AES-GCM; ESP supports AES-GCM. ESP integrity for CBC is sha1/sha256/sha512 (no sha384). There is no route-based VTI: the tunnel is a policy whose source is this side's own addresses, so each tunnel to a different peer needs its own source networks.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

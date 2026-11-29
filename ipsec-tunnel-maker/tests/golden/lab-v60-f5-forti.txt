@@ -1,0 +1,387 @@
+# lab-v60-f5-forti
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E), F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+config system interface
+    edit "ITM-LO150"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.150.1 255.255.255.255
+        set allowaccess ping
+        set status up
+    next
+end
+config vpn ipsec phase1-interface
+    edit "ITM-F5F"
+        set interface "internal7"
+        set ike-version 2
+        set local-gw 172.16.60.241
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 172.16.60.249
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ITM-F5F"
+        set phase1name "ITM-F5F"
+        set proposal aes256-sha384
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ITM-F5F"
+        set vdom "root"
+        set ip 10.255.26.1 255.255.255.255
+        set remote-ip 10.255.26.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ITM-F5F-L1"
+        set subnet 10.255.150.0 255.255.255.0
+    next
+    edit "ITM-F5F-R1"
+        set subnet 10.255.140.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.255.140.0 255.255.255.0
+        set device "ITM-F5F"
+        set comment "ITM-F5F"
+    next
+    edit 0
+        set dst 10.255.140.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-F5F blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "ITM-F5F-out"
+        set srcintf "ITM-LO150"
+        set dstintf "ITM-F5F"
+        set srcaddr "ITM-F5F-L1"
+        set dstaddr "ITM-F5F-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ITM-F5F-in"
+        set srcintf "ITM-F5F"
+        set dstintf "ITM-LO150"
+        set srcaddr "ITM-F5F-R1"
+        set dstaddr "ITM-F5F-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ITM-F5F. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 172.16.60.249; Interface: internal7; Local gateway: Specify 172.16.60.241; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256-SHA384; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand internal7 > edit tunnel ITM-F5F: IP 10.255.26.1/32, Remote IP/Netmask 10.255.26.2/30; Administrative access: PING.
+7. Network > Interfaces > Create New > Interface: ITM-LO150, Type Loopback Interface, IP 10.255.150.1/32, Administrative access PING, Status Enabled.
+8. Policy & Objects > Addresses: create ITM-F5F-L1 = 10.255.150.0/24, ITM-F5F-R1 = 10.255.140.0/24.
+9. Network > Static Routes > Create New: 10.255.140.0/24 via interface ITM-F5F. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+10. Policy & Objects > Firewall Policy > Create New: ITM-F5F-out (ITM-LO150 -> ITM-F5F) and ITM-F5F-in (ITM-F5F -> ITM-LO150), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ITM-F5F > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/system/interface
+{
+  "name": "ITM-LO150",
+  "vdom": "root",
+  "type": "loopback",
+  "ip": "10.255.150.1 255.255.255.255",
+  "allowaccess": "ping"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-LO150
+{
+  "status": "up"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ITM-F5F",
+  "interface": "internal7",
+  "ike-version": "2",
+  "local-gw": "172.16.60.241",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "172.16.60.249",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ITM-F5F",
+  "phase1name": "ITM-F5F",
+  "proposal": "aes256-sha384",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ITM-F5F
+{
+  "ip": "10.255.26.1 255.255.255.255",
+  "remote-ip": "10.255.26.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-F5F-L1",
+  "subnet": "10.255.150.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ITM-F5F-R1",
+  "subnet": "10.255.140.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.140.0 255.255.255.0",
+  "device": "ITM-F5F",
+  "comment": "ITM-F5F"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.140.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-F5F blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-F5F-out",
+  "srcintf": [
+    {
+      "name": "ITM-LO150"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-F5F"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-F5F-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-F5F-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ITM-F5F-in",
+  "srcintf": [
+    {
+      "name": "ITM-F5F"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ITM-LO150"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ITM-F5F-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ITM-F5F-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-F5F
+diagnose vpn tunnel list name ITM-F5F
+get router info routing-table static
+execute ping-options source 10.255.150.1
+execute ping 10.255.140.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-F5F" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-F5F ; show firewall policy | grep -B2 ITM-F5F
+config firewall policy
+    delete <id of ITM-F5F-out>
+    delete <id of ITM-F5F-in>
+end
+config router static
+    delete <id(s) with comment ITM-F5F>
+end
+config firewall address
+    delete "ITM-F5F-L1"
+    delete "ITM-F5F-R1"
+end
+config vpn ipsec phase2-interface
+    delete "ITM-F5F"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-F5F"
+end
+config system interface
+    delete "ITM-LO150"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5F-*. Partition /Common.
+# --- Underlay: the self IP that owns 172.16.60.249 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+tmsh modify net self ITM-V60 allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy ITM-F5F-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector ITM-F5F-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy ITM-F5F-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec ITM-F5F-PROF defaults-from ipsec traffic-selector ITM-F5F-TS
+tmsh create net tunnels tunnel ITM-F5F profile ITM-F5F-PROF local-address 172.16.60.249 remote-address 172.16.60.241 mtu 1400 description "ITM-F5F to Lab FortiGate 61E"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer ITM-F5F-PEER remote-address 172.16.60.241 version replace-all-with { v2 } my-id-type address my-id-value 172.16.60.249 peers-id-type address peers-id-value 172.16.60.241 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { ITM-F5F-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self ITM-F5F-SELF address 10.255.26.2/30 vlan ITM-F5F allow-service none traffic-group traffic-group-local-only
+# --- Test loopback: BIG-IP has no loopback interface; a self IP on a VLAN with no members answers ping
+tmsh create net vlan ITM-LO140 description "ITM-F5F test loopback"
+tmsh create net self ITM-LO140-SELF address 10.255.140.1/24 vlan ITM-LO140 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route ITM-F5F-RT1 network 10.255.150.0/24 interface ITM-F5F
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual ITM-F5F-FWD-OUT1 destination 10.255.150.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-LO140 } source 10.255.140.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual ITM-F5F-FWD-IN1 destination 10.255.140.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-F5F } source 10.255.150.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.255.140.0/24 <-> 10.255.150.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 ITM-F5F-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5F-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5F-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5F-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5F-PROF; Parent Profile ipsec; Traffic Selector ITM-F5F-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5F; Profile ITM-F5F-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.241; MTU 1400. Network > Self IPs > Create: Name ITM-F5F-SELF; IP Address 10.255.26.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5F; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5F-PEER; Remote Address 172.16.60.241; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.241; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5F-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO140 with no interfaces; Network > Self IPs > Create ITM-LO140-SELF 10.255.140.1/24 on VLAN ITM-LO140, Port Lockdown Allow None.
+7. [Static routes] Network > Routes > Add (one per network): Name ITM-F5F-RT1, Destination 10.255.150.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-F5F.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5F-FWD-OUT1 destination 10.255.150.0/24, VLAN ITM-LO140; ITM-F5F-FWD-IN1 destination 10.255.140.0/24, VLAN ITM-F5F; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.150.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.241. Network > Tunnels > Tunnel List > ITM-F5F: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"ITM-F5F-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"ITM-F5F-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"ITM-F5F-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"ITM-F5F-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"ITM-F5F-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-F5F","profile":"ITM-F5F-PROF","localAddress":"172.16.60.249","remoteAddress":"172.16.60.241","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"ITM-F5F-PEER","remoteAddress":"172.16.60.241","version":["v2"],"myIdType":"address","myIdValue":"172.16.60.249","peersIdType":"address","peersIdValue":"172.16.60.241","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["ITM-F5F-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"ITM-F5F-SELF","address":"10.255.26.2/30","vlan":"ITM-F5F","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"ITM-F5F-RT1","network":"10.255.150.0/24","interface":"/Common/ITM-F5F"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.241
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5F
+tmsh list net route one-line | grep ITM-F5F
+ping -c 5 -I 10.255.140.1 10.255.150.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+tmsh delete net route ITM-F5F-RT1
+tmsh delete ltm virtual ITM-F5F-FWD-OUT1
+tmsh delete ltm virtual ITM-F5F-FWD-IN1
+tmsh delete net self ITM-LO140-SELF
+tmsh delete net vlan ITM-LO140
+tmsh delete net self ITM-F5F-SELF
+tmsh delete net ipsec ike-peer ITM-F5F-PEER
+tmsh delete net tunnels tunnel ITM-F5F
+tmsh delete net tunnels ipsec ITM-F5F-PROF
+tmsh delete net ipsec traffic-selector ITM-F5F-TS
+tmsh delete net ipsec ipsec-policy ITM-F5F-P2
+# (if no other IPsec peer uses it) tmsh modify net self ITM-V60 allow-service delete { udp:500 udp:4500 50:0 }
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E), F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.

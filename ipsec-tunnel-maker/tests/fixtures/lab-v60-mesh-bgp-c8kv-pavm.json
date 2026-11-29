@@ -1,0 +1,69 @@
+{
+  "_comment": "Lab: Catalyst 8000V <-> Panorama-managed PA-VM over VLAN 60, 10.255.10.0/30. VM via Panorama only (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-CVM",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65103,
+      "asB": 65104,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel20",
+      "tunnelIp": "10.255.10.1/30",
+      "localNets": [
+        "10.255.83.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback83",
+        "ip": "10.255.83.1/32"
+      },
+      "blackhole": true,
+      "ikePolicy": "ITM-C8K-POL",
+      "bgpRouterId": "10.255.5.2"
+    },
+    {
+      "vendor": "panorama",
+      "label": "Lab PA-VM",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/1",
+      "underlayIp": "172.16.60.2/24",
+      "tunnelIf": "tunnel.13",
+      "tunnelIp": "10.255.10.2/30",
+      "localNets": [
+        "10.255.102.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "VR-LAB",
+      "vsys": "vsys1",
+      "multiVsys": true,
+      "mgmtProfile": "MP-LAB-PING",
+      "template": "TPL-EXAMPLE",
+      "templateStack": "TS-EXAMPLE",
+      "deviceGroup": "DG-EXAMPLE",
+      "testLoopback": {
+        "name": "loopback.13",
+        "ip": "10.255.102.1/32"
+      },
+      "bgpRouterId": "10.255.9.2"
+    }
+  ],
+  "existingTunnel": true
+}

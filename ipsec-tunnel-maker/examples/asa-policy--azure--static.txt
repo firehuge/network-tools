@@ -1,0 +1,185 @@
+# Cisco ASA (crypto map) <-> Azure VPN Gateway — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored (Azure VPN Gateway: UsePolicyBasedTrafficSelectors)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (crypto map) — CLI
+
+! ===== Azure tunnel 1 of 2 (primary): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-AZ-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASAp-AZ-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASAp-AZ-1-LOCAL
+ network-object object ASAp-AZ-1-L1
+object-group network ASAp-AZ-1-REMOTE
+ network-object object ASAp-AZ-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-AZ-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-AZ-1-CRYPTO extended permit ip object-group ASAp-AZ-1-LOCAL object-group ASAp-AZ-1-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-AZ-1-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.10
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-AZ-1-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-AZ-1-GP internal
+group-policy ASAp-AZ-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASAp-AZ-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-AZ-1-REMOTE -> ASAp-AZ-1-LOCAL in the outside ACL.
+access-list ASAp-AZ-1-IN extended permit ip object-group ASAp-AZ-1-LOCAL object-group ASAp-AZ-1-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-AZ-1-LOCAL ASAp-AZ-1-LOCAL destination static ASAp-AZ-1-REMOTE ASAp-AZ-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Azure tunnel 2 of 2 (standby): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-AZ-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASAp-AZ-2-LOCAL
+ network-object object ASAp-AZ-2-L1
+object-group network ASAp-AZ-2-REMOTE
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-AZ-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-AZ-2-CRYPTO extended permit ip object-group ASAp-AZ-2-LOCAL object-group ASAp-AZ-2-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-AZ-2-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 203.0.113.11
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-AZ-2-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-AZ-2-GP internal
+group-policy ASAp-AZ-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASAp-AZ-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-AZ-2-REMOTE -> ASAp-AZ-2-LOCAL in the outside ACL.
+access-list ASAp-AZ-2-IN extended permit ip object-group ASAp-AZ-2-LOCAL object-group ASAp-AZ-2-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-AZ-2-LOCAL ASAp-AZ-2-LOCAL destination static ASAp-AZ-2-REMOTE ASAp-AZ-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== Standby routes
+! Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+! ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1350 on Tunnel10, Tunnel11 (Azure).
+
+## Cisco ASA (crypto map) — GUI
+
+--- Azure tunnel 1 of 2 (primary) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-AZ-1-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.10, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote 10.100.0.0/16; IPsec proposal ASAp-AZ-1-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-AZ-1-LOCAL -> ASAp-AZ-1-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-AZ-1-LOCAL, original destination ASAp-AZ-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+--- Azure tunnel 2 of 2 (standby) ---
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-AZ-2-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 203.0.113.11, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote ; IPsec proposal ASAp-AZ-2-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-AZ-2-LOCAL -> ASAp-AZ-2-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-AZ-2-LOCAL, original destination ASAp-AZ-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+Standby (Cisco ASA): route 10.100.0.0/16 via Tunnel11 with a higher administrative distance / metric (20) than via Tunnel10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1400 and TCP MSS clamp 1350 on Tunnel10, Tunnel11 (Azure).
+
+## Cisco ASA (crypto map) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show crypto map
+show route outside
+ping inside 10.100.0.10
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show crypto map
+show route outside
+ping inside 169.254.22.1
+packet-tracer input inside icmp 10.1.0.10 8 0 169.254.22.1 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n ASAp-AZ-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n ASAp-AZ-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n ASAp-AZ-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses ASAp-AZ-PIP1 ASAp-AZ-PIP2 --no-wait
+az network local-gateway create -g RG -n ASAp-AZ-LNG1 --gateway-ip-address 198.51.100.1 --local-address-prefixes 10.1.0.0/24
+az network vpn-connection create -g RG -n ASAp-AZ-CONN1 --vnet-gateway1 ASAp-AZ-VNG --local-gateway2 ASAp-AZ-LNG1 --shared-key "<PSK>"
+az network vpn-connection update -g RG -n ASAp-AZ-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name ASAp-AZ-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP ASAp-AZ-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP ASAp-AZ-PIP2; Configure BGP Disabled.
+Portal > Local network gateways > Create ASAp-AZ-LNG1: Endpoint IP address 198.51.100.1; Address space 10.1.0.0/24.
+Virtual network gateway ASAp-AZ-VNG > Connections > Add ASAp-AZ-CONN1: Site-to-site (IPsec), local network gateway ASAp-AZ-LNG1, Shared key <PSK>, IKE Protocol IKEv2.
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n ASAp-AZ-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name ASAp-AZ-CONN1
+az network vnet-gateway show -g RG -n ASAp-AZ-VNG --query "ipConfigurations[].publicIpAddress"
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

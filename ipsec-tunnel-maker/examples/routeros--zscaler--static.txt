@@ -1,0 +1,170 @@
+# MikroTik RouterOS <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+/interface bridge add name=ITM-T10-1 comment="ROS-ZIA-1 tunnel address holder"
+/ip address add address=169.254.100.2/32 interface=ITM-T10-1 comment="ROS-ZIA-1"
+/ip ipsec profile add name=ROS-ZIA-1-PROF enc-algorithm=aes-256 hash-algorithm=sha256 dh-group=ecp384 lifetime=24h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-ZIA-1-PEER address=203.0.113.10/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-ZIA-1-PROF send-initial-contact=yes comment="ROS-ZIA-1"
+/ip ipsec identity add peer=ROS-ZIA-1-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.10 generate-policy=no comment="ROS-ZIA-1"
+/ip ipsec proposal add name=ROS-ZIA-1-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=8h
+/ip ipsec policy add peer=ROS-ZIA-1-PEER tunnel=yes src-address=169.254.100.2/32 dst-address=169.254.100.1/32 proposal=ROS-ZIA-1-PROP action=encrypt level=unique comment="ROS-ZIA-1 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-ZIA-1-PEER tunnel=yes src-address=169.254.100.2/32 dst-address=0.0.0.0/1 proposal=ROS-ZIA-1-PROP action=encrypt level=unique comment="ROS-ZIA-1 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-ZIA-1-PEER tunnel=yes src-address=169.254.100.2/32 dst-address=128.0.0.0/1 proposal=ROS-ZIA-1-PROP action=encrypt level=unique comment="ROS-ZIA-1 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-ZIA-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.100.1/32 proposal=ROS-ZIA-1-PROP action=encrypt level=unique comment="ROS-ZIA-1 network to peer tunnel address"
+/ip ipsec policy add peer=ROS-ZIA-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=0.0.0.0/1 proposal=ROS-ZIA-1-PROP action=encrypt level=unique comment="ROS-ZIA-1 network to peer network"
+/ip ipsec policy add peer=ROS-ZIA-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=128.0.0.0/1 proposal=ROS-ZIA-1-PROP action=encrypt level=unique comment="ROS-ZIA-1 network to peer network"
+/ip route add dst-address=169.254.100.1/32 gateway=203.0.113.10 comment="ROS-ZIA-1-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.10 action=accept comment="ROS-ZIA-1 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.10 action=accept comment="ROS-ZIA-1 esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-ZIA-1 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-ZIA-1 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-ZIA-1"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 0.0.0.0/1, 128.0.0.0/1 (set natExempt to render it).
+/ip route add dst-address=0.0.0.0/1 gateway=203.0.113.10 comment="ROS-ZIA-1"
+/ip route add dst-address=128.0.0.0/1 gateway=203.0.113.10 comment="ROS-ZIA-1"
+/ip route add dst-address=0.0.0.0/1 blackhole distance=254 comment="ROS-ZIA-1-blackhole"
+/ip route add dst-address=128.0.0.0/1 blackhole distance=254 comment="ROS-ZIA-1-blackhole"
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+/interface bridge add name=ITM-T10-2 comment="ROS-ZIA-2 tunnel address holder"
+/ip address add address=169.254.101.2/32 interface=ITM-T10-2 comment="ROS-ZIA-2"
+/ip ipsec profile add name=ROS-ZIA-2-PROF enc-algorithm=aes-256 hash-algorithm=sha256 dh-group=ecp384 lifetime=24h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-ZIA-2-PEER address=203.0.113.11/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-ZIA-2-PROF send-initial-contact=yes comment="ROS-ZIA-2"
+/ip ipsec identity add peer=ROS-ZIA-2-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.11 generate-policy=no comment="ROS-ZIA-2"
+/ip ipsec proposal add name=ROS-ZIA-2-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=8h
+/ip ipsec policy add peer=ROS-ZIA-2-PEER tunnel=yes src-address=169.254.101.2/32 dst-address=169.254.101.1/32 proposal=ROS-ZIA-2-PROP action=encrypt level=unique comment="ROS-ZIA-2 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-ZIA-2-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.101.1/32 proposal=ROS-ZIA-2-PROP action=encrypt level=unique comment="ROS-ZIA-2 network to peer tunnel address"
+/ip route add dst-address=169.254.101.1/32 gateway=203.0.113.11 comment="ROS-ZIA-2-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.11 action=accept comment="ROS-ZIA-2 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.11 action=accept comment="ROS-ZIA-2 esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-ZIA-2 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-ZIA-2 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-ZIA-2"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 ->  (set natExempt to render it).
+# ===== Steering internet traffic into ZIA
+# Keep IKE/ESP to the ZENs on the WAN (otherwise the split default routes below capture it):
+/ip route add dst-address=203.0.113.10/32 gateway=198.51.100.254 comment="ROS-ZIA ZEN via WAN"
+/ip route add dst-address=203.0.113.11/32 gateway=198.51.100.254 comment="ROS-ZIA ZEN via WAN"
+# Internet traffic is steered into the tunnel with two /1 routes (0.0.0.0/1 + 128.0.0.0/1), which beat the WAN default route without replacing it. Keep internal/RFC 1918 routes more specific.
+# Policy-based: the IPsec policies (LAN -> 0.0.0.0/1, 128.0.0.0/1) already steer the traffic; exclude RFC 1918 with a higher-priority bypass policy (action=none).
+# ===== Standby routes via tunnel 2 (distance 20)
+# RouterOS is policy-based: the first matching policy wins, so 0.0.0.0/1, 128.0.0.0/1 uses tunnel 1 only. For failover, disable tunnel 1's policies (/ip ipsec policy disable [find comment~"ROS-ZIA-1"]) or script it from netwatch.
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn ipsec-policy=out,ipsec action=change-mss new-mss=1360 passthrough=yes comment="ROS-ZIA mss"
+
+## MikroTik RouterOS — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-ZIA-1-PROF": Hash sha256, Encryption aes-256, DH Group ecp384, Lifetime 24h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-ZIA-1-PEER": Address 203.0.113.10/32, Local Address 198.51.100.1, Profile ROS-ZIA-1-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-ZIA-1-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.10, Generate Policy no.
+Proposals > Add "ROS-ZIA-1-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 8h.
+Policies > Add, one per source/destination pair (sources 169.254.100.2/32, 10.1.0.0/24; destinations 169.254.100.1/32, 0.0.0.0/1, 128.0.0.0/1): Peer ROS-ZIA-1-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-ZIA-1-PROP.
+Bridge > Add "ITM-T10-1" (no ports); IP > Addresses > Add 169.254.100.2/32 on it; IP > Routes > Add 169.254.100.1/32 via gateway 203.0.113.10.
+IP > Routes > Add: 0.0.0.0/1, 128.0.0.0/1 via gateway 203.0.113.10 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.10, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-ZIA-2-PROF": Hash sha256, Encryption aes-256, DH Group ecp384, Lifetime 24h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-ZIA-2-PEER": Address 203.0.113.11/32, Local Address 198.51.100.1, Profile ROS-ZIA-2-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-ZIA-2-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.11, Generate Policy no.
+Proposals > Add "ROS-ZIA-2-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 8h.
+Policies > Add, one per source/destination pair (sources 169.254.101.2/32, 10.1.0.0/24; destinations 169.254.101.1/32): Peer ROS-ZIA-2-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-ZIA-2-PROP.
+Bridge > Add "ITM-T10-2" (no ports); IP > Addresses > Add 169.254.101.2/32 on it; IP > Routes > Add 169.254.101.1/32 via gateway 203.0.113.11.
+IP > Routes > Add:  via gateway 203.0.113.11 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.11, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+Steering into ZIA: host routes for the ZENs (203.0.113.10, 203.0.113.11) via 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via the primary tunnel, the same at distance 20 via the secondary. Policy-based: the IPsec policies (LAN -> 0.0.0.0/1, 128.0.0.0/1) already steer the traffic; exclude RFC 1918 with a higher-priority bypass policy (action=none).
+IP > IPsec > Policies: RouterOS uses the first matching policy; failover means disabling tunnel 1's policies (netwatch script).
+Zscaler ZIA MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## MikroTik RouterOS — Verify
+
+# tunnel 1
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-ZIA-1"
+/ip route print where comment~"ROS-ZIA-1"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+# tunnel 2
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-ZIA-2"
+/ip route print where comment~"ROS-ZIA-2"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name ROS-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "ROS-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "ROS-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "ROS-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=ROS-ZIA
+GET /api/v1/locations?search=ROS-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location ROS-ZIA.

@@ -1,0 +1,185 @@
+# PAN-OS via Strata Cloud Manager <-> VyOS — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-VY to VyOS"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-VY-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-VY-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles SCM-VY-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles SCM-VY-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-VY-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-VY-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-VY-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-VY-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-VY-IPSEC lifetime hours 1
+# set network ike gateway SCM-VY-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-VY-GW protocol version ikev2
+# set network ike gateway SCM-VY-GW protocol ikev2 ike-crypto-profile SCM-VY-IKE
+# set network ike gateway SCM-VY-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-VY-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-VY-GW local-address interface ethernet1/1
+# set network ike gateway SCM-VY-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-VY-GW peer-address ip 198.51.100.2
+# set network tunnel ipsec SCM-VY-TUN auto-key ike-gateway SCM-VY-GW
+# set network tunnel ipsec SCM-VY-TUN auto-key ipsec-crypto-profile SCM-VY-IPSEC
+# set network tunnel ipsec SCM-VY-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-VY-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-VY-RT1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route SCM-VY-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-VY-RT1 nexthop ip-address 169.254.10.2
+# set rulebase security rules SCM-VY-out from trust
+# set rulebase security rules SCM-VY-out to SCM-VY-VPN
+# set rulebase security rules SCM-VY-out source 10.1.0.0/24
+# set rulebase security rules SCM-VY-out destination 10.2.0.0/24
+# set rulebase security rules SCM-VY-out source-user any
+# set rulebase security rules SCM-VY-out category any
+# set rulebase security rules SCM-VY-out application any
+# set rulebase security rules SCM-VY-out service any
+# set rulebase security rules SCM-VY-out action allow
+# set rulebase security rules SCM-VY-out log-end yes
+# set rulebase security rules SCM-VY-out description "SCM-VY (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-VY-in from SCM-VY-VPN
+# set rulebase security rules SCM-VY-in to trust
+# set rulebase security rules SCM-VY-in source 10.2.0.0/24
+# set rulebase security rules SCM-VY-in destination 10.1.0.0/24
+# set rulebase security rules SCM-VY-in source-user any
+# set rulebase security rules SCM-VY-in category any
+# set rulebase security rules SCM-VY-in application any
+# set rulebase security rules SCM-VY-in service any
+# set rulebase security rules SCM-VY-in action allow
+# set rulebase security rules SCM-VY-in log-end yes
+# set rulebase security rules SCM-VY-in description "SCM-VY (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.1/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-VY-VPN.
+Device Settings > Zones > Add "SCM-VY-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-VY-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-VY-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-VY-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 198.51.100.2; Pre-shared key (paste twice); IKE crypto SCM-VY-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-VY-TUN": Tunnel interface tunnel.10; IKE gateway SCM-VY-GW; IPSec crypto SCM-VY-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-VY-RT1 10.2.0.0/24 via tunnel.10 next hop 169.254.10.2.
+Security Services > Security Policy > Add pre-rules "SCM-VY-out" (trust -> SCM-VY-VPN) and "SCM-VY-in" (SCM-VY-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-VY-nonat" (trust -> SCM-VY-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-VY-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-VY-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.1/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-VY-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-VY-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.2"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-VY-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-VY-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-VY-GW"}],"ipsec_crypto_profile":"SCM-VY-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-VY-RT1","destination":"10.2.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.2"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-VY-out","folder":"All Firewalls","from":["trust"],"to":["SCM-VY-VPN"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-VY-in","folder":"All Firewalls","from":["SCM-VY-VPN"],"to":["trust"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-VY"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-VY-GW
+show vpn ipsec-sa tunnel SCM-VY-TUN
+test vpn ike-sa gateway SCM-VY-GW
+test vpn ipsec-sa tunnel SCM-VY-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## VyOS — CLI
+
+configure
+set vpn ipsec ike-group SCM-VY-IKE key-exchange ikev2
+set vpn ipsec ike-group SCM-VY-IKE lifetime 28800
+set vpn ipsec ike-group SCM-VY-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group SCM-VY-IKE proposal 1 hash sha384
+set vpn ipsec ike-group SCM-VY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group SCM-VY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group SCM-VY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group SCM-VY-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group SCM-VY-ESP mode tunnel
+set vpn ipsec esp-group SCM-VY-ESP lifetime 3600
+set vpn ipsec esp-group SCM-VY-ESP pfs dh-group20
+set vpn ipsec esp-group SCM-VY-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk SCM-VY-PSK id '198.51.100.2'
+set vpn ipsec authentication psk SCM-VY-PSK id '198.51.100.1'
+set vpn ipsec authentication psk SCM-VY-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.10.2/30'
+set interfaces vti vti10 description 'SCM-VY to Palo Alto PAN-OS (Strata Cloud Manager)'
+set vpn ipsec site-to-site peer SCM-VY authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer SCM-VY authentication local-id '198.51.100.2'
+set vpn ipsec site-to-site peer SCM-VY authentication remote-id '198.51.100.1'
+set vpn ipsec site-to-site peer SCM-VY connection-type initiate
+set vpn ipsec site-to-site peer SCM-VY ike-group SCM-VY-IKE
+set vpn ipsec site-to-site peer SCM-VY default-esp-group SCM-VY-ESP
+set vpn ipsec site-to-site peer SCM-VY local-address '198.51.100.2'
+set vpn ipsec site-to-site peer SCM-VY remote-address '198.51.100.1'
+set vpn ipsec site-to-site peer SCM-VY vti bind vti10
+set vpn ipsec site-to-site peer SCM-VY vti esp-group SCM-VY-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.1.0.0/24 next-hop 169.254.10.1 interface vti10
+set protocols static route 10.1.0.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '198.51.100.1'
+set firewall ipv4 input filter rule 200 description 'SCM-VY ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '198.51.100.1'
+set firewall ipv4 input filter rule 201 description 'SCM-VY esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+commit
+save
+
+## VyOS — GUI
+
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.10.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group SCM-VY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer SCM-VY".
+ESP (Phase 2): "set vpn ipsec esp-group SCM-VY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 169.254.10.1 interface vti10" for 10.1.0.0/24, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.1.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+
+## VyOS — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 198.51.100.1   (or: sudo swanctl --list-sas)

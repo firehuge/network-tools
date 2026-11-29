@@ -1,0 +1,204 @@
+# lab-v60-pa440-vyos
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.15 ip 10.255.16.1/30
+set network interface tunnel units tunnel.15 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.15 comment "ITM-PVY to Lab VyOS"
+set network interface loopback units loopback.15 ip 10.255.46.1
+set network interface loopback units loopback.15 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.15 loopback.15 ]
+set zone ITM-VPN network layer3 tunnel.15
+set zone ITM-LAN network layer3 loopback.15
+set network ike crypto-profiles ike-crypto-profiles ITM-PVY-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles ITM-PVY-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles ITM-PVY-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-PVY-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PVY-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PVY-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PVY-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PVY-IPSEC lifetime hours 1
+set network ike gateway ITM-PVY-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-PVY-GW protocol version ikev2
+set network ike gateway ITM-PVY-GW protocol ikev2 ike-crypto-profile ITM-PVY-IKE
+set network ike gateway ITM-PVY-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-PVY-GW protocol-common nat-traversal enable no
+set network ike gateway ITM-PVY-GW local-address interface ethernet1/7
+set network ike gateway ITM-PVY-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-PVY-GW peer-address ip 172.16.60.246
+set network tunnel ipsec ITM-PVY-TUN auto-key ike-gateway ITM-PVY-GW
+set network tunnel ipsec ITM-PVY-TUN auto-key ipsec-crypto-profile ITM-PVY-IPSEC
+set network tunnel ipsec ITM-PVY-TUN tunnel-interface tunnel.15
+set network tunnel ipsec ITM-PVY-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route ITM-PVY-RT1 destination 10.255.112.0/24
+set network virtual-router default routing-table ip static-route ITM-PVY-RT1 interface tunnel.15
+set network virtual-router default routing-table ip static-route ITM-PVY-RT1 nexthop ip-address 10.255.16.2
+set rulebase security rules ITM-PVY-out from ITM-LAN
+set rulebase security rules ITM-PVY-out to ITM-VPN
+set rulebase security rules ITM-PVY-out source 10.255.46.0/24
+set rulebase security rules ITM-PVY-out destination 10.255.112.0/24
+set rulebase security rules ITM-PVY-out source-user any
+set rulebase security rules ITM-PVY-out category any
+set rulebase security rules ITM-PVY-out application any
+set rulebase security rules ITM-PVY-out service any
+set rulebase security rules ITM-PVY-out action allow
+set rulebase security rules ITM-PVY-out log-end yes
+set rulebase security rules ITM-PVY-out description "ITM-PVY (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-PVY-in from ITM-VPN
+set rulebase security rules ITM-PVY-in to ITM-LAN
+set rulebase security rules ITM-PVY-in source 10.255.112.0/24
+set rulebase security rules ITM-PVY-in destination 10.255.46.0/24
+set rulebase security rules ITM-PVY-in source-user any
+set rulebase security rules ITM-PVY-in category any
+set rulebase security rules ITM-PVY-in application any
+set rulebase security rules ITM-PVY-in service any
+set rulebase security rules ITM-PVY-in action allow
+set rulebase security rules ITM-PVY-in log-end yes
+set rulebase security rules ITM-PVY-in description "ITM-PVY (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.15: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.16.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.15: VR default, zone ITM-LAN, IPv4 10.255.46.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-PVY-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-PVY-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-PVY-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.246; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-PVY-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-PVY-TUN": Tunnel Interface tunnel.15; Type Auto Key; IKE Gateway ITM-PVY-GW; IPSec Crypto Profile ITM-PVY-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-PVY-RT1 10.255.112.0/24; Interface tunnel.15; Next Hop IP Address 10.255.16.2.
+9. Policies > NAT > Add "ITM-PVY-nonat" (ITM-LAN -> ITM-VPN), source 10.255.46.0/24, destination 10.255.112.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "ITM-PVY-out" (ITM-LAN -> ITM-VPN) and "ITM-PVY-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+11. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.15"><ip><entry name="10.255.16.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-PVY to Lab VyOS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.15"><ip><entry name="10.255.46.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.15</member><member>loopback.15</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.15</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.15</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-PVY-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-PVY-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-PVY-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-PVY-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.246</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-PVY-TUN"><auto-key><ike-gateway><entry name="ITM-PVY-GW"/></ike-gateway><ipsec-crypto-profile>ITM-PVY-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.15</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-PVY-RT1"><destination>10.255.112.0/24</destination><interface>tunnel.15</interface><nexthop><ip-address>10.255.16.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-PVY-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.46.0/24</member></source><destination><member>10.255.112.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-PVY (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-PVY-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.112.0/24</member></source><destination><member>10.255.46.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-PVY (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-PVY-GW
+show vpn ipsec-sa tunnel ITM-PVY-TUN
+test vpn ike-sa gateway ITM-PVY-GW
+test vpn ipsec-sa tunnel ITM-PVY-TUN
+show routing route type static
+ping source 10.255.46.1 host 10.255.112.1
+---- rollback
+configure
+delete rulebase security rules ITM-PVY-out
+delete rulebase security rules ITM-PVY-in
+delete network virtual-router default routing-table ip static-route ITM-PVY-RT1
+delete network tunnel ipsec ITM-PVY-TUN
+delete network ike gateway ITM-PVY-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-PVY-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-PVY-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.15
+delete network interface tunnel units tunnel.15
+delete network virtual-router default interface loopback.15
+delete network interface loopback units loopback.15
+commit
+---- notes
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+set interfaces dummy dum112 address '10.255.112.1/32'
+set interfaces dummy dum112 description 'ITM-PVY test loopback'
+set vpn ipsec ike-group ITM-PVY-IKE key-exchange ikev2
+set vpn ipsec ike-group ITM-PVY-IKE lifetime 28800
+set vpn ipsec ike-group ITM-PVY-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ITM-PVY-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ITM-PVY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ITM-PVY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ITM-PVY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ITM-PVY-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ITM-PVY-ESP mode tunnel
+set vpn ipsec esp-group ITM-PVY-ESP lifetime 3600
+set vpn ipsec esp-group ITM-PVY-ESP pfs dh-group20
+set vpn ipsec esp-group ITM-PVY-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk ITM-PVY-PSK id '172.16.60.246'
+set vpn ipsec authentication psk ITM-PVY-PSK id '172.16.60.242'
+set vpn ipsec authentication psk ITM-PVY-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti2 address '10.255.16.2/30'
+set interfaces vti vti2 description 'ITM-PVY to Lab PA-440'
+set vpn ipsec site-to-site peer ITM-PVY authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ITM-PVY authentication local-id '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-PVY authentication remote-id '172.16.60.242'
+set vpn ipsec site-to-site peer ITM-PVY connection-type initiate
+set vpn ipsec site-to-site peer ITM-PVY ike-group ITM-PVY-IKE
+set vpn ipsec site-to-site peer ITM-PVY default-esp-group ITM-PVY-ESP
+set vpn ipsec site-to-site peer ITM-PVY local-address '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-PVY remote-address '172.16.60.242'
+set vpn ipsec site-to-site peer ITM-PVY vti bind vti2
+set vpn ipsec site-to-site peer ITM-PVY vti esp-group ITM-PVY-ESP
+set system task-scheduler task ITM-up-vti2 interval 1
+set system task-scheduler task ITM-up-vti2 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti2 executable arguments 'link set dev vti2 up'
+set protocols static route 10.255.46.0/24 next-hop 10.255.16.1 interface vti2
+set protocols static route 10.255.46.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 120 action accept
+set firewall ipv4 input filter rule 120 protocol 'udp'
+set firewall ipv4 input filter rule 120 destination port '500,4500'
+set firewall ipv4 input filter rule 120 source address '172.16.60.242'
+set firewall ipv4 input filter rule 120 description 'ITM-PVY ike'
+set firewall ipv4 input filter rule 121 action accept
+set firewall ipv4 input filter rule 121 protocol 'esp'
+set firewall ipv4 input filter rule 121 source address '172.16.60.242'
+set firewall ipv4 input filter rule 121 description 'ITM-PVY esp'
+# Firewall: forwarded traffic through vti2 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti2.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti2 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti2 10.255.16.2/30 ("set interfaces vti vti2 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-PVY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-PVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-PVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti2".
+5. Routing (static): "set protocols static route <net> next-hop 10.255.16.1 interface vti2" for 10.255.46.0/24, plus distance-254 blackhole routes.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.242.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti2
+show ip route static
+ping 10.255.46.1 source-address 10.255.112.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.242   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols static route 10.255.46.0/24
+delete firewall ipv4 input filter rule 120
+delete firewall ipv4 input filter rule 121
+delete firewall ipv4 input filter rule 122
+delete vpn ipsec site-to-site peer ITM-PVY
+delete interfaces vti vti2
+delete system task-scheduler task ITM-up-vti2
+delete vpn ipsec authentication psk ITM-PVY-PSK
+delete vpn ipsec esp-group ITM-PVY-ESP
+delete vpn ipsec ike-group ITM-PVY-IKE
+delete interfaces dummy dum112
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
