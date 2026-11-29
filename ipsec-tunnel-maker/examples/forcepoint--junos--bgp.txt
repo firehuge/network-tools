@@ -1,0 +1,167 @@
+# Forcepoint NGFW <-> Juniper SRX — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Forcepoint NGFW — CLI
+
+# Forcepoint NGFW is configured only from the SMC (Management Client, SMC API or smc-python); the engine CLI is for diagnostics.
+# The same configuration with smc-python (https://github.com/Forcepoint/fp-NGFW-SMC-python) against the SMC API:
+from smc import session
+from smc.core.engine import Engine
+from smc.vpn.elements import ExternalGateway, VPNProfile
+from smc.vpn.route import RouteVPN, TunnelEndpoint
+from smc.elements.network import Network
+session.login(url="https://<smc>:8082", api_key="<from your vault>")
+# --- Interface: tunnel interface 1000 with 169.254.10.1/30
+engine = Engine("<NGFW Engine>")
+engine.tunnel_interface.add_layer3_interface(interface_id=1000, address="169.254.10.1", network_value="169.254.10.0/30")
+# --- IKE / IPsec: VPN Profile FP-SRX-B-VPN-PROFILE (IKEv2 aes-256-gcm sha384 DH20 28800s; ESP aes-256-gcm PFS 20 3600s): create it in the Management Client (not every VPN Profile field is exposed in smc-python).
+gw = ExternalGateway.create("FP-SRX-B-EXT-GW")
+gw.external_endpoint.create(name="FP-SRX-B-EP", address="198.51.100.2")
+Network.create(name="FP-SRX-B-R1", ipv4_network="10.2.0.0/24")
+gw.vpn_site.create(name="FP-SRX-B-SITE", site_element=[Network("FP-SRX-B-R1")])
+local_ep = TunnelEndpoint.create_ipsec_endpoint(engine.vpn.internal_gateway, engine.tunnel_interface.get(1000))
+remote_ep = TunnelEndpoint.create_ipsec_endpoint(gw)
+RouteVPN.create_ipsec_tunnel(name="FP-SRX-B", preshared_key="<PSK>", local_endpoint=local_ep, remote_endpoint=remote_ep, vpn_profile=VPNProfile("FP-SRX-B-VPN-PROFILE"))
+# --- BGP: enable BGP on the engine (AS 65001, router ID 169.254.10.1, announced 10.1.0.0/24) and add External BGP Peer 169.254.10.2 AS 65002 under tunnel interface 1000 (smc.routing.bgp: AutonomousSystem, ExternalBGPPeer, BGPPeering; the API shape differs between SMC 6.x and 7.x dynamic routing).
+# --- Security policy: FirewallPolicy("<policy>").fw_ipv4_access_rules.create(name="FP-SRX-B-out", sources=[local], destinations=[remote], action="allow") and the reverse FP-SRX-B-in.
+# --- NAT exemption: not requested.
+engine.refresh()
+
+## Forcepoint NGFW — GUI
+
+[Interface] Management Client: Configuration > NGFW > NGFW Engines > right-click <NGFW Engine> > Edit Single Firewall > Interfaces > Add > Tunnel Interface: Tunnel Interface ID 1000; then add IPv4 address 169.254.10.1/30 to it. Save.
+[IKE] Configuration > SD-WAN > Other Elements > Profiles > VPN Profiles > New VPN Profile "FP-SRX-B-VPN-PROFILE": IKE SA tab: Version IKEv2, Cipher AES-GCM-256, Message digest SHA2-384, Diffie-Hellman group 20, Lifetime 480 min, Authentication Pre-Shared Key. Configuration > SD-WAN > VPN Gateways > New External VPN Gateway "FP-SRX-B-EXT-GW": Endpoints tab: IP 198.51.100.2 (Phase-1 ID: IP address); Sites tab: 10.2.0.0/24 (documentation only; route-based traffic follows routing).
+[IPsec] Same VPN Profile, IPsec SA tab: IPsec type ESP, Cipher AES-GCM-256, Compression off, PFS Diffie-Hellman group 20, Lifetime 60 min, IPsec tunnel mode. Configuration > SD-WAN > Route-Based VPN Tunnels > New Route-Based VPN Tunnel "FP-SRX-B": Tunnel Type VPN, Encryption Tunnel Mode, VPN Profile FP-SRX-B-VPN-PROFILE, Pre-shared key (paste); Local: <NGFW Engine>, Interface 1000; Remote: FP-SRX-B-EXT-GW. OK, Save.
+[BGP] Engine Editor > Routing > Dynamic Routing > BGP: Enabled, Autonomous System element AS 65001, Router ID 169.254.10.1, Announced Networks 10.1.0.0/24. Engine Editor > Routing: right-click Tunnel Interface 1000 > Add BGP Peering, then right-click it > Add External BGP Peer: IP 169.254.10.2, AS element 65002. An Access rule must allow BGP (TCP 179) from 169.254.10.2 to 169.254.10.1.
+[Security policy] Configuration > Policy > Firewall Policy > edit the policy of <NGFW Engine> > Access rules: FP-SRX-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24, Allow; FP-SRX-B-in the reverse; plus the BGP rule. Route-based VPN traffic needs no "Use VPN" action.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (same Firewall Policy > NAT tab: add a rule above any dynamic source NAT with source 10.1.0.0/24, destination 10.2.0.0/24, no translation.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Install] Right-click <NGFW Engine> > Refresh Policy (or Install Policy).
+[Verify] Home > right-click <NGFW Engine> > Monitoring > VPN SAs; Monitoring > Routing (BGP peers and learned routes); Logs view filtered on the VPN facility and 198.51.100.2.
+
+## Forcepoint NGFW — API
+
+# SMC REST API (port 8082; API client key from Configuration > Administration > Access Rights > API Clients):
+POST /<api-version>/login {"authenticationkey":"(from your vault)"}
+POST /<api-version>/elements/external_gateway {"name":"FP-SRX-B-EXT-GW"}
+POST /<api-version>/elements/external_gateway/<id>/external_endpoint {"name":"FP-SRX-B-EP","address":"198.51.100.2"}
+POST /<api-version>/elements/rbvpn_tunnel  (route-based VPN tunnel: preshared_key, vpn_profile_ref, tunnel_side_a/b)
+# Exact JSON: GET /<api-version>/api (entry points) or use smc-python as in the CLI tab.
+
+## Forcepoint NGFW — Verify
+
+# SMC: Monitoring > VPN SAs; Monitoring > Routing; Logs (VPN facility).
+# Engine CLI (SSH/console as root):
+sg-ipsec -d
+ip -s xfrm state
+ip route show
+vtysh -c "show ip bgp summary"
+vtysh -c "show ip route bgp"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# Troubleshooting: SMC Logs with IKE / IPsec situations; right-click engine > Options > Diagnostics: enable IPsec diagnostics, reproduce, read the logs, then disable.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "FP-SRX-B to Forcepoint NGFW"
+set security zones security-zone FP-SRX-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone FP-SRX-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal FP-SRX-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal FP-SRX-B-IKE-P dh-group group20
+set security ike proposal FP-SRX-B-IKE-P authentication-algorithm sha-384
+set security ike proposal FP-SRX-B-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal FP-SRX-B-IKE-P lifetime-seconds 28800
+set security ike policy FP-SRX-B-IKE-POL proposals FP-SRX-B-IKE-P
+set security ike policy FP-SRX-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway FP-SRX-B-GW ike-policy FP-SRX-B-IKE-POL
+set security ike gateway FP-SRX-B-GW address 198.51.100.1
+set security ike gateway FP-SRX-B-GW external-interface ge-0/0/0.0
+set security ike gateway FP-SRX-B-GW local-address 198.51.100.2
+set security ike gateway FP-SRX-B-GW local-identity inet 198.51.100.2
+set security ike gateway FP-SRX-B-GW remote-identity inet 198.51.100.1
+set security ike gateway FP-SRX-B-GW version v2-only
+set security ike gateway FP-SRX-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway FP-SRX-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal FP-SRX-B-ESP-P protocol esp
+set security ipsec proposal FP-SRX-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal FP-SRX-B-ESP-P lifetime-seconds 3600
+set security ipsec policy FP-SRX-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy FP-SRX-B-ESP-POL proposals FP-SRX-B-ESP-P
+set security ipsec vpn FP-SRX-B bind-interface st0.10
+set security ipsec vpn FP-SRX-B ike gateway FP-SRX-B-GW
+set security ipsec vpn FP-SRX-B ike ipsec-policy FP-SRX-B-ESP-POL
+set security ipsec vpn FP-SRX-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.2.0.0/24 discard
+set routing-options autonomous-system 65002
+set routing-options router-id 169.254.10.2
+set policy-options policy-statement FP-SRX-B-EXPORT term nets from route-filter 10.2.0.0/24 exact
+set policy-options policy-statement FP-SRX-B-EXPORT term nets then accept
+set policy-options policy-statement FP-SRX-B-EXPORT term rest then reject
+set protocols bgp group FP-SRX-B type external
+set protocols bgp group FP-SRX-B local-address 169.254.10.2
+set protocols bgp group FP-SRX-B peer-as 65001
+set protocols bgp group FP-SRX-B export FP-SRX-B-EXPORT
+set protocols bgp group FP-SRX-B neighbor 169.254.10.1
+# --- Security policies (address book + both directions)
+set security address-book global address FP-SRX-B-L1 10.2.0.0/24
+set security address-book global address FP-SRX-B-R1 10.1.0.0/24
+set security policies from-zone trust to-zone FP-SRX-B-VPN policy FP-SRX-B-out match source-address [ FP-SRX-B-L1 ]
+set security policies from-zone trust to-zone FP-SRX-B-VPN policy FP-SRX-B-out match destination-address [ FP-SRX-B-R1 ]
+set security policies from-zone trust to-zone FP-SRX-B-VPN policy FP-SRX-B-out match application any
+set security policies from-zone trust to-zone FP-SRX-B-VPN policy FP-SRX-B-out then permit
+set security policies from-zone trust to-zone FP-SRX-B-VPN policy FP-SRX-B-out then log session-close
+set security policies from-zone FP-SRX-B-VPN to-zone trust policy FP-SRX-B-in match source-address [ FP-SRX-B-R1 ]
+set security policies from-zone FP-SRX-B-VPN to-zone trust policy FP-SRX-B-in match destination-address [ FP-SRX-B-L1 ]
+set security policies from-zone FP-SRX-B-VPN to-zone trust policy FP-SRX-B-in match application any
+set security policies from-zone FP-SRX-B-VPN to-zone trust policy FP-SRX-B-in then permit
+set security policies from-zone FP-SRX-B-VPN to-zone trust policy FP-SRX-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone FP-SRX-B-VPN); add "source-nat off" only if a rule set targets zone FP-SRX-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description FP-SRX-B. Then Security Policies & Objects > Zones/Screens > Add zone "FP-SRX-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal FP-SRX-B-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy FP-SRX-B-IKE-POL; Gateway FP-SRX-B-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal FP-SRX-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy FP-SRX-B-ESP-POL with PFS group20; VPN FP-SRX-B: gateway FP-SRX-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65002, router ID 169.254.10.2; Add group FP-SRX-B (External, peer AS 65001, local address 169.254.10.2) with neighbor 169.254.10.1; export policy FP-SRX-B-EXPORT (Network > Routing > Policies) accepting 10.2.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: FP-SRX-B-L1 10.2.0.0/24, FP-SRX-B-R1 10.1.0.0/24. Security Policies > Add: FP-SRX-B-out (trust -> FP-SRX-B-VPN) and FP-SRX-B-in (FP-SRX-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set FP-SRX-B-NONAT from zone trust to zone FP-SRX-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name FP-SRX-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.1
+show route receive-protocol bgp 169.254.10.1
+show route advertising-protocol bgp 169.254.10.1
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file FP-SRX-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log FP-SRX-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count

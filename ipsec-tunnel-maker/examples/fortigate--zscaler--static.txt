@@ -1,0 +1,600 @@
+# FortiGate <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): FortiGate 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+config vpn ipsec phase1-interface
+    edit "FG-ZIA-1"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha256
+        set dhgrp 20
+        set keylife 86400
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.10
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-ZIA-1"
+        set phase1name "FG-ZIA-1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 28800
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-ZIA-1"
+        set vdom "root"
+        set ip 169.254.100.2 255.255.255.255
+        set remote-ip 169.254.100.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-ZIA-1-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-ZIA-1-R1"
+        set subnet 0.0.0.0 128.0.0.0
+    next
+    edit "FG-ZIA-1-R2"
+        set subnet 128.0.0.0 128.0.0.0
+    next
+end
+config router static
+    edit 0
+        set dst 0.0.0.0 128.0.0.0
+        set device "FG-ZIA-1"
+        set comment "FG-ZIA-1"
+    next
+    edit 0
+        set dst 128.0.0.0 128.0.0.0
+        set device "FG-ZIA-1"
+        set comment "FG-ZIA-1"
+    next
+    edit 0
+        set dst 0.0.0.0 128.0.0.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-ZIA-1 blackhole"
+    next
+    edit 0
+        set dst 128.0.0.0 128.0.0.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-ZIA-1 blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-ZIA-1-out"
+        set srcintf "internal"
+        set dstintf "FG-ZIA-1"
+        set srcaddr "FG-ZIA-1-L1"
+        set dstaddr "FG-ZIA-1-R1" "FG-ZIA-1-R2"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-ZIA-1-in"
+        set srcintf "FG-ZIA-1"
+        set dstintf "internal"
+        set srcaddr "FG-ZIA-1-R1" "FG-ZIA-1-R2"
+        set dstaddr "FG-ZIA-1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): FortiGate 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+config vpn ipsec phase1-interface
+    edit "FG-ZIA-2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha256
+        set dhgrp 20
+        set keylife 86400
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.11
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-ZIA-2"
+        set phase1name "FG-ZIA-2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 28800
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-ZIA-2"
+        set vdom "root"
+        set ip 169.254.101.2 255.255.255.255
+        set remote-ip 169.254.101.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-ZIA-2-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-ZIA-2-out"
+        set srcintf "internal"
+        set dstintf "FG-ZIA-2"
+        set srcaddr "FG-ZIA-2-L1"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-ZIA-2-in"
+        set srcintf "FG-ZIA-2"
+        set dstintf "internal"
+        set srcaddr "all"
+        set dstaddr "FG-ZIA-2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+# ===== Steering internet traffic into ZIA
+# Keep IKE/ESP to the ZENs on the WAN (otherwise the split default routes below capture it):
+config router static
+    edit 0
+        set dst 203.0.113.10 255.255.255.255
+        set gateway 198.51.100.254
+        set device "wan1"
+        set comment "FG-ZIA ZEN via WAN"
+    next
+    edit 0
+        set dst 203.0.113.11 255.255.255.255
+        set gateway 198.51.100.254
+        set device "wan1"
+        set comment "FG-ZIA ZEN via WAN"
+    next
+end
+# Internet traffic is steered into the tunnel with two /1 routes (0.0.0.0/1 + 128.0.0.0/1), which beat the WAN default route without replacing it. Keep internal/RFC 1918 routes more specific.
+# Policy route alternative: Network > Policy Routes > Create New: incoming LAN, source the LAN networks, outgoing the ZEN tunnel (keep RFC 1918 destinations on the normal table).
+# ===== Standby routes via tunnel 2 (distance 20)
+config router static
+    edit 0
+        set dst 0.0.0.0 128.0.0.0
+        set device "FG-ZIA-2"
+        set distance 20
+        set comment "FG-ZIA-2 standby"
+    next
+    edit 0
+        set dst 128.0.0.0 128.0.0.0
+        set device "FG-ZIA-2"
+        set distance 20
+        set comment "FG-ZIA-2 standby"
+    next
+end
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+config system interface
+    edit "FG-ZIA-1"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1360
+    next
+end
+config system interface
+    edit "FG-ZIA-2"
+        set mtu-override enable
+        set mtu 1400
+        set tcp-mss 1360
+    next
+end
+
+## FortiGate — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-ZIA-1. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.10; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA256; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 86400 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 28800 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-ZIA-1: IP 169.254.100.2/32, Remote IP/Netmask 169.254.100.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-ZIA-1-L1 = 10.1.0.0/24, FG-ZIA-1-R1 = 0.0.0.0/1, FG-ZIA-1-R2 = 128.0.0.0/1.
+Network > Static Routes > Create New: 0.0.0.0/1, 128.0.0.0/1 via interface FG-ZIA-1. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-ZIA-1-out (internal -> FG-ZIA-1) and FG-ZIA-1-in (FG-ZIA-1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-ZIA-1 > Bring Up > All Phase 2 Selectors.
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-ZIA-2. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.11; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256, Authentication SHA256; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 86400 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 28800 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-ZIA-2: IP 169.254.101.2/32, Remote IP/Netmask 169.254.101.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-ZIA-2-L1 = 10.1.0.0/24.
+Network > Static Routes > Create New:  via interface FG-ZIA-2. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-ZIA-2-out (internal -> FG-ZIA-2) and FG-ZIA-2-in (FG-ZIA-2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-ZIA-2 > Bring Up > All Phase 2 Selectors.
+Steering into ZIA: host routes for the ZENs (203.0.113.10, 203.0.113.11) via 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via the primary tunnel, the same at distance 20 via the secondary. Policy route alternative: Network > Policy Routes > Create New: incoming LAN, source the LAN networks, outgoing the ZEN tunnel (keep RFC 1918 destinations on the normal table).
+Network > Static Routes > Create New: 0.0.0.0/1, 128.0.0.0/1 via FG-ZIA-2, Administrative distance 20 (standby path, used only when tunnel 1 is down).
+Zscaler ZIA MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## FortiGate — API
+
+# tunnel 1
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-ZIA-1",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha256",
+  "dhgrp": "20",
+  "keylife": 86400,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.10",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-ZIA-1",
+  "phase1name": "FG-ZIA-1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 28800,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-ZIA-1
+{
+  "ip": "169.254.100.2 255.255.255.255",
+  "remote-ip": "169.254.100.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-ZIA-1-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-ZIA-1-R1",
+  "subnet": "0.0.0.0 128.0.0.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-ZIA-1-R2",
+  "subnet": "128.0.0.0 128.0.0.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "0.0.0.0 128.0.0.0",
+  "device": "FG-ZIA-1",
+  "comment": "FG-ZIA-1"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "128.0.0.0 128.0.0.0",
+  "device": "FG-ZIA-1",
+  "comment": "FG-ZIA-1"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "0.0.0.0 128.0.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-ZIA-1 blackhole"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "128.0.0.0 128.0.0.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-ZIA-1 blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-ZIA-1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-ZIA-1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-ZIA-1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-ZIA-1-R1"
+    },
+    {
+      "name": "FG-ZIA-1-R2"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-ZIA-1-in",
+  "srcintf": [
+    {
+      "name": "FG-ZIA-1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-ZIA-1-R1"
+    },
+    {
+      "name": "FG-ZIA-1-R2"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-ZIA-1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+# tunnel 2
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-ZIA-2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha256",
+  "dhgrp": "20",
+  "keylife": 86400,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.11",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-ZIA-2",
+  "phase1name": "FG-ZIA-2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 28800,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-ZIA-2
+{
+  "ip": "169.254.101.2 255.255.255.255",
+  "remote-ip": "169.254.101.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-ZIA-2-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-ZIA-2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-ZIA-2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-ZIA-2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-ZIA-2-in",
+  "srcintf": [
+    {
+      "name": "FG-ZIA-2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "all"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-ZIA-2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+# tunnel 1
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-ZIA-1
+diagnose vpn tunnel list name FG-ZIA-1
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-ZIA-1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+# tunnel 2
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-ZIA-2
+diagnose vpn tunnel list name FG-ZIA-2
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-ZIA-2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name FG-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "FG-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "FG-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "FG-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=FG-ZIA
+GET /api/v1/locations?search=FG-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location FG-ZIA.

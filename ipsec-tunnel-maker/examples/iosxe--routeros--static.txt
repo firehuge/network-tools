@@ -1,0 +1,124 @@
+# Cisco IOS XE <-> MikroTik RouterOS — Static, IKEv2
+Status: Lab-tested (2026-11-28)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-ROS-IKE
+ encryption aes-cbc-256
+ integrity sha384
+ group 20
+!
+crypto ikev2 policy XE-ROS-POL
+ match address local 198.51.100.1
+ proposal XE-ROS-IKE
+!
+crypto ikev2 keyring XE-ROS-KR
+ peer XE-ROS-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-ROS-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-ROS-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-ROS-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-ROS-IPSEC-PROF
+ set transform-set XE-ROS-IPSEC
+ set ikev2-profile XE-ROS-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-ROS to MikroTik RouterOS
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-ROS-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-ROS
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-ROS-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-ROS-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-ROS-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-ROS-IPSEC" and "crypto ipsec profile XE-ROS-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="XE-ROS tunnel address holder"
+/ip address add address=169.254.10.2/32 interface=ITM-T10 comment="XE-ROS"
+/ip ipsec profile add name=XE-ROS-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=XE-ROS-PEER address=198.51.100.1/32 local-address=198.51.100.2 exchange-mode=ike2 profile=XE-ROS-PROF send-initial-contact=yes comment="XE-ROS"
+/ip ipsec identity add peer=XE-ROS-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.2 remote-id=address:198.51.100.1 generate-policy=no comment="XE-ROS"
+/ip ipsec proposal add name=XE-ROS-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=XE-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=169.254.10.1/32 proposal=XE-ROS-PROP action=encrypt level=unique comment="XE-ROS tunnel address to peer tunnel address"
+/ip ipsec policy add peer=XE-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=10.1.0.0/24 proposal=XE-ROS-PROP action=encrypt level=unique comment="XE-ROS tunnel address to peer network"
+/ip ipsec policy add peer=XE-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=169.254.10.1/32 proposal=XE-ROS-PROP action=encrypt level=unique comment="XE-ROS network to peer tunnel address"
+/ip ipsec policy add peer=XE-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=10.1.0.0/24 proposal=XE-ROS-PROP action=encrypt level=unique comment="XE-ROS network to peer network"
+/ip route add dst-address=169.254.10.1/32 gateway=198.51.100.1 comment="XE-ROS-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.1 action=accept comment="XE-ROS ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.1 action=accept comment="XE-ROS esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="XE-ROS fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="XE-ROS fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^XE-ROS"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.2.0.0/24 -> 10.1.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 gateway=198.51.100.1 comment="XE-ROS"
+/ip route add dst-address=10.1.0.0/24 blackhole distance=254 comment="XE-ROS-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "XE-ROS-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "XE-ROS-PEER": Address 198.51.100.1/32, Local Address 198.51.100.2, Profile XE-ROS-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer XE-ROS-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.2, Remote ID address 198.51.100.1, Generate Policy no.
+Proposals > Add "XE-ROS-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.2/32, 10.2.0.0/24; destinations 169.254.10.1/32, 10.1.0.0/24): Peer XE-ROS-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal XE-ROS-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.2/32 on it; IP > Routes > Add 169.254.10.1/32 via gateway 198.51.100.1.
+IP > Routes > Add: 10.1.0.0/24 via gateway 198.51.100.1 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.1, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"XE-ROS"
+/ip route print where comment~"XE-ROS"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).

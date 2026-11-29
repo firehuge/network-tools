@@ -1,0 +1,413 @@
+# FortiGate <-> pfSense — Static, IKEv1
+Status: Lab-tested (2026-11-28)
+Limitations:
+- IKEv1 cannot use AES-GCM for IKE (RFC 5282); IKE degrades to AES-256-CBC.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-PF-V1"
+        set interface "wan1"
+        set ike-version 1
+        set mode main
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-PF-V1"
+        set phase1name "FG-PF-V1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-PF-V1"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-PF-V1-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-PF-V1-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set device "FG-PF-V1"
+        set comment "FG-PF-V1"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-PF-V1 blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "FG-PF-V1-out"
+        set srcintf "internal"
+        set dstintf "FG-PF-V1"
+        set srcaddr "FG-PF-V1-L1"
+        set dstaddr "FG-PF-V1-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-PF-V1-in"
+        set srcintf "FG-PF-V1"
+        set dstintf "internal"
+        set srcaddr "FG-PF-V1-R1"
+        set dstaddr "FG-PF-V1-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-PF-V1. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 1 (main mode).
+Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-PF-V1: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-PF-V1-L1 = 10.1.0.0/24, FG-PF-V1-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New: 10.2.0.0/24 via interface FG-PF-V1. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: FG-PF-V1-out (internal -> FG-PF-V1) and FG-PF-V1-in (FG-PF-V1 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-PF-V1 > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-PF-V1",
+  "interface": "wan1",
+  "ike-version": "1",
+  "mode": "main",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-PF-V1",
+  "phase1name": "FG-PF-V1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-PF-V1
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PF-V1-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-PF-V1-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "device": "FG-PF-V1",
+  "comment": "FG-PF-V1"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-PF-V1 blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PF-V1-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-PF-V1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PF-V1-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PF-V1-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-PF-V1-in",
+  "srcintf": [
+    {
+      "name": "FG-PF-V1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-PF-V1-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-PF-V1-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-PF-V1
+diagnose vpn tunnel list name FG-PF-V1
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-PF-V1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## pfSense — CLI
+
+# pfSense keeps IPsec in /cf/conf/config.xml. Run this as root (console option 8, or ssh as root) with the pfSsh.php developer shell; it edits the live config the way the GUI does and then reloads IPsec.
+# Do not edit /var/etc/ipsec/* or swanctl.conf by hand: pfSense regenerates them from config.xml.
+pfSsh.php <<'ITM_EOF'
+require_once("ipsec.inc"); require_once("interfaces.inc"); require_once("gwlb.inc"); require_once("filter.inc"); require_once("vpn.inc"); require_once("util.inc");
+global $config;
+$t = json_decode(<<<'JSON'
+{
+  "phase1": {
+    "ikeid": "1",
+    "iketype": "ikev1",
+    "mode": "main",
+    "interface": "wan",
+    "remote-gateway": "198.51.100.1",
+    "protocol": "inet",
+    "myid_type": "myaddress",
+    "myid_data": "",
+    "peerid_type": "peeraddress",
+    "peerid_data": "",
+    "encryption": {
+      "item": [
+        {
+          "encryption-algorithm": {
+            "name": "aes",
+            "keylen": "256"
+          },
+          "hash-algorithm": "sha384",
+          "prf-algorithm": "sha384",
+          "dhgroup": "20"
+        }
+      ]
+    },
+    "lifetime": "28800",
+    "pre-shared-key": "<PSK>",
+    "authentication_method": "pre_shared_key",
+    "descr": "FG-PF-V1",
+    "nat_traversal": "off",
+    "dpd_delay": "10",
+    "dpd_maxfail": "3"
+  },
+  "phase2": {
+    "ikeid": "1",
+    "uniqid": "<generated by uniqid()>",
+    "mode": "vti",
+    "reqid": "1",
+    "localid": {
+      "type": "network",
+      "address": "169.254.10.2",
+      "netbits": "30"
+    },
+    "remoteid": {
+      "type": "network",
+      "address": "169.254.10.1",
+      "netbits": "30"
+    },
+    "protocol": "esp",
+    "encryption-algorithm-option": [
+      {
+        "name": "aes256gcm",
+        "keylen": "128"
+      }
+    ],
+    "pfsgroup": "20",
+    "lifetime": "3600",
+    "descr": "FG-PF-V1"
+  }
+}
+JSON
+, true);
+init_config_arr(array("ipsec", "phase1")); init_config_arr(array("ipsec", "phase2")); init_config_arr(array("gateways", "gateway_item")); init_config_arr(array("staticroutes", "route"));
+$config["ipsec"]["phase1"][] = $t["phase1"];
+$t["phase2"]["uniqid"] = uniqid(); $config["ipsec"]["phase2"][] = $t["phase2"];
+// -- Interfaces / VTI: Phase 1 + Phase 2 (mode vti) and the assignment of ipsec1 as opt1
+$config["interfaces"]["opt1"] = array("if" => "ipsec1", "descr" => "FGPFV1", "enable" => true, "spoofmac" => "", "ipaddr" => "169.254.10.2", "subnet" => "30");
+// -- Gateway on the VTI (peer tunnel address)
+$config["gateways"]["gateway_item"][] = array("interface" => "opt1", "gateway" => "169.254.10.1", "name" => "FG_PF_V1_GW", "weight" => "1", "ipprotocol" => "inet", "descr" => "FG-PF-V1", "monitor_disable" => "yes");
+// -- Firewall rules (IPsec tab = enc0; VTI interface; underlay IKE/ESP)
+init_config_arr(array("filter", "rule"));
+foreach (json_decode(<<<'JSON'
+[
+  {
+    "type": "pass",
+    "interface": "enc0",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "FG-PF-V1 allow tunnel traffic (IPsec tab)"
+  },
+  {
+    "type": "pass",
+    "interface": "opt1",
+    "ipprotocol": "inet",
+    "source": {
+      "any": ""
+    },
+    "destination": {
+      "any": ""
+    },
+    "descr": "FG-PF-V1 allow tunnel traffic (VTI interface)"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "udp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2",
+      "port": "500-4500"
+    },
+    "descr": "FG-PF-V1 IKE/NAT-T"
+  },
+  {
+    "type": "pass",
+    "interface": "wan",
+    "ipprotocol": "inet",
+    "protocol": "esp",
+    "source": {
+      "address": "198.51.100.1"
+    },
+    "destination": {
+      "address": "198.51.100.2"
+    },
+    "descr": "FG-PF-V1 ESP"
+  }
+]
+JSON
+, true) as $r) { $r["tracker"] = (string)mt_rand(1000000000, 1999999999); $config["filter"]["rule"][] = $r; }
+// -- Routing: static routes through the VTI gateway
+init_config_arr(array("staticroutes", "route"));
+$config["staticroutes"]["route"][] = array("network" => "10.1.0.0/24", "gateway" => "FG_PF_V1_GW", "descr" => "FG-PF-V1");
+// NAT exemption: not requested. pfSense does not NAT traffic that routes into an ipsec interface unless a manual/hybrid outbound rule matches it; set natExempt to render no-NAT rules.
+write_config("IPSEC Tunnel Maker: FG-PF-V1");
+if (function_exists("ipsec_configure")) { ipsec_configure(); } else { vpn_ipsec_configure(); } interface_configure("opt1", true); system_routing_configure(); setup_gateways_monitor(); filter_configure();
+ITM_EOF
+
+## pfSense — GUI
+
+VPN > IPsec > Tunnels > Add P1: Key Exchange IKEv2, Internet Protocol IPv4, Interface WAN (wan, address 198.51.100.2), Remote Gateway 198.51.100.1, Description FG-PF-V1. Phase 1 Proposal: Authentication Method Mutual PSK, My identifier "My IP address", Peer identifier "Peer IP address", Pre-Shared Key (the PSK). Encryption AES 256 bits, Hash SHA384, DH Group 20, Lifetime 28800. Advanced: NAT Traversal Disable, Dead Peer Detection on, delay 10, max failures 3. Save.
+VPN > IPsec > Tunnels > Show Phase 2 Entries > Add P2 (IPsec Phase 2 / Child SA): Mode "Routed (VTI)", Local Address 169.254.10.2, Remote Address 169.254.10.1, Description FG-PF-V1, Protocol ESP, Encryption AES256GCM (key length/ICV 128) (no hash), PFS Key Group 20, Lifetime 3600. Save, then Apply Changes.
+Interfaces > Assignments: Available network ports > select the entry labelled "IPsec VTI: FG-PF-V1" (named ipsec<N>, where N is the Phase 2 reqid pfSense assigned: expected ipsec1, but editing and re-saving Phase 2 gives a new number, so check the label) > Add; open the new OPT interface (OPT1): Enable, Description FGPFV1 (letters, digits and _ only: pfSense turns it into a pf macro), IPv4 Configuration Type Static IPv4, address 169.254.10.2/30, Save, Apply Changes. (The gateway in the next step is refused until the interface has an IPv4 address.)
+System > Routing > Gateways > Add: Interface OPT1, Name FG_PF_V1_GW, Gateway 169.254.10.1, tick Disable Gateway Monitoring, Save, Apply.
+Routing (static): System > Routing > Static Routes > Add: Destination 10.1.0.0/24 (one entry each), Gateway FG_PF_V1_GW, Description FG-PF-V1, Save, Apply Changes.
+Firewall rules: Firewall > Rules > IPsec tab > Add (top): Pass, IPv4, protocol Any, Source 10.1.0.0/24, Destination 10.2.0.0/24, Description FG-PF-V1; the same Pass rule on the OPT1 tab (traffic arriving on a VTI is evaluated there); on the WAN tab Pass UDP from 198.51.100.1 to 198.51.100.2 ports 500 and 4500, and Pass ESP from 198.51.100.1. Apply Changes.
+NAT exemption: only needed if outbound NAT is Manual/Hybrid or the traffic leaves a NATed interface; Automatic outbound NAT skips ipsec interfaces. Set natExempt to render the rule.
+Verify: Status > IPsec > Overview (Phase 1 ESTABLISHED, child SA INSTALLED), Diagnostics > Ping (source address 169.254.10.2, host 169.254.10.1), Diagnostics > Routes, Status > System Logs > IPsec for troubleshooting.
+
+## pfSense — Verify
+
+# Status > IPsec > Overview (GUI) shows Phase 1 ESTABLISHED and the child SA; from a root shell:
+swanctl --list-sas
+swanctl --list-conns
+ifconfig ipsec1
+netstat -rn -f inet | grep ipsec1
+# Routing table (Diagnostics > Routes):
+netstat -rn -f inet | grep 169.254.10.1
+ping -S 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: Status > System Logs > System > IPsec (raise "IKE SA" / "IKE Child SA" / "Config backend" to Diag under VPN > IPsec > Advanced Settings); tail -n 200 /var/log/ipsec.log
+# pfSense blocks nothing for tunnel traffic only if the rules above exist: check Diagnostics > States and Status > System Logs > Firewall.

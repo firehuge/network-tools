@@ -1,0 +1,241 @@
+# Cisco IOS XE <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+! ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): Cisco IOS XE 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-ZIA-1-IKE
+ encryption aes-cbc-256
+ integrity sha256
+ group 20
+!
+crypto ikev2 policy XE-ZIA-1-POL
+ match address local 198.51.100.1
+ proposal XE-ZIA-1-IKE
+!
+crypto ikev2 keyring XE-ZIA-1-KR
+ peer XE-ZIA-1-PEER
+  address 203.0.113.10
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-ZIA-1-PROF
+ match identity remote address 203.0.113.10 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-ZIA-1-KR
+ lifetime 86400
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-ZIA-1-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-ZIA-1-IPSEC-PROF
+ set transform-set XE-ZIA-1-IPSEC
+ set ikev2-profile XE-ZIA-1-PROF
+ set pfs group20
+ set security-association lifetime seconds 28800
+!
+interface Tunnel10
+ description XE-ZIA-1 to Zscaler ZIA primary ZEN
+ ip address 169.254.100.2 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.10
+ tunnel protection ipsec profile XE-ZIA-1-IPSEC-PROF
+ no shutdown
+!
+ip route 0.0.0.0 128.0.0.0 Tunnel10 169.254.100.1 name XE-ZIA-1
+ip route 128.0.0.0 128.0.0.0 Tunnel10 169.254.100.1 name XE-ZIA-1
+ip route 0.0.0.0 128.0.0.0 Null0 254 name XE-ZIA-1-blackhole
+ip route 128.0.0.0 128.0.0.0 Null0 254 name XE-ZIA-1-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.10 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 0.0.0.0/1, 128.0.0.0/1
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+! ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): Cisco IOS XE 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-ZIA-2-IKE
+ encryption aes-cbc-256
+ integrity sha256
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; XE-ZIA-1-POL already matches 198.51.100.1, so this tunnel's proposal is added to it.
+crypto ikev2 policy XE-ZIA-1-POL
+ proposal XE-ZIA-2-IKE
+!
+crypto ikev2 keyring XE-ZIA-2-KR
+ peer XE-ZIA-2-PEER
+  address 203.0.113.11
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-ZIA-2-PROF
+ match identity remote address 203.0.113.11 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-ZIA-2-KR
+ lifetime 86400
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-ZIA-2-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-ZIA-2-IPSEC-PROF
+ set transform-set XE-ZIA-2-IPSEC
+ set ikev2-profile XE-ZIA-2-PROF
+ set pfs group20
+ set security-association lifetime seconds 28800
+!
+interface Tunnel11
+ description XE-ZIA-2 to Zscaler ZIA secondary ZEN
+ ip address 169.254.101.2 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.11
+ tunnel protection ipsec profile XE-ZIA-2-IPSEC-PROF
+ no shutdown
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel11 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.11 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+configure terminal
+! ===== Steering internet traffic into ZIA
+! Keep IKE/ESP to the ZENs on the WAN (otherwise the split default routes below capture it):
+ip route 203.0.113.10 255.255.255.255 198.51.100.254 name XE-ZIA-ZEN
+ip route 203.0.113.11 255.255.255.255 198.51.100.254 name XE-ZIA-ZEN
+! Internet traffic is steered into the tunnel with two /1 routes (0.0.0.0/1 + 128.0.0.0/1), which beat the WAN default route without replacing it. Keep internal/RFC 1918 routes more specific.
+! PBR alternative: route-map ZIA permit 10 / match ip address <internet ACL> / set interface Tunnel<primary> Tunnel<secondary>; ip policy route-map ZIA on the LAN interface.
+! ===== Standby routes via tunnel 2 (distance 20)
+ip route 0.0.0.0 128.0.0.0 Tunnel11 20 name XE-ZIA-2-standby
+ip route 128.0.0.0 128.0.0.0 Tunnel11 20 name XE-ZIA-2-standby
+! ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+interface Tunnel10
+ ip mtu 1400
+ ip tcp adjust-mss 1360
+ exit
+interface Tunnel11
+ ip mtu 1400
+ ip tcp adjust-mss 1360
+ exit
+end
+write memory
+
+## Cisco IOS XE — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.100.2/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.10, mode ipsec ipv4, tunnel protection ipsec profile XE-ZIA-1-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-ZIA-1-IKE, match local address 198.51.100.1, remote 203.0.113.10, pre-shared key, lifetime 86400.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-ZIA-1-IPSEC" and "crypto ipsec profile XE-ZIA-1-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 28800s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 0.0.0.0/1, 128.0.0.0/1 via Tunnel10 169.254.100.1, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 0.0.0.0/1, 128.0.0.0/1 plus udp 500/4500 and esp from 203.0.113.10 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel11: 169.254.101.2/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.11, mode ipsec ipv4, tunnel protection ipsec profile XE-ZIA-2-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel11" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-ZIA-2-IKE, match local address 198.51.100.1, remote 203.0.113.11, pre-shared key, lifetime 86400.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-ZIA-2-IPSEC" and "crypto ipsec profile XE-ZIA-2-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 28800s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines):  via Tunnel11 169.254.101.1, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel11 to a zone and permit 10.1.0.0/24 <->  plus udp 500/4500 and esp from 203.0.113.11 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+Steering into ZIA: host routes for the ZENs (203.0.113.10, 203.0.113.11) via 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via the primary tunnel, the same at distance 20 via the secondary. PBR alternative: route-map ZIA permit 10 / match ip address <internet ACL> / set interface Tunnel<primary> Tunnel<secondary>; ip policy route-map ZIA on the LAN interface.
+Configuration > Routing > Static Routing > Add: 0.0.0.0/1, 128.0.0.0/1 via Tunnel11, distance 20.
+Zscaler ZIA MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+
+## Cisco IOS XE — Verify
+
+! tunnel 1
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 203.0.113.10 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+! tunnel 2
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel11
+show crypto session remote 203.0.113.11 detail
+show interfaces Tunnel11
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name XE-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "XE-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "XE-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "XE-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=XE-ZIA
+GET /api/v1/locations?search=XE-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location XE-ZIA.

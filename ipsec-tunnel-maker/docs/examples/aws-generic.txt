@@ -1,0 +1,109 @@
+Amazon Web Services
+Virtual Private Cloud
+
+AWS utilizes unique identifiers to manipulate the configuration of
+a VPN Connection. Each VPN Connection is assigned an identifier and is
+associated with two other identifiers, namely the
+Customer Gateway Identifier and Virtual Private Gateway Identifier.
+
+Your VPN Connection ID                  : vpn-0e0a000000000001
+Your Virtual Private Gateway ID         : vgw-0e0a000000000001
+Your Customer Gateway ID                : cgw-0e0a000000000001
+
+SYNTHETIC EXAMPLE: documentation addresses (RFC 5737) and made-up keys only. Not from a real account.
+
+This configuration consists of two tunnels. Both tunnels must be
+configured on your Customer Gateway.
+
+--------------------------------------------------------------------------------
+IPSec Tunnel #1
+--------------------------------------------------------------------------------
+#1: Internet Key Exchange Configuration
+
+Configure the IKE SA as follows:
+Please note, these sample configurations are for the minimum requirement of AES128, SHA1, and DH Group 2.
+  - IKE version              : IKEv1
+  - Authentication Method    : Pre-Shared Key
+  - Pre-Shared Key           : EXAMPLE_ONLY_t1_key_1
+  - Authentication Algorithm : sha1
+  - Encryption Algorithm     : aes-128-cbc
+  - Lifetime                 : 28800 seconds
+  - Phase 1 Negotiation Mode : main
+  - Diffie-Hellman           : Group 2
+
+#2: IPSec Configuration
+
+Configure the IPSec SA as follows:
+  - Protocol                 : esp
+  - Authentication Algorithm : hmac-sha1-96
+  - Encryption Algorithm     : aes-128-cbc
+  - Lifetime                 : 3600 seconds
+  - Mode                     : tunnel
+  - Perfect Forward Secrecy  : Diffie-Hellman Group 2
+
+IPSec Dead Peer Detection (DPD) will be enabled on the AWS Endpoint. We
+recommend configuring DPD on your endpoint as follows:
+  - DPD Interval             : 10
+  - DPD Retries              : 3
+
+#3: Tunnel Interface Configuration
+
+Outside IP Addresses:
+  - Customer Gateway                        : 198.51.100.1
+  - Virtual Private Gateway                 : 203.0.113.10
+
+Inside IP Addresses
+  - Customer Gateway                        : 169.254.100.2/30
+  - Virtual Private Gateway                 : 169.254.100.1/30
+
+Configure your tunnel to fragment at the optimal size:
+  - Tunnel interface MTU     : 1436 bytes
+
+#4: Border Gateway Protocol (BGP) Configuration:
+
+BGP Configuration Options:
+  - Customer Gateway ASN                    : 65001
+  - Virtual Private  Gateway ASN            : 64512
+  - Neighbor IP Address                     : 169.254.100.1
+  - Neighbor Hold Time       : 30
+
+--------------------------------------------------------------------------------
+IPSec Tunnel #2
+--------------------------------------------------------------------------------
+#1: Internet Key Exchange Configuration
+
+  - IKE version              : IKEv1
+  - Authentication Method    : Pre-Shared Key
+  - Pre-Shared Key           : EXAMPLE_ONLY_t2_key_2
+  - Authentication Algorithm : sha1
+  - Encryption Algorithm     : aes-128-cbc
+  - Lifetime                 : 28800 seconds
+  - Phase 1 Negotiation Mode : main
+  - Diffie-Hellman           : Group 2
+
+#2: IPSec Configuration
+
+  - Protocol                 : esp
+  - Authentication Algorithm : hmac-sha1-96
+  - Encryption Algorithm     : aes-128-cbc
+  - Lifetime                 : 3600 seconds
+  - Mode                     : tunnel
+  - Perfect Forward Secrecy  : Diffie-Hellman Group 2
+
+#3: Tunnel Interface Configuration
+
+Outside IP Addresses:
+  - Customer Gateway                        : 198.51.100.1
+  - Virtual Private Gateway                 : 203.0.113.11
+
+Inside IP Addresses
+  - Customer Gateway                        : 169.254.101.2/30
+  - Virtual Private Gateway                 : 169.254.101.1/30
+
+#4: Border Gateway Protocol (BGP) Configuration:
+
+BGP Configuration Options:
+  - Customer Gateway ASN                    : 65001
+  - Virtual Private  Gateway ASN            : 64512
+  - Neighbor IP Address                     : 169.254.101.1
+  - Neighbor Hold Time       : 30

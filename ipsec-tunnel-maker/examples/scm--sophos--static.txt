@@ -1,0 +1,162 @@
+# PAN-OS via Strata Cloud Manager <-> Sophos Firewall — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-SF to Sophos Firewall"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-SF-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-SF-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles SCM-SF-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles SCM-SF-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-SF-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SF-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SF-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SF-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-SF-IPSEC lifetime hours 1
+# set network ike gateway SCM-SF-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-SF-GW protocol version ikev2
+# set network ike gateway SCM-SF-GW protocol ikev2 ike-crypto-profile SCM-SF-IKE
+# set network ike gateway SCM-SF-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-SF-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-SF-GW local-address interface ethernet1/1
+# set network ike gateway SCM-SF-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-SF-GW peer-address ip 198.51.100.2
+# set network tunnel ipsec SCM-SF-TUN auto-key ike-gateway SCM-SF-GW
+# set network tunnel ipsec SCM-SF-TUN auto-key ipsec-crypto-profile SCM-SF-IPSEC
+# set network tunnel ipsec SCM-SF-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-SF-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-SF-RT1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route SCM-SF-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route SCM-SF-RT1 nexthop ip-address 169.254.10.2
+# set rulebase security rules SCM-SF-out from trust
+# set rulebase security rules SCM-SF-out to SCM-SF-VPN
+# set rulebase security rules SCM-SF-out source 10.1.0.0/24
+# set rulebase security rules SCM-SF-out destination 10.2.0.0/24
+# set rulebase security rules SCM-SF-out source-user any
+# set rulebase security rules SCM-SF-out category any
+# set rulebase security rules SCM-SF-out application any
+# set rulebase security rules SCM-SF-out service any
+# set rulebase security rules SCM-SF-out action allow
+# set rulebase security rules SCM-SF-out log-end yes
+# set rulebase security rules SCM-SF-out description "SCM-SF (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-SF-in from SCM-SF-VPN
+# set rulebase security rules SCM-SF-in to trust
+# set rulebase security rules SCM-SF-in source 10.2.0.0/24
+# set rulebase security rules SCM-SF-in destination 10.1.0.0/24
+# set rulebase security rules SCM-SF-in source-user any
+# set rulebase security rules SCM-SF-in category any
+# set rulebase security rules SCM-SF-in application any
+# set rulebase security rules SCM-SF-in service any
+# set rulebase security rules SCM-SF-in action allow
+# set rulebase security rules SCM-SF-in log-end yes
+# set rulebase security rules SCM-SF-in description "SCM-SF (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.1/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-SF-VPN.
+Device Settings > Zones > Add "SCM-SF-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-SF-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-SF-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-SF-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 198.51.100.2; Pre-shared key (paste twice); IKE crypto SCM-SF-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-SF-TUN": Tunnel interface tunnel.10; IKE gateway SCM-SF-GW; IPSec crypto SCM-SF-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: SCM-SF-RT1 10.2.0.0/24 via tunnel.10 next hop 169.254.10.2.
+Security Services > Security Policy > Add pre-rules "SCM-SF-out" (trust -> SCM-SF-VPN) and "SCM-SF-in" (SCM-SF-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-SF-nonat" (trust -> SCM-SF-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-SF-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-SF-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.1/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-SF-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-SF-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.2"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-SF-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-SF-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-SF-GW"}],"ipsec_crypto_profile":"SCM-SF-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"SCM-SF-RT1","destination":"10.2.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.2"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-SF-out","folder":"All Firewalls","from":["trust"],"to":["SCM-SF-VPN"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-SF-in","folder":"All Firewalls","from":["SCM-SF-VPN"],"to":["trust"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-SF"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-SF-GW
+show vpn ipsec-sa tunnel SCM-SF-TUN
+test vpn ike-sa gateway SCM-SF-GW
+test vpn ipsec-sa tunnel SCM-SF-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## Sophos Firewall — CLI
+
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.10.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SCM-SF-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- Static routes: GUI only (Routing > Static routes: 10.1.0.0/24 via 169.254.10.1 interface xfrm1).
+# --- Security policy: GUI only (Rules and policies > Firewall rules SCM-SF-out / SCM-SF-in).
+# --- NAT exemption: not requested.
+
+## Sophos Firewall — GUI
+
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SCM-SF-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SCM-SF, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SCM-SF-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.2), Gateway address 198.51.100.1, Local ID type IP address 198.51.100.2, Remote ID type IP address 198.51.100.1, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SCM-SF) > IPv4 configuration: 169.254.10.2 / 255.255.255.252. Save. Administration > Device access: allow Ping for the VPN zone.
+[Static routes] Routing > Static routes > IPv4 unicast route > Add (one per network): Destination 10.1.0.0/24, Gateway 169.254.10.1, Interface xfrm1, Distance 0.
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SCM-SF-out source zone LAN networks 10.2.0.0/24 -> destination zone VPN networks 10.1.0.0/24; SCM-SF-in the reverse; Services Any, Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.2.0.0/24, Original destination 10.1.0.0/24, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+
+## Sophos Firewall — API
+
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SCM-SF-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SCM-SF</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SCM-SF-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>198.51.100.1</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.2</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>198.51.100.1</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SCM-SF</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SCM-SF
+ip -s xfrm state
+ip addr show xfrm1
+ip route show | grep xfrm1
+ip route show
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.

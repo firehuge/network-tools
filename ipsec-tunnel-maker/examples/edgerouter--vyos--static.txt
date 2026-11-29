@@ -1,0 +1,139 @@
+# Ubiquiti EdgeRouter <-> VyOS — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.10.1/30
+set interfaces vti vti0 description "ER-VY to VyOS"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group ER-VY-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-VY-IKE lifetime 28800
+set vpn ipsec ike-group ER-VY-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ER-VY-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ER-VY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-VY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-VY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-VY-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ER-VY-ESP lifetime 3600
+set vpn ipsec esp-group ER-VY-ESP pfs dh-group20
+set vpn ipsec esp-group ER-VY-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.2 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.2 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.2 authentication remote-id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.2 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.2 description "ER-VY"
+set vpn ipsec site-to-site peer 198.51.100.2 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.2 ike-group ER-VY-IKE
+set vpn ipsec site-to-site peer 198.51.100.2 vti bind vti0
+set vpn ipsec site-to-site peer 198.51.100.2 vti esp-group ER-VY-ESP
+# --- Static routes
+set protocols static interface-route 10.2.0.0/24 next-hop-interface vti0
+set protocols static route 10.2.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.2.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.2.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.10.1/30. WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ER-VY-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.2: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ER-VY-IKE, id 198.51.100.1, remote-id 198.51.100.2.
+[IPsec] Config Tree > vpn > ipsec > esp-group ER-VY-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 198.51.100.2 > vti bind vti0, vti esp-group ER-VY-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.2.0.0/24 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.2 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.10.2 source-address 169.254.10.1 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.2 and \( udp port 500 or udp port 4500 or esp \).
+
+## VyOS — CLI
+
+configure
+set vpn ipsec ike-group ER-VY-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-VY-IKE lifetime 28800
+set vpn ipsec ike-group ER-VY-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ER-VY-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ER-VY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-VY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-VY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-VY-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ER-VY-ESP mode tunnel
+set vpn ipsec esp-group ER-VY-ESP lifetime 3600
+set vpn ipsec esp-group ER-VY-ESP pfs dh-group20
+set vpn ipsec esp-group ER-VY-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk ER-VY-PSK id '198.51.100.2'
+set vpn ipsec authentication psk ER-VY-PSK id '198.51.100.1'
+set vpn ipsec authentication psk ER-VY-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.10.2/30'
+set interfaces vti vti10 description 'ER-VY to Ubiquiti EdgeRouter (EdgeOS)'
+set vpn ipsec site-to-site peer ER-VY authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ER-VY authentication local-id '198.51.100.2'
+set vpn ipsec site-to-site peer ER-VY authentication remote-id '198.51.100.1'
+set vpn ipsec site-to-site peer ER-VY connection-type initiate
+set vpn ipsec site-to-site peer ER-VY ike-group ER-VY-IKE
+set vpn ipsec site-to-site peer ER-VY default-esp-group ER-VY-ESP
+set vpn ipsec site-to-site peer ER-VY local-address '198.51.100.2'
+set vpn ipsec site-to-site peer ER-VY remote-address '198.51.100.1'
+set vpn ipsec site-to-site peer ER-VY vti bind vti10
+set vpn ipsec site-to-site peer ER-VY vti esp-group ER-VY-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.1.0.0/24 next-hop 169.254.10.1 interface vti10
+set protocols static route 10.1.0.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '198.51.100.1'
+set firewall ipv4 input filter rule 200 description 'ER-VY ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '198.51.100.1'
+set firewall ipv4 input filter rule 201 description 'ER-VY esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+commit
+save
+
+## VyOS — GUI
+
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.10.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group ER-VY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ER-VY".
+ESP (Phase 2): "set vpn ipsec esp-group ER-VY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 169.254.10.1 interface vti10" for 10.1.0.0/24, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.1.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+
+## VyOS — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 198.51.100.1   (or: sudo swanctl --list-sas)

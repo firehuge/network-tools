@@ -1,0 +1,384 @@
+# sample-sim-unifi-bgp
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by UniFi Gateway, UniFi Network 8.x / 9.x (UDM / UXG / UCG); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T13"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.53
+        set peertype any
+        set net-device disable
+        set proposal aes256-sha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.54
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T13"
+        set phase1name "SIM-T13"
+        set proposal aes256-sha384
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T13"
+        set vdom "root"
+        set ip 169.254.113.1 255.255.255.255
+        set remote-ip 169.254.113.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-UNIFI-BGP-L1"
+        set subnet 10.113.1.0 255.255.255.0
+    next
+    edit "SIM-UNIFI-BGP-R1"
+        set subnet 10.113.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.113.1.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-UNIFI-BGP bgp anchor"
+    next
+    edit 0
+        set dst 10.113.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-UNIFI-BGP blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.113.1
+    config neighbor
+        edit "169.254.113.2"
+            set remote-as 65113
+            set soft-reconfiguration enable
+            set description "SIM-UNIFI-BGP"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.113.1.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "SIM-UNIFI-BGP-out"
+        set srcintf "port2"
+        set dstintf "SIM-T13"
+        set srcaddr "SIM-UNIFI-BGP-L1"
+        set dstaddr "SIM-UNIFI-BGP-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-UNIFI-BGP-in"
+        set srcintf "SIM-T13"
+        set dstintf "port2"
+        set srcaddr "SIM-UNIFI-BGP-R1"
+        set dstaddr "SIM-UNIFI-BGP-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T13. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.54; Interface: port1; Local gateway: Specify 203.0.113.53; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256, Authentication SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256-SHA384; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T13: IP 169.254.113.1/32, Remote IP/Netmask 169.254.113.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-UNIFI-BGP-L1 = 10.113.1.0/24, SIM-UNIFI-BGP-R1 = 10.113.2.0/24.
+8. Network > Static Routes > Create New (anchors): 10.113.1.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.113.2.0/24.
+9. Network > BGP > Local AS 65001, Router ID 169.254.113.1; Neighbors > Create New: IP 169.254.113.2, Remote AS 65113, Soft reconfiguration on; Networks > Create New: 10.113.1.0/24. Apply.
+10. Policy & Objects > Firewall Policy > Create New: SIM-UNIFI-BGP-out (port2 -> SIM-T13) and SIM-UNIFI-BGP-in (SIM-T13 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+11. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T13 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T13",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.53",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256-sha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.54",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T13",
+  "phase1name": "SIM-T13",
+  "proposal": "aes256-sha384",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T13
+{
+  "ip": "169.254.113.1 255.255.255.255",
+  "remote-ip": "169.254.113.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-UNIFI-BGP-L1",
+  "subnet": "10.113.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-UNIFI-BGP-R1",
+  "subnet": "10.113.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.113.1.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-UNIFI-BGP bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.113.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-UNIFI-BGP blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.113.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.113.2",
+  "remote-as": 65113,
+  "soft-reconfiguration": "enable",
+  "description": "SIM-UNIFI-BGP"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.113.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-UNIFI-BGP-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T13"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-UNIFI-BGP-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-UNIFI-BGP-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-UNIFI-BGP-in",
+  "srcintf": [
+    {
+      "name": "SIM-T13"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-UNIFI-BGP-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-UNIFI-BGP-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T13
+diagnose vpn tunnel list name SIM-T13
+get router info bgp summary
+get router info bgp neighbors 169.254.113.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T13" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-UNIFI-BGP ; show firewall policy | grep -B2 SIM-UNIFI-BGP
+config firewall policy
+    delete <id of SIM-UNIFI-BGP-out>
+    delete <id of SIM-UNIFI-BGP-in>
+end
+config router static
+    delete <id(s) with comment SIM-UNIFI-BGP>
+end
+config firewall address
+    delete "SIM-UNIFI-BGP-L1"
+    delete "SIM-UNIFI-BGP-R1"
+end
+config router bgp
+    config neighbor
+        delete "169.254.113.2"
+    end
+    # delete the network entries for 10.113.1.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "SIM-T13"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T13"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim UniFi (UniFi Gateway, UniFi Network 8.x / 9.x)
+---- cli
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name SIM-UNIFI-BGP, VPN Method Route Based, Tunnel IP 169.254.113.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 203.0.113.54). Remote IP / Hostname: 203.0.113.53.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65113
+bgp router-id 169.254.113.2
+!
+network 10.113.2.0 mask 255.255.255.0
+!
+neighbor 169.254.113.1 remote-as 65001
+neighbor 169.254.113.1 description SIM-UNIFI-BGP
+!
+address-family ipv4
+neighbor 169.254.113.1 activate
+neighbor 169.254.113.1 soft-reconfiguration inbound
+neighbor 169.254.113.1 route-map ACCEPT_ROUTES in
+neighbor 169.254.113.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.113.2.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+---- gui
+1. [Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: SIM-UNIFI-BGP. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 203.0.113.54. Remote IP / Hostname: 203.0.113.53. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.113.2/30. Remote Networks: None (BGP will install the prefixes).
+2. [IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+3. [IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+4. [BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65113, neighbor 169.254.113.1 remote-as 65001, networks 10.113.2.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+5. [Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.113.2.0/24 <-> 10.113.1.0/24 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+6. [NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+7. [Verify] Settings > VPN > Site-to-Site VPN: SIM-UNIFI-BGP Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.53.
+---- api
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+---- verify
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, SIM-UNIFI-BGP should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 169.254.113.2 -c 5 169.254.113.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.53 and \( udp port 500 or udp port 4500 or esp \).
+---- rollback
+# UniFi Network GUI, in this order:
+1. Settings > Routing > BGP: remove or replace the uploaded FRR configuration so neighbor 169.254.113.1 is gone.
+2. Settings > VPN > Site-to-Site VPN: delete SIM-UNIFI-BGP (this also removes the automatic routes and VPN firewall rules).
+3. Remove any extra firewall or NAT rules you added only for this tunnel.
+---- notes
+UniFi Gateway output is built from the UniFi Site-to-Site IPsec and BGP help articles and is simulated only (no UniFi gateway in the lab).
+The Site-to-Site VPN UI offers AES-128 and AES-256 (CBC); AES-GCM is not a UI option, so this tool keeps IKE and ESP on AES-CBC.
+UniFi has no FIPS mode and no official CIS benchmark.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by UniFi Gateway, UniFi Network 8.x / 9.x (UDM / UXG / UCG); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim UniFi: The UniFi Network Site-to-Site VPN UI offers AES-128 and AES-256 (CBC) with SHA-2 and DH 14-21; AES-GCM is not a UI option, so this tool keeps IKE and ESP on AES-CBC. Route-based (VTI, default) or policy-based. BGP is an FRR file upload (UniFi OS 4.1.13+ on supported models) and needs a Tunnel IP with Remote Networks set to None.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info unifi-bgp: Sim UniFi: UniFi BGP is an FRR file upload at Settings > Routing > BGP. It needs UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber, UCG-Max, UCG-Ultra, UCG-Industrial, UXG-Enterprise, UDW, EFG or EF-Core. The original UDM and some UXG models have no BGP. Leave Remote Networks set to None.
+info unifi-gui: Sim UniFi: UniFi Site-to-Site IPsec is configured in UniFi Network (Settings > VPN); there is no configuration CLI.
+info sim-only: Sim UniFi: UniFi Gateway (UDM / UXG / UCG) output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

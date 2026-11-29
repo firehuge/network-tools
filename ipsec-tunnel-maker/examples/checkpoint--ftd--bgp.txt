@@ -1,0 +1,414 @@
+# Check Point <-> Cisco FTD — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- FTD eval mode flags AES/AES-GCM as cryptoRestricted; register Export-Controlled Features for production.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-FTD-B-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-FTD-B-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-FTD-B-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-FTD-B-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-FTD-B-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-FTD-B-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-FTD-B-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-FTD-B-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-FTD-B-out" source.1 "CP-FTD-B-L1" destination.1 "CP-FTD-B-R1" vpn.1 "CP-FTD-B-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-FTD-B-in" source.1 "CP-FTD-B-R1" destination.1 "CP-FTD-B-L1" vpn.1 "CP-FTD-B-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-FTD-B-bgp" source "Any" destination "<gateway object>" service.1 "BGP" vpn.1 "CP-FTD-B-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-FTD-B-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- BGP (Gaia accepts no BGP routes until an inbound route filter allows them)
+set static-route 10.1.0.0/24 nexthop blackhole on
+set as 65001
+set router-id 169.254.10.1
+set bgp external remote-as 65002 on
+set bgp external remote-as 65002 local-address 169.254.10.1
+set bgp external remote-as 65002 peer 169.254.10.2 on
+set inbound-route-filter bgp-policy 512 based-on-as as 65002 on
+set inbound-route-filter bgp-policy 512 accept-all-ipv4
+set route-redistribution to bgp-as 65002 from static-route 10.1.0.0/24 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-FTD-B-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-FTD-B-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-FTD-B-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-FTD-B-COMM": center <gateway object>, satellite CP-FTD-B-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-FTD-B-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[BGP] Gaia Portal: Advanced Routing > BGP: Router ID 169.254.10.1, Local AS 65001; Peer Groups > Add: Peer AS 65002, External, Local address 169.254.10.1; Add Peer 169.254.10.2. Advanced Routing > Inbound Route Filters > Add BGP Policy (Based on AS) 65002: Accept. Advanced Routing > Route Redistribution > Add Redistribution From Static Route 10.1.0.0/24 (blackhole anchors) to BGP AS 65002.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-FTD-B-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-FTD-B-in (reverse), VPN column = CP-FTD-B-COMM, plus BGP (TCP 179) to <gateway object>, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show bgp summary
+show bgp peer 169.254.10.2 detailed
+show route bgp
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## Cisco FTD — CLI
+
+# FTD has no configuration CLI under FDM or FMC: every change goes through the manager (GUI steps or REST bodies).
+# For reference, this is the ASA-style configuration the manager deploys (compare with "show running-config" on the FTD CLI after Deploy):
+! --- Interface
+interface Tunnel1
+ nameif CP-FTD-B-vti
+ ip address 169.254.10.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile <generated by the manager>
+! --- IKE
+crypto ikev2 policy 1
+ encryption aes-256
+ integrity sha384
+ prf sha384
+ group 20
+ lifetime seconds 28800
+! --- IPsec
+crypto ipsec ikev2 ipsec-proposal CP-FTD-B-IPSEC
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+! --- BGP
+router bgp 65002
+ bgp router-id 169.254.10.2
+ address-family ipv4 unicast
+  neighbor 169.254.10.1 remote-as 65001
+  neighbor 169.254.10.1 activate
+  network 10.2.0.0 mask 255.255.255.0
+! --- Security policy: Access Control rules (Snort inspection), not interface ACLs
+! --- NAT exemption: not requested
+
+## Cisco FTD — GUI
+
+FDM: Licence pre-step: Device > Smart License > Register device, then enable "Export-Controlled Features". On an unregistered BASE license (FTDv 7.4.2 lab, compliant=false): AES / AES-GCM IKEv2 policies can be created but are flagged cryptoRestricted=true. A live IKEv2 AES-GCM-256/SHA384/DH20 tunnel with ESP AES-GCM-256 to a C8000V came up after deploy and carried bidirectional ICMP; the flag did not block this eval deployment (device VPN capacity 250). A custom DES policy is rejected because strong encryption is enabled; the built-in DES-SHA-SHA policy is unrestricted.
+FDM: Objects > IKE Policies > IKEv2 > + "CP-FTD-B-IKE": Priority 1; Encryption AES256; Integrity SHA384; PRF SHA384; DH group 20; Lifetime 28800 s; State enabled.
+FDM: Objects > IPSec Proposals > IKEv2 > + "CP-FTD-B-IPSEC": Encryption AES_GCM256; Integrity hash NULL.
+FDM: Device > Interfaces > Virtual Tunnel Interfaces > +: Name cp-ftd-b-vti; Tunnel ID 1; Tunnel source outside; IP 169.254.10.2/30; enabled.
+FDM: Device > Site-to-Site VPN > View Configuration > +: Name CP-FTD-B; Type Route Based (VTI); Local VPN access interface cp-ftd-b-vti; Remote IP 198.51.100.1; IKE version 2 only; IKE policy CP-FTD-B-IKE (globally enabled); IPSec proposal CP-FTD-B-IPSEC; Authentication Pre-shared manual key (same key both directions); Perfect Forward Secrecy on, group 20; Lifetime 3600 s.
+FDM: Objects > Security Zones > + "VPN" containing cp-ftd-b-vti.
+FDM: Policies > NAT > + Manual NAT rule (NAT exemption): source 10.2.0.0/24, destination 10.1.0.0/24, translation none (identity NAT) between inside_zone and VPN; needed only when a dynamic PAT rule would otherwise match this traffic (not requested for this tunnel).
+FDM: Policies > Access Control > + two rules (inside_zone <-> VPN) for the protected networks, action Allow.
+FDM: Objects > Networks > + one network object per advertised prefix (10.2.0.0/24).
+FDM: Device > Routing > View Configuration > BGP > + : Name CP-FTD-B-BGP; AS number 65002; Router ID 169.254.10.2; IPv4 > Neighbors > + IP 169.254.10.1, Remote AS 65001, Activate; Networks > + 10.2.0.0/24. Access rules must allow TCP 179 (BGP) from the VPN zone to the FTD.
+FDM: Deploy (Pending changes > Deploy Now).
+FMC: [Licence] System > Licenses > Smart Licenses: register the FMC with Export-Controlled Functionality enabled (strong crypto for VPN).
+FMC: [IKE] Objects > Object Management > VPN > IKEv2 Policy > Add: CP-FTD-B-IKE, Priority 1, Encryption AES256, Integrity SHA384, PRF SHA384, DH group 20, Lifetime 28800 s.
+FMC: [IPsec] Objects > Object Management > VPN > IKEv2 IPsec Proposal > Add: CP-FTD-B-IPSEC, ESP encryption AES_GCM256, ESP hash NULL.
+FMC: [Interface] Devices > Device Management > edit <FTD device name in FMC> > Interfaces > Add Interfaces > Virtual Tunnel Interface: Name CP-FTD-B-vti, Tunnel type Static, Security zone VPN, Tunnel ID 1, Tunnel source outside, IPv4 169.254.10.2/30, IPsec tunnel mode IPv4. Save.
+FMC: [VPN] Devices > VPN > Site To Site > + Site to Site VPN: Topology name CP-FTD-B, Route Based (VTI), Point to Point, IKE version 2. Node A: Device <FTD device name in FMC>, Virtual Tunnel Interface CP-FTD-B-vti. Node B: Device Extranet, name Check Point, Endpoint IP 198.51.100.1. IKE tab: Policies CP-FTD-B-IKE, Authentication Pre-shared Manual Key (paste the PSK). IPsec tab: Proposals CP-FTD-B-IPSEC, Enable Perfect Forward Secrecy, Modulus group 20, Lifetime 3600 s. Save.
+FMC: [BGP] Devices > Device Management > <FTD device name in FMC> > Routing > General Settings > BGP: Enable, AS 65002, Router ID manual 169.254.10.2; Routing > BGP > IPv4: Enable, Neighbor > Add 169.254.10.1 remote AS 65001, Enable address; Networks > Add 10.2.0.0/24 (needs matching routes, e.g. Null0 static routes). Access Control must allow TCP 179 from VPN.
+FMC: [Security policy] Policies > Access Control > edit the policy assigned to <FTD device name in FMC> > Add Rule x2: inside_zone -> VPN and back, networks 10.2.0.0/24 <-> 10.1.0.0/24, action Allow, log at end of connection.
+FMC: [NAT exemption] (Not requested; needed when a dynamic PAT rule covers these networks.) Devices > NAT > edit the FTD NAT policy > Add Rule: Manual NAT, Static, source interface inside_zone, destination VPN, original = translated source (local networks) and destination (remote networks), Do not proxy ARP, Perform route lookup; place above any dynamic PAT.
+FMC: [Deploy] Deploy > Deployment > select <FTD device name in FMC> > Deploy. [Verify] Overview > Dashboards > Site to Site VPN; Devices > VPN > Troubleshooting.
+
+## Cisco FTD — API
+
+# ---- FDM REST API (device manager, 7.x)
+
+POST /api/fdm/latest/object/ikev2policies
+{
+  "name": "CP-FTD-B-IKE",
+  "enabled": true,
+  "priority": 1,
+  "lifeTime": 28800,
+  "encryptionTypes": [
+    "AES256"
+  ],
+  "groupTypes": [
+    "GROUP20"
+  ],
+  "integrityTypes": [
+    "SHA384"
+  ],
+  "prfTypes": [
+    "SHA384"
+  ],
+  "type": "ikevtwopolicy"
+}
+
+POST /api/fdm/latest/object/ikev2proposals
+{
+  "name": "CP-FTD-B-IPSEC",
+  "encryptionTypes": [
+    "AES_GCM256"
+  ],
+  "integrityTypes": [
+    "NULL"
+  ],
+  "type": "ikevtwoproposal"
+}
+
+POST /api/fdm/latest/devices/default/virtualtunnelinterfaces
+{
+  "name": "cp-ftd-b-vti",
+  "tunnelId": 1,
+  "tunnelSourceInterface": {
+    "name": "outside",
+    "type": "physicalinterface"
+  },
+  "ipv4": {
+    "ipAddress": {
+      "ipAddress": "169.254.10.2",
+      "netmask": "255.255.255.252",
+      "type": "haipv4address"
+    },
+    "type": "interfaceipv4"
+  },
+  "mode": "ROUTED",
+  "enabled": true,
+  "mtu": 1500,
+  "monitorInterface": false,
+  "type": "virtualtunnelinterface"
+}
+
+POST /api/fdm/latest/devices/default/s2sconnectionprofiles
+{
+  "name": "CP-FTD-B",
+  "type": "stosconnectionprofile",
+  "staticVTIEnabled": true,
+  "outsideInterfaces": [
+    {
+      "name": "cp-ftd-b-vti",
+      "type": "virtualtunnelinterface"
+    }
+  ],
+  "remotePeerIpAddress": "198.51.100.1",
+  "ikev2Enabled": true,
+  "ikev1Enabled": false,
+  "ikev2AuthMethod": "PRE_SHARED_KEY",
+  "ikev2LocalPreSharedKey": "<PSK>",
+  "ikev2RemotePeerPreSharedKey": "<PSK>",
+  "ikev2Policies": [
+    {
+      "name": "CP-FTD-B-IKE",
+      "type": "ikevtwopolicy"
+    }
+  ],
+  "ikev2Proposals": [
+    {
+      "name": "CP-FTD-B-IPSEC",
+      "type": "ikevtwoproposal"
+    }
+  ],
+  "diffieHellmanGroup": "GROUP20",
+  "ipsecLifetimeInSeconds": 3600,
+  "connectionType": "BIDIRECTIONAL"
+}
+
+# Then: security zone "VPN" with the VTI, static routes to 10.1.0.0/24 via the VTI (next hop 169.254.10.1), access rules both ways, and
+
+POST /api/fdm/latest/devices/default/routing/virtualrouters/<default VR id>/bgp
+{
+  "name": "CP-FTD-B-BGP",
+  "type": "bgp",
+  "autonomousSystemNumber": "65002",
+  "routerId": "169.254.10.2",
+  "addressFamilyIPv4": {
+    "type": "afipv4",
+    "neighbors": [
+      {
+        "type": "neighboripv4",
+        "ipv4Address": "169.254.10.1",
+        "remoteAs": "65001",
+        "activate": true
+      }
+    ],
+    "networks": [
+      {
+        "type": "bgpipv4network",
+        "network": {
+          "name": "CP-FTD-B-NET1",
+          "type": "networkobject"
+        }
+      }
+    ]
+  }
+}
+
+# FDM 7.4 eval accepted this BGP body (addressFamilyIPv4 type afipv4, neighbor type neighboripv4, field ipv4Address). Posting BGP also creates BGPGeneralSettings. A live deploy succeeded; IKE/session on that test tunnel did not come up, so the BGP session itself was not verified.
+
+POST /api/fdm/latest/operational/deploy
+
+# Object references ({name,type}) must be replaced by {id,type,name} from a GET of each object before POSTing.
+
+# ---- FMC REST API (Secure Firewall Management Center 7.2+). Token: POST /api/fmc_platform/v1/auth/generatetoken (Basic auth) -> X-auth-access-token header.
+
+# Replace {name,type} references with {id,type,name} from the POST/GET responses. Field names: FMC API Explorer (https://<fmc>/api/api-explorer).
+
+POST /api/fmc_config/v1/domain/{domainUUID}/object/ikev2policies
+{
+  "type": "Ikev2Policy",
+  "name": "CP-FTD-B-IKE",
+  "priority": 1,
+  "lifetimeInSeconds": 28800,
+  "encryptionAlgorithms": [
+    "AES256"
+  ],
+  "integrityAlgorithms": [
+    "SHA384"
+  ],
+  "prfIntegrityAlgorithms": [
+    "SHA384"
+  ],
+  "diffieHellmanGroups": [
+    20
+  ]
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/object/ikev2ipsecproposals
+{
+  "type": "IKEv2IPsecProposal",
+  "name": "CP-FTD-B-IPSEC",
+  "encryptionAlgorithms": [
+    "AES_GCM256"
+  ],
+  "integrityAlgorithms": [
+    "NULL"
+  ]
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/devices/devicerecords/{deviceUUID}/virtualtunnelinterfaces
+{
+  "type": "VTIInterface",
+  "name": "CP-FTD-B-vti",
+  "tunnelType": "STATIC",
+  "tunnelId": 1,
+  "tunnelSource": {
+    "name": "outside",
+    "type": "PhysicalInterface"
+  },
+  "ipv4": {
+    "static": {
+      "address": "169.254.10.2",
+      "netmask": "30"
+    }
+  },
+  "ipsecMode": "ipv4",
+  "securityZone": {
+    "name": "VPN",
+    "type": "SecurityZone"
+  },
+  "enabled": true
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns
+{
+  "type": "FTDS2SVpn",
+  "name": "CP-FTD-B",
+  "topologyType": "POINT_TO_POINT",
+  "routeBased": true,
+  "ikeV2Enabled": true,
+  "ikeV1Enabled": false
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/endpoints
+{
+  "type": "EndPoint",
+  "name": "<FTD device name in FMC>",
+  "peerType": "PEER",
+  "extranet": false,
+  "device": {
+    "id": "{deviceUUID}",
+    "type": "Device"
+  },
+  "tunnelSourceInterface": {
+    "name": "CP-FTD-B-vti",
+    "type": "VTIInterface"
+  }
+}
+
+POST /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/endpoints
+{
+  "type": "EndPoint",
+  "name": "Check Point",
+  "peerType": "PEER",
+  "extranet": true,
+  "extranetInfo": {
+    "name": "Check Point",
+    "ipAddress": "198.51.100.1",
+    "isDynamicIP": false
+  }
+}
+
+PUT /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/ikesettings/{ikeSettingsUUID}
+{
+  "type": "IkeSetting",
+  "ikeV2Settings": {
+    "policies": [
+      {
+        "name": "CP-FTD-B-IKE",
+        "type": "Ikev2Policy"
+      }
+    ],
+    "authenticationType": "MANUAL_PRE_SHARED_KEY",
+    "manualPreSharedKey": "<PSK>",
+    "enforceHexBasedPreSharedKeyOnly": false
+  }
+}
+
+PUT /api/fmc_config/v1/domain/{domainUUID}/policy/ftds2svpns/{vpnUUID}/ipsecsettings/{ipsecSettingsUUID}
+{
+  "type": "IPSecSetting",
+  "cryptoMapType": "STATIC",
+  "ikeV2Mode": "TUNNEL",
+  "ikeV2IpsecProposal": [
+    {
+      "name": "CP-FTD-B-IPSEC",
+      "type": "IKEv2IPsecProposal"
+    }
+  ],
+  "perfectForwardSecrecy": {
+    "enabled": true,
+    "modulusGroup": 20
+  },
+  "lifetimeSeconds": 3600
+}
+
+# BGP: PUT .../devices/devicerecords/{deviceUUID}/routing/bgpgeneralsettings (asNumber 65002, routerId 169.254.10.2), then POST .../routing/bgp with addressFamilyIPv4 neighbours [169.254.10.1 remoteAs 65001] and networks; check the field names in the API Explorer for your FMC release.
+
+# Access Control: POST policy/accesspolicies/{acpUUID}/accessrules ; NAT: POST policy/ftdnatpolicies/{natUUID}/manualnatrules ; deploy: POST deployment/deploymentrequests.
+
+## Cisco FTD — Verify
+
+show crypto ikev2 sa
+show bgp summary
+show route bgp
+show crypto ipsec sa peer 198.51.100.1
+show interface tunnel1
+show route
+show vpn-sessiondb l2l
+# Troubleshooting (diagnostic CLI: system support diagnostic-cli): debug crypto ikev2 protocol 5 ; debug crypto ikev2 platform 5 ; undebug all afterwards. Logs: Monitoring > Events.
+show crypto ikev2 stats
+packet-tracer input inside icmp 10.2.0.10 8 0 10.1.0.10 detailed
+# FMC: Devices > VPN > Troubleshooting (debug logs); Devices > Device Management > Troubleshoot > Packet Tracer / Capture w/Trace.

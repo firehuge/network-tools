@@ -1,0 +1,225 @@
+# Cisco IOS XE <-> Google Cloud HA VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE lifetime 36000 s on both ends
+- ESP lifetime 10800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+! ===== Google Cloud tunnel 1 of 2 (active): Cisco IOS XE 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-GCP-B-1-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-GCP-B-1-POL
+ match address local 198.51.100.1
+ proposal XE-GCP-B-1-IKE
+!
+crypto ikev2 keyring XE-GCP-B-1-KR
+ peer XE-GCP-B-1-PEER
+  address 203.0.113.10
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-GCP-B-1-PROF
+ match identity remote address 203.0.113.10 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-GCP-B-1-KR
+ lifetime 36000
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-GCP-B-1-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-GCP-B-1-IPSEC-PROF
+ set transform-set XE-GCP-B-1-IPSEC
+ set ikev2-profile XE-GCP-B-1-PROF
+ set pfs group20
+ set security-association lifetime seconds 10800
+!
+interface Tunnel10
+ description XE-GCP-B-1 to Google Cloud tunnel 1
+ ip address 169.254.100.2 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.10
+ tunnel protection ipsec profile XE-GCP-B-1-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Null0 name XE-GCP-B-1-bgp-anchor
+ip route 10.100.0.0 255.255.0.0 Null0 254 name XE-GCP-B-1-blackhole
+router bgp 65001
+ bgp router-id 169.254.100.2
+ bgp log-neighbor-changes
+ neighbor 169.254.100.1 remote-as 64514
+ neighbor 169.254.100.1 description XE-GCP-B-1
+!
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.100.1 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.10 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.100.0.0/16
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+! ===== Google Cloud tunnel 2 of 2 (active): Cisco IOS XE 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-GCP-B-2-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; XE-GCP-B-1-POL already matches 198.51.100.1, so this tunnel's proposal is added to it.
+crypto ikev2 policy XE-GCP-B-1-POL
+ proposal XE-GCP-B-2-IKE
+!
+crypto ikev2 keyring XE-GCP-B-2-KR
+ peer XE-GCP-B-2-PEER
+  address 203.0.113.11
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-GCP-B-2-PROF
+ match identity remote address 203.0.113.11 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-GCP-B-2-KR
+ lifetime 36000
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-GCP-B-2-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-GCP-B-2-IPSEC-PROF
+ set transform-set XE-GCP-B-2-IPSEC
+ set ikev2-profile XE-GCP-B-2-PROF
+ set pfs group20
+ set security-association lifetime seconds 10800
+!
+interface Tunnel11
+ description XE-GCP-B-2 to Google Cloud tunnel 2
+ ip address 169.254.101.2 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 203.0.113.11
+ tunnel protection ipsec profile XE-GCP-B-2-IPSEC-PROF
+ no shutdown
+!
+router bgp 65001
+ bgp router-id 169.254.100.2
+ bgp log-neighbor-changes
+ neighbor 169.254.101.1 remote-as 64514
+ neighbor 169.254.101.1 description XE-GCP-B-2
+!
+ address-family ipv4
+  neighbor 169.254.101.1 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel11 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 203.0.113.11 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.100.0.0/16
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+configure terminal
+! ===== BGP multipath across the 2 tunnels
+router bgp 65001
+ address-family ipv4
+  maximum-paths 2
+ exit-address-family
+! ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+interface Tunnel10
+ ip mtu 1460
+ ip tcp adjust-mss 1420
+ exit
+interface Tunnel11
+ ip mtu 1460
+ ip tcp adjust-mss 1420
+ exit
+end
+write memory
+
+## Cisco IOS XE — GUI
+
+--- Google Cloud tunnel 1 of 2 (active) ---
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.100.2/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.10, mode ipsec ipv4, tunnel protection ipsec profile XE-GCP-B-1-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-GCP-B-1-IKE, match local address 198.51.100.1, remote 203.0.113.10, pre-shared key, lifetime 36000.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-GCP-B-1-IPSEC" and "crypto ipsec profile XE-GCP-B-1-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 10800s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.100.1 remote-as 64514, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.100.0.0/16 plus udp 500/4500 and esp from 203.0.113.10 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+--- Google Cloud tunnel 2 of 2 (active) ---
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel11: 169.254.101.2/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 203.0.113.11, mode ipsec ipv4, tunnel protection ipsec profile XE-GCP-B-2-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel11" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-GCP-B-2-IKE, match local address 198.51.100.1, remote 203.0.113.11, pre-shared key, lifetime 36000.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-GCP-B-2-IPSEC" and "crypto ipsec profile XE-GCP-B-2-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 10800s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.101.1 remote-as 64514, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel11 to a zone and permit 10.1.0.0/24 <-> 10.100.0.0/16 plus udp 500/4500 and esp from 203.0.113.11 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+BGP > Advanced: maximum-paths 2.
+Google Cloud MTU/MSS: tunnel MTU 1460, TCP MSS 1420 (provider guidance for aes-256-gcm).
+
+## Cisco IOS XE — Verify
+
+! tunnel 1
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 203.0.113.10 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+! tunnel 2
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel11
+show crypto session remote 203.0.113.11 detail
+show interfaces Tunnel11
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## Google Cloud HA VPN — CLI
+
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create xe-gcp-b-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create xe-gcp-b-peer --interfaces=0=198.51.100.1
+gcloud compute routers create xe-gcp-b-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create xe-gcp-b-t1 --region=REGION --vpn-gateway=xe-gcp-b-havpn --interface=0 --peer-external-gateway=xe-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=xe-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create xe-gcp-b-t2 --region=REGION --vpn-gateway=xe-gcp-b-havpn --interface=1 --peer-external-gateway=xe-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=xe-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface xe-gcp-b-cr --region=REGION --interface-name=xe-gcp-b-if1 --vpn-tunnel=xe-gcp-b-t1 --ip-address=169.254.100.1 --mask-length=30
+gcloud compute routers add-bgp-peer xe-gcp-b-cr --region=REGION --peer-name=xe-gcp-b-peer1 --interface=xe-gcp-b-if1 --peer-ip-address=169.254.100.2 --peer-asn=65001
+gcloud compute routers add-interface xe-gcp-b-cr --region=REGION --interface-name=xe-gcp-b-if2 --vpn-tunnel=xe-gcp-b-t2 --ip-address=169.254.101.1 --mask-length=30
+gcloud compute routers add-bgp-peer xe-gcp-b-cr --region=REGION --peer-name=xe-gcp-b-peer2 --interface=xe-gcp-b-if2 --peer-ip-address=169.254.101.2 --peer-asn=65001
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create xe-gcp-b-onprem --network=VPC --allow=all --source-ranges=10.1.0.0/24
+
+## Google Cloud HA VPN — GUI
+
+Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name xe-gcp-b-havpn, network VPC, region REGION, IPv4.
+Peer VPN gateway > On-prem or Non Google Cloud > Create new: xe-gcp-b-peer with 1 interface(s): 198.51.100.1 (SINGLE_IP_INTERNALLY_REDUNDANT).
+High availability: Create a pair of VPN tunnels; Cloud Router: create xe-gcp-b-cr, Google ASN 64514.
+Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Configure BGP session for tunnel 1: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.100.1, BGP peer IP 169.254.100.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+Configure BGP session for tunnel 2: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.101.1, BGP peer IP 169.254.101.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+VPC network > Firewall: allow 10.1.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+
+## Google Cloud HA VPN — Verify
+
+gcloud compute vpn-tunnels list --filter="name~^xe-gcp-b" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status xe-gcp-b-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe xe-gcp-b-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.

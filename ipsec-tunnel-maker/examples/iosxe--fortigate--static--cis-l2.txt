@@ -1,0 +1,318 @@
+# Cisco IOS XE <-> FortiGate — Static, IKEv2, CIS L2
+Status: Lab-tested (2026-11-28)
+Limitations:
+- CIS L2 PPK on PAN-OS is IKEv2-only. Forti global password-policy / strong-crypto are CIS items; apply them only where appropriate.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-FG-L2-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-FG-L2-POL
+ match address local 198.51.100.1
+ proposal XE-FG-L2-IKE
+!
+crypto ikev2 keyring XE-FG-L2-KR
+ peer XE-FG-L2-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-FG-L2-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-FG-L2-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-FG-L2-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-FG-L2-IPSEC-PROF
+ set transform-set XE-FG-L2-IPSEC
+ set ikev2-profile XE-FG-L2-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-FG-L2 to FortiGate
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-FG-L2-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-FG-L2
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-FG-L2-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-FG-L2-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-FG-L2-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-FG-L2-IPSEC" and "crypto ipsec profile XE-FG-L2-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "XE-FG-L2"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.2
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.1
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "XE-FG-L2"
+        set phase1name "XE-FG-L2"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "XE-FG-L2"
+        set vdom "root"
+        set ip 169.254.10.2 255.255.255.255
+        set remote-ip 169.254.10.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "XE-FG-L2-L1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+    edit "XE-FG-L2-R1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set device "XE-FG-L2"
+        set comment "XE-FG-L2"
+    next
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "XE-FG-L2 blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "XE-FG-L2-out"
+        set srcintf "internal"
+        set dstintf "XE-FG-L2"
+        set srcaddr "XE-FG-L2-L1"
+        set dstaddr "XE-FG-L2-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "XE-FG-L2-in"
+        set srcintf "XE-FG-L2"
+        set dstintf "internal"
+        set srcaddr "XE-FG-L2-R1"
+        set dstaddr "XE-FG-L2-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: XE-FG-L2. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.1; Interface: wan1; Local gateway: Specify 198.51.100.2; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel XE-FG-L2: IP 169.254.10.2/32, Remote IP/Netmask 169.254.10.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create XE-FG-L2-L1 = 10.2.0.0/24, XE-FG-L2-R1 = 10.1.0.0/24.
+Network > Static Routes > Create New: 10.1.0.0/24 via interface XE-FG-L2. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+Policy & Objects > Firewall Policy > Create New: XE-FG-L2-out (internal -> XE-FG-L2) and XE-FG-L2-in (XE-FG-L2 -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click XE-FG-L2 > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "XE-FG-L2",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.2",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.1",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "XE-FG-L2",
+  "phase1name": "XE-FG-L2",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/XE-FG-L2
+{
+  "ip": "169.254.10.2 255.255.255.255",
+  "remote-ip": "169.254.10.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "XE-FG-L2-L1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "XE-FG-L2-R1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "device": "XE-FG-L2",
+  "comment": "XE-FG-L2"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "XE-FG-L2 blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "XE-FG-L2-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "XE-FG-L2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "XE-FG-L2-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "XE-FG-L2-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "XE-FG-L2-in",
+  "srcintf": [
+    {
+      "name": "XE-FG-L2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "XE-FG-L2-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "XE-FG-L2-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name XE-FG-L2
+diagnose vpn tunnel list name XE-FG-L2
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "XE-FG-L2" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).

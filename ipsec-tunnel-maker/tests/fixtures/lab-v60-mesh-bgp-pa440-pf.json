@@ -1,0 +1,64 @@
+{
+  "_comment": "Lab: Lab PA-440 <-> pfSense, 10.255.21.0/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-PPF",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65102,
+      "asB": 65107,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "panos",
+      "label": "Lab PA-440",
+      "caps": "panos-11",
+      "underlayIf": "ethernet1/7",
+      "underlayIp": "172.16.60.242/24",
+      "tunnelIf": "tunnel.16",
+      "tunnelIp": "10.255.21.1/30",
+      "localNets": [
+        "10.255.47.0/24"
+      ],
+      "zoneLan": "ITM-LAN",
+      "zoneVpn": "ITM-VPN",
+      "vr": "default",
+      "vsys": "vsys1",
+      "multiVsys": false,
+      "mgmtProfile": "ITM-PING",
+      "testLoopback": {
+        "name": "loopback.16",
+        "ip": "10.255.47.1/32"
+      },
+      "bgpRouterId": "10.255.2.2"
+    },
+    {
+      "vendor": "pfsense",
+      "label": "Lab pfSense",
+      "caps": "pfsense-2",
+      "underlayIf": "lan",
+      "underlayIp": "172.16.60.248/24",
+      "tunnelIf": "ipsec2",
+      "tunnelIp": "10.255.21.2/30",
+      "localNets": [
+        "10.255.132.0/24"
+      ],
+      "testLoopback": {
+        "name": "lo0",
+        "ip": "10.255.132.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.20.2"
+    }
+  ],
+  "existingTunnel": true
+}

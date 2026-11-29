@@ -1,0 +1,96 @@
+# Barracuda CloudGen <-> Sophos Firewall — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Barracuda CloudGen — CLI
+
+# Barracuda CloudGen Firewall has no configuration CLI for VPN, routing or firewall rules: configure in Firewall Admin (GUI steps) or the Control Center / REST API.
+# Configuration summary (what to set in the config tree):
+# --- Interface: Box > Network > VPN Next Hop Interface vpnr10 (index 10) 169.254.10.1/30, MTU 1398; shared IP 169.254.10.1.
+# --- IKE (phase 1): VPN-Service > Site to Site > IPsec IKEv2 Tunnels > BC-SF-B: AES256 / SHA384 / Group 20 (ECP384) / 28800s, PSK, IDs 198.51.100.1 <-> 198.51.100.2.
+# --- IPsec (phase 2): AES256-GCM / PFS Group 20 (ECP384) / 3600s; Universal Traffic Selectors; Next Hop Routing 169.254.10.2, Interface Index 10.
+# --- BGP: OSPF-RIP-BGP-Service: AS 65001, router ID 169.254.10.1, neighbor 169.254.10.2 remote AS 65002 update-source vpnr10, networks 10.1.0.0/24.
+# --- Security policy: forwarding Pass rules BC-SF-B-out / BC-SF-B-in.
+# --- NAT exemption: not requested (use No SNAT if a Dynamic NAT rule matches).
+
+## Barracuda CloudGen — GUI
+
+[Interface] Firewall Admin: CONFIGURATION > Configuration Tree > Box > Network > Lock > VPN Next Hop Interface Configuration (Advanced view) > + : VPN Interface Index 10, MTU 1398, IP Addresses 169.254.10.1/30. Then IP Configuration > Shared IPs > + 169.254.10.1 on interface vpnr10, Ping from Remote yes. Send Changes > Activate.
+[IKE] CONFIGURATION > Configuration Tree > Box > Assigned Services > VPN-Service > Site to Site > IPsec IKEv2 Tunnels > Lock > right-click New IKEv2 Tunnel: Name BC-SF-B, Initiates Tunnel Yes; Phase 1: Encryption AES256, Hash SHA384, DH group Group 20 (ECP384), Lifetime 28800 s; Authentication Pre-shared key (paste), Local ID 198.51.100.1, Remote ID 198.51.100.2; Dead Peer Detection on.
+[IPsec] Same tunnel, Phase 2: Encryption AES256-GCM, DH group (PFS) Group 20 (ECP384), Lifetime 3600 s. Network Settings > Advanced: One VPN Tunnel per Subnet Pair off, Universal Traffic Selectors on (0.0.0.0/0), Next Hop Routing 169.254.10.2, Interface Index 10. Local Gateway 198.51.100.1, Local Network 169.254.10.1; Remote Gateway 198.51.100.2, Remote Network 169.254.10.2. OK > Send Changes > Activate.
+[BGP] Box > Network > Advanced Routing: routes for 10.1.0.0/24 with Advertise Route yes (or BGP Router Setup > Networks). Box > Assigned Services > OSPF-RIP-BGP-Service > OSPF/RIP/BGP Settings: Run BGP Router yes, Operations Mode advertise-learn, Router ID 169.254.10.1; BGP Router Setup: AS Number 65001; Neighbor Setup IPv4 > + : Neighbor 169.254.10.2, BGP Routing Protocol Usage yes, AS Number 65002, Update Source Interface, Update Source Interface vpnr10. Send Changes > Activate.
+[Security policy] CONFIGURATION > Configuration Tree > Box > Assigned Services > Firewall > Forwarding Rules > Lock > + Pass rules: BC-SF-B-out source 10.1.0.0/24 -> destination 10.2.0.0/24 and BC-SF-B-in the reverse; Host Firewall Rules (Inbound): allow BGP TCP 179 from 169.254.10.2. Send Changes > Activate.
+[NAT exemption] (Not requested.) Set the connection object "No SNAT" (Original Source IP) on the BC-SF-B-out Pass rule and place it above any Dynamic-NAT rule matching these networks; CGF has no separate NAT table.
+[Verify] Firewall Admin: VPN tab > Site-to-Site (tunnel BC-SF-B active); FIREWALL > Live (sessions via vpnr10); CONTROL > Network (vpnr10 with 169.254.10.1); OSPF/RIP/BGP monitor (neighbor Established); LOGS > Box > VPN.
+
+## Barracuda CloudGen — API
+
+# Barracuda CloudGen Firewall REST API (8.x+; enable Box > Infrastructure Services > REST API Service, default https://<box>:8443):
+# GET /rest/config/v1/... to read an existing IKEv2 tunnel under the VPN service, then POST/PUT the same JSON shape for BC-SF-B. Values: as in the GUI tab.
+
+## Barracuda CloudGen — Verify
+
+# Box shell (SSH as root):
+ip addr show vpnr10
+ip route show | grep -E "vpnr10|169.254.10.2"
+ping -I 169.254.10.1 -c 5 169.254.10.2
+# BGP: Firewall Admin OSPF/RIP/BGP monitor: neighbor 169.254.10.2 Established, learned routes
+# IKE / IPsec state: Firewall Admin > VPN > Site-to-Site (status, last access); right-click the tunnel > Initiate / Terminate
+# Troubleshooting: LOGS > Box > VPN service log (proposal mismatch, authentication failure); FIREWALL > Live / History for rule matches; tcpdump -ni any host 198.51.100.2
+
+## Sophos Firewall — CLI
+
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.10.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "BC-SF-B-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 activate
+ network 10.2.0.0/24
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.10.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules BC-SF-B-out / BC-SF-B-in).
+# --- NAT exemption: not requested.
+
+## Sophos Firewall — GUI
+
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "BC-SF-B-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name BC-SF-B, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile BC-SF-B-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.2), Gateway address 198.51.100.1, Local ID type IP address 198.51.100.2, Remote ID type IP address 198.51.100.1, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for BC-SF-B) > IPv4 configuration: 169.254.10.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.10.2, Local AS 65002, Apply; Neighbors > Add: IPv4 169.254.10.1, Remote AS 65001; Networks > Add: 10.2.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: BC-SF-B-out source zone LAN networks 10.2.0.0/24 -> destination zone VPN networks 10.1.0.0/24; BC-SF-B-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.2.0.0/24, Original destination 10.1.0.0/24, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+
+## Sophos Firewall — API
+
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>BC-SF-B-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>BC-SF-B</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>BC-SF-B-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>198.51.100.1</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.2</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>198.51.100.1</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>BC-SF-B</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# Advanced shell (console menu 5 > 3):
+ipsec statusall BC-SF-B
+ip -s xfrm state
+ip addr show xfrm1
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.10.1 received-routes
+ip route show
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.

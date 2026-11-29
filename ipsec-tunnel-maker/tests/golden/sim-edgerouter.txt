@@ -1,0 +1,335 @@
+# sim-edgerouter
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T14"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.57
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.58
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T14"
+        set phase1name "SIM-T14"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T14"
+        set vdom "root"
+        set ip 169.254.114.1 255.255.255.255
+        set remote-ip 169.254.114.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-EDGEROU-L1"
+        set subnet 10.114.1.0 255.255.255.0
+    next
+    edit "SIM-EDGEROU-R1"
+        set subnet 10.114.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.114.2.0 255.255.255.0
+        set device "SIM-T14"
+        set comment "SIM-EDGEROU"
+    next
+    edit 0
+        set dst 10.114.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-EDGEROU blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-EDGEROU-out"
+        set srcintf "port2"
+        set dstintf "SIM-T14"
+        set srcaddr "SIM-EDGEROU-L1"
+        set dstaddr "SIM-EDGEROU-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-EDGEROU-in"
+        set srcintf "SIM-T14"
+        set dstintf "port2"
+        set srcaddr "SIM-EDGEROU-R1"
+        set dstaddr "SIM-EDGEROU-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T14. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.58; Interface: port1; Local gateway: Specify 203.0.113.57; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T14: IP 169.254.114.1/32, Remote IP/Netmask 169.254.114.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-EDGEROU-L1 = 10.114.1.0/24, SIM-EDGEROU-R1 = 10.114.2.0/24.
+8. Network > Static Routes > Create New: 10.114.2.0/24 via interface SIM-T14. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-EDGEROU-out (port2 -> SIM-T14) and SIM-EDGEROU-in (SIM-T14 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T14 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T14",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.57",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.58",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T14",
+  "phase1name": "SIM-T14",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T14
+{
+  "ip": "169.254.114.1 255.255.255.255",
+  "remote-ip": "169.254.114.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-EDGEROU-L1",
+  "subnet": "10.114.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-EDGEROU-R1",
+  "subnet": "10.114.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.114.2.0 255.255.255.0",
+  "device": "SIM-T14",
+  "comment": "SIM-EDGEROU"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.114.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-EDGEROU blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-EDGEROU-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T14"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-EDGEROU-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-EDGEROU-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-EDGEROU-in",
+  "srcintf": [
+    {
+      "name": "SIM-T14"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-EDGEROU-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-EDGEROU-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T14
+diagnose vpn tunnel list name SIM-T14
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T14" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-EDGEROU ; show firewall policy | grep -B2 SIM-EDGEROU
+config firewall policy
+    delete <id of SIM-EDGEROU-out>
+    delete <id of SIM-EDGEROU-in>
+end
+config router static
+    delete <id(s) with comment SIM-EDGEROU>
+end
+config firewall address
+    delete "SIM-EDGEROU-L1"
+    delete "SIM-EDGEROU-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T14"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T14"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim EdgeRouter (Ubiquiti EdgeRouter, EdgeOS)
+---- cli
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.114.2/30
+set interfaces vti vti0 description "SIM-EDGEROU to Sim FortiGate"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group SIM-EDGEROU-IKE key-exchange ikev2
+set vpn ipsec ike-group SIM-EDGEROU-IKE lifetime 28800
+set vpn ipsec ike-group SIM-EDGEROU-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group SIM-EDGEROU-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group SIM-EDGEROU-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group SIM-EDGEROU-IKE dead-peer-detection action restart
+set vpn ipsec ike-group SIM-EDGEROU-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group SIM-EDGEROU-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group SIM-EDGEROU-ESP lifetime 3600
+set vpn ipsec esp-group SIM-EDGEROU-ESP pfs dh-group20
+set vpn ipsec esp-group SIM-EDGEROU-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.57 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.57 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.57 authentication id 203.0.113.58
+set vpn ipsec site-to-site peer 203.0.113.57 authentication remote-id 203.0.113.57
+set vpn ipsec site-to-site peer 203.0.113.57 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.57 description "SIM-EDGEROU"
+set vpn ipsec site-to-site peer 203.0.113.57 local-address 203.0.113.58
+set vpn ipsec site-to-site peer 203.0.113.57 ike-group SIM-EDGEROU-IKE
+set vpn ipsec site-to-site peer 203.0.113.57 vti bind vti0
+set vpn ipsec site-to-site peer 203.0.113.57 vti esp-group SIM-EDGEROU-ESP
+# --- Static routes
+set protocols static interface-route 10.114.1.0/24 next-hop-interface vti0
+set protocols static route 10.114.1.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.57.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.114.1.0/24.
+commit ; save
+---- gui
+1. [Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.114.2/30. WAN / underlay is eth0 (203.0.113.58). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+2. [IKE] Config Tree > vpn > ipsec > ike-group SIM-EDGEROU-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.57: authentication pre-shared-secret <PSK>, local-address 203.0.113.58, ike-group SIM-EDGEROU-IKE, id 203.0.113.58, remote-id 203.0.113.57.
+3. [IPsec] Config Tree > vpn > ipsec > esp-group SIM-EDGEROU-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.57 > vti bind vti0, vti esp-group SIM-EDGEROU-ESP.
+4. [Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.114.1.0/24 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+5. [Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.57 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+6. [NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+7. [Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+---- api
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.114.1 source-address 169.254.114.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.57 and \( udp port 500 or udp port 4500 or esp \).
+---- rollback
+configure
+delete protocols static interface-route 10.114.1.0/24
+delete protocols static route 10.114.1.0/24
+delete vpn ipsec site-to-site peer 203.0.113.57
+delete vpn ipsec ike-group SIM-EDGEROU-IKE
+delete vpn ipsec esp-group SIM-EDGEROU-ESP
+delete interfaces vti vti0
+commit ; save
+---- notes
+EdgeRouter output is built from the EdgeOS route-based and policy-based IPsec documentation and is simulated only (no EdgeRouter in the lab).
+EdgeOS offers AES-GCM (aes128gcm128 / aes256gcm128) as well as AES-CBC. Classic EdgeOS BGP uses 'set protocols bgp <asn> ...' (not the VyOS 1.4 system-as form).
+EdgeOS has no FIPS mode and no official CIS benchmark.
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim EdgeRouter: EdgeOS IKE/ESP proposals include AES-CBC and AES-GCM (aes128gcm128 / aes256gcm128), SHA2-256/384/512 and DH 14-21. Route-based VTI or policy-based tunnels. BGP uses the classic 'set protocols bgp <asn>' syntax.
+info sim-only: Sim EdgeRouter: Ubiquiti EdgeRouter (EdgeOS) output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

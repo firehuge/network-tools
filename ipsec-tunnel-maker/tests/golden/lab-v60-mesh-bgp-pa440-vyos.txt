@@ -1,0 +1,133 @@
+# lab-v60-mesh-bgp-pa440-vyos
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (ITM-PVY-RT1) under virtual-router default, or they win over BGP.
+set network virtual-router default routing-table ip static-route ITM-PVY-BGPA1 destination 10.255.46.0/24
+set network virtual-router default routing-table ip static-route ITM-PVY-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.2.2
+set network virtual-router default protocol bgp local-as 65102
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG enable yes
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG peer ITM-PVY-P1 enable yes
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG peer ITM-PVY-P1 peer-as 65106
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG peer ITM-PVY-P1 local-address interface tunnel.15
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG peer ITM-PVY-P1 local-address ip 10.255.16.1/30
+set network virtual-router default protocol bgp peer-group ITM-PVY-PG peer ITM-PVY-P1 peer-address ip 10.255.16.2
+set network virtual-router default protocol redist-profile ITM-PVY-ADV priority 10
+set network virtual-router default protocol redist-profile ITM-PVY-ADV filter type static
+set network virtual-router default protocol redist-profile ITM-PVY-ADV filter destination 10.255.46.0/24
+set network virtual-router default protocol redist-profile ITM-PVY-ADV action redist
+set network virtual-router default protocol bgp redist-rules ITM-PVY-ADV enable yes
+set network virtual-router default protocol bgp redist-rules ITM-PVY-ADV address-family-identifier ipv4
+commit
+---- gui
+1. Network > Virtual Routers > default > Static Routes > Add: ITM-PVY-BGPA1 10.255.46.0/24; Next Hop: Discard (anchor for the advertisement).
+2. Network > Virtual Routers > default > Redistribution Profile > Add "ITM-PVY-ADV": Priority 10; Type static; Destination 10.255.46.0/24; Redistribute.
+3. Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.2.2; AS Number 65102; Install Route on. Peer Group > Add "ITM-PVY-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-PVY-P1": Peer AS 65106; Local Address interface tunnel.15 IP 10.255.16.1/30; Peer Address 10.255.16.2; Enable.
+4. BGP > Redist Rules > Add: ITM-PVY-ADV, Address Family IPv4, Enable.
+5. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-PVY-BGPA1"><destination>10.255.46.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.2.2</router-id><local-as>65102</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="ITM-PVY-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='ITM-PVY-PG']/peer&element=<entry name="ITM-PVY-P1"><enable>yes</enable><peer-as>65106</peer-as><local-address><interface>tunnel.15</interface><ip>10.255.16.1/30</ip></local-address><peer-address><ip>10.255.16.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="ITM-PVY-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.46.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="ITM-PVY-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-PVY-GW
+show vpn ipsec-sa tunnel ITM-PVY-TUN
+test vpn ike-sa gateway ITM-PVY-GW
+test vpn ipsec-sa tunnel ITM-PVY-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.46.1 host 10.255.112.1
+---- rollback
+configure
+delete rulebase security rules ITM-PVY-out
+delete rulebase security rules ITM-PVY-in
+delete network virtual-router default protocol bgp peer-group ITM-PVY-PG
+delete network virtual-router default protocol bgp redist-rules ITM-PVY-ADV
+delete network virtual-router default protocol redist-profile ITM-PVY-ADV
+delete network virtual-router default routing-table ip static-route ITM-PVY-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec ITM-PVY-TUN
+delete network ike gateway ITM-PVY-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-PVY-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-PVY-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.15
+delete network interface tunnel units tunnel.15
+delete network virtual-router default interface loopback.15
+delete network interface loopback units loopback.15
+commit
+---- notes
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (delete protocols static route <net> next-hop 10.255.16.1); distance 1 beats eBGP (20).
+set protocols static route 10.255.112.0/24 blackhole
+set protocols static route 10.255.46.0/24 blackhole distance 254
+set protocols bgp system-as 65106
+set protocols bgp parameters router-id 10.255.18.2
+set protocols bgp neighbor 10.255.16.1 remote-as 65102
+set protocols bgp neighbor 10.255.16.1 description 'ITM-PVY'
+set protocols bgp neighbor 10.255.16.1 update-source '10.255.16.2'
+set protocols bgp neighbor 10.255.16.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.255.112.0/24
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti2 10.255.16.2/30 ("set interfaces vti vti2 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-PVY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-PVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-PVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti2".
+5. Routing (BGP): "set protocols bgp system-as ..., neighbor 10.255.16.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 10.255.16.2.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.242, tcp 179 from the BGP peer.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti2
+show ip bgp summary
+show ip route bgp
+ping 10.255.46.1 source-address 10.255.112.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.242   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols bgp neighbor 10.255.16.1
+delete protocols bgp address-family ipv4-unicast network 10.255.112.0/24
+delete protocols static route 10.255.112.0/24
+delete protocols static route 10.255.46.0/24
+delete firewall ipv4 input filter rule 120
+delete firewall ipv4 input filter rule 121
+delete firewall ipv4 input filter rule 122
+delete vpn ipsec site-to-site peer ITM-PVY
+delete interfaces vti vti2
+delete system task-scheduler task ITM-up-vti2
+delete vpn ipsec authentication psk ITM-PVY-PSK
+delete vpn ipsec esp-group ITM-PVY-ESP
+delete vpn ipsec ike-group ITM-PVY-IKE
+delete interfaces dummy dum112
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.

@@ -1,0 +1,173 @@
+# Juniper SRX <-> SonicWall — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-SW to SonicWall"
+set security zones security-zone SRX-SW-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-SW-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-SW-IKE-P dh-group group20
+set security ike proposal SRX-SW-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-SW-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-SW-IKE-P lifetime-seconds 28800
+set security ike policy SRX-SW-IKE-POL proposals SRX-SW-IKE-P
+set security ike policy SRX-SW-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-SW-GW ike-policy SRX-SW-IKE-POL
+set security ike gateway SRX-SW-GW address 198.51.100.2
+set security ike gateway SRX-SW-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-SW-GW local-address 198.51.100.1
+set security ike gateway SRX-SW-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-SW-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-SW-GW version v2-only
+set security ike gateway SRX-SW-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-SW-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-SW-ESP-P protocol esp
+set security ipsec proposal SRX-SW-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-SW-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-SW-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-SW-ESP-POL proposals SRX-SW-ESP-P
+set security ipsec vpn SRX-SW bind-interface st0.10
+set security ipsec vpn SRX-SW ike gateway SRX-SW-GW
+set security ipsec vpn SRX-SW ike ipsec-policy SRX-SW-ESP-POL
+set security ipsec vpn SRX-SW establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.2.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-SW-L1 10.1.0.0/24
+set security address-book global address SRX-SW-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-SW-VPN policy SRX-SW-out match source-address [ SRX-SW-L1 ]
+set security policies from-zone trust to-zone SRX-SW-VPN policy SRX-SW-out match destination-address [ SRX-SW-R1 ]
+set security policies from-zone trust to-zone SRX-SW-VPN policy SRX-SW-out match application any
+set security policies from-zone trust to-zone SRX-SW-VPN policy SRX-SW-out then permit
+set security policies from-zone trust to-zone SRX-SW-VPN policy SRX-SW-out then log session-close
+set security policies from-zone SRX-SW-VPN to-zone trust policy SRX-SW-in match source-address [ SRX-SW-R1 ]
+set security policies from-zone SRX-SW-VPN to-zone trust policy SRX-SW-in match destination-address [ SRX-SW-L1 ]
+set security policies from-zone SRX-SW-VPN to-zone trust policy SRX-SW-in match application any
+set security policies from-zone SRX-SW-VPN to-zone trust policy SRX-SW-in then permit
+set security policies from-zone SRX-SW-VPN to-zone trust policy SRX-SW-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-SW-VPN); add "source-nat off" only if a rule set targets zone SRX-SW-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-SW. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-SW-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-SW-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-SW-IKE-POL; Gateway SRX-SW-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-SW-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-SW-ESP-POL with PFS group20; VPN SRX-SW: gateway SRX-SW-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.2.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-SW-L1 10.1.0.0/24, SRX-SW-R1 10.2.0.0/24. Security Policies > Add: SRX-SW-out (trust -> SRX-SW-VPN) and SRX-SW-in (SRX-SW-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-SW-NONAT from zone trust to zone SRX-SW-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-SW
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.2.0.0/24 exact
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-SW-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-SW-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## SonicWall — CLI
+
+configure
+! --- Address objects and groups
+address-object ipv4 SRX_SW_L1 network 10.2.0.0 255.255.255.0 zone LAN
+address-object ipv4 SRX_SW_R1 network 10.1.0.0 255.255.255.0 zone VPN
+address-group ipv4 SRX_SW_LOCAL
+ address-object ipv4 SRX_SW_L1
+ exit
+address-group ipv4 SRX_SW_REMOTE
+ address-object ipv4 SRX_SW_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SRX_SW_VPN
+ gateway primary 198.51.100.1
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.2
+  ike-id peer ip 198.51.100.1
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI
+ policy SRX_SW_VPN
+ ip 169.254.10.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+route-policy ipv4 interface ITM_TI metric 1 source any destination name SRX_SW_R1 service any gateway host 169.254.10.1 name SRX_SW_RT1
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SRX_SW_LOCAL service any destination address group-or-object SRX_SW_REMOTE name SRX_SW_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SRX_SW_REMOTE service any destination address group-or-object SRX_SW_LOCAL name SRX_SW_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+
+## SonicWall — GUI
+
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SRX_SW_VPN, IPsec primary gateway 198.51.100.1, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.2, Peer IKE ID IPv4 198.51.100.1. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SRX_SW_VPN, Name ITM_TI (letters, digits, dot, underscore only), IP 169.254.10.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination 10.1.0.0/24 (address objects in zone VPN), Service Any, Interface ITM_TI, Gateway 169.254.10.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SRX_SW_LOCAL -> SRX_SW_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SRX_SW_LOCAL, Translated source Original, Original destination SRX_SW_REMOTE, Translated destination Original, Outbound interface ITM_TI.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+
+## SonicWall — API
+
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+show vpn policy SRX_SW_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 198.51.100.1); Network > IPSec VPN > Rules and Settings > Active Tunnels.

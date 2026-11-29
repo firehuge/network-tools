@@ -1,0 +1,59 @@
+{
+  "_comment": "Lab: BGP over a tunnel, FortiGate 61E (AS 65101) <-> Catalyst 8000V (AS 65103) on VLAN 60, test loopback nets only. Render-only fixture: FortiOS refuses a second phase 1 to the same remote gateway, so the live BGP runs use the existing tunnels (lab-v60-fips-bgp, lab-v60-fc8-bgp).",
+  "version": 1,
+  "name": "ITM-BGPFC",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65101,
+      "asB": 65103,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Lab FortiGate 61E",
+      "caps": "fortigate-74-strong",
+      "underlayIf": "internal7",
+      "underlayIp": "172.16.60.241/24",
+      "tunnelIf": "ITM-BGPFC",
+      "tunnelIp": "10.255.8.1/30",
+      "localNets": [
+        "10.255.32.0/24"
+      ],
+      "lanIf": "ITM-LO32",
+      "vdom": "root",
+      "testLoopback": {
+        "name": "ITM-LO32",
+        "ip": "10.255.32.1/32"
+      },
+      "blackhole": true
+    },
+    {
+      "vendor": "iosxe",
+      "label": "Lab Catalyst 8000V",
+      "caps": "iosxe-17",
+      "underlayIf": "GigabitEthernet2",
+      "underlayIp": "172.16.60.245/24",
+      "tunnelIf": "Tunnel18",
+      "tunnelIp": "10.255.8.2/30",
+      "localNets": [
+        "10.255.82.0/24"
+      ],
+      "vrf": "",
+      "testLoopback": {
+        "name": "Loopback82",
+        "ip": "10.255.82.1/32"
+      },
+      "blackhole": true
+    }
+  ]
+}

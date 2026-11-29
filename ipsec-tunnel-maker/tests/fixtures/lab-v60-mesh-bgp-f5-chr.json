@@ -1,0 +1,61 @@
+{
+  "_comment": "Lab: Lab MikroTik CHR <-> BIG-IP VE, 10.255.26.16/30 (existing tunnel, BGP replaces the static routes).",
+  "version": 1,
+  "name": "ITM-F5R",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "172.16.1.0/24",
+    "172.16.50.0/24"
+  ],
+  "routing": {
+    "type": "bgp",
+    "bgp": {
+      "asA": 65105,
+      "asB": 65108,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "routeros",
+      "label": "Lab MikroTik CHR",
+      "caps": "routeros-7",
+      "underlayIf": "ether2",
+      "underlayIp": "172.16.60.247/24",
+      "tunnelIf": "ITM-T30",
+      "tunnelIp": "10.255.26.17/30",
+      "localNets": [
+        "10.255.154.0/24"
+      ],
+      "testLoopback": {
+        "name": "ITM-LO154",
+        "ip": "10.255.154.1/32"
+      },
+      "blackhole": true,
+      "bgpRouterId": "10.255.11.2"
+    },
+    {
+      "vendor": "bigip",
+      "label": "Lab BIG-IP VE",
+      "caps": "bigip-17",
+      "underlayIf": "FAKE-WAN",
+      "underlaySelf": "ITM-V60",
+      "underlayIp": "172.16.60.249/24",
+      "tunnelIf": "ITM-F5R",
+      "tunnelIp": "10.255.26.18/30",
+      "localNets": [
+        "10.255.144.0/24"
+      ],
+      "lanIf": "ITM-LO144",
+      "routeDomain": 0,
+      "testLoopback": {
+        "name": "ITM-LO144",
+        "ip": "10.255.144.1/32"
+      },
+      "bgpRouterId": "10.255.140.1"
+    }
+  ],
+  "existingTunnel": true
+}

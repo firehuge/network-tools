@@ -1,0 +1,177 @@
+# Check Point <-> PAN-OS via Strata Cloud Manager — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-SCM-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-SCM-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-SCM-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-SCM-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-SCM-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-SCM-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-SCM-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-SCM-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-SCM-out" source.1 "CP-SCM-L1" destination.1 "CP-SCM-R1" vpn.1 "CP-SCM-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-SCM-in" source.1 "CP-SCM-R1" destination.1 "CP-SCM-L1" vpn.1 "CP-SCM-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-SCM-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- Static routes
+set static-route 10.2.0.0/24 nexthop gateway address 169.254.10.2 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-SCM-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-SCM-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-SCM-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-SCM-COMM": center <gateway object>, satellite CP-SCM-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-SCM-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[Static routes] Gaia Portal: Network Management > IPv4 Static Routes > Add: 10.2.0.0/24, Next Hop Type Normal, gateway 169.254.10.2.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-SCM-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-SCM-in (reverse), VPN column = CP-SCM-COMM, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show route static
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "CP-SCM to Check Point"
+# set network virtual-router default interface tunnel.10
+# set zone CP-SCM-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles CP-SCM-IKE encryption aes-256-cbc
+# set network ike crypto-profiles ike-crypto-profiles CP-SCM-IKE hash sha384
+# set network ike crypto-profiles ike-crypto-profiles CP-SCM-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles CP-SCM-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles CP-SCM-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles CP-SCM-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles CP-SCM-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles CP-SCM-IPSEC lifetime hours 1
+# set network ike gateway CP-SCM-GW authentication pre-shared-key key <PSK>
+# set network ike gateway CP-SCM-GW protocol version ikev2
+# set network ike gateway CP-SCM-GW protocol ikev2 ike-crypto-profile CP-SCM-IKE
+# set network ike gateway CP-SCM-GW protocol ikev2 dpd enable yes
+# set network ike gateway CP-SCM-GW protocol-common nat-traversal enable no
+# set network ike gateway CP-SCM-GW local-address interface ethernet1/1
+# set network ike gateway CP-SCM-GW local-address ip 198.51.100.2/30
+# set network ike gateway CP-SCM-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec CP-SCM-TUN auto-key ike-gateway CP-SCM-GW
+# set network tunnel ipsec CP-SCM-TUN auto-key ipsec-crypto-profile CP-SCM-IPSEC
+# set network tunnel ipsec CP-SCM-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec CP-SCM-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route CP-SCM-RT1 destination 10.1.0.0/24
+# set network virtual-router default routing-table ip static-route CP-SCM-RT1 interface tunnel.10
+# set network virtual-router default routing-table ip static-route CP-SCM-RT1 nexthop ip-address 169.254.10.1
+# set rulebase security rules CP-SCM-out from trust
+# set rulebase security rules CP-SCM-out to CP-SCM-VPN
+# set rulebase security rules CP-SCM-out source 10.2.0.0/24
+# set rulebase security rules CP-SCM-out destination 10.1.0.0/24
+# set rulebase security rules CP-SCM-out source-user any
+# set rulebase security rules CP-SCM-out category any
+# set rulebase security rules CP-SCM-out application any
+# set rulebase security rules CP-SCM-out service any
+# set rulebase security rules CP-SCM-out action allow
+# set rulebase security rules CP-SCM-out log-end yes
+# set rulebase security rules CP-SCM-out description "CP-SCM (IPSEC Tunnel Maker)"
+# set rulebase security rules CP-SCM-in from CP-SCM-VPN
+# set rulebase security rules CP-SCM-in to trust
+# set rulebase security rules CP-SCM-in source 10.1.0.0/24
+# set rulebase security rules CP-SCM-in destination 10.2.0.0/24
+# set rulebase security rules CP-SCM-in source-user any
+# set rulebase security rules CP-SCM-in category any
+# set rulebase security rules CP-SCM-in application any
+# set rulebase security rules CP-SCM-in service any
+# set rulebase security rules CP-SCM-in action allow
+# set rulebase security rules CP-SCM-in log-end yes
+# set rulebase security rules CP-SCM-in description "CP-SCM (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone CP-SCM-VPN.
+Device Settings > Zones > Add "CP-SCM-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "CP-SCM-IKE": Encryption aes-256-cbc; Authentication sha384; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "CP-SCM-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "CP-SCM-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto CP-SCM-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "CP-SCM-TUN": Tunnel interface tunnel.10; IKE gateway CP-SCM-GW; IPSec crypto CP-SCM-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > Static routes: CP-SCM-RT1 10.1.0.0/24 via tunnel.10 next hop 169.254.10.1.
+Security Services > Security Policy > Add pre-rules "CP-SCM-out" (trust -> CP-SCM-VPN) and "CP-SCM-in" (CP-SCM-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "CP-SCM-nonat" (trust -> CP-SCM-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"CP-SCM-IKE","folder":"All Firewalls","encryption":["aes-256-cbc"],"hash":["sha384"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"CP-SCM-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"CP-SCM-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"CP-SCM-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"CP-SCM-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"CP-SCM-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"CP-SCM-GW"}],"ipsec_crypto_profile":"CP-SCM-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"routing_table":{"ip":{"static_route":[{"name":"CP-SCM-RT1","destination":"10.1.0.0/24","interface":"tunnel.10","nexthop":{"ip_address":"169.254.10.1"}}]}}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"CP-SCM-out","folder":"All Firewalls","from":["trust"],"to":["CP-SCM-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"CP-SCM-in","folder":"All Firewalls","from":["CP-SCM-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM CP-SCM"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway CP-SCM-GW
+show vpn ipsec-sa tunnel CP-SCM-TUN
+test vpn ike-sa gateway CP-SCM-GW
+test vpn ipsec-sa tunnel CP-SCM-TUN
+show advanced-routing route logical-router default type static
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

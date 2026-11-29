@@ -1,0 +1,316 @@
+# Juniper SRX <-> Palo Alto Prisma Access — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+# ===== Prisma Access tunnel 1 of 2 (active): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.10, inside 10.255.251.2/30 -> 10.255.251.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 10.255.251.2/30
+set interfaces st0 unit 10 description "SRX-PR-B-1 to Prisma Access tunnel 1"
+set security zones security-zone SRX-PR-B-1-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone SRX-PR-B-1-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-PR-B-1-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-PR-B-1-IKE-P dh-group group20
+set security ike proposal SRX-PR-B-1-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-PR-B-1-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-PR-B-1-IKE-P lifetime-seconds 28800
+set security ike policy SRX-PR-B-1-IKE-POL proposals SRX-PR-B-1-IKE-P
+set security ike policy SRX-PR-B-1-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-PR-B-1-GW ike-policy SRX-PR-B-1-IKE-POL
+set security ike gateway SRX-PR-B-1-GW address 203.0.113.10
+set security ike gateway SRX-PR-B-1-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-PR-B-1-GW local-address 198.51.100.1
+set security ike gateway SRX-PR-B-1-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-PR-B-1-GW remote-identity inet 203.0.113.10
+set security ike gateway SRX-PR-B-1-GW version v2-only
+set security ike gateway SRX-PR-B-1-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-PR-B-1-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-PR-B-1-ESP-P protocol esp
+set security ipsec proposal SRX-PR-B-1-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-PR-B-1-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-PR-B-1-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-PR-B-1-ESP-POL proposals SRX-PR-B-1-ESP-P
+set security ipsec vpn SRX-PR-B-1 bind-interface st0.10
+set security ipsec vpn SRX-PR-B-1 ike gateway SRX-PR-B-1-GW
+set security ipsec vpn SRX-PR-B-1 ike ipsec-policy SRX-PR-B-1-ESP-POL
+set security ipsec vpn SRX-PR-B-1 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.1.0.0/24 discard
+set routing-options autonomous-system 65001
+set routing-options router-id 10.255.251.2
+set policy-options policy-statement SRX-PR-B-1-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-PR-B-1-EXPORT term nets then accept
+set policy-options policy-statement SRX-PR-B-1-EXPORT term rest then reject
+set protocols bgp group SRX-PR-B-1 type external
+set protocols bgp group SRX-PR-B-1 local-address 10.255.251.2
+set protocols bgp group SRX-PR-B-1 peer-as 65534
+set protocols bgp group SRX-PR-B-1 export SRX-PR-B-1-EXPORT
+set protocols bgp group SRX-PR-B-1 neighbor 10.255.251.1
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-PR-B-1-L1 10.1.0.0/24
+set security address-book global address SRX-PR-B-1-R1 10.100.0.0/16
+set security policies from-zone trust to-zone SRX-PR-B-1-VPN policy SRX-PR-B-1-out match source-address [ SRX-PR-B-1-L1 ]
+set security policies from-zone trust to-zone SRX-PR-B-1-VPN policy SRX-PR-B-1-out match destination-address [ SRX-PR-B-1-R1 ]
+set security policies from-zone trust to-zone SRX-PR-B-1-VPN policy SRX-PR-B-1-out match application any
+set security policies from-zone trust to-zone SRX-PR-B-1-VPN policy SRX-PR-B-1-out then permit
+set security policies from-zone trust to-zone SRX-PR-B-1-VPN policy SRX-PR-B-1-out then log session-close
+set security policies from-zone SRX-PR-B-1-VPN to-zone trust policy SRX-PR-B-1-in match source-address [ SRX-PR-B-1-R1 ]
+set security policies from-zone SRX-PR-B-1-VPN to-zone trust policy SRX-PR-B-1-in match destination-address [ SRX-PR-B-1-L1 ]
+set security policies from-zone SRX-PR-B-1-VPN to-zone trust policy SRX-PR-B-1-in match application any
+set security policies from-zone SRX-PR-B-1-VPN to-zone trust policy SRX-PR-B-1-in then permit
+set security policies from-zone SRX-PR-B-1-VPN to-zone trust policy SRX-PR-B-1-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-PR-B-1-VPN); add "source-nat off" only if a rule set targets zone SRX-PR-B-1-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== Prisma Access tunnel 2 of 2 (active): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.11, inside 10.255.251.6/30 -> 10.255.251.5/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 11 family inet address 10.255.251.6/30
+set interfaces st0 unit 11 description "SRX-PR-B-2 to Prisma Access tunnel 2"
+set security zones security-zone SRX-PR-B-2-VPN interfaces st0.11 host-inbound-traffic system-services ping
+set security zones security-zone SRX-PR-B-2-VPN interfaces st0.11 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-PR-B-2-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-PR-B-2-IKE-P dh-group group20
+set security ike proposal SRX-PR-B-2-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-PR-B-2-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-PR-B-2-IKE-P lifetime-seconds 28800
+set security ike policy SRX-PR-B-2-IKE-POL proposals SRX-PR-B-2-IKE-P
+set security ike policy SRX-PR-B-2-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-PR-B-2-GW ike-policy SRX-PR-B-2-IKE-POL
+set security ike gateway SRX-PR-B-2-GW address 203.0.113.11
+set security ike gateway SRX-PR-B-2-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-PR-B-2-GW local-address 198.51.100.1
+set security ike gateway SRX-PR-B-2-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-PR-B-2-GW remote-identity inet 203.0.113.11
+set security ike gateway SRX-PR-B-2-GW version v2-only
+set security ike gateway SRX-PR-B-2-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-PR-B-2-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-PR-B-2-ESP-P protocol esp
+set security ipsec proposal SRX-PR-B-2-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-PR-B-2-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-PR-B-2-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-PR-B-2-ESP-POL proposals SRX-PR-B-2-ESP-P
+set security ipsec vpn SRX-PR-B-2 bind-interface st0.11
+set security ipsec vpn SRX-PR-B-2 ike gateway SRX-PR-B-2-GW
+set security ipsec vpn SRX-PR-B-2 ike ipsec-policy SRX-PR-B-2-ESP-POL
+set security ipsec vpn SRX-PR-B-2 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options autonomous-system 65001
+set routing-options router-id 10.255.251.2
+set policy-options policy-statement SRX-PR-B-2-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-PR-B-2-EXPORT term nets then accept
+set policy-options policy-statement SRX-PR-B-2-EXPORT term rest then reject
+set protocols bgp group SRX-PR-B-2 type external
+set protocols bgp group SRX-PR-B-2 local-address 10.255.251.6
+set protocols bgp group SRX-PR-B-2 peer-as 65534
+set protocols bgp group SRX-PR-B-2 neighbor 10.255.251.5
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-PR-B-2-L1 10.1.0.0/24
+set security address-book global address SRX-PR-B-2-R1 10.100.0.0/16
+set security policies from-zone trust to-zone SRX-PR-B-2-VPN policy SRX-PR-B-2-out match source-address [ SRX-PR-B-2-L1 ]
+set security policies from-zone trust to-zone SRX-PR-B-2-VPN policy SRX-PR-B-2-out match destination-address [ SRX-PR-B-2-R1 ]
+set security policies from-zone trust to-zone SRX-PR-B-2-VPN policy SRX-PR-B-2-out match application any
+set security policies from-zone trust to-zone SRX-PR-B-2-VPN policy SRX-PR-B-2-out then permit
+set security policies from-zone trust to-zone SRX-PR-B-2-VPN policy SRX-PR-B-2-out then log session-close
+set security policies from-zone SRX-PR-B-2-VPN to-zone trust policy SRX-PR-B-2-in match source-address [ SRX-PR-B-2-R1 ]
+set security policies from-zone SRX-PR-B-2-VPN to-zone trust policy SRX-PR-B-2-in match destination-address [ SRX-PR-B-2-L1 ]
+set security policies from-zone SRX-PR-B-2-VPN to-zone trust policy SRX-PR-B-2-in match application any
+set security policies from-zone SRX-PR-B-2-VPN to-zone trust policy SRX-PR-B-2-in then permit
+set security policies from-zone SRX-PR-B-2-VPN to-zone trust policy SRX-PR-B-2-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.11 (zone SRX-PR-B-2-VPN); add "source-nat off" only if a rule set targets zone SRX-PR-B-2-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Juniper SRX (Junos)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+# MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on st0.10, st0.11 (Prisma Access).
+
+## Juniper SRX — GUI
+
+--- Prisma Access tunnel 1 of 2 (active) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 10.255.251.2/30, description SRX-PR-B-1. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-PR-B-1-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-PR-B-1-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-PR-B-1-IKE-POL; Gateway SRX-PR-B-1-GW: remote 203.0.113.10, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.10, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-PR-B-1-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-PR-B-1-ESP-POL with PFS group20; VPN SRX-PR-B-1: gateway SRX-PR-B-1-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 10.255.251.2; Add group SRX-PR-B-1 (External, peer AS 65534, local address 10.255.251.2) with neighbor 10.255.251.1; export policy SRX-PR-B-1-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-PR-B-1-L1 10.1.0.0/24, SRX-PR-B-1-R1 10.100.0.0/16. Security Policies > Add: SRX-PR-B-1-out (trust -> SRX-PR-B-1-VPN) and SRX-PR-B-1-in (SRX-PR-B-1-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-PR-B-1-NONAT from zone trust to zone SRX-PR-B-1-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+--- Prisma Access tunnel 2 of 2 (active) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 11: IPv4 10.255.251.6/30, description SRX-PR-B-2. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-PR-B-2-VPN" with st0.11 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-PR-B-2-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-PR-B-2-IKE-POL; Gateway SRX-PR-B-2-GW: remote 203.0.113.11, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.11, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-PR-B-2-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-PR-B-2-ESP-POL with PFS group20; VPN SRX-PR-B-2: gateway SRX-PR-B-2-GW, bind to tunnel interface st0.11, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 10.255.251.2; Add group SRX-PR-B-2 (External, peer AS 65534, local address 10.255.251.6) with neighbor 10.255.251.5; export policy SRX-PR-B-2-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-PR-B-2-L1 10.1.0.0/24, SRX-PR-B-2-R1 10.100.0.0/16. Security Policies > Add: SRX-PR-B-2-out (trust -> SRX-PR-B-2-VPN) and SRX-PR-B-2-in (SRX-PR-B-2-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-PR-B-2-NONAT from zone trust to zone SRX-PR-B-2-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+BGP multipath (Juniper SRX (Junos)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on st0.10, st0.11 (Prisma Access).
+
+## Juniper SRX — API
+
+# tunnel 1
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+# tunnel 2
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+# tunnel 1
+show security ike security-associations 203.0.113.10 detail
+show security ipsec security-associations vpn-name SRX-PR-B-1
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 10.255.251.1
+show route receive-protocol bgp 10.255.251.1
+show route advertising-protocol bgp 10.255.251.1
+ping 10.255.251.1 source 10.255.251.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-PR-B-1-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.10 ; commit ; show log SRX-PR-B-1-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.100.0.0/16 ; show security policies hit-count
+# tunnel 2
+show security ike security-associations 203.0.113.11 detail
+show security ipsec security-associations vpn-name SRX-PR-B-2
+show security ipsec statistics
+show interfaces st0.11 terse
+show bgp summary
+show bgp neighbor 10.255.251.5
+show route receive-protocol bgp 10.255.251.5
+show route advertising-protocol bgp 10.255.251.5
+ping 10.255.251.5 source 10.255.251.6 count 5
+# Troubleshooting: set security ike traceoptions file SRX-PR-B-2-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.11 ; commit ; show log SRX-PR-B-2-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.100.0.0/16 ; show security policies hit-count
+
+## Palo Alto Prisma Access — CLI
+
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SRX-PR-B-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SRX-PR-B-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SRX-PR-B-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles SRX-PR-B-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SRX-PR-B-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SRX-PR-B-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SRX-PR-B-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles SRX-PR-B-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 protocol ikev2 ike-crypto-profile SRX-PR-B-IKE
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec SRX-PR-B-TUN1 auto-key ike-gateway SRX-PR-B-GW1
+set template Remote_Network_Template config network tunnel ipsec SRX-PR-B-TUN1 auto-key ipsec-crypto-profile SRX-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec SRX-PR-B-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 protocol ikev2 ike-crypto-profile SRX-PR-B-IKE
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 peer-address ip 198.51.100.1
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway SRX-PR-B-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec SRX-PR-B-TUN2 auto-key ike-gateway SRX-PR-B-GW2
+set template Remote_Network_Template config network tunnel ipsec SRX-PR-B-TUN2 auto-key ipsec-crypto-profile SRX-PR-B-IPSEC
+set template Remote_Network_Template config network tunnel ipsec SRX-PR-B-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.10, 203.0.113.11 as placeholders.
+
+## Palo Alto Prisma Access — GUI
+
+Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name SRX-PR-B, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway SRX-PR-B-GW1 peer address 198.51.100.1, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile SRX-PR-B-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile SRX-PR-B-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway SRX-PR-B-GW2 peer 198.51.100.1, same crypto profiles.
+Routing > Dynamic (BGP): Peer IP Address 10.255.251.2 (your BGP router), Peer AS 65001, Local IP Address 10.255.251.1; Don't Advertise Prisma Access Routes off. Infrastructure BGP AS 65534 (Infrastructure Settings).
+Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add SRX-PR-B-IKE; IPSec Crypto > Add SRX-PR-B-IPSEC; Network > IKE Gateways > Add SRX-PR-B-GW1..2; Network > IPSec Tunnels > Add SRX-PR-B-TUN1..2.
+Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel SRX-PR-B-TUN1, Secondary tunnel SRX-PR-B-TUN2, Enable BGP: Peer AS 65001, Peer IP 10.255.251.2, Local IP 10.255.251.1. Commit > Commit and Push.
+
+## Palo Alto Prisma Access — API
+
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "SRX-PR-B-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "SRX-PR-B-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, protocol.bgp {enable, peer_as 65001, peer_ip_address, local_ip_address})
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+
+## Palo Alto Prisma Access — Verify
+
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > SRX-PR-B: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on SRX-PR-B; Prisma Access Insights > Remote Networks.

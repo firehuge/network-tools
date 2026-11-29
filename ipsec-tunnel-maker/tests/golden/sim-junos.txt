@@ -1,0 +1,366 @@
+# sim-junos
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T1"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.5
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.6
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T1"
+        set phase1name "SIM-T1"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T1"
+        set vdom "root"
+        set ip 169.254.101.1 255.255.255.255
+        set remote-ip 169.254.101.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-JUNOS-L1"
+        set subnet 10.101.1.0 255.255.255.0
+    next
+    edit "SIM-JUNOS-R1"
+        set subnet 10.101.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.101.2.0 255.255.255.0
+        set device "SIM-T1"
+        set comment "SIM-JUNOS"
+    next
+    edit 0
+        set dst 10.101.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-JUNOS blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-JUNOS-out"
+        set srcintf "port2"
+        set dstintf "SIM-T1"
+        set srcaddr "SIM-JUNOS-L1"
+        set dstaddr "SIM-JUNOS-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-JUNOS-in"
+        set srcintf "SIM-T1"
+        set dstintf "port2"
+        set srcaddr "SIM-JUNOS-R1"
+        set dstaddr "SIM-JUNOS-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T1. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.6; Interface: port1; Local gateway: Specify 203.0.113.5; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T1: IP 169.254.101.1/32, Remote IP/Netmask 169.254.101.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-JUNOS-L1 = 10.101.1.0/24, SIM-JUNOS-R1 = 10.101.2.0/24.
+8. Network > Static Routes > Create New: 10.101.2.0/24 via interface SIM-T1. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-JUNOS-out (port2 -> SIM-T1) and SIM-JUNOS-in (SIM-T1 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T1 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T1",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.5",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.6",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T1",
+  "phase1name": "SIM-T1",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T1
+{
+  "ip": "169.254.101.1 255.255.255.255",
+  "remote-ip": "169.254.101.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-JUNOS-L1",
+  "subnet": "10.101.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-JUNOS-R1",
+  "subnet": "10.101.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.101.2.0 255.255.255.0",
+  "device": "SIM-T1",
+  "comment": "SIM-JUNOS"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.101.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-JUNOS blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-JUNOS-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T1"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-JUNOS-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-JUNOS-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-JUNOS-in",
+  "srcintf": [
+    {
+      "name": "SIM-T1"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-JUNOS-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-JUNOS-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T1
+diagnose vpn tunnel list name SIM-T1
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T1" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-JUNOS ; show firewall policy | grep -B2 SIM-JUNOS
+config firewall policy
+    delete <id of SIM-JUNOS-out>
+    delete <id of SIM-JUNOS-in>
+end
+config router static
+    delete <id(s) with comment SIM-JUNOS>
+end
+config firewall address
+    delete "SIM-JUNOS-L1"
+    delete "SIM-JUNOS-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T1"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T1"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim SRX (Juniper SRX, Junos)
+---- cli
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.101.2/30
+set interfaces st0 unit 10 description "SIM-JUNOS to Sim FortiGate"
+set security zones security-zone SIM-JUNOS-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SIM-JUNOS-IKE-P authentication-method pre-shared-keys
+set security ike proposal SIM-JUNOS-IKE-P dh-group group20
+set security ike proposal SIM-JUNOS-IKE-P authentication-algorithm sha-384
+set security ike proposal SIM-JUNOS-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SIM-JUNOS-IKE-P lifetime-seconds 28800
+set security ike policy SIM-JUNOS-IKE-POL proposals SIM-JUNOS-IKE-P
+set security ike policy SIM-JUNOS-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SIM-JUNOS-GW ike-policy SIM-JUNOS-IKE-POL
+set security ike gateway SIM-JUNOS-GW address 203.0.113.5
+set security ike gateway SIM-JUNOS-GW external-interface ge-0/0/0.0
+set security ike gateway SIM-JUNOS-GW local-address 203.0.113.6
+set security ike gateway SIM-JUNOS-GW local-identity inet 203.0.113.6
+set security ike gateway SIM-JUNOS-GW remote-identity inet 203.0.113.5
+set security ike gateway SIM-JUNOS-GW version v2-only
+set security ike gateway SIM-JUNOS-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SIM-JUNOS-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SIM-JUNOS-ESP-P protocol esp
+set security ipsec proposal SIM-JUNOS-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SIM-JUNOS-ESP-P lifetime-seconds 3600
+set security ipsec policy SIM-JUNOS-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SIM-JUNOS-ESP-POL proposals SIM-JUNOS-ESP-P
+set security ipsec vpn SIM-JUNOS bind-interface st0.10
+set security ipsec vpn SIM-JUNOS ike gateway SIM-JUNOS-GW
+set security ipsec vpn SIM-JUNOS ike ipsec-policy SIM-JUNOS-ESP-POL
+set security ipsec vpn SIM-JUNOS establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.101.1.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SIM-JUNOS-L1 10.101.2.0/24
+set security address-book global address SIM-JUNOS-R1 10.101.1.0/24
+set security policies from-zone trust to-zone SIM-JUNOS-VPN policy SIM-JUNOS-out match source-address [ SIM-JUNOS-L1 ]
+set security policies from-zone trust to-zone SIM-JUNOS-VPN policy SIM-JUNOS-out match destination-address [ SIM-JUNOS-R1 ]
+set security policies from-zone trust to-zone SIM-JUNOS-VPN policy SIM-JUNOS-out match application any
+set security policies from-zone trust to-zone SIM-JUNOS-VPN policy SIM-JUNOS-out then permit
+set security policies from-zone trust to-zone SIM-JUNOS-VPN policy SIM-JUNOS-out then log session-close
+set security policies from-zone SIM-JUNOS-VPN to-zone trust policy SIM-JUNOS-in match source-address [ SIM-JUNOS-R1 ]
+set security policies from-zone SIM-JUNOS-VPN to-zone trust policy SIM-JUNOS-in match destination-address [ SIM-JUNOS-L1 ]
+set security policies from-zone SIM-JUNOS-VPN to-zone trust policy SIM-JUNOS-in match application any
+set security policies from-zone SIM-JUNOS-VPN to-zone trust policy SIM-JUNOS-in then permit
+set security policies from-zone SIM-JUNOS-VPN to-zone trust policy SIM-JUNOS-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SIM-JUNOS-VPN); add "source-nat off" only if a rule set targets zone SIM-JUNOS-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+---- gui
+1. [Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.101.2/30, description SIM-JUNOS. Then Security Policies & Objects > Zones/Screens > Add zone "SIM-JUNOS-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+2. [IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SIM-JUNOS-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SIM-JUNOS-IKE-POL; Gateway SIM-JUNOS-GW: remote 203.0.113.5, external interface ge-0/0/0.0, local identity IP 203.0.113.6, remote identity IP 203.0.113.5, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+3. [IPsec] IPsec (Phase II) settings: Proposal SIM-JUNOS-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SIM-JUNOS-ESP-POL with PFS group20; VPN SIM-JUNOS: gateway SIM-JUNOS-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+4. [Static routes] Network > Routing > Static Routing > Add: 10.101.1.0/24 next-hop interface st0.10.
+5. [Security policy] Security Policies & Objects > Global Address Book: SIM-JUNOS-L1 10.101.2.0/24, SIM-JUNOS-R1 10.101.1.0/24. Security Policies > Add: SIM-JUNOS-out (trust -> SIM-JUNOS-VPN) and SIM-JUNOS-in (SIM-JUNOS-VPN -> trust), application any, action permit, log at session close.
+6. [NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SIM-JUNOS-NONAT from zone trust to zone SIM-JUNOS-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.101.2.0/24 -> 10.101.1.0/24.
+7. [Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+8. [Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+---- api
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+---- verify
+show security ike security-associations 203.0.113.5 detail
+show security ipsec security-associations vpn-name SIM-JUNOS
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.101.1.0/24 exact
+ping 169.254.101.1 source 169.254.101.2 count 5
+# Troubleshooting: set security ike traceoptions file SIM-JUNOS-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 203.0.113.6 remote-address 203.0.113.5 ; commit ; show log SIM-JUNOS-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.101.1.0/24 ; show security policies hit-count
+---- rollback
+configure
+delete security ipsec vpn SIM-JUNOS
+delete security ipsec policy SIM-JUNOS-ESP-POL
+delete security ipsec proposal SIM-JUNOS-ESP-P
+delete security ike gateway SIM-JUNOS-GW
+delete security ike policy SIM-JUNOS-IKE-POL
+delete security ike proposal SIM-JUNOS-IKE-P
+delete security policies from-zone trust to-zone SIM-JUNOS-VPN policy SIM-JUNOS-out
+delete security policies from-zone SIM-JUNOS-VPN to-zone trust policy SIM-JUNOS-in
+delete security address-book global address SIM-JUNOS-L1
+delete security address-book global address SIM-JUNOS-R1
+delete routing-options static route 10.101.1.0/24
+delete security zones security-zone SIM-JUNOS-VPN interfaces st0.10
+delete interfaces st0 unit 10
+commit
+---- notes
+Juniper SRX output is built from the Junos route-based VPN documentation and is simulated only (no SRX in the lab). Commit with 'commit confirmed' first.
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Sim SRX: Junos IKEv2 accepts AES-GCM in phase 1; the IKE proposal's authentication-algorithm is then used as the PRF. st0 units are route-based (proxy identity 0.0.0.0/0).
+info junos-commit: Sim SRX: use "commit check" and "commit confirmed 5" when you manage the SRX over the same path.
+info sim-only: Sim SRX: Juniper SRX (Junos) output is simulated only (built from vendor documentation, not run on a live device); see docs/TESTING.md.

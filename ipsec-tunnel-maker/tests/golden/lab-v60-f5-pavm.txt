@@ -1,0 +1,240 @@
+# lab-v60-f5-pavm
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+set template TPL-EXAMPLE config network profiles interface-management-profile MP-LAB-PING ping yes
+set template TPL-EXAMPLE config network interface tunnel units tunnel.17 ip 10.255.26.9/30
+set template TPL-EXAMPLE config network interface tunnel units tunnel.17 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network interface tunnel units tunnel.17 comment "ITM-F5V to Lab BIG-IP VE"
+set template TPL-EXAMPLE config network interface loopback units loopback.17 ip 10.255.152.1
+set template TPL-EXAMPLE config network interface loopback units loopback.17 interface-management-profile MP-LAB-PING
+set template TPL-EXAMPLE config network virtual-router VR-LAB interface [ tunnel.17 loopback.17 ]
+set template TPL-EXAMPLE config vsys vsys1 import network interface [ tunnel.17 loopback.17 ]
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN network layer3 tunnel.17
+set template TPL-EXAMPLE config vsys vsys1 zone ITM-LAN network layer3 loopback.17
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-F5V-IKE encryption aes-256-cbc
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-F5V-IKE hash sha384
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-F5V-IKE dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-F5V-IKE lifetime hours 8
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-F5V-IPSEC esp encryption aes-256-cbc
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-F5V-IPSEC esp authentication sha384
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-F5V-IPSEC dh-group group20
+set template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-F5V-IPSEC lifetime hours 1
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW authentication pre-shared-key key <PSK>
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW protocol version ikev2
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW protocol ikev2 ike-crypto-profile ITM-F5V-IKE
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW protocol ikev2 dpd enable yes
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW protocol-common nat-traversal enable no
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW local-address interface ethernet1/1
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW local-address ip 172.16.60.2/24
+set template TPL-EXAMPLE config network ike gateway ITM-F5V-GW peer-address ip 172.16.60.249
+set template TPL-EXAMPLE config network tunnel ipsec ITM-F5V-TUN auto-key ike-gateway ITM-F5V-GW
+set template TPL-EXAMPLE config network tunnel ipsec ITM-F5V-TUN auto-key ipsec-crypto-profile ITM-F5V-IPSEC
+set template TPL-EXAMPLE config network tunnel ipsec ITM-F5V-TUN tunnel-interface tunnel.17
+set template TPL-EXAMPLE config network tunnel ipsec ITM-F5V-TUN anti-replay yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-RT1 destination 10.255.142.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-RT1 interface tunnel.17
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-RT1 nexthop ip-address 10.255.26.10
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out from ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out to ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out source 10.255.152.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out destination 10.255.142.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out description "ITM-F5V (IPSEC Tunnel Maker)"
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in from ITM-VPN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in to ITM-LAN
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in source 10.255.142.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in destination 10.255.152.0/24
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in source-user any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in category any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in application any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in service any
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in action allow
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in log-end yes
+set device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in description "ITM-F5V (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-f5v-tun-ip / $itm-f5v-local-ip / $itm-f5v-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-f5v-tun-ip type ip-netmask 10.255.26.9/30
+# set template-stack TS-EXAMPLE variable $itm-f5v-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-f5v-peer-ip type ip-netmask 172.16.60.249
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-f5v-tun-ip type ip-netmask 10.255.26.9/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. On Panorama select Template "TPL-EXAMPLE" in the Network tab (and Device Group "DG-EXAMPLE" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+2. Panorama, Template TPL-EXAMPLE (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "MP-LAB-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.17: Virtual Router VR-LAB, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.26.9/30; Advanced > Management Profile MP-LAB-PING.
+4. Network > Interfaces > Loopback > Add loopback.17: VR VR-LAB, zone ITM-LAN, IPv4 10.255.152.1 (PAN-OS loopbacks take a host address), Management Profile MP-LAB-PING.
+5. Network > Network Profiles > IKE Crypto > Add "ITM-F5V-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+6. Network > Network Profiles > IPSec Crypto > Add "ITM-F5V-IPSEC": Protocol ESP; Encryption aes-256-cbc; Authentication sha384; DH Group group20; Lifetime 1 hours.
+7. Network > IKE Gateways > Add "ITM-F5V-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 172.16.60.2/24; Peer IP Address Type IP, Peer Address 172.16.60.249; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile ITM-F5V-IKE; Liveness Check on.
+8. Network > IPSec Tunnels > Add "ITM-F5V-TUN": Tunnel Interface tunnel.17; Type Auto Key; IKE Gateway ITM-F5V-GW; IPSec Crypto Profile ITM-F5V-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+9. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-F5V-RT1 10.255.142.0/24; Interface tunnel.17; Next Hop IP Address 10.255.26.10.
+10. Policies > NAT > Add "ITM-F5V-nonat" (ITM-LAN -> ITM-VPN), source 10.255.152.0/24, destination 10.255.142.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+11. Policies > Security > Add "ITM-F5V-out" (ITM-LAN -> ITM-VPN) and "ITM-F5V-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+12. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-f5v-tun-ip (IP Netmask 10.255.26.9/30), $itm-f5v-local-ip (172.16.60.2/24), $itm-f5v-peer-ip (172.16.60.249); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+13. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+14. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="MP-LAB-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.17"><ip><entry name="10.255.26.9/30"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile><comment>ITM-F5V to Lab BIG-IP VE</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.17"><ip><entry name="10.255.152.1"/></ip><interface-management-profile>MP-LAB-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><interface><member>tunnel.17</member><member>loopback.17</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.17</member><member>loopback.17</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.17</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.17</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-F5V-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-F5V-IPSEC"><esp><encryption><member>aes-256-cbc</member></encryption><authentication><member>sha384</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-F5V-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-F5V-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>172.16.60.2/24</ip></local-address><peer-address><ip>172.16.60.249</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-F5V-TUN"><auto-key><ike-gateway><entry name="ITM-F5V-GW"/></ike-gateway><ipsec-crypto-profile>ITM-F5V-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.17</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-F5V-RT1"><destination>10.255.142.0/24</destination><interface>tunnel.17</interface><nexthop><ip-address>10.255.26.10</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-F5V-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.152.0/24</member></source><destination><member>10.255.142.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-F5V (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-EXAMPLE']/pre-rulebase/security/rules&element=<entry name="ITM-F5V-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.142.0/24</member></source><destination><member>10.255.152.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-F5V (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-F5V-GW
+show vpn ipsec-sa tunnel ITM-F5V-TUN
+test vpn ike-sa gateway ITM-F5V-GW
+test vpn ipsec-sa tunnel ITM-F5V-TUN
+show routing route type static
+ping source 10.255.152.1 host 10.255.142.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-F5V-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-F5V-RT1
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-F5V-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-F5V-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-F5V-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-F5V-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.17
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.17
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.17
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.17
+delete template TPL-EXAMPLE config network interface loopback units loopback.17
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5V-*. Partition /Common.
+# --- Underlay: the self IP that owns 172.16.60.249 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+tmsh modify net self ITM-V60 allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy ITM-F5V-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector ITM-F5V-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy ITM-F5V-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec ITM-F5V-PROF defaults-from ipsec traffic-selector ITM-F5V-TS
+tmsh create net tunnels tunnel ITM-F5V profile ITM-F5V-PROF local-address 172.16.60.249 remote-address 172.16.60.2 mtu 1400 description "ITM-F5V to Lab PA-VM"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer ITM-F5V-PEER remote-address 172.16.60.2 version replace-all-with { v2 } my-id-type address my-id-value 172.16.60.249 peers-id-type address peers-id-value 172.16.60.2 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { ITM-F5V-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self ITM-F5V-SELF address 10.255.26.10/30 vlan ITM-F5V allow-service none traffic-group traffic-group-local-only
+# --- Test loopback: BIG-IP has no loopback interface; a self IP on a VLAN with no members answers ping
+tmsh create net vlan ITM-LO142 description "ITM-F5V test loopback"
+tmsh create net self ITM-LO142-SELF address 10.255.142.1/24 vlan ITM-LO142 allow-service none traffic-group traffic-group-local-only
+# --- Static routes: interface mode needs an interface route to the tunnel (a gateway route works only for routes learned over the tunnel by BGP)
+tmsh create net route ITM-F5V-RT1 network 10.255.152.0/24 interface ITM-F5V
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual ITM-F5V-FWD-OUT1 destination 10.255.152.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-LO142 } source 10.255.142.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual ITM-F5V-FWD-IN1 destination 10.255.142.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-F5V } source 10.255.152.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.255.142.0/24 <-> 10.255.152.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 ITM-F5V-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5V-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5V-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5V-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5V-PROF; Parent Profile ipsec; Traffic Selector ITM-F5V-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5V; Profile ITM-F5V-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.2; MTU 1400. Network > Self IPs > Create: Name ITM-F5V-SELF; IP Address 10.255.26.10; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5V; Port Lockdown Allow None; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5V-PEER; Remote Address 172.16.60.2; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.2; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5V-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO142 with no interfaces; Network > Self IPs > Create ITM-LO142-SELF 10.255.142.1/24 on VLAN ITM-LO142, Port Lockdown Allow None.
+7. [Static routes] Network > Routes > Add (one per network): Name ITM-F5V-RT1, Destination 10.255.152.0, Netmask 255.255.255.0, Resource Use VLAN/Tunnel, VLAN/Tunnel ITM-F5V.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5V-FWD-OUT1 destination 10.255.152.0/24, VLAN ITM-LO142; ITM-F5V-FWD-IN1 destination 10.255.142.0/24, VLAN ITM-F5V; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.152.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.2. Network > Tunnels > Tunnel List > ITM-F5V: status. Network > Routes: static routes active. Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"ITM-F5V-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"ITM-F5V-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"ITM-F5V-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"ITM-F5V-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"ITM-F5V-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-F5V","profile":"ITM-F5V-PROF","localAddress":"172.16.60.249","remoteAddress":"172.16.60.2","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"ITM-F5V-PEER","remoteAddress":"172.16.60.2","version":["v2"],"myIdType":"address","myIdValue":"172.16.60.249","peersIdType":"address","peersIdValue":"172.16.60.2","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["ITM-F5V-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"ITM-F5V-SELF","address":"10.255.26.10/30","vlan":"ITM-F5V","allowService":"none","trafficGroup":"traffic-group-local-only"}
+
+POST /mgmt/tm/net/route
+{"name":"ITM-F5V-RT1","network":"10.255.152.0/24","interface":"/Common/ITM-F5V"}
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.2
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5V
+tmsh list net route one-line | grep ITM-F5V
+ping -c 5 -I 10.255.142.1 10.255.152.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+tmsh delete net route ITM-F5V-RT1
+tmsh delete ltm virtual ITM-F5V-FWD-OUT1
+tmsh delete ltm virtual ITM-F5V-FWD-IN1
+tmsh delete net self ITM-LO142-SELF
+tmsh delete net vlan ITM-LO142
+tmsh delete net self ITM-F5V-SELF
+tmsh delete net ipsec ike-peer ITM-F5V-PEER
+tmsh delete net tunnels tunnel ITM-F5V
+tmsh delete net tunnels ipsec ITM-F5V-PROF
+tmsh delete net ipsec traffic-selector ITM-F5V-TS
+tmsh delete net ipsec ipsec-policy ITM-F5V-P2
+# (if no other IPsec peer uses it) tmsh modify net self ITM-V60 allow-service delete { udp:500 udp:4500 50:0 }
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

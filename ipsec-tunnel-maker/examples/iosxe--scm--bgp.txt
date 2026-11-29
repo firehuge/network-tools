@@ -1,0 +1,221 @@
+# Cisco IOS XE <-> PAN-OS via Strata Cloud Manager — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-SCM-B-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-SCM-B-POL
+ match address local 198.51.100.1
+ proposal XE-SCM-B-IKE
+!
+crypto ikev2 keyring XE-SCM-B-KR
+ peer XE-SCM-B-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-SCM-B-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-SCM-B-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-SCM-B-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-SCM-B-IPSEC-PROF
+ set transform-set XE-SCM-B-IPSEC
+ set ikev2-profile XE-SCM-B-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-SCM-B to Palo Alto PAN-OS (Strata Cloud Manager)
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-SCM-B-IPSEC-PROF
+ no shutdown
+!
+ip route 10.1.0.0 255.255.255.0 Null0 name XE-SCM-B-bgp-anchor
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-SCM-B-blackhole
+router bgp 65001
+ bgp router-id 169.254.10.1
+ bgp log-neighbor-changes
+ neighbor 169.254.10.2 remote-as 65002
+ neighbor 169.254.10.2 description XE-SCM-B
+!
+ address-family ipv4
+  network 10.1.0.0 mask 255.255.255.0
+  neighbor 169.254.10.2 activate
+ exit-address-family
+!
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-SCM-B-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-SCM-B-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-SCM-B-IPSEC" and "crypto ipsec profile XE-SCM-B-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (BGP): Configuration > Routing > BGP, or paste "router bgp 65001": neighbor 169.254.10.2 remote-as 65002, networks to advertise, address-family ipv4 activate.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip bgp summary
+show ip route bgp
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "XE-SCM-B to Cisco IOS XE"
+# set network virtual-router default interface tunnel.10
+# set zone XE-SCM-B-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles XE-SCM-B-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles XE-SCM-B-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles XE-SCM-B-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles XE-SCM-B-IKE lifetime hours 8
+# set network ike crypto-profiles ipsec-crypto-profiles XE-SCM-B-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles XE-SCM-B-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles XE-SCM-B-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles XE-SCM-B-IPSEC lifetime hours 1
+# set network ike gateway XE-SCM-B-GW authentication pre-shared-key key <PSK>
+# set network ike gateway XE-SCM-B-GW protocol version ikev2
+# set network ike gateway XE-SCM-B-GW protocol ikev2 ike-crypto-profile XE-SCM-B-IKE
+# set network ike gateway XE-SCM-B-GW protocol ikev2 dpd enable yes
+# set network ike gateway XE-SCM-B-GW protocol-common nat-traversal enable no
+# set network ike gateway XE-SCM-B-GW local-address interface ethernet1/1
+# set network ike gateway XE-SCM-B-GW local-address ip 198.51.100.2/30
+# set network ike gateway XE-SCM-B-GW peer-address ip 198.51.100.1
+# set network tunnel ipsec XE-SCM-B-TUN auto-key ike-gateway XE-SCM-B-GW
+# set network tunnel ipsec XE-SCM-B-TUN auto-key ipsec-crypto-profile XE-SCM-B-IPSEC
+# set network tunnel ipsec XE-SCM-B-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec XE-SCM-B-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route XE-SCM-B-BGPA1 destination 10.2.0.0/24
+# set network virtual-router default routing-table ip static-route XE-SCM-B-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.10.2
+# set network virtual-router default protocol bgp local-as 65002
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG enable yes
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG peer XE-SCM-B-P1 enable yes
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG peer XE-SCM-B-P1 peer-as 65001
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG peer XE-SCM-B-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG peer XE-SCM-B-P1 local-address ip 169.254.10.2/30
+# set network virtual-router default protocol bgp peer-group XE-SCM-B-PG peer XE-SCM-B-P1 peer-address ip 169.254.10.1
+# set network virtual-router default protocol redist-profile XE-SCM-B-ADV priority 10
+# set network virtual-router default protocol redist-profile XE-SCM-B-ADV filter type static
+# set network virtual-router default protocol redist-profile XE-SCM-B-ADV filter destination 10.2.0.0/24
+# set network virtual-router default protocol redist-profile XE-SCM-B-ADV action redist
+# set network virtual-router default protocol bgp redist-rules XE-SCM-B-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules XE-SCM-B-ADV address-family-identifier ipv4
+# set rulebase security rules XE-SCM-B-out from trust
+# set rulebase security rules XE-SCM-B-out to XE-SCM-B-VPN
+# set rulebase security rules XE-SCM-B-out source 10.2.0.0/24
+# set rulebase security rules XE-SCM-B-out destination 10.1.0.0/24
+# set rulebase security rules XE-SCM-B-out source-user any
+# set rulebase security rules XE-SCM-B-out category any
+# set rulebase security rules XE-SCM-B-out application any
+# set rulebase security rules XE-SCM-B-out service any
+# set rulebase security rules XE-SCM-B-out action allow
+# set rulebase security rules XE-SCM-B-out log-end yes
+# set rulebase security rules XE-SCM-B-out description "XE-SCM-B (IPSEC Tunnel Maker)"
+# set rulebase security rules XE-SCM-B-in from XE-SCM-B-VPN
+# set rulebase security rules XE-SCM-B-in to trust
+# set rulebase security rules XE-SCM-B-in source 10.1.0.0/24
+# set rulebase security rules XE-SCM-B-in destination 10.2.0.0/24
+# set rulebase security rules XE-SCM-B-in source-user any
+# set rulebase security rules XE-SCM-B-in category any
+# set rulebase security rules XE-SCM-B-in application any
+# set rulebase security rules XE-SCM-B-in service any
+# set rulebase security rules XE-SCM-B-in action allow
+# set rulebase security rules XE-SCM-B-in log-end yes
+# set rulebase security rules XE-SCM-B-in description "XE-SCM-B (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.10.2/30; Interface Management profile ITM-PING; Logical router default; Zone XE-SCM-B-VPN.
+Device Settings > Zones > Add "XE-SCM-B-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "XE-SCM-B-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 28800 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "XE-SCM-B-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 3600 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "XE-SCM-B-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.2/30; Peer IP 198.51.100.1; Pre-shared key (paste twice); IKE crypto XE-SCM-B-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "XE-SCM-B-TUN": Tunnel interface tunnel.10; IKE gateway XE-SCM-B-GW; IPSec crypto XE-SCM-B-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.10.2; Local AS 65002; Peer group "XE-SCM-B-PG" (eBGP) with peer "XE-SCM-B-P1": Peer AS 65001, Local address tunnel.10 169.254.10.2/30, Peer address 169.254.10.1. Network: 10.2.0.0/24.
+Security Services > Security Policy > Add pre-rules "XE-SCM-B-out" (trust -> XE-SCM-B-VPN) and "XE-SCM-B-in" (XE-SCM-B-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "XE-SCM-B-nonat" (trust -> XE-SCM-B-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+
+## PAN-OS via Strata Cloud Manager — API
+
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"XE-SCM-B-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":8}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"XE-SCM-B-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":1}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.10.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"XE-SCM-B-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"XE-SCM-B-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"198.51.100.1"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.2/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"XE-SCM-B-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"XE-SCM-B-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"XE-SCM-B-GW"}],"ipsec_crypto_profile":"XE-SCM-B-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.10.2","local_as":"65002","install_route":true,"peer_group":[{"name":"XE-SCM-B-PG","type":{"ebgp":{}},"peer":[{"name":"XE-SCM-B-P1","enable":true,"peer_as":"65001","local_address":{"interface":"tunnel.10","ip":"169.254.10.2/30"},"peer_address":{"ip":"169.254.10.1"}}]}],"network":[{"name":"10.2.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"XE-SCM-B-out","folder":"All Firewalls","from":["trust"],"to":["XE-SCM-B-VPN"],"source":["10.2.0.0/24"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"XE-SCM-B-in","folder":"All Firewalls","from":["XE-SCM-B-VPN"],"to":["trust"],"source":["10.1.0.0/24"],"destination":["10.2.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM XE-SCM-B"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway XE-SCM-B-GW
+show vpn ipsec-sa tunnel XE-SCM-B-TUN
+test vpn ike-sa gateway XE-SCM-B-GW
+test vpn ipsec-sa tunnel XE-SCM-B-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above

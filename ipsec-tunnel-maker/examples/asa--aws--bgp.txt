@@ -1,0 +1,223 @@
+# Cisco ASA (VTI) <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+! ===== AWS tunnel 1 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-AWS-B-1-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-AWS-B-1-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-AWS-B-1-LOCAL
+ network-object object ASA-AWS-B-1-L1
+object-group network ASA-AWS-B-1-REMOTE
+ network-object object ASA-AWS-B-1-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-AWS-B-1-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-AWS-B-1-PROF
+ set ikev2 ipsec-proposal ASA-AWS-B-1-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.100.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.10
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-AWS-B-1-PROF
+ no shutdown
+group-policy ASA-AWS-B-1-GP internal
+group-policy ASA-AWS-B-1-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.10 type ipsec-l2l
+tunnel-group 203.0.113.10 general-attributes
+ default-group-policy ASA-AWS-B-1-GP
+tunnel-group 203.0.113.10 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.100.2
+ address-family ipv4 unicast
+  neighbor 169.254.100.1 remote-as 64512
+  neighbor 169.254.100.1 description ASA-AWS-B-1
+  neighbor 169.254.100.1 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-AWS-B-1-VTI-IN extended permit ip object-group ASA-AWS-B-1-REMOTE object-group ASA-AWS-B-1-LOCAL
+access-list ASA-AWS-B-1-VTI-IN extended permit tcp host 169.254.100.1 host 169.254.100.2 eq bgp
+access-list ASA-AWS-B-1-VTI-IN extended permit icmp any any
+access-group ASA-AWS-B-1-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-AWS-B-1-LOCAL -> ASA-AWS-B-1-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-AWS-B-1-LOCAL ASA-AWS-B-1-LOCAL destination static ASA-AWS-B-1-REMOTE ASA-AWS-B-1-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== AWS tunnel 2 of 2 (active): Cisco ASA 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure terminal
+! --- Objects (protected networks)
+object network ASA-AWS-B-2-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-AWS-B-2-R1
+ subnet 10.100.0.0 255.255.0.0
+object-group network ASA-AWS-B-2-LOCAL
+ network-object object ASA-AWS-B-2-L1
+object-group network ASA-AWS-B-2-REMOTE
+ network-object object ASA-AWS-B-2-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-AWS-B-2-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-AWS-B-2-PROF
+ set ikev2 ipsec-proposal ASA-AWS-B-2-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel11
+ nameif vti11
+ ip address 169.254.101.2 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 203.0.113.11
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-AWS-B-2-PROF
+ no shutdown
+group-policy ASA-AWS-B-2-GP internal
+group-policy ASA-AWS-B-2-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 203.0.113.11 type ipsec-l2l
+tunnel-group 203.0.113.11 general-attributes
+ default-group-policy ASA-AWS-B-2-GP
+tunnel-group 203.0.113.11 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.100.2
+ address-family ipv4 unicast
+  neighbor 169.254.101.1 remote-as 64512
+  neighbor 169.254.101.1 description ASA-AWS-B-2
+  neighbor 169.254.101.1 activate
+ exit-address-family
+! --- Security policy
+access-list ASA-AWS-B-2-VTI-IN extended permit ip object-group ASA-AWS-B-2-REMOTE object-group ASA-AWS-B-2-LOCAL
+access-list ASA-AWS-B-2-VTI-IN extended permit tcp host 169.254.101.1 host 169.254.101.2 eq bgp
+access-list ASA-AWS-B-2-VTI-IN extended permit icmp any any
+access-group ASA-AWS-B-2-VTI-IN in interface vti11
+! Traffic from inside to vti11 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-AWS-B-2-LOCAL -> ASA-AWS-B-2-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti11) 1 source static ASA-AWS-B-2-LOCAL ASA-AWS-B-2-LOCAL destination static ASA-AWS-B-2-REMOTE ASA-AWS-B-2-REMOTE no-proxy-arp route-lookup
+end
+write memory
+! ===== BGP multipath across the 2 tunnels
+! BGP multipath (Cisco ASA): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+! ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+! MTU / MSS (Cisco ASA): tunnel interface MTU 1446 and TCP MSS clamp 1406 on Tunnel10, Tunnel11 (AWS).
+
+## Cisco ASA (VTI) — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.100.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.10, Source interface outside, IPsec profile ASA-AWS-B-1-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-AWS-B-1-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-AWS-B-1-PROF: IKEv2 proposal ASA-AWS-B-1-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.10, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.100.2; IPv4 Family > Neighbor > Add 169.254.100.1, remote AS 64512, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-AWS-B-1-REMOTE -> ASA-AWS-B-1-LOCAL any, TCP 179 from 169.254.100.1, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-AWS-B-1-LOCAL, original destination ASA-AWS-B-1-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+--- AWS tunnel 2 of 2 (active) ---
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 11, Interface name vti11, IP 169.254.101.2 / 255.255.255.252; Advanced: Destination IP 203.0.113.11, Source interface outside, IPsec profile ASA-AWS-B-2-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-AWS-B-2-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-AWS-B-2-PROF: IKEv2 proposal ASA-AWS-B-2-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 203.0.113.11, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.100.2; IPv4 Family > Neighbor > Add 169.254.101.1, remote AS 64512, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti11 (incoming): ASA-AWS-B-2-REMOTE -> ASA-AWS-B-2-LOCAL any, TCP 179 from 169.254.101.1, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti11, original source ASA-AWS-B-2-LOCAL, original destination ASA-AWS-B-2-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+BGP multipath (Cisco ASA): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Cisco ASA): tunnel interface MTU 1446 and TCP MSS clamp 1406 on Tunnel10, Tunnel11 (AWS).
+
+## Cisco ASA (VTI) — Verify
+
+! tunnel 1
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.10
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.10
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.100.1 routes
+show route bgp
+ping vti10 169.254.100.1
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.10 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+! tunnel 2
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 203.0.113.11
+show vpn-sessiondb detail l2l filter ipaddress 203.0.113.11
+show interface Tunnel11
+show bgp summary
+show bgp neighbors 169.254.101.1 routes
+show route bgp
+ping vti11 169.254.101.1
+packet-tracer input inside icmp 10.1.0.10 8 0 10.100.0.10 detailed
+# Troubleshooting: debug crypto condition peer 203.0.113.11 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Cisco ASA)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name ASA-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=ASA-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=ASA-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-gcm/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name ASA-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing ASA-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > ASA-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

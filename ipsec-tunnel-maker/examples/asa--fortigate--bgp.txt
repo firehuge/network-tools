@@ -1,0 +1,375 @@
+# Cisco ASA (VTI) <-> FortiGate — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-FG-B-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-FG-B-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-FG-B-LOCAL
+ network-object object ASA-FG-B-L1
+object-group network ASA-FG-B-REMOTE
+ network-object object ASA-FG-B-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-FG-B-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-FG-B-PROF
+ set ikev2 ipsec-proposal ASA-FG-B-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-FG-B-PROF
+ no shutdown
+group-policy ASA-FG-B-GP internal
+group-policy ASA-FG-B-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-FG-B-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.10.1
+ address-family ipv4 unicast
+  neighbor 169.254.10.2 remote-as 65002
+  neighbor 169.254.10.2 description ASA-FG-B
+  neighbor 169.254.10.2 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-FG-B-VTI-IN extended permit ip object-group ASA-FG-B-REMOTE object-group ASA-FG-B-LOCAL
+access-list ASA-FG-B-VTI-IN extended permit tcp host 169.254.10.2 host 169.254.10.1 eq bgp
+access-list ASA-FG-B-VTI-IN extended permit icmp any any
+access-group ASA-FG-B-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-FG-B-LOCAL -> ASA-FG-B-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-FG-B-LOCAL ASA-FG-B-LOCAL destination static ASA-FG-B-REMOTE ASA-FG-B-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-FG-B-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-FG-B-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-FG-B-PROF: IKEv2 proposal ASA-FG-B-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.10.1; IPv4 Family > Neighbor > Add 169.254.10.2, remote AS 65002, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-FG-B-REMOTE -> ASA-FG-B-LOCAL any, TCP 179 from 169.254.10.2, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-FG-B-LOCAL, original destination ASA-FG-B-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.10.2 routes
+show route bgp
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "ASA-FG-B"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.2
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.1
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "ASA-FG-B"
+        set phase1name "ASA-FG-B"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "ASA-FG-B"
+        set vdom "root"
+        set ip 169.254.10.2 255.255.255.255
+        set remote-ip 169.254.10.1 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "ASA-FG-B-L1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+    edit "ASA-FG-B-R1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ASA-FG-B bgp anchor"
+    next
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ASA-FG-B blackhole"
+    next
+end
+config router bgp
+    set as 65002
+    set router-id 169.254.10.2
+    config neighbor
+        edit "169.254.10.1"
+            set remote-as 65001
+            set soft-reconfiguration enable
+            set description "ASA-FG-B"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.2.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "ASA-FG-B-out"
+        set srcintf "internal"
+        set dstintf "ASA-FG-B"
+        set srcaddr "ASA-FG-B-L1"
+        set dstaddr "ASA-FG-B-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "ASA-FG-B-in"
+        set srcintf "ASA-FG-B"
+        set dstintf "internal"
+        set srcaddr "ASA-FG-B-R1"
+        set dstaddr "ASA-FG-B-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: ASA-FG-B. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.1; Interface: wan1; Local gateway: Specify 198.51.100.2; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel ASA-FG-B: IP 169.254.10.2/32, Remote IP/Netmask 169.254.10.1/30; Administrative access: PING.
+Policy & Objects > Addresses: create ASA-FG-B-L1 = 10.2.0.0/24, ASA-FG-B-R1 = 10.1.0.0/24.
+Network > Static Routes > Create New (anchors): 10.2.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.1.0.0/24.
+Network > BGP > Local AS 65002, Router ID 169.254.10.2; Neighbors > Create New: IP 169.254.10.1, Remote AS 65001, Soft reconfiguration on; Networks > Create New: 10.2.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: ASA-FG-B-out (internal -> ASA-FG-B) and ASA-FG-B-in (ASA-FG-B -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click ASA-FG-B > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "ASA-FG-B",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.2",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.1",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "ASA-FG-B",
+  "phase1name": "ASA-FG-B",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/ASA-FG-B
+{
+  "ip": "169.254.10.2 255.255.255.255",
+  "remote-ip": "169.254.10.1 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ASA-FG-B-L1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "ASA-FG-B-R1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ASA-FG-B bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ASA-FG-B blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65002,
+  "router-id": "169.254.10.2"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.10.1",
+  "remote-as": 65001,
+  "soft-reconfiguration": "enable",
+  "description": "ASA-FG-B"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ASA-FG-B-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "ASA-FG-B"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ASA-FG-B-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ASA-FG-B-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "ASA-FG-B-in",
+  "srcintf": [
+    {
+      "name": "ASA-FG-B"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "ASA-FG-B-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "ASA-FG-B-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ASA-FG-B
+diagnose vpn tunnel list name ASA-FG-B
+get router info bgp summary
+get router info bgp neighbors 169.254.10.1
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ASA-FG-B" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).

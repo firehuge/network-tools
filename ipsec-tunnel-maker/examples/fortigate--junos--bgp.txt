@@ -1,0 +1,388 @@
+# FortiGate <-> Juniper SRX — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## FortiGate — CLI
+
+config vpn ipsec phase1-interface
+    edit "FG-SRX-B"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "FG-SRX-B"
+        set phase1name "FG-SRX-B"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "FG-SRX-B"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "FG-SRX-B-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "FG-SRX-B-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.1.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-SRX-B bgp anchor"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "FG-SRX-B blackhole"
+    next
+end
+config router bgp
+    set as 65001
+    set router-id 169.254.10.1
+    config neighbor
+        edit "169.254.10.2"
+            set remote-as 65002
+            set soft-reconfiguration enable
+            set description "FG-SRX-B"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.1.0.0 255.255.255.0
+        next
+    end
+end
+config firewall policy
+    edit 0
+        set name "FG-SRX-B-out"
+        set srcintf "internal"
+        set dstintf "FG-SRX-B"
+        set srcaddr "FG-SRX-B-L1"
+        set dstaddr "FG-SRX-B-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "FG-SRX-B-in"
+        set srcintf "FG-SRX-B"
+        set dstintf "internal"
+        set srcaddr "FG-SRX-B-R1"
+        set dstaddr "FG-SRX-B-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+
+## FortiGate — GUI
+
+VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: FG-SRX-B. Template type: Custom.
+Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+Network > Interfaces > expand wan1 > edit tunnel FG-SRX-B: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+Policy & Objects > Addresses: create FG-SRX-B-L1 = 10.1.0.0/24, FG-SRX-B-R1 = 10.2.0.0/24.
+Network > Static Routes > Create New (anchors): 10.1.0.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.2.0.0/24.
+Network > BGP > Local AS 65001, Router ID 169.254.10.1; Neighbors > Create New: IP 169.254.10.2, Remote AS 65002, Soft reconfiguration on; Networks > Create New: 10.1.0.0/24. Apply.
+Policy & Objects > Firewall Policy > Create New: FG-SRX-B-out (internal -> FG-SRX-B) and FG-SRX-B-in (FG-SRX-B -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click FG-SRX-B > Bring Up > All Phase 2 Selectors.
+
+## FortiGate — API
+
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "FG-SRX-B",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "FG-SRX-B",
+  "phase1name": "FG-SRX-B",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/FG-SRX-B
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-SRX-B-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "FG-SRX-B-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.1.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-SRX-B bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "FG-SRX-B blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65001,
+  "router-id": "169.254.10.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "169.254.10.2",
+  "remote-as": 65002,
+  "soft-reconfiguration": "enable",
+  "description": "FG-SRX-B"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-SRX-B-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "FG-SRX-B"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-SRX-B-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-SRX-B-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "FG-SRX-B-in",
+  "srcintf": [
+    {
+      "name": "FG-SRX-B"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "FG-SRX-B-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "FG-SRX-B-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+## FortiGate — Verify
+
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name FG-SRX-B
+diagnose vpn tunnel list name FG-SRX-B
+get router info bgp summary
+get router info bgp neighbors 169.254.10.2
+get router info routing-table bgp
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "FG-SRX-B" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "FG-SRX-B to FortiGate"
+set security zones security-zone FG-SRX-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone FG-SRX-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal FG-SRX-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal FG-SRX-B-IKE-P dh-group group20
+set security ike proposal FG-SRX-B-IKE-P authentication-algorithm sha-384
+set security ike proposal FG-SRX-B-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal FG-SRX-B-IKE-P lifetime-seconds 28800
+set security ike policy FG-SRX-B-IKE-POL proposals FG-SRX-B-IKE-P
+set security ike policy FG-SRX-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway FG-SRX-B-GW ike-policy FG-SRX-B-IKE-POL
+set security ike gateway FG-SRX-B-GW address 198.51.100.1
+set security ike gateway FG-SRX-B-GW external-interface ge-0/0/0.0
+set security ike gateway FG-SRX-B-GW local-address 198.51.100.2
+set security ike gateway FG-SRX-B-GW local-identity inet 198.51.100.2
+set security ike gateway FG-SRX-B-GW remote-identity inet 198.51.100.1
+set security ike gateway FG-SRX-B-GW version v2-only
+set security ike gateway FG-SRX-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway FG-SRX-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal FG-SRX-B-ESP-P protocol esp
+set security ipsec proposal FG-SRX-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal FG-SRX-B-ESP-P lifetime-seconds 3600
+set security ipsec policy FG-SRX-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy FG-SRX-B-ESP-POL proposals FG-SRX-B-ESP-P
+set security ipsec vpn FG-SRX-B bind-interface st0.10
+set security ipsec vpn FG-SRX-B ike gateway FG-SRX-B-GW
+set security ipsec vpn FG-SRX-B ike ipsec-policy FG-SRX-B-ESP-POL
+set security ipsec vpn FG-SRX-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.2.0.0/24 discard
+set routing-options autonomous-system 65002
+set routing-options router-id 169.254.10.2
+set policy-options policy-statement FG-SRX-B-EXPORT term nets from route-filter 10.2.0.0/24 exact
+set policy-options policy-statement FG-SRX-B-EXPORT term nets then accept
+set policy-options policy-statement FG-SRX-B-EXPORT term rest then reject
+set protocols bgp group FG-SRX-B type external
+set protocols bgp group FG-SRX-B local-address 169.254.10.2
+set protocols bgp group FG-SRX-B peer-as 65001
+set protocols bgp group FG-SRX-B export FG-SRX-B-EXPORT
+set protocols bgp group FG-SRX-B neighbor 169.254.10.1
+# --- Security policies (address book + both directions)
+set security address-book global address FG-SRX-B-L1 10.2.0.0/24
+set security address-book global address FG-SRX-B-R1 10.1.0.0/24
+set security policies from-zone trust to-zone FG-SRX-B-VPN policy FG-SRX-B-out match source-address [ FG-SRX-B-L1 ]
+set security policies from-zone trust to-zone FG-SRX-B-VPN policy FG-SRX-B-out match destination-address [ FG-SRX-B-R1 ]
+set security policies from-zone trust to-zone FG-SRX-B-VPN policy FG-SRX-B-out match application any
+set security policies from-zone trust to-zone FG-SRX-B-VPN policy FG-SRX-B-out then permit
+set security policies from-zone trust to-zone FG-SRX-B-VPN policy FG-SRX-B-out then log session-close
+set security policies from-zone FG-SRX-B-VPN to-zone trust policy FG-SRX-B-in match source-address [ FG-SRX-B-R1 ]
+set security policies from-zone FG-SRX-B-VPN to-zone trust policy FG-SRX-B-in match destination-address [ FG-SRX-B-L1 ]
+set security policies from-zone FG-SRX-B-VPN to-zone trust policy FG-SRX-B-in match application any
+set security policies from-zone FG-SRX-B-VPN to-zone trust policy FG-SRX-B-in then permit
+set security policies from-zone FG-SRX-B-VPN to-zone trust policy FG-SRX-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone FG-SRX-B-VPN); add "source-nat off" only if a rule set targets zone FG-SRX-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description FG-SRX-B. Then Security Policies & Objects > Zones/Screens > Add zone "FG-SRX-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal FG-SRX-B-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy FG-SRX-B-IKE-POL; Gateway FG-SRX-B-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal FG-SRX-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy FG-SRX-B-ESP-POL with PFS group20; VPN FG-SRX-B: gateway FG-SRX-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65002, router ID 169.254.10.2; Add group FG-SRX-B (External, peer AS 65001, local address 169.254.10.2) with neighbor 169.254.10.1; export policy FG-SRX-B-EXPORT (Network > Routing > Policies) accepting 10.2.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: FG-SRX-B-L1 10.2.0.0/24, FG-SRX-B-R1 10.1.0.0/24. Security Policies > Add: FG-SRX-B-out (trust -> FG-SRX-B-VPN) and FG-SRX-B-in (FG-SRX-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set FG-SRX-B-NONAT from zone trust to zone FG-SRX-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name FG-SRX-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.1
+show route receive-protocol bgp 169.254.10.1
+show route advertising-protocol bgp 169.254.10.1
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file FG-SRX-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log FG-SRX-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count

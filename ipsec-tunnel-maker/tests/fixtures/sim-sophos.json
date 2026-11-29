@@ -1,0 +1,51 @@
+{
+  "_comment": "SYNTHETIC (simulated only): FortiGate <-> Sim Sophos, static. Documentation addresses only.",
+  "version": 1,
+  "name": "SIM-SOPHOS",
+  "profile": "best-practice",
+  "natT": false,
+  "dpd": true,
+  "mgmtNets": [
+    "192.0.2.0/24"
+  ],
+  "natExempt": false,
+  "existingTunnel": false,
+  "routing": {
+    "type": "static",
+    "bgp": {
+      "asA": 65001,
+      "asB": 65106,
+      "advertise": true
+    }
+  },
+  "sides": [
+    {
+      "vendor": "fortigate",
+      "label": "Sim FortiGate",
+      "caps": "fortigate-74",
+      "underlayIf": "port1",
+      "underlayIp": "203.0.113.25/30",
+      "tunnelIf": "SIM-T6",
+      "tunnelIp": "169.254.106.1/30",
+      "localNets": [
+        "10.106.1.0/24"
+      ],
+      "vdom": "root",
+      "lanIf": "port2",
+      "blackhole": true
+    },
+    {
+      "vendor": "sophos",
+      "label": "Sim Sophos",
+      "caps": "sophos-sfos",
+      "underlayIf": "PortB",
+      "tunnelIf": "xfrm1",
+      "zoneLan": "LAN",
+      "underlayIp": "203.0.113.26/30",
+      "tunnelIp": "169.254.106.2/30",
+      "localNets": [
+        "10.106.2.0/24"
+      ]
+    }
+  ]
+}

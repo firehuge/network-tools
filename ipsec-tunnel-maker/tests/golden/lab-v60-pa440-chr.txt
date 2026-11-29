@@ -1,0 +1,197 @@
+# lab-v60-pa440-chr
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+
+==================== side 0: Lab PA-440 (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.14 ip 10.255.12.1/30
+set network interface tunnel units tunnel.14 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.14 comment "ITM-PCH to Lab MikroTik CHR"
+set network interface loopback units loopback.14 ip 10.255.45.1
+set network interface loopback units loopback.14 interface-management-profile ITM-PING
+set network virtual-router default interface [ tunnel.14 loopback.14 ]
+set zone ITM-VPN network layer3 tunnel.14
+set zone ITM-LAN network layer3 loopback.14
+set network ike crypto-profiles ike-crypto-profiles ITM-PCH-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles ITM-PCH-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles ITM-PCH-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles ITM-PCH-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PCH-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PCH-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PCH-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles ITM-PCH-IPSEC lifetime hours 1
+set network ike gateway ITM-PCH-GW authentication pre-shared-key key <PSK>
+set network ike gateway ITM-PCH-GW protocol version ikev2
+set network ike gateway ITM-PCH-GW protocol ikev2 ike-crypto-profile ITM-PCH-IKE
+set network ike gateway ITM-PCH-GW protocol ikev2 dpd enable yes
+set network ike gateway ITM-PCH-GW protocol-common nat-traversal enable yes
+set network ike gateway ITM-PCH-GW protocol-common passive-mode yes
+set network ike gateway ITM-PCH-GW local-address interface ethernet1/7
+set network ike gateway ITM-PCH-GW local-address ip 172.16.60.242/24
+set network ike gateway ITM-PCH-GW peer-address ip 172.16.60.247
+set network tunnel ipsec ITM-PCH-TUN auto-key ike-gateway ITM-PCH-GW
+set network tunnel ipsec ITM-PCH-TUN auto-key ipsec-crypto-profile ITM-PCH-IPSEC
+set network tunnel ipsec ITM-PCH-TUN tunnel-interface tunnel.14
+set network tunnel ipsec ITM-PCH-TUN anti-replay yes
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P1 local 10.255.12.1/32
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P1 remote 10.255.12.2/32
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P1 protocol any
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P2 local 10.255.12.1/32
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P2 remote 10.255.92.0/24
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P2 protocol any
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P3 local 10.255.45.0/24
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P3 remote 10.255.12.2/32
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P3 protocol any
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P4 local 10.255.45.0/24
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P4 remote 10.255.92.0/24
+set network tunnel ipsec ITM-PCH-TUN auto-key proxy-id ITM-PCH-P4 protocol any
+set network virtual-router default routing-table ip static-route ITM-PCH-RT1 destination 10.255.92.0/24
+set network virtual-router default routing-table ip static-route ITM-PCH-RT1 interface tunnel.14
+set network virtual-router default routing-table ip static-route ITM-PCH-RT1 nexthop ip-address 10.255.12.2
+set rulebase security rules ITM-PCH-out from ITM-LAN
+set rulebase security rules ITM-PCH-out to ITM-VPN
+set rulebase security rules ITM-PCH-out source 10.255.45.0/24
+set rulebase security rules ITM-PCH-out destination 10.255.92.0/24
+set rulebase security rules ITM-PCH-out source-user any
+set rulebase security rules ITM-PCH-out category any
+set rulebase security rules ITM-PCH-out application any
+set rulebase security rules ITM-PCH-out service any
+set rulebase security rules ITM-PCH-out action allow
+set rulebase security rules ITM-PCH-out log-end yes
+set rulebase security rules ITM-PCH-out description "ITM-PCH (IPSEC Tunnel Maker)"
+set rulebase security rules ITM-PCH-in from ITM-VPN
+set rulebase security rules ITM-PCH-in to ITM-LAN
+set rulebase security rules ITM-PCH-in source 10.255.92.0/24
+set rulebase security rules ITM-PCH-in destination 10.255.45.0/24
+set rulebase security rules ITM-PCH-in source-user any
+set rulebase security rules ITM-PCH-in category any
+set rulebase security rules ITM-PCH-in application any
+set rulebase security rules ITM-PCH-in service any
+set rulebase security rules ITM-PCH-in action allow
+set rulebase security rules ITM-PCH-in log-end yes
+set rulebase security rules ITM-PCH-in description "ITM-PCH (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.14: Virtual Router default, Security Zone ITM-VPN (create it, Layer3); IPv4 10.255.12.1/30; Advanced > Management Profile ITM-PING.
+3. Network > Interfaces > Loopback > Add loopback.14: VR default, zone ITM-LAN, IPv4 10.255.45.1 (PAN-OS loopbacks take a host address), Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "ITM-PCH-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "ITM-PCH-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "ITM-PCH-GW": Version IKEv2 only mode; Interface ethernet1/7; Local IP Address 172.16.60.242/24; Peer IP Address Type IP, Peer Address 172.16.60.247; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal on; Passive Mode on (the MikroTik peer initiates; PAN-OS must only respond); IKEv2 > IKE Crypto Profile ITM-PCH-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "ITM-PCH-TUN": Tunnel Interface tunnel.14; Type Auto Key; IKE Gateway ITM-PCH-GW; IPSec Crypto Profile ITM-PCH-IPSEC; Proxy IDs: 10.255.12.1/32 <-> 10.255.12.2/32; 10.255.12.1/32 <-> 10.255.92.0/24; 10.255.45.0/24 <-> 10.255.12.2/32; 10.255.45.0/24 <-> 10.255.92.0/24 (one per policy of the MikroTik peer, protocol any).
+8. Network > Virtual Routers > default > Static Routes > Add: ITM-PCH-RT1 10.255.92.0/24; Interface tunnel.14; Next Hop IP Address 10.255.12.2.
+9. Policies > NAT > Add "ITM-PCH-nonat" (ITM-LAN -> ITM-VPN), source 10.255.45.0/24, destination 10.255.92.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+10. Policies > Security > Add "ITM-PCH-out" (ITM-LAN -> ITM-VPN) and "ITM-PCH-in" (ITM-VPN -> ITM-LAN), sources/destinations as the protected networks, action Allow.
+11. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.14"><ip><entry name="10.255.12.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ITM-PCH to Lab MikroTik CHR</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/loopback/units&element=<entry name="loopback.14"><ip><entry name="10.255.45.1"/></ip><interface-management-profile>ITM-PING</interface-management-profile></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.14</member><member>loopback.14</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-VPN"><network><layer3><member>tunnel.14</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ITM-LAN"><network><layer3><member>loopback.14</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ITM-PCH-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ITM-PCH-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ITM-PCH-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ITM-PCH-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>yes</enable></nat-traversal><passive-mode>yes</passive-mode></protocol-common><local-address><interface>ethernet1/7</interface><ip>172.16.60.242/24</ip></local-address><peer-address><ip>172.16.60.247</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ITM-PCH-TUN"><auto-key><ike-gateway><entry name="ITM-PCH-GW"/></ike-gateway><ipsec-crypto-profile>ITM-PCH-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.14</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ITM-PCH-TUN']/auto-key/proxy-id&element=<entry name="ITM-PCH-P1"><local>10.255.12.1/32</local><remote>10.255.12.2/32</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ITM-PCH-TUN']/auto-key/proxy-id&element=<entry name="ITM-PCH-P2"><local>10.255.12.1/32</local><remote>10.255.92.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ITM-PCH-TUN']/auto-key/proxy-id&element=<entry name="ITM-PCH-P3"><local>10.255.45.0/24</local><remote>10.255.12.2/32</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ITM-PCH-TUN']/auto-key/proxy-id&element=<entry name="ITM-PCH-P4"><local>10.255.45.0/24</local><remote>10.255.92.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ITM-PCH-RT1"><destination>10.255.92.0/24</destination><interface>tunnel.14</interface><nexthop><ip-address>10.255.12.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-PCH-out"><from><member>ITM-LAN</member></from><to><member>ITM-VPN</member></to><source><member>10.255.45.0/24</member></source><destination><member>10.255.92.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-PCH (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="ITM-PCH-in"><from><member>ITM-VPN</member></from><to><member>ITM-LAN</member></to><source><member>10.255.92.0/24</member></source><destination><member>10.255.45.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ITM-PCH (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway ITM-PCH-GW
+show vpn ipsec-sa tunnel ITM-PCH-TUN
+test vpn ike-sa gateway ITM-PCH-GW
+test vpn ipsec-sa tunnel ITM-PCH-TUN
+show routing route type static
+ping source 10.255.45.1 host 10.255.92.1
+---- rollback
+configure
+delete rulebase security rules ITM-PCH-out
+delete rulebase security rules ITM-PCH-in
+delete network virtual-router default routing-table ip static-route ITM-PCH-RT1
+delete network tunnel ipsec ITM-PCH-TUN
+delete network ike gateway ITM-PCH-GW
+delete network ike crypto-profiles ipsec-crypto-profiles ITM-PCH-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles ITM-PCH-IKE
+set zone ITM-VPN
+delete network virtual-router default interface tunnel.14
+delete network interface tunnel units tunnel.14
+delete network virtual-router default interface loopback.14
+delete network interface loopback units loopback.14
+commit
+---- notes
+
+==================== side 1: Lab MikroTik CHR (MikroTik RouterOS 7)
+---- cli
+/interface bridge add name=ITM-LO92 comment="ITM-PCH test loopback"
+/ip address add address=10.255.92.1/32 interface=ITM-LO92 comment="ITM-PCH test loopback"
+/interface bridge add name=ITM-T12 comment="ITM-PCH tunnel address holder"
+/ip address add address=10.255.12.2/32 interface=ITM-T12 comment="ITM-PCH"
+/ip ipsec profile add name=ITM-PCH-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ITM-PCH-PEER address=172.16.60.242/32 local-address=172.16.60.247 exchange-mode=ike2 profile=ITM-PCH-PROF send-initial-contact=yes comment="ITM-PCH"
+/ip ipsec identity add peer=ITM-PCH-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:172.16.60.247 remote-id=address:172.16.60.242 generate-policy=no comment="ITM-PCH"
+/ip ipsec proposal add name=ITM-PCH-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ITM-PCH-PEER tunnel=yes src-address=10.255.12.2/32 dst-address=10.255.12.1/32 proposal=ITM-PCH-PROP action=encrypt level=unique comment="ITM-PCH tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ITM-PCH-PEER tunnel=yes src-address=10.255.12.2/32 dst-address=10.255.45.0/24 proposal=ITM-PCH-PROP action=encrypt level=unique comment="ITM-PCH tunnel address to peer network"
+/ip ipsec policy add peer=ITM-PCH-PEER tunnel=yes src-address=10.255.92.0/24 dst-address=10.255.12.1/32 proposal=ITM-PCH-PROP action=encrypt level=unique comment="ITM-PCH network to peer tunnel address"
+/ip ipsec policy add peer=ITM-PCH-PEER tunnel=yes src-address=10.255.92.0/24 dst-address=10.255.45.0/24 proposal=ITM-PCH-PROP action=encrypt level=unique comment="ITM-PCH network to peer network"
+/ip route add dst-address=10.255.12.1/32 gateway=172.16.60.242 comment="ITM-PCH-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=172.16.60.242 action=accept comment="ITM-PCH ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=172.16.60.242 action=accept comment="ITM-PCH esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ITM-PCH fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ITM-PCH fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ITM-PCH"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.255.92.0/24 -> 10.255.45.0/24 (set natExempt to render it).
+/ip route add dst-address=10.255.45.0/24 gateway=172.16.60.242 comment="ITM-PCH"
+/ip route add dst-address=10.255.45.0/24 blackhole distance=254 comment="ITM-PCH-blackhole"
+---- gui
+1. WinBox / WebFig: IP > IPsec.
+2. Profiles > Add "ITM-PCH-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+3. Peers > Add "ITM-PCH-PEER": Address 172.16.60.242/32, Local Address 172.16.60.247, Profile ITM-PCH-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+4. Identities > Add: Peer ITM-PCH-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 172.16.60.247, Remote ID address 172.16.60.242, Generate Policy no.
+5. Proposals > Add "ITM-PCH-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+6. Policies > Add, one per source/destination pair (sources 10.255.12.2/32, 10.255.92.0/24; destinations 10.255.12.1/32, 10.255.45.0/24): Peer ITM-PCH-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ITM-PCH-PROP.
+7. Bridge > Add "ITM-T12" (no ports); IP > Addresses > Add 10.255.12.2/32 on it; IP > Routes > Add 10.255.12.1/32 via gateway 172.16.60.242.
+8. IP > Routes > Add: 10.255.45.0/24 via gateway 172.16.60.242 (the peer's underlay address).
+9. IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 172.16.60.242, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+10. IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+11. Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+---- api
+(none)
+---- verify
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ITM-PCH"
+/ip route print where comment~"ITM-PCH"
+/ping 10.255.45.1 src-address=10.255.92.1 count=5
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+---- rollback
+/ip firewall filter remove [find comment~"^ITM-PCH"]
+/ip firewall nat remove [find comment~"^ITM-PCH"]
+/ip route remove [find comment~"^ITM-PCH"]
+/ip ipsec policy remove [find comment~"^ITM-PCH"]
+/ip ipsec identity remove [find peer="ITM-PCH-PEER"]
+/ip ipsec peer remove [find name="ITM-PCH-PEER"]
+/ip ipsec proposal remove [find name="ITM-PCH-PROP"]
+/ip ipsec profile remove [find name="ITM-PCH-PROF"]
+/ip address remove [find comment="ITM-PCH"]
+/interface bridge remove [find name="ITM-T12"]
+/ip address remove [find interface="ITM-LO92"]
+/interface bridge remove [find name="ITM-LO92"]
+---- notes
+RouterOS output (7.x syntax) is designed for the lab CHR. RouterOS has no route-based IPsec interface: the tunnel is a policy per source network with destination 0.0.0.0/0, so the peer must accept narrower selectors than its own 0.0.0.0/0 and each tunnel to a different peer needs its own source networks.
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by MikroTik RouterOS 7.x (CHR / RB / CCR); using aes-256-cbc with sha384 instead.
+info pan-mgmt-profile: Lab PA-440: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info ros-selectors: Lab MikroTik CHR: RouterOS has no route-based IPsec interface. The tunnel is policies (level unique) with source = this side's tunnel address and protected networks and destination = the peer's tunnel address and networks, one child SA each. The peer must accept several child SAs, and a second tunnel to another peer needs different source networks, because RouterOS picks the first matching policy.
+info ros-pan: Lab MikroTik CHR: PAN-OS peer "Lab PA-440": the generated gateway turns NAT Traversal on and Passive Mode on, because RouterOS floats IKE to UDP 4500 and can only act as initiator against a 0.0.0.0/0 child SA.
+info caps-note: Lab MikroTik CHR: RouterOS IKE (phase 1) offers AES-CBC only, not AES-GCM; ESP supports AES-GCM. ESP integrity for CBC is sha1/sha256/sha512 (no sha384). There is no route-based VTI: the tunnel is a policy whose source is this side's own addresses, so each tunnel to a different peer needs its own source networks.

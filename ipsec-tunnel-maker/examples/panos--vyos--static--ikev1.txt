@@ -1,0 +1,169 @@
+# PAN-OS (standalone) <-> VyOS — Static, IKEv1
+Status: Lab-tested (2026-11-29)
+Limitations:
+- IKEv1 cannot use AES-GCM for IKE (RFC 5282); IKE degrades to AES-256-CBC.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS (standalone) — CLI
+
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.1/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "PA-VY-V1 to VyOS"
+set network virtual-router default interface tunnel.10
+set zone PA-VY-V1-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles PA-VY-V1-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles PA-VY-V1-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles PA-VY-V1-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PA-VY-V1-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PA-VY-V1-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PA-VY-V1-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PA-VY-V1-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PA-VY-V1-IPSEC lifetime hours 1
+set network ike gateway PA-VY-V1-GW authentication pre-shared-key key <PSK>
+set network ike gateway PA-VY-V1-GW protocol version ikev1
+set network ike gateway PA-VY-V1-GW protocol ikev1 exchange-mode main
+set network ike gateway PA-VY-V1-GW protocol ikev1 ike-crypto-profile PA-VY-V1-IKE
+set network ike gateway PA-VY-V1-GW protocol ikev1 dpd enable yes
+set network ike gateway PA-VY-V1-GW protocol-common nat-traversal enable no
+set network ike gateway PA-VY-V1-GW local-address interface ethernet1/1
+set network ike gateway PA-VY-V1-GW local-address ip 198.51.100.1/30
+set network ike gateway PA-VY-V1-GW peer-address ip 198.51.100.2
+set network tunnel ipsec PA-VY-V1-TUN auto-key ike-gateway PA-VY-V1-GW
+set network tunnel ipsec PA-VY-V1-TUN auto-key ipsec-crypto-profile PA-VY-V1-IPSEC
+set network tunnel ipsec PA-VY-V1-TUN tunnel-interface tunnel.10
+set network tunnel ipsec PA-VY-V1-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PA-VY-V1-RT1 destination 10.2.0.0/24
+set network virtual-router default routing-table ip static-route PA-VY-V1-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route PA-VY-V1-RT1 nexthop ip-address 169.254.10.2
+set rulebase security rules PA-VY-V1-out from trust
+set rulebase security rules PA-VY-V1-out to PA-VY-V1-VPN
+set rulebase security rules PA-VY-V1-out source 10.1.0.0/24
+set rulebase security rules PA-VY-V1-out destination 10.2.0.0/24
+set rulebase security rules PA-VY-V1-out source-user any
+set rulebase security rules PA-VY-V1-out category any
+set rulebase security rules PA-VY-V1-out application any
+set rulebase security rules PA-VY-V1-out service any
+set rulebase security rules PA-VY-V1-out action allow
+set rulebase security rules PA-VY-V1-out log-end yes
+set rulebase security rules PA-VY-V1-out description "PA-VY-V1 (IPSEC Tunnel Maker)"
+set rulebase security rules PA-VY-V1-in from PA-VY-V1-VPN
+set rulebase security rules PA-VY-V1-in to trust
+set rulebase security rules PA-VY-V1-in source 10.2.0.0/24
+set rulebase security rules PA-VY-V1-in destination 10.1.0.0/24
+set rulebase security rules PA-VY-V1-in source-user any
+set rulebase security rules PA-VY-V1-in category any
+set rulebase security rules PA-VY-V1-in application any
+set rulebase security rules PA-VY-V1-in service any
+set rulebase security rules PA-VY-V1-in action allow
+set rulebase security rules PA-VY-V1-in log-end yes
+set rulebase security rules PA-VY-V1-in description "PA-VY-V1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+
+## PAN-OS (standalone) — GUI
+
+Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone PA-VY-V1-VPN (create it, Layer3); IPv4 169.254.10.1/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "PA-VY-V1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "PA-VY-V1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "PA-VY-V1-GW": Version IKEv1 only mode, exchange mode Main; Interface ethernet1/1; Local IP Address 198.51.100.1/30; Peer IP Address Type IP, Peer Address 198.51.100.2; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv1 > IKE Crypto Profile PA-VY-V1-IKE; Dead Peer Detection on.
+Network > IPSec Tunnels > Add "PA-VY-V1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway PA-VY-V1-GW; IPSec Crypto Profile PA-VY-V1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: PA-VY-V1-RT1 10.2.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.2.
+Policies > NAT > Add "PA-VY-V1-nonat" (trust -> PA-VY-V1-VPN), source 10.1.0.0/24, destination 10.2.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "PA-VY-V1-out" (trust -> PA-VY-V1-VPN) and "PA-VY-V1-in" (PA-VY-V1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Commit.
+
+## PAN-OS (standalone) — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.1/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PA-VY-V1 to VyOS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="PA-VY-V1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PA-VY-V1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PA-VY-V1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PA-VY-V1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev1</version><ikev1><exchange-mode>main</exchange-mode><ike-crypto-profile>PA-VY-V1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev1></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.1/30</ip></local-address><peer-address><ip>198.51.100.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PA-VY-V1-TUN"><auto-key><ike-gateway><entry name="PA-VY-V1-GW"/></ike-gateway><ipsec-crypto-profile>PA-VY-V1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PA-VY-V1-RT1"><destination>10.2.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.2</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-VY-V1-out"><from><member>trust</member></from><to><member>PA-VY-V1-VPN</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-VY-V1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PA-VY-V1-in"><from><member>PA-VY-V1-VPN</member></from><to><member>trust</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PA-VY-V1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+## PAN-OS (standalone) — Verify
+
+show vpn ike-sa gateway PA-VY-V1-GW
+show vpn ipsec-sa tunnel PA-VY-V1-TUN
+test vpn ike-sa gateway PA-VY-V1-GW
+test vpn ipsec-sa tunnel PA-VY-V1-TUN
+show routing route type static
+
+## VyOS — CLI
+
+configure
+set vpn ipsec ike-group PA-VY-V1-IKE key-exchange ikev1
+set vpn ipsec ike-group PA-VY-V1-IKE lifetime 28800
+set vpn ipsec ike-group PA-VY-V1-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group PA-VY-V1-IKE proposal 1 hash sha384
+set vpn ipsec ike-group PA-VY-V1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group PA-VY-V1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group PA-VY-V1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group PA-VY-V1-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group PA-VY-V1-ESP mode tunnel
+set vpn ipsec esp-group PA-VY-V1-ESP lifetime 3600
+set vpn ipsec esp-group PA-VY-V1-ESP pfs dh-group20
+set vpn ipsec esp-group PA-VY-V1-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk PA-VY-V1-PSK id '198.51.100.2'
+set vpn ipsec authentication psk PA-VY-V1-PSK id '198.51.100.1'
+set vpn ipsec authentication psk PA-VY-V1-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.10.2/30'
+set interfaces vti vti10 description 'PA-VY-V1 to Palo Alto PAN-OS'
+set vpn ipsec site-to-site peer PA-VY-V1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer PA-VY-V1 authentication local-id '198.51.100.2'
+set vpn ipsec site-to-site peer PA-VY-V1 authentication remote-id '198.51.100.1'
+set vpn ipsec site-to-site peer PA-VY-V1 connection-type initiate
+set vpn ipsec site-to-site peer PA-VY-V1 ike-group PA-VY-V1-IKE
+set vpn ipsec site-to-site peer PA-VY-V1 default-esp-group PA-VY-V1-ESP
+set vpn ipsec site-to-site peer PA-VY-V1 local-address '198.51.100.2'
+set vpn ipsec site-to-site peer PA-VY-V1 remote-address '198.51.100.1'
+set vpn ipsec site-to-site peer PA-VY-V1 vti bind vti10
+set vpn ipsec site-to-site peer PA-VY-V1 vti esp-group PA-VY-V1-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.1.0.0/24 next-hop 169.254.10.1 interface vti10
+set protocols static route 10.1.0.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '198.51.100.1'
+set firewall ipv4 input filter rule 200 description 'PA-VY-V1 ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '198.51.100.1'
+set firewall ipv4 input filter rule 201 description 'PA-VY-V1 esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+commit
+save
+
+## VyOS — GUI
+
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.10.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group PA-VY-V1-IKE ..." (IKEv1, aes-256-cbc, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer PA-VY-V1".
+ESP (Phase 2): "set vpn ipsec esp-group PA-VY-V1-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 169.254.10.1 interface vti10" for 10.1.0.0/24, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.1.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+
+## VyOS — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 198.51.100.1   (or: sudo swanctl --list-sas)

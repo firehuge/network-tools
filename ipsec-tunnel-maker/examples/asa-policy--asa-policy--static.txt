@@ -1,0 +1,157 @@
+# Cisco ASA (crypto map) <-> Cisco ASA (crypto map) — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (crypto map) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-ASAp-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASAp-ASAp-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASAp-ASAp-LOCAL
+ network-object object ASAp-ASAp-L1
+object-group network ASAp-ASAp-REMOTE
+ network-object object ASAp-ASAp-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-ASAp-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-ASAp-CRYPTO extended permit ip object-group ASAp-ASAp-LOCAL object-group ASAp-ASAp-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-ASAp-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 198.51.100.2
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-ASAp-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-ASAp-GP internal
+group-policy ASAp-ASAp-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASAp-ASAp-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-ASAp-REMOTE -> ASAp-ASAp-LOCAL in the outside ACL.
+access-list ASAp-ASAp-IN extended permit ip object-group ASAp-ASAp-LOCAL object-group ASAp-ASAp-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-ASAp-LOCAL ASAp-ASAp-LOCAL destination static ASAp-ASAp-REMOTE ASAp-ASAp-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (crypto map) — GUI
+
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-ASAp-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 198.51.100.2, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.1.0.0/24 remote 10.2.0.0/24; IPsec proposal ASAp-ASAp-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-ASAp-LOCAL -> ASAp-ASAp-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-ASAp-LOCAL, original destination ASAp-ASAp-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (crypto map) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show crypto map
+show route outside
+ping inside 10.2.0.10
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## Cisco ASA (crypto map) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASAp-ASAp-L1
+ subnet 10.2.0.0 255.255.255.0
+object network ASAp-ASAp-R1
+ subnet 10.1.0.0 255.255.255.0
+object-group network ASAp-ASAp-LOCAL
+ network-object object ASAp-ASAp-L1
+object-group network ASAp-ASAp-REMOTE
+ network-object object ASAp-ASAp-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-gcm-256
+ integrity null
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + crypto map (policy-based)
+crypto ipsec ikev2 ipsec-proposal ASAp-ASAp-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+access-list ASAp-ASAp-CRYPTO extended permit ip object-group ASAp-ASAp-LOCAL object-group ASAp-ASAp-REMOTE
+crypto map CMAP-OUTSIDE 10 match address ASAp-ASAp-CRYPTO
+crypto map CMAP-OUTSIDE 10 set peer 198.51.100.1
+crypto map CMAP-OUTSIDE 10 set ikev2 ipsec-proposal ASAp-ASAp-PROP
+crypto map CMAP-OUTSIDE 10 set pfs group20
+crypto map CMAP-OUTSIDE 10 set security-association lifetime seconds 3600
+! Only if outside has no crypto map yet (an interface takes one map; otherwise add this sequence to the existing map name):
+crypto map CMAP-OUTSIDE interface outside
+! --- Interface: none (policy-based; the crypto map on outside selects traffic by ACL)
+group-policy ASAp-ASAp-GP internal
+group-policy ASAp-ASAp-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.1 type ipsec-l2l
+tunnel-group 198.51.100.1 general-attributes
+ default-group-policy ASAp-ASAp-GP
+tunnel-group 198.51.100.1 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+! Policy-based: the crypto ACL selects traffic; the remote networks only need a route out outside (normally the default route).
+! --- Security policy
+! Decrypted traffic bypasses interface ACLs while "sysopt connection permit-vpn" is on (the default). To filter it, disable that and permit ASAp-ASAp-REMOTE -> ASAp-ASAp-LOCAL in the outside ACL.
+access-list ASAp-ASAp-IN extended permit ip object-group ASAp-ASAp-LOCAL object-group ASAp-ASAp-REMOTE
+! Add the line above to the ACL already bound to inside if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+nat (inside,outside) 1 source static ASAp-ASAp-LOCAL ASAp-ASAp-LOCAL destination static ASAp-ASAp-REMOTE ASAp-ASAp-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (crypto map) — GUI
+
+[Interface] ASDM: Policy-based: no tunnel interface; the crypto map on outside is created by the connection profile below.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-gcm-256, Integrity hash null, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASAp-ASAp-PROP: ESP encryption aes-gcm-256, integrity null. Connection Profiles > Add: Peer IP 198.51.100.1, interface outside, IKEv2 only, local and remote pre-shared keys, Protected networks local 10.2.0.0/24 remote 10.1.0.0/24; IPsec proposal ASAp-ASAp-PROP; Advanced > Crypto Map Entry: PFS group 20, lifetime 3600 s.
+[Static routes] Not needed for policy-based (the default route via outside carries the encrypted traffic).
+[Security policy] Configuration > Firewall > Access Rules: decrypted traffic is permitted by "sysopt connection permit-vpn" (Site-to-Site VPN > Advanced > System Options: Enable inbound IPsec sessions to bypass interface access lists); add ASAp-ASAp-LOCAL -> ASAp-ASAp-REMOTE on inside if that ACL is restrictive.
+[NAT exemption] Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination outside, original source ASAp-ASAp-LOCAL, original destination ASAp-ASAp-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (crypto map) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.1
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.1
+show crypto map
+show route outside
+ping inside 10.1.0.10
+packet-tracer input inside icmp 10.2.0.10 8 0 10.1.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.1 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.

@@ -1,0 +1,362 @@
+# sample-forti-palo-bp
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "BR1-HQ"
+        set interface "wan1"
+        set ike-version 2
+        set local-gw 198.51.100.1
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 198.51.100.2
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "BR1-HQ"
+        set phase1name "BR1-HQ"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "BR1-HQ"
+        set vdom "root"
+        set ip 169.254.10.1 255.255.255.255
+        set remote-ip 169.254.10.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "BR1-HQ-L1"
+        set subnet 10.1.0.0 255.255.255.0
+    next
+    edit "BR1-HQ-R1"
+        set subnet 10.2.0.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set device "BR1-HQ"
+        set comment "BR1-HQ"
+    next
+    edit 0
+        set dst 10.2.0.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "BR1-HQ blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "BR1-HQ-out"
+        set srcintf "internal"
+        set dstintf "BR1-HQ"
+        set srcaddr "BR1-HQ-L1"
+        set dstaddr "BR1-HQ-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "BR1-HQ-in"
+        set srcintf "BR1-HQ"
+        set dstintf "internal"
+        set srcaddr "BR1-HQ-R1"
+        set dstaddr "BR1-HQ-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: BR1-HQ. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 198.51.100.2; Interface: wan1; Local gateway: Specify 198.51.100.1; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand wan1 > edit tunnel BR1-HQ: IP 169.254.10.1/32, Remote IP/Netmask 169.254.10.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create BR1-HQ-L1 = 10.1.0.0/24, BR1-HQ-R1 = 10.2.0.0/24.
+8. Network > Static Routes > Create New: 10.2.0.0/24 via interface BR1-HQ. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: BR1-HQ-out (internal -> BR1-HQ) and BR1-HQ-in (BR1-HQ -> internal), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click BR1-HQ > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "BR1-HQ",
+  "interface": "wan1",
+  "ike-version": "2",
+  "local-gw": "198.51.100.1",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "198.51.100.2",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "BR1-HQ",
+  "phase1name": "BR1-HQ",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/BR1-HQ
+{
+  "ip": "169.254.10.1 255.255.255.255",
+  "remote-ip": "169.254.10.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "BR1-HQ-L1",
+  "subnet": "10.1.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "BR1-HQ-R1",
+  "subnet": "10.2.0.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "device": "BR1-HQ",
+  "comment": "BR1-HQ"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.2.0.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "BR1-HQ blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "BR1-HQ-out",
+  "srcintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "BR1-HQ"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "BR1-HQ-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "BR1-HQ-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "BR1-HQ-in",
+  "srcintf": [
+    {
+      "name": "BR1-HQ"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "internal"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "BR1-HQ-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "BR1-HQ-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name BR1-HQ
+diagnose vpn tunnel list name BR1-HQ
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "BR1-HQ" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 BR1-HQ ; show firewall policy | grep -B2 BR1-HQ
+config firewall policy
+    delete <id of BR1-HQ-out>
+    delete <id of BR1-HQ-in>
+end
+config router static
+    delete <id(s) with comment BR1-HQ>
+end
+config firewall address
+    delete "BR1-HQ-L1"
+    delete "BR1-HQ-R1"
+end
+config vpn ipsec phase2-interface
+    delete "BR1-HQ"
+end
+config vpn ipsec phase1-interface
+    delete "BR1-HQ"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Palo Alto PAN-OS (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "BR1-HQ to FortiGate"
+set network virtual-router default interface tunnel.10
+set zone VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles BR1-HQ-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles BR1-HQ-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles BR1-HQ-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles BR1-HQ-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles BR1-HQ-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles BR1-HQ-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles BR1-HQ-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles BR1-HQ-IPSEC lifetime hours 1
+set network ike gateway BR1-HQ-GW authentication pre-shared-key key <PSK>
+set network ike gateway BR1-HQ-GW protocol version ikev2
+set network ike gateway BR1-HQ-GW protocol ikev2 ike-crypto-profile BR1-HQ-IKE
+set network ike gateway BR1-HQ-GW protocol ikev2 dpd enable yes
+set network ike gateway BR1-HQ-GW protocol-common nat-traversal enable no
+set network ike gateway BR1-HQ-GW local-address interface ethernet1/1
+set network ike gateway BR1-HQ-GW local-address ip 198.51.100.2/30
+set network ike gateway BR1-HQ-GW peer-address ip 198.51.100.1
+set network tunnel ipsec BR1-HQ-TUN auto-key ike-gateway BR1-HQ-GW
+set network tunnel ipsec BR1-HQ-TUN auto-key ipsec-crypto-profile BR1-HQ-IPSEC
+set network tunnel ipsec BR1-HQ-TUN tunnel-interface tunnel.10
+set network tunnel ipsec BR1-HQ-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route BR1-HQ-RT1 destination 10.1.0.0/24
+set network virtual-router default routing-table ip static-route BR1-HQ-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route BR1-HQ-RT1 nexthop ip-address 169.254.10.1
+set rulebase security rules BR1-HQ-out from trust
+set rulebase security rules BR1-HQ-out to VPN
+set rulebase security rules BR1-HQ-out source 10.2.0.0/24
+set rulebase security rules BR1-HQ-out destination 10.1.0.0/24
+set rulebase security rules BR1-HQ-out source-user any
+set rulebase security rules BR1-HQ-out category any
+set rulebase security rules BR1-HQ-out application any
+set rulebase security rules BR1-HQ-out service any
+set rulebase security rules BR1-HQ-out action allow
+set rulebase security rules BR1-HQ-out log-end yes
+set rulebase security rules BR1-HQ-out description "BR1-HQ (IPSEC Tunnel Maker)"
+set rulebase security rules BR1-HQ-in from VPN
+set rulebase security rules BR1-HQ-in to trust
+set rulebase security rules BR1-HQ-in source 10.1.0.0/24
+set rulebase security rules BR1-HQ-in destination 10.2.0.0/24
+set rulebase security rules BR1-HQ-in source-user any
+set rulebase security rules BR1-HQ-in category any
+set rulebase security rules BR1-HQ-in application any
+set rulebase security rules BR1-HQ-in service any
+set rulebase security rules BR1-HQ-in action allow
+set rulebase security rules BR1-HQ-in log-end yes
+set rulebase security rules BR1-HQ-in description "BR1-HQ (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "BR1-HQ-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "BR1-HQ-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "BR1-HQ-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile BR1-HQ-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "BR1-HQ-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway BR1-HQ-GW; IPSec Crypto Profile BR1-HQ-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+7. Network > Virtual Routers > default > Static Routes > Add: BR1-HQ-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+8. Policies > NAT > Add "BR1-HQ-nonat" (trust -> VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+9. Policies > Security > Add "BR1-HQ-out" (trust -> VPN) and "BR1-HQ-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+10. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>BR1-HQ to FortiGate</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="BR1-HQ-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="BR1-HQ-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="BR1-HQ-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>BR1-HQ-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="BR1-HQ-TUN"><auto-key><ike-gateway><entry name="BR1-HQ-GW"/></ike-gateway><ipsec-crypto-profile>BR1-HQ-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="BR1-HQ-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="BR1-HQ-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>BR1-HQ (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="BR1-HQ-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>BR1-HQ (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway BR1-HQ-GW
+show vpn ipsec-sa tunnel BR1-HQ-TUN
+test vpn ike-sa gateway BR1-HQ-GW
+test vpn ipsec-sa tunnel BR1-HQ-TUN
+show routing route type static
+---- rollback
+configure
+delete rulebase security rules BR1-HQ-out
+delete rulebase security rules BR1-HQ-in
+delete network virtual-router default routing-table ip static-route BR1-HQ-RT1
+delete network tunnel ipsec BR1-HQ-TUN
+delete network ike gateway BR1-HQ-GW
+delete network ike crypto-profiles ipsec-crypto-profiles BR1-HQ-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles BR1-HQ-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.10
+delete network interface tunnel units tunnel.10
+commit
+---- notes
+
+==================== pre-checks
+info forti-policy: FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info pan-mgmt-profile: Palo Alto PAN-OS: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.

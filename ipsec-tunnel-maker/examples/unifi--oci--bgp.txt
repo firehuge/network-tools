@@ -1,0 +1,156 @@
+# UniFi Gateway <-> Oracle Cloud Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## UniFi Gateway — CLI
+
+# ===== Oracle Cloud tunnel 1 of 2 (active): UniFi Gateway (UDM / UXG / UCG) 198.51.100.1 <-> 203.0.113.10, inside 10.255.250.2/30 -> 10.255.250.1/30
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name UF-OCI-B-1, VPN Method Route Based, Tunnel IP 10.255.250.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.1). Remote IP / Hostname: 203.0.113.10.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA256, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65001
+bgp router-id 10.255.250.2
+!
+network 10.1.0.0 mask 255.255.255.0
+!
+neighbor 10.255.250.1 remote-as 31898
+neighbor 10.255.250.1 description UF-OCI-B-1
+!
+address-family ipv4
+neighbor 10.255.250.1 activate
+neighbor 10.255.250.1 soft-reconfiguration inbound
+neighbor 10.255.250.1 route-map ACCEPT_ROUTES in
+neighbor 10.255.250.1 route-map ADVERTISED_ROUTES out
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+route-map ADVERTISED_ROUTES permit 10
+match ip address prefix-list ADVERTISE_SPECIFIC
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+ip prefix-list ADVERTISE_SPECIFIC seq 5 permit 10.1.0.0/24
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+# ===== Oracle Cloud tunnel 2 of 2 (active): UniFi Gateway (UDM / UXG / UCG) 198.51.100.1 <-> 203.0.113.11, inside 10.255.250.6/30 -> 10.255.250.5/30
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name UF-OCI-B-2, VPN Method Route Based, Tunnel IP 10.255.250.6/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti65). Local IP: select WAN1 (or enter 198.51.100.1). Remote IP / Hostname: 203.0.113.11.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA256, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- BGP: leave Remote Networks set to None. Upload the FRR file below at Settings > Routing > BGP (UniFi OS 4.1.13+ on a supported gateway; prefix lists and route-maps must come after the router bgp block).
+router bgp 65001
+bgp router-id 10.255.250.2
+!
+neighbor 10.255.250.5 remote-as 31898
+neighbor 10.255.250.5 description UF-OCI-B-2
+!
+address-family ipv4
+neighbor 10.255.250.5 activate
+neighbor 10.255.250.5 soft-reconfiguration inbound
+neighbor 10.255.250.5 route-map ACCEPT_ROUTES in
+exit-address-family
+!
+exit
+!
+route-map ACCEPT_ROUTES permit 10
+match ip address prefix-list ACCEPT_ALL
+exit
+!
+ip prefix-list ACCEPT_ALL seq 5 permit any
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults; allow TCP 179 (BGP) on the VTI / Gateway zone if the BGP session does not establish.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (UniFi Gateway (UDM / UXG / UCG)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Oracle Cloud: MTU 1430, MSS 1387)
+# MTU / MSS (UniFi Gateway (UDM / UXG / UCG)): tunnel interface MTU 1430 and TCP MSS clamp 1387 on vti64, vti65 (Oracle Cloud).
+
+## UniFi Gateway — GUI
+
+--- Oracle Cloud tunnel 1 of 2 (active) ---
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: UF-OCI-B-1. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.1. Remote IP / Hostname: 203.0.113.10. VPN Method: Route Based. Enable a Tunnel IP and set 10.255.250.2/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA256, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65001, neighbor 10.255.250.1 remote-as 31898, networks 10.1.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.1.0.0/24 <-> 10.100.0.0/16 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: UF-OCI-B-1 Status Online (or Connected). Settings > Routing: remote prefixes via vti64; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.10.
+--- Oracle Cloud tunnel 2 of 2 (active) ---
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: UF-OCI-B-2. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.1. Remote IP / Hostname: 203.0.113.11. VPN Method: Route Based. Enable a Tunnel IP and set 10.255.250.6/30. Remote Networks: None (BGP will install the prefixes).
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA256, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[BGP] Settings > Routing > BGP (some builds: Settings > Policy Table > BGP). Create a text file with the FRR configuration from the CLI tab (router bgp 65001, neighbor 10.255.250.5 remote-as 31898, networks 10.1.0.0/24; route-maps and prefix lists after exit). Upload the .conf and apply. Requires UniFi OS 4.1.13+ on UDM-Pro, UDM-SE, UDM-Pro-Max, UDM Beast, UCG-Fiber / Max / Ultra / Industrial, UXG-Enterprise, UDW, EFG or EF-Core (firmware minimums in the UniFi BGP help article). The original UDM and some UXG models have no BGP.
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.1.0.0/24 <-> 10.100.0.0/16 between Internal and VPN, and TCP 179 between ${c.tip.addr} and ${c.ptip.addr}.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: UF-OCI-B-2 Status Online (or Connected). Settings > Routing: remote prefixes via vti65; Settings > Routing > BGP: the neighbor Established. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti65 ; ip route ; vtysh -c 'show bgp summary' ; vtysh -c 'show ip bgp'. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 203.0.113.11.
+BGP multipath (UniFi Gateway (UDM / UXG / UCG)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (UniFi Gateway (UDM / UXG / UCG)): tunnel interface MTU 1430 and TCP MSS clamp 1387 on vti64, vti65 (Oracle Cloud).
+
+## UniFi Gateway — API
+
+# tunnel 1
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+# tunnel 2
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# tunnel 1
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, UF-OCI-B-1 should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 10.255.250.2 -c 5 10.255.250.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, UF-OCI-B-2 should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti65
+vtysh -c 'show bgp summary'
+vtysh -c 'show ip bgp'
+ping -I 10.255.250.6 -c 5 10.255.250.5
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## Oracle Cloud Site-to-Site VPN — CLI
+
+# OCI CLI. Compartment <compartment-ocid>, DRG <drg-ocid> attached to the VCN. Oracle BGP ASN 31898.
+oci network cpe create --compartment-id <compartment-ocid> --ip-address 198.51.100.1 --display-name UF-OCI-B-CPE
+oci network ip-sec-connection create --compartment-id <compartment-ocid> --cpe-id <cpe-ocid> --drg-id <drg-ocid> --display-name UF-OCI-B --static-routes '["0.0.0.0/0"]' --tunnel-configuration '[{"displayName":"UF-OCI-B-T1","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.2/30","oracleInterfaceIp":"10.255.250.1/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"HMAC_SHA2_256_128","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}},{"displayName":"UF-OCI-B-T2","ikeVersion":"V2","routing":"BGP","sharedSecret":"<PSK>","bgpSessionConfig":{"customerBgpAsn":"65001","customerInterfaceIp":"10.255.250.6/30","oracleInterfaceIp":"10.255.250.5/30"},"phaseOneConfig":{"isCustomPhaseOneConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"SHA2_384","diffieHelmanGroup":"GROUP20","lifetimeInSeconds":28800},"phaseTwoConfig":{"isCustomPhaseTwoConfig":true,"encryptionAlgorithm":"AES_256_CBC","authenticationAlgorithm":"HMAC_SHA2_256_128","isPfsEnabled":true,"pfsDhGroup":"GROUP20","lifetimeInSeconds":3600},"dpdConfig":{"dpdMode":"INITIATE_AND_RESPOND","dpdTimeoutInSec":20}}]'
+# Static routes are required by the API even with BGP (Oracle ignores them when the tunnel uses BGP).
+oci network ip-sec-connection get-config --ipsc-id <ipsc-ocid>   # Oracle VPN public IPs for each tunnel (this design uses 203.0.113.10, 203.0.113.11)
+# VCN route table: route 10.1.0.0/24 to the DRG; security list / NSG: allow 10.1.0.0/24.
+oci network route-table update --rt-id <rt-ocid> --route-rules '[{"destination":"10.1.0.0/24","destinationType":"CIDR_BLOCK","networkEntityId":"<drg-ocid>"}]'
+
+## Oracle Cloud Site-to-Site VPN — GUI
+
+Networking > Customer connectivity > Customer-premises equipment > Create CPE: IP 198.51.100.1, vendor Other.
+Networking > Dynamic routing gateways > (DRG) > attach the VCN; Site-to-Site VPN > Create IPSec connection: CPE UF-OCI-B-CPE, DRG, routing BGP per tunnel.
+Tunnel 1: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.2/30, Oracle 10.255.250.1/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_CBC / HMAC_SHA2_256_128, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+Tunnel 2: IKE version IKEv2, shared secret <PSK> (letters, numbers and spaces only), Routing BGP: your ASN 65001, IPv4 inside tunnel interface CPE 10.255.250.6/30, Oracle 10.255.250.5/30; Advanced options > Phase one: custom AES_256_CBC / SHA2_384 / GROUP20, lifetime 28800; Phase two: custom AES_256_CBC / HMAC_SHA2_256_128, PFS GROUP20, lifetime 3600; DPD initiate and respond, 20 s.
+VCN > Route tables: 10.1.0.0/24 -> DRG; Security lists / NSGs: allow the on-prem networks. Oracle routes asymmetrically over both tunnels: allow traffic on both.
+IPSec connection > Tunnels: IPSec status Up, IPv4 BGP status Up.
+
+## Oracle Cloud Site-to-Site VPN — Verify
+
+oci network ip-sec-tunnel list --ipsc-id <ipsc-ocid> --query 'data[].{name:"display-name",status:status,bgp:"bgp-session-info"."bgp-state",ip:"vpn-ip"}' --output table
+oci network ip-sec-connection get-status --ipsc-id <ipsc-ocid>
+# Troubleshooting: Observability > Logging > enable Site-to-Site VPN logs for the IPSec connection (IKE negotiation messages).
+oci network drg-route-table list --drg-id <drg-ocid>

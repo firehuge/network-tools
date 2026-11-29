@@ -1,0 +1,165 @@
+# Juniper SRX <-> Sophos Firewall — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-SF-B to Sophos Firewall"
+set security zones security-zone SRX-SF-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone SRX-SF-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-SF-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-SF-B-IKE-P dh-group group20
+set security ike proposal SRX-SF-B-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-SF-B-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-SF-B-IKE-P lifetime-seconds 28800
+set security ike policy SRX-SF-B-IKE-POL proposals SRX-SF-B-IKE-P
+set security ike policy SRX-SF-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-SF-B-GW ike-policy SRX-SF-B-IKE-POL
+set security ike gateway SRX-SF-B-GW address 198.51.100.2
+set security ike gateway SRX-SF-B-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-SF-B-GW local-address 198.51.100.1
+set security ike gateway SRX-SF-B-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-SF-B-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-SF-B-GW version v2-only
+set security ike gateway SRX-SF-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-SF-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-SF-B-ESP-P protocol esp
+set security ipsec proposal SRX-SF-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-SF-B-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-SF-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-SF-B-ESP-POL proposals SRX-SF-B-ESP-P
+set security ipsec vpn SRX-SF-B bind-interface st0.10
+set security ipsec vpn SRX-SF-B ike gateway SRX-SF-B-GW
+set security ipsec vpn SRX-SF-B ike ipsec-policy SRX-SF-B-ESP-POL
+set security ipsec vpn SRX-SF-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.1.0.0/24 discard
+set routing-options autonomous-system 65001
+set routing-options router-id 169.254.10.1
+set policy-options policy-statement SRX-SF-B-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-SF-B-EXPORT term nets then accept
+set policy-options policy-statement SRX-SF-B-EXPORT term rest then reject
+set protocols bgp group SRX-SF-B type external
+set protocols bgp group SRX-SF-B local-address 169.254.10.1
+set protocols bgp group SRX-SF-B peer-as 65002
+set protocols bgp group SRX-SF-B export SRX-SF-B-EXPORT
+set protocols bgp group SRX-SF-B neighbor 169.254.10.2
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-SF-B-L1 10.1.0.0/24
+set security address-book global address SRX-SF-B-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-SF-B-VPN policy SRX-SF-B-out match source-address [ SRX-SF-B-L1 ]
+set security policies from-zone trust to-zone SRX-SF-B-VPN policy SRX-SF-B-out match destination-address [ SRX-SF-B-R1 ]
+set security policies from-zone trust to-zone SRX-SF-B-VPN policy SRX-SF-B-out match application any
+set security policies from-zone trust to-zone SRX-SF-B-VPN policy SRX-SF-B-out then permit
+set security policies from-zone trust to-zone SRX-SF-B-VPN policy SRX-SF-B-out then log session-close
+set security policies from-zone SRX-SF-B-VPN to-zone trust policy SRX-SF-B-in match source-address [ SRX-SF-B-R1 ]
+set security policies from-zone SRX-SF-B-VPN to-zone trust policy SRX-SF-B-in match destination-address [ SRX-SF-B-L1 ]
+set security policies from-zone SRX-SF-B-VPN to-zone trust policy SRX-SF-B-in match application any
+set security policies from-zone SRX-SF-B-VPN to-zone trust policy SRX-SF-B-in then permit
+set security policies from-zone SRX-SF-B-VPN to-zone trust policy SRX-SF-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-SF-B-VPN); add "source-nat off" only if a rule set targets zone SRX-SF-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-SF-B. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-SF-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-SF-B-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-SF-B-IKE-POL; Gateway SRX-SF-B-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-SF-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-SF-B-ESP-POL with PFS group20; VPN SRX-SF-B: gateway SRX-SF-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 169.254.10.1; Add group SRX-SF-B (External, peer AS 65002, local address 169.254.10.1) with neighbor 169.254.10.2; export policy SRX-SF-B-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-SF-B-L1 10.1.0.0/24, SRX-SF-B-R1 10.2.0.0/24. Security Policies > Add: SRX-SF-B-out (trust -> SRX-SF-B-VPN) and SRX-SF-B-in (SRX-SF-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-SF-B-NONAT from zone trust to zone SRX-SF-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-SF-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.2
+show route receive-protocol bgp 169.254.10.2
+show route advertising-protocol bgp 169.254.10.2
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-SF-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-SF-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## Sophos Firewall — CLI
+
+# Sophos Firewall has no CLI for IPsec objects, firewall rules or interfaces: use the GUI steps (or the XML API tab).
+# --- Interface: GUI only (Network > Interfaces > xfrm1: 169.254.10.2/30).
+# --- IKE (phase 1) / IPsec (phase 2): GUI only (Profiles > IPsec profiles "SRX-SF-B-PROFILE": IKEv2 AES256 / SHA384 DH20 28800s; ESP AES256GCM PFS 20 3600s).
+# --- BGP: console menu 3 (Route configuration) > 3 (Configure BGP), then:
+enable
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 activate
+ network 10.2.0.0/24
+end
+write
+# Sophos docs: if the neighbour stays "Active", look for "no bgp default ipv4-unicast" and add "neighbor 169.254.10.1 activate".
+# --- Security policy: GUI only (Rules and policies > Firewall rules SRX-SF-B-out / SRX-SF-B-in).
+# --- NAT exemption: not requested.
+
+## Sophos Firewall — GUI
+
+[IKE] Sophos Firewall web admin: Profiles > IPsec profiles > Add "SRX-SF-B-PROFILE": Key exchange IKEv2, Authentication mode Main mode; Phase 1: Key life 28800 s, DH group 20, Encryption AES256, Authentication SHA384; Dead Peer Detection on (check 30 s, wait 120 s, Re-initiate).
+[IPsec] Same profile, Phase 2: PFS group 20, Key life 3600 s, Encryption/Authentication AES256GCM. Site-to-site VPN > IPsec > Add: Name SRX-SF-B, Connection type Tunnel interface, Gateway type Initiate the connection, IP version IPv4, Profile SRX-SF-B-PROFILE, Authentication type Preshared key (paste twice), Listening interface PortB (198.51.100.2), Gateway address 198.51.100.1, Local ID type IP address 198.51.100.2, Remote ID type IP address 198.51.100.1, Local and Remote subnet Any (route-based any-to-any). Save, then click the Connection button to activate.
+[Interface] Network > Interfaces > click the blue bar of PortB > xfrm1 (created for SRX-SF-B) > IPv4 configuration: 169.254.10.2 / 255.255.255.252. Save. Administration > Device access: allow Ping and Dynamic routing for the VPN zone.
+[BGP] Routing > BGP > Global configuration: Router ID Manual 169.254.10.2, Local AS 65002, Apply; Neighbors > Add: IPv4 169.254.10.1, Remote AS 65001; Networks > Add: 10.2.0.0/24. (The console BGP shell, menu 3 > 3, is equivalent; see the CLI tab.)
+[Security policy] Rules and policies > Firewall rules > Add firewall rule x2: SRX-SF-B-out source zone LAN networks 10.2.0.0/24 -> destination zone VPN networks 10.1.0.0/24; SRX-SF-B-in the reverse; Services Any (or at least BGP TCP 179), Action Accept, Log firewall traffic.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Rules and policies > NAT rules > Add NAT rule above the default SNAT/masquerade rule: Original source 10.2.0.0/24, Original destination 10.1.0.0/24, Translated source Original, Outbound interface xfrm1.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Verify] Site-to-site VPN > IPsec (Connection status green); Monitor & analyze > Diagnostics > Packet capture / Connection list; Log viewer > IPsec.
+
+## Sophos Firewall — API
+
+# Sophos Firewall XML API (Backup & firmware > API: enable it and allow this client IP). Read one existing object first (<Get><VPNProfile/></Get>, <Get><VPNIPSecConnection/></Get>) and copy its exact tag set for your SFOS version; the bodies below show the values to set.
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNProfile><Name>SRX-SF-B-PROFILE</Name><KeyExchange>IKEv2</KeyExchange><Phase1><KeyLife>28800</KeyLife><DHGroup>20</DHGroup><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA384</AuthenticationAlgorithm1></Phase1><Phase2><PFSGroup>20</PFSGroup><KeyLife>3600</KeyLife><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>None</AuthenticationAlgorithm1></Phase2></VPNProfile></Set></Request>
+
+POST https://<firewall>:4444/webconsole/APIController  (form field reqxml=)
+<Request APIVersion="2000.1"><Login><Username>api-admin</Username><Password>(from your vault)</Password></Login>
+<Set operation="add"><VPNIPSecConnection><Configuration><Name>SRX-SF-B</Name><ConnectionType>TunnelInterface</ConnectionType><Policy>SRX-SF-B-PROFILE</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>&lt;PSK&gt;</PresharedKey><ListeningInterface>PortB</ListeningInterface><RemoteHost>198.51.100.1</RemoteHost><LocalIDType>IP Address</LocalIDType><LocalID>198.51.100.2</LocalID><RemoteIDType>IP Address</RemoteIDType><RemoteID>198.51.100.1</RemoteID><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork></Configuration></VPNIPSecConnection></Set></Request>
+
+# Activate: <Set operation="update"><VPNIPSecConnection><Active><Name>SRX-SF-B</Name></Active></VPNIPSecConnection></Set>. The xfrm IP address, routes, BGP, firewall and NAT rules are set in the GUI.
+
+## Sophos Firewall — Verify
+
+# Advanced shell (console menu 5 > 3):
+ipsec statusall SRX-SF-B
+ip -s xfrm state
+ip addr show xfrm1
+# BGP console (menu 3 > 3): show ip bgp summary ; show ip bgp neighbors 169.254.10.1 received-routes
+ip route show
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: tail -f /log/strongswan.log ; tcpdump -ni PortB host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \) ; GUI Log viewer > IPsec.

@@ -1,0 +1,111 @@
+# Ubiquiti EdgeRouter <-> UniFi Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter — CLI
+
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+set interfaces vti vti0 address 169.254.10.1/30
+set interfaces vti vti0 description "ER-UF to UniFi Gateway (UDM / UXG / UCG)"
+set firewall options mss-clamp interface-type vti
+set firewall options mss-clamp mss 1350
+# --- IKE (phase 1)
+set vpn ipsec ike-group ER-UF-IKE key-exchange ikev2
+set vpn ipsec ike-group ER-UF-IKE lifetime 28800
+set vpn ipsec ike-group ER-UF-IKE proposal 1 encryption aes256
+set vpn ipsec ike-group ER-UF-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ER-UF-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ER-UF-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ER-UF-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ER-UF-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ER-UF-ESP lifetime 3600
+set vpn ipsec esp-group ER-UF-ESP pfs dh-group20
+set vpn ipsec esp-group ER-UF-ESP proposal 1 encryption aes256
+set vpn ipsec esp-group ER-UF-ESP proposal 1 hash sha2_384
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 198.51.100.2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 198.51.100.2 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 198.51.100.2 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.2 authentication remote-id 198.51.100.2
+set vpn ipsec site-to-site peer 198.51.100.2 connection-type initiate
+set vpn ipsec site-to-site peer 198.51.100.2 description "ER-UF"
+set vpn ipsec site-to-site peer 198.51.100.2 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 198.51.100.2 ike-group ER-UF-IKE
+set vpn ipsec site-to-site peer 198.51.100.2 vti bind vti0
+set vpn ipsec site-to-site peer 198.51.100.2 vti esp-group ER-UF-ESP
+# --- Static routes
+set protocols static interface-route 10.2.0.0/24 next-hop-interface vti0
+set protocols static route 10.2.0.0/24 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 198.51.100.2.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.2.0.0/24.
+commit ; save
+
+## Ubiquiti EdgeRouter — GUI
+
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add interfaces vti vti0 address 169.254.10.1/30. WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ER-UF-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 198.51.100.2: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ER-UF-IKE, id 198.51.100.1, remote-id 198.51.100.2.
+[IPsec] Config Tree > vpn > ipsec > esp-group ER-UF-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256, hash sha2_384. Peer 198.51.100.2 > vti bind vti0, vti esp-group ER-UF-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.2.0.0/24 next-hop-interface vti0; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 198.51.100.2 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show interfaces vti vti0 ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+
+## Ubiquiti EdgeRouter — API
+
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti0
+show ip route
+show ip route static
+ping 169.254.10.2 source-address 169.254.10.1 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 198.51.100.2 and \( udp port 500 or udp port 4500 or esp \).
+
+## UniFi Gateway — CLI
+
+# UniFi Network has no configuration CLI for Site-to-Site IPsec. Follow the GUI tab (Settings > VPN > Site-to-Site VPN). SSH commands in the Verify tab are for state only.
+# AES-GCM is not a Site-to-Site VPN option in the UniFi Network UI (the tool stays on AES-CBC). Do not edit /etc/ipsec.d by hand: the controller overwrites it.
+# --- Interface: GUI only (VPN Type IPsec, Name ER-UF, VPN Method Route Based, Tunnel IP 169.254.10.2/30). Manual IPsec VTI interfaces are assigned automatically, starting at vti64 (this design uses vti64). Local IP: select WAN1 (or enter 198.51.100.2). Remote IP / Hostname: 198.51.100.1.
+# --- IKE (phase 1): GUI only (Advanced > Manual: Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800). Pre-shared Key <PSK>. Local Authentication ID Auto (set to the public IP if this gateway is behind NAT). Remote Authentication ID Auto.
+# --- IPsec (phase 2): GUI only (ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On). Traffic selectors 0.0.0.0/0 (route-based VTI).
+# --- Static routes: GUI only (Remote Networks: 10.1.0.0/24, which UniFi turns into static routes via the VTI; or Settings > Policy Table / Routing > Create New > Static Route, destination 10.1.0.0/24, next hop the VPN / vti64).
+# --- Security policy: GUI only (Settings > Policy Table / Policy Engine, or Settings > Security > Firewall). UniFi creates allow rules for the Site-to-Site VPN automatically; add a more specific Internal-to-VPN (Network 9 zones) policy if you have tightened the defaults.
+# --- NAT exemption: not requested. UniFi typically does not source-NAT site-to-site VPN traffic; if a masquerade rule covers the WAN, add an exemption for the remote networks.
+
+## UniFi Gateway — GUI
+
+[Interface] UniFi Network (8.x / 9.x): Settings > VPN > Site-to-Site VPN > Create New. VPN Type: IPsec. Name: ER-UF. Pre-shared Key: paste <PSK> (replace the generated key). Local IP: select WAN1 (preferred) or enter 198.51.100.2. Remote IP / Hostname: 198.51.100.1. VPN Method: Route Based. Enable a Tunnel IP and set 169.254.10.2/30. Remote Networks: 10.1.0.0/24.
+[IKE] Same form, Advanced: Manual. Key Exchange Version IKEv2, IKE Encryption AES-256, Hash SHA384, DH Group 20, IKE Lifetime 28800. Local Authentication ID: Auto (or the public IP if this gateway is behind NAT). Remote Authentication ID: Auto. MTU: Auto.
+[IPsec] Same Advanced > Manual block. ESP Encryption AES-256, Hash SHA384, ESP DH Group 20, ESP Lifetime 3600, Perfect Forward Secrecy On. Route-based and policy-based cannot be mixed with the peer; both ends must use route based.
+[Static routes] Remote Networks on the VPN form (10.1.0.0/24) creates the routes automatically. To add or change them later: Settings > Policy Table (Network 9) or Settings > Routing (Network 8) > Create New > Static Route. Destination: each of 10.1.0.0/24. Type: Interface / VPN, interface vti64 (or next hop 169.254.10.1).
+[Security policy] Settings > Policy Table / Policy Engine (Network 9 zone firewall: Internal, External, Gateway, VPN) or Settings > Security > Firewall (Network 8). UniFi creates allow rules for this VPN automatically. If you have tightened the defaults, allow 10.2.0.0/24 <-> 10.1.0.0/24 between Internal and VPN.
+[NAT exemption] Not requested. Add a masquerade exemption for the remote networks if a WAN source-NAT rule would otherwise rewrite VPN traffic.
+[Verify] Settings > VPN > Site-to-Site VPN: ER-UF Status Online (or Connected). Settings > Routing: remote prefixes via vti64. Optional SSH on the gateway (state only): ipsec statusall ; swanctl --list-sas ; ip addr show vti64 ; ip route. Ping between two LAN clients rather than to the gateway itself. Troubleshooting: Settings > System > Logs (VPN / IPsec); tcpdump or journalctl on the gateway for UDP 500/4500 and ESP to 198.51.100.1.
+
+## UniFi Gateway — API
+
+# UniFi Network has no supported configuration API for Site-to-Site IPsec or for BGP (BGP is a file upload at Settings > Routing > BGP). Apply the GUI tab. Do not rely on unofficial site-settings JSON: the controller can overwrite it.
+
+## UniFi Gateway — Verify
+
+# UniFi Network GUI: Settings > VPN > Site-to-Site VPN, ER-UF should be Online.
+# Optional SSH (state only; the controller owns the IPsec config):
+ipsec statusall
+swanctl --list-sas
+ip addr show vti64
+ip route | grep -E '10\.1\.0\.0/24|vti64'
+ip route
+ping -I 169.254.10.2 -c 5 169.254.10.1
+# Troubleshooting: ping between two LAN clients (not to/from the gateway). journalctl -u strongswan -f  (or: tail the IPsec log). tcpdump -ni $(ip -o link | awk -v w='WAN1' 'tolower($0)~tolower(w){print $2}' | tr -d ':') host 198.51.100.1 and \( udp port 500 or udp port 4500 or esp \).

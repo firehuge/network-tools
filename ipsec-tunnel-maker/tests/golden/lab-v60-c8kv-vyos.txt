@@ -1,0 +1,191 @@
+# lab-v60-c8kv-vyos
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab Catalyst 8000V (Cisco IOS XE)
+---- cli
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+interface Loopback86
+ description ITM-CVY test loopback
+ ip address 10.255.86.1 255.255.255.255
+ no shutdown
+!
+crypto ikev2 proposal ITM-CVY-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+! IOS XE selects ONE IKEv2 policy per local address; ITM-C8K-POL already matches 172.16.60.245, so this tunnel's proposal is added to it.
+crypto ikev2 policy ITM-C8K-POL
+ proposal ITM-CVY-IKE
+!
+crypto ikev2 keyring ITM-CVY-KR
+ peer ITM-CVY-PEER
+  address 172.16.60.246
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile ITM-CVY-PROF
+ match identity remote address 172.16.60.246 255.255.255.255
+ identity local address 172.16.60.245
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local ITM-CVY-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set ITM-CVY-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile ITM-CVY-IPSEC-PROF
+ set transform-set ITM-CVY-IPSEC
+ set ikev2-profile ITM-CVY-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel22
+ description ITM-CVY to Lab VyOS
+ ip address 10.255.18.1 255.255.255.252
+ tunnel source 172.16.60.245
+ tunnel mode ipsec ipv4
+ tunnel destination 172.16.60.246
+ tunnel protection ipsec profile ITM-CVY-IPSEC-PROF
+ no shutdown
+!
+ip route 10.255.114.0 255.255.255.0 Tunnel22 10.255.18.2 name ITM-CVY
+ip route 10.255.114.0 255.255.255.0 Null0 254 name ITM-CVY-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel22 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 172.16.60.246 to the self zone.
+! Networks to allow: 10.255.86.0/24 <-> 10.255.114.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+---- gui
+1. Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+2. Interfaces: Tunnel interface Tunnel22: 10.255.18.1/30, tunnel source 172.16.60.245 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 172.16.60.246, mode ipsec ipv4, tunnel protection ipsec profile ITM-CVY-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel22" block.)
+3. IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal ITM-CVY-IKE, match local address 172.16.60.245, remote 172.16.60.246, pre-shared key, lifetime 28800.
+4. IPsec (Phase 2): paste the "crypto ipsec transform-set ITM-CVY-IPSEC" and "crypto ipsec profile ITM-CVY-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+5. Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.255.114.0/24 via Tunnel22 10.255.18.2, plus the distance-254 Null0 backups.
+6. Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel22 to a zone and permit 10.255.86.0/24 <-> 10.255.114.0/24 plus udp 500/4500 and esp from 172.16.60.246 to the self zone.
+7. NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+8. Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+---- api
+(none)
+---- verify
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel22
+show crypto session remote 172.16.60.246 detail
+show interfaces Tunnel22
+show ip route static
+ping 10.255.114.1 source 10.255.86.1 repeat 5
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+---- rollback
+configure terminal
+no ip route 10.255.114.0 255.255.255.0 Tunnel22 10.255.18.2
+no ip route 10.255.114.0 255.255.255.0 Null0 254
+no interface Tunnel22
+no crypto ipsec profile ITM-CVY-IPSEC-PROF
+no crypto ipsec transform-set ITM-CVY-IPSEC
+no crypto ikev2 profile ITM-CVY-PROF
+no crypto ikev2 keyring ITM-CVY-KR
+crypto ikev2 policy ITM-C8K-POL
+ no proposal ITM-CVY-IKE
+ exit
+no crypto ikev2 proposal ITM-CVY-IKE
+no interface Loopback86
+end
+---- notes
+IOS XE output (17.x syntax) is designed for the lab Catalyst 8000V (17.18); not live-tested yet. Save with write memory after checking.
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+set interfaces dummy dum114 address '10.255.114.1/32'
+set interfaces dummy dum114 description 'ITM-CVY test loopback'
+set vpn ipsec ike-group ITM-CVY-IKE key-exchange ikev2
+set vpn ipsec ike-group ITM-CVY-IKE lifetime 28800
+set vpn ipsec ike-group ITM-CVY-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ITM-CVY-IKE proposal 1 hash sha384
+set vpn ipsec ike-group ITM-CVY-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ITM-CVY-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ITM-CVY-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ITM-CVY-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group ITM-CVY-ESP mode tunnel
+set vpn ipsec esp-group ITM-CVY-ESP lifetime 3600
+set vpn ipsec esp-group ITM-CVY-ESP pfs dh-group20
+set vpn ipsec esp-group ITM-CVY-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk ITM-CVY-PSK id '172.16.60.246'
+set vpn ipsec authentication psk ITM-CVY-PSK id '172.16.60.245'
+set vpn ipsec authentication psk ITM-CVY-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti4 address '10.255.18.2/30'
+set interfaces vti vti4 description 'ITM-CVY to Lab Catalyst 8000V'
+set vpn ipsec site-to-site peer ITM-CVY authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer ITM-CVY authentication local-id '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-CVY authentication remote-id '172.16.60.245'
+set vpn ipsec site-to-site peer ITM-CVY connection-type initiate
+set vpn ipsec site-to-site peer ITM-CVY ike-group ITM-CVY-IKE
+set vpn ipsec site-to-site peer ITM-CVY default-esp-group ITM-CVY-ESP
+set vpn ipsec site-to-site peer ITM-CVY local-address '172.16.60.246'
+set vpn ipsec site-to-site peer ITM-CVY remote-address '172.16.60.245'
+set vpn ipsec site-to-site peer ITM-CVY vti bind vti4
+set vpn ipsec site-to-site peer ITM-CVY vti esp-group ITM-CVY-ESP
+set system task-scheduler task ITM-up-vti4 interval 1
+set system task-scheduler task ITM-up-vti4 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti4 executable arguments 'link set dev vti4 up'
+set protocols static route 10.255.86.0/24 next-hop 10.255.18.1 interface vti4
+set protocols static route 10.255.86.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 140 action accept
+set firewall ipv4 input filter rule 140 protocol 'udp'
+set firewall ipv4 input filter rule 140 destination port '500,4500'
+set firewall ipv4 input filter rule 140 source address '172.16.60.245'
+set firewall ipv4 input filter rule 140 description 'ITM-CVY ike'
+set firewall ipv4 input filter rule 141 action accept
+set firewall ipv4 input filter rule 141 protocol 'esp'
+set firewall ipv4 input filter rule 141 source address '172.16.60.245'
+set firewall ipv4 input filter rule 141 description 'ITM-CVY esp'
+# Firewall: forwarded traffic through vti4 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti4.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti4 (set natExempt to render it).
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti4 10.255.18.2/30 ("set interfaces vti vti4 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-CVY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-CVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-CVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti4".
+5. Routing (static): "set protocols static route <net> next-hop 10.255.18.1 interface vti4" for 10.255.86.0/24, plus distance-254 blackhole routes.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.245.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti4
+show ip route static
+ping 10.255.86.1 source-address 10.255.114.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.245   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols static route 10.255.86.0/24
+delete firewall ipv4 input filter rule 140
+delete firewall ipv4 input filter rule 141
+delete firewall ipv4 input filter rule 142
+delete vpn ipsec site-to-site peer ITM-CVY
+delete interfaces vti vti4
+delete system task-scheduler task ITM-up-vti4
+delete vpn ipsec authentication psk ITM-CVY-PSK
+delete vpn ipsec esp-group ITM-CVY-ESP
+delete vpn ipsec ike-group ITM-CVY-IKE
+delete interfaces dummy dum114
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info ios-policy: Lab Catalyst 8000V: IOS XE uses one IKEv2 policy per local address (the first match wins). For a second tunnel from the same address with different crypto, fill in "Existing IKEv2 policy" so the proposal is added to it; otherwise the second tunnel stays in negotiation.
+info ios-zbfw: Lab Catalyst 8000V: no firewall rules are rendered for IOS XE; if a zone-based firewall is on, put the tunnel in a zone and allow the protected networks.
+info caps-note: Lab Catalyst 8000V: Catalyst 8000V needs a licence boot level (network-essentials or higher) before any crypto command exists; throughput is limited by the throughput level (lab: 20000 kb/s), and above 250 Mbps aggregate it needs HSECK9.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).

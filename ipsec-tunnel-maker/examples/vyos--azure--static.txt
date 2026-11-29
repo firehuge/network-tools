@@ -1,0 +1,172 @@
+# VyOS <-> Azure VPN Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## VyOS — CLI
+
+# ===== Azure tunnel 1 of 2 (primary): VyOS 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure
+set vpn ipsec ike-group VY-AZ-1-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-AZ-1-IKE lifetime 28800
+set vpn ipsec ike-group VY-AZ-1-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group VY-AZ-1-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-AZ-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-AZ-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-AZ-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-AZ-1-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-AZ-1-ESP mode tunnel
+set vpn ipsec esp-group VY-AZ-1-ESP lifetime 3600
+set vpn ipsec esp-group VY-AZ-1-ESP pfs dh-group20
+set vpn ipsec esp-group VY-AZ-1-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-AZ-1-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-AZ-1-PSK id '203.0.113.10'
+set vpn ipsec authentication psk VY-AZ-1-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.21.2/30'
+set interfaces vti vti10 description 'VY-AZ-1 to Azure primary'
+set vpn ipsec site-to-site peer VY-AZ-1 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-AZ-1 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-AZ-1 authentication remote-id '203.0.113.10'
+set vpn ipsec site-to-site peer VY-AZ-1 connection-type initiate
+set vpn ipsec site-to-site peer VY-AZ-1 ike-group VY-AZ-1-IKE
+set vpn ipsec site-to-site peer VY-AZ-1 default-esp-group VY-AZ-1-ESP
+set vpn ipsec site-to-site peer VY-AZ-1 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-AZ-1 remote-address '203.0.113.10'
+set vpn ipsec site-to-site peer VY-AZ-1 vti bind vti10
+set vpn ipsec site-to-site peer VY-AZ-1 vti esp-group VY-AZ-1-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.100.0.0/16 next-hop 169.254.21.1 interface vti10
+set protocols static route 10.100.0.0/16 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '203.0.113.10'
+set firewall ipv4 input filter rule 200 description 'VY-AZ-1 ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '203.0.113.10'
+set firewall ipv4 input filter rule 201 description 'VY-AZ-1 esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+# ===== Azure tunnel 2 of 2 (standby): VyOS 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure
+set vpn ipsec ike-group VY-AZ-2-IKE key-exchange ikev2
+set vpn ipsec ike-group VY-AZ-2-IKE lifetime 28800
+set vpn ipsec ike-group VY-AZ-2-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group VY-AZ-2-IKE proposal 1 hash sha384
+set vpn ipsec ike-group VY-AZ-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group VY-AZ-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group VY-AZ-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group VY-AZ-2-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group VY-AZ-2-ESP mode tunnel
+set vpn ipsec esp-group VY-AZ-2-ESP lifetime 3600
+set vpn ipsec esp-group VY-AZ-2-ESP pfs dh-group20
+set vpn ipsec esp-group VY-AZ-2-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk VY-AZ-2-PSK id '198.51.100.1'
+set vpn ipsec authentication psk VY-AZ-2-PSK id '203.0.113.11'
+set vpn ipsec authentication psk VY-AZ-2-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti11 address '169.254.22.2/30'
+set interfaces vti vti11 description 'VY-AZ-2 to Azure standby'
+set vpn ipsec site-to-site peer VY-AZ-2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer VY-AZ-2 authentication local-id '198.51.100.1'
+set vpn ipsec site-to-site peer VY-AZ-2 authentication remote-id '203.0.113.11'
+set vpn ipsec site-to-site peer VY-AZ-2 connection-type initiate
+set vpn ipsec site-to-site peer VY-AZ-2 ike-group VY-AZ-2-IKE
+set vpn ipsec site-to-site peer VY-AZ-2 default-esp-group VY-AZ-2-ESP
+set vpn ipsec site-to-site peer VY-AZ-2 local-address '198.51.100.1'
+set vpn ipsec site-to-site peer VY-AZ-2 remote-address '203.0.113.11'
+set vpn ipsec site-to-site peer VY-AZ-2 vti bind vti11
+set vpn ipsec site-to-site peer VY-AZ-2 vti esp-group VY-AZ-2-ESP
+set system task-scheduler task ITM-up-vti11 interval 1
+set system task-scheduler task ITM-up-vti11 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti11 executable arguments 'link set dev vti11 up'
+set firewall ipv4 input filter rule 210 action accept
+set firewall ipv4 input filter rule 210 protocol 'udp'
+set firewall ipv4 input filter rule 210 destination port '500,4500'
+set firewall ipv4 input filter rule 210 source address '203.0.113.11'
+set firewall ipv4 input filter rule 210 description 'VY-AZ-2 ike'
+set firewall ipv4 input filter rule 211 action accept
+set firewall ipv4 input filter rule 211 protocol 'esp'
+set firewall ipv4 input filter rule 211 source address '203.0.113.11'
+set firewall ipv4 input filter rule 211 description 'VY-AZ-2 esp'
+# Firewall: forwarded traffic through vti11 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti11.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti11 (set natExempt to render it).
+# ===== Standby routes via tunnel 2 (distance 20)
+set protocols static route 10.100.0.0/16 interface vti11 distance 20
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+set interfaces vti vti10 mtu 1400
+set interfaces vti vti10 ip adjust-mss 1350
+set interfaces vti vti11 mtu 1400
+set interfaces vti vti11 ip adjust-mss 1350
+commit
+save
+
+## VyOS — GUI
+
+--- Azure tunnel 1 of 2 (primary) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.21.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-AZ-1-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-AZ-1".
+ESP (Phase 2): "set vpn ipsec esp-group VY-AZ-1-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 169.254.21.1 interface vti10" for 10.100.0.0/16, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.10.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+--- Azure tunnel 2 of 2 (standby) ---
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti11 169.254.22.2/30 ("set interfaces vti vti11 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group VY-AZ-2-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer VY-AZ-2".
+ESP (Phase 2): "set vpn ipsec esp-group VY-AZ-2-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti11".
+Routing (static): "set protocols static route <net> next-hop 169.254.22.1 interface vti11" for , plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 203.0.113.11.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+Static routes: 10.100.0.0/16 via vti11 distance 20 (standby).
+Azure MTU/MSS: tunnel MTU 1400, TCP MSS 1350 (provider guidance for aes-256-gcm).
+
+## VyOS — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 203.0.113.10   (or: sudo swanctl --list-sas)
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti11
+show ip route static
+# Debug only if needed: show log ipsec | match 203.0.113.11   (or: sudo swanctl --list-sas)
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n VY-AZ-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n VY-AZ-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n VY-AZ-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses VY-AZ-PIP1 VY-AZ-PIP2 --no-wait
+az network local-gateway create -g RG -n VY-AZ-LNG1 --gateway-ip-address 198.51.100.1 --local-address-prefixes 10.1.0.0/24
+az network vpn-connection create -g RG -n VY-AZ-CONN1 --vnet-gateway1 VY-AZ-VNG --local-gateway2 VY-AZ-LNG1 --shared-key "<PSK>"
+az network vpn-connection update -g RG -n VY-AZ-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name VY-AZ-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP VY-AZ-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP VY-AZ-PIP2; Configure BGP Disabled.
+Portal > Local network gateways > Create VY-AZ-LNG1: Endpoint IP address 198.51.100.1; Address space 10.1.0.0/24.
+Virtual network gateway VY-AZ-VNG > Connections > Add VY-AZ-CONN1: Site-to-site (IPsec), local network gateway VY-AZ-LNG1, Shared key <PSK>, IKE Protocol IKEv2.
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n VY-AZ-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name VY-AZ-CONN1
+az network vnet-gateway show -g RG -n VY-AZ-VNG --query "ipConfigurations[].publicIpAddress"
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

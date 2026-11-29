@@ -1,0 +1,191 @@
+# Juniper SRX <-> VyOS — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-VY-B to VyOS"
+set security zones security-zone SRX-VY-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone SRX-VY-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-VY-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-VY-B-IKE-P dh-group group20
+set security ike proposal SRX-VY-B-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-VY-B-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-VY-B-IKE-P lifetime-seconds 28800
+set security ike policy SRX-VY-B-IKE-POL proposals SRX-VY-B-IKE-P
+set security ike policy SRX-VY-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-VY-B-GW ike-policy SRX-VY-B-IKE-POL
+set security ike gateway SRX-VY-B-GW address 198.51.100.2
+set security ike gateway SRX-VY-B-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-VY-B-GW local-address 198.51.100.1
+set security ike gateway SRX-VY-B-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-VY-B-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-VY-B-GW version v2-only
+set security ike gateway SRX-VY-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-VY-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-VY-B-ESP-P protocol esp
+set security ipsec proposal SRX-VY-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-VY-B-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-VY-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-VY-B-ESP-POL proposals SRX-VY-B-ESP-P
+set security ipsec vpn SRX-VY-B bind-interface st0.10
+set security ipsec vpn SRX-VY-B ike gateway SRX-VY-B-GW
+set security ipsec vpn SRX-VY-B ike ipsec-policy SRX-VY-B-ESP-POL
+set security ipsec vpn SRX-VY-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.1.0.0/24 discard
+set routing-options autonomous-system 65001
+set routing-options router-id 169.254.10.1
+set policy-options policy-statement SRX-VY-B-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-VY-B-EXPORT term nets then accept
+set policy-options policy-statement SRX-VY-B-EXPORT term rest then reject
+set protocols bgp group SRX-VY-B type external
+set protocols bgp group SRX-VY-B local-address 169.254.10.1
+set protocols bgp group SRX-VY-B peer-as 65002
+set protocols bgp group SRX-VY-B export SRX-VY-B-EXPORT
+set protocols bgp group SRX-VY-B neighbor 169.254.10.2
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-VY-B-L1 10.1.0.0/24
+set security address-book global address SRX-VY-B-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-VY-B-VPN policy SRX-VY-B-out match source-address [ SRX-VY-B-L1 ]
+set security policies from-zone trust to-zone SRX-VY-B-VPN policy SRX-VY-B-out match destination-address [ SRX-VY-B-R1 ]
+set security policies from-zone trust to-zone SRX-VY-B-VPN policy SRX-VY-B-out match application any
+set security policies from-zone trust to-zone SRX-VY-B-VPN policy SRX-VY-B-out then permit
+set security policies from-zone trust to-zone SRX-VY-B-VPN policy SRX-VY-B-out then log session-close
+set security policies from-zone SRX-VY-B-VPN to-zone trust policy SRX-VY-B-in match source-address [ SRX-VY-B-R1 ]
+set security policies from-zone SRX-VY-B-VPN to-zone trust policy SRX-VY-B-in match destination-address [ SRX-VY-B-L1 ]
+set security policies from-zone SRX-VY-B-VPN to-zone trust policy SRX-VY-B-in match application any
+set security policies from-zone SRX-VY-B-VPN to-zone trust policy SRX-VY-B-in then permit
+set security policies from-zone SRX-VY-B-VPN to-zone trust policy SRX-VY-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-VY-B-VPN); add "source-nat off" only if a rule set targets zone SRX-VY-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-VY-B. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-VY-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-VY-B-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-VY-B-IKE-POL; Gateway SRX-VY-B-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-VY-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-VY-B-ESP-POL with PFS group20; VPN SRX-VY-B: gateway SRX-VY-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 169.254.10.1; Add group SRX-VY-B (External, peer AS 65002, local address 169.254.10.1) with neighbor 169.254.10.2; export policy SRX-VY-B-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-VY-B-L1 10.1.0.0/24, SRX-VY-B-R1 10.2.0.0/24. Security Policies > Add: SRX-VY-B-out (trust -> SRX-VY-B-VPN) and SRX-VY-B-in (SRX-VY-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-VY-B-NONAT from zone trust to zone SRX-VY-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-VY-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.2
+show route receive-protocol bgp 169.254.10.2
+show route advertising-protocol bgp 169.254.10.2
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-VY-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-VY-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## VyOS — CLI
+
+configure
+set vpn ipsec ike-group SRX-VY-B-IKE key-exchange ikev2
+set vpn ipsec ike-group SRX-VY-B-IKE lifetime 28800
+set vpn ipsec ike-group SRX-VY-B-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group SRX-VY-B-IKE proposal 1 hash sha384
+set vpn ipsec ike-group SRX-VY-B-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group SRX-VY-B-IKE dead-peer-detection action restart
+set vpn ipsec ike-group SRX-VY-B-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group SRX-VY-B-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group SRX-VY-B-ESP mode tunnel
+set vpn ipsec esp-group SRX-VY-B-ESP lifetime 3600
+set vpn ipsec esp-group SRX-VY-B-ESP pfs dh-group20
+set vpn ipsec esp-group SRX-VY-B-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk SRX-VY-B-PSK id '198.51.100.2'
+set vpn ipsec authentication psk SRX-VY-B-PSK id '198.51.100.1'
+set vpn ipsec authentication psk SRX-VY-B-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.10.2/30'
+set interfaces vti vti10 description 'SRX-VY-B to Juniper SRX (Junos)'
+set vpn ipsec site-to-site peer SRX-VY-B authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer SRX-VY-B authentication local-id '198.51.100.2'
+set vpn ipsec site-to-site peer SRX-VY-B authentication remote-id '198.51.100.1'
+set vpn ipsec site-to-site peer SRX-VY-B connection-type initiate
+set vpn ipsec site-to-site peer SRX-VY-B ike-group SRX-VY-B-IKE
+set vpn ipsec site-to-site peer SRX-VY-B default-esp-group SRX-VY-B-ESP
+set vpn ipsec site-to-site peer SRX-VY-B local-address '198.51.100.2'
+set vpn ipsec site-to-site peer SRX-VY-B remote-address '198.51.100.1'
+set vpn ipsec site-to-site peer SRX-VY-B vti bind vti10
+set vpn ipsec site-to-site peer SRX-VY-B vti esp-group SRX-VY-B-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.2.0.0/24 blackhole
+set protocols static route 10.1.0.0/24 blackhole distance 254
+set protocols bgp system-as 65002
+set protocols bgp parameters router-id 169.254.10.2
+set protocols bgp neighbor 169.254.10.1 remote-as 65001
+set protocols bgp neighbor 169.254.10.1 description 'SRX-VY-B'
+set protocols bgp neighbor 169.254.10.1 update-source '169.254.10.2'
+set protocols bgp neighbor 169.254.10.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.2.0.0/24
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '198.51.100.1'
+set firewall ipv4 input filter rule 200 description 'SRX-VY-B ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '198.51.100.1'
+set firewall ipv4 input filter rule 201 description 'SRX-VY-B esp'
+set firewall ipv4 input filter rule 202 action accept
+set firewall ipv4 input filter rule 202 protocol 'tcp'
+set firewall ipv4 input filter rule 202 destination port '179'
+set firewall ipv4 input filter rule 202 source address '169.254.10.1'
+set firewall ipv4 input filter rule 202 description 'SRX-VY-B bgp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+commit
+save
+
+## VyOS — GUI
+
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.10.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group SRX-VY-B-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer SRX-VY-B".
+ESP (Phase 2): "set vpn ipsec esp-group SRX-VY-B-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (BGP): "set protocols bgp system-as ..., neighbor 169.254.10.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 169.254.10.2.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.1, tcp 179 from the BGP peer.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+
+## VyOS — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip bgp summary
+show ip route bgp
+# Debug only if needed: show log ipsec | match 198.51.100.1   (or: sudo swanctl --list-sas)

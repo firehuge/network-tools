@@ -1,0 +1,297 @@
+# PAN-OS via Strata Cloud Manager <-> Google Cloud HA VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE lifetime 36000 s on both ends
+- ESP lifetime 10800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## PAN-OS via Strata Cloud Manager — CLI
+
+# ===== Google Cloud tunnel 1 of 2 (active): Palo Alto PAN-OS (Strata Cloud Manager) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.10 ip 169.254.100.2/30
+# set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.10 comment "SCM-GCP-B-1 to Google Cloud tunnel 1"
+# set network virtual-router default interface tunnel.10
+# set zone SCM-GCP-B-1-VPN network layer3 tunnel.10
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-1-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-1-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-1-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-1-IKE lifetime hours 10
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-1-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-1-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-1-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-1-IPSEC lifetime hours 3
+# set network ike gateway SCM-GCP-B-1-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-GCP-B-1-GW protocol version ikev2
+# set network ike gateway SCM-GCP-B-1-GW protocol ikev2 ike-crypto-profile SCM-GCP-B-1-IKE
+# set network ike gateway SCM-GCP-B-1-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-GCP-B-1-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-GCP-B-1-GW local-address interface ethernet1/1
+# set network ike gateway SCM-GCP-B-1-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-GCP-B-1-GW peer-address ip 203.0.113.10
+# set network tunnel ipsec SCM-GCP-B-1-TUN auto-key ike-gateway SCM-GCP-B-1-GW
+# set network tunnel ipsec SCM-GCP-B-1-TUN auto-key ipsec-crypto-profile SCM-GCP-B-1-IPSEC
+# set network tunnel ipsec SCM-GCP-B-1-TUN tunnel-interface tunnel.10
+# set network tunnel ipsec SCM-GCP-B-1-TUN anti-replay yes
+# set network virtual-router default routing-table ip static-route SCM-GCP-B-1-BGPA1 destination 10.1.0.0/24
+# set network virtual-router default routing-table ip static-route SCM-GCP-B-1-BGPA1 nexthop discard
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.100.2
+# set network virtual-router default protocol bgp local-as 65001
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG enable yes
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG peer SCM-GCP-B-1-P1 enable yes
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG peer SCM-GCP-B-1-P1 peer-as 64514
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG peer SCM-GCP-B-1-P1 local-address interface tunnel.10
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG peer SCM-GCP-B-1-P1 local-address ip 169.254.100.2/30
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-1-PG peer SCM-GCP-B-1-P1 peer-address ip 169.254.100.1
+# set network virtual-router default protocol redist-profile SCM-GCP-B-1-ADV priority 10
+# set network virtual-router default protocol redist-profile SCM-GCP-B-1-ADV filter type static
+# set network virtual-router default protocol redist-profile SCM-GCP-B-1-ADV filter destination 10.1.0.0/24
+# set network virtual-router default protocol redist-profile SCM-GCP-B-1-ADV action redist
+# set network virtual-router default protocol bgp redist-rules SCM-GCP-B-1-ADV enable yes
+# set network virtual-router default protocol bgp redist-rules SCM-GCP-B-1-ADV address-family-identifier ipv4
+# set rulebase security rules SCM-GCP-B-1-out from trust
+# set rulebase security rules SCM-GCP-B-1-out to SCM-GCP-B-1-VPN
+# set rulebase security rules SCM-GCP-B-1-out source 10.1.0.0/24
+# set rulebase security rules SCM-GCP-B-1-out destination 10.100.0.0/16
+# set rulebase security rules SCM-GCP-B-1-out source-user any
+# set rulebase security rules SCM-GCP-B-1-out category any
+# set rulebase security rules SCM-GCP-B-1-out application any
+# set rulebase security rules SCM-GCP-B-1-out service any
+# set rulebase security rules SCM-GCP-B-1-out action allow
+# set rulebase security rules SCM-GCP-B-1-out log-end yes
+# set rulebase security rules SCM-GCP-B-1-out description "SCM-GCP-B-1 (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-GCP-B-1-in from SCM-GCP-B-1-VPN
+# set rulebase security rules SCM-GCP-B-1-in to trust
+# set rulebase security rules SCM-GCP-B-1-in source 10.100.0.0/16
+# set rulebase security rules SCM-GCP-B-1-in destination 10.1.0.0/24
+# set rulebase security rules SCM-GCP-B-1-in source-user any
+# set rulebase security rules SCM-GCP-B-1-in category any
+# set rulebase security rules SCM-GCP-B-1-in application any
+# set rulebase security rules SCM-GCP-B-1-in service any
+# set rulebase security rules SCM-GCP-B-1-in action allow
+# set rulebase security rules SCM-GCP-B-1-in log-end yes
+# set rulebase security rules SCM-GCP-B-1-in description "SCM-GCP-B-1 (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+# ===== Google Cloud tunnel 2 of 2 (active): Palo Alto PAN-OS (Strata Cloud Manager) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+# Strata Cloud Manager-managed firewall: configure in SCM folder "All Firewalls", then Push Config. Local CLI changes on the firewall
+# are replaced by the next SCM push. Equivalent standalone PAN-OS set commands, for review only (do not paste on the firewall):
+# Routing: SCM uses logical routers (Advanced Routing Engine): "set network logical-router default vrf default ..." on the device.
+# set network profiles interface-management-profile ITM-PING ping yes
+# set network interface tunnel units tunnel.11 ip 169.254.101.2/30
+# set network interface tunnel units tunnel.11 interface-management-profile ITM-PING
+# set network interface tunnel units tunnel.11 comment "SCM-GCP-B-2 to Google Cloud tunnel 2"
+# set network virtual-router default interface tunnel.11
+# set zone SCM-GCP-B-2-VPN network layer3 tunnel.11
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-2-IKE encryption aes-256-gcm
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-2-IKE hash non-auth
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-2-IKE dh-group group20
+# set network ike crypto-profiles ike-crypto-profiles SCM-GCP-B-2-IKE lifetime hours 10
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-2-IPSEC esp encryption aes-256-gcm
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-2-IPSEC esp authentication none
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-2-IPSEC dh-group group20
+# set network ike crypto-profiles ipsec-crypto-profiles SCM-GCP-B-2-IPSEC lifetime hours 3
+# set network ike gateway SCM-GCP-B-2-GW authentication pre-shared-key key <PSK>
+# set network ike gateway SCM-GCP-B-2-GW protocol version ikev2
+# set network ike gateway SCM-GCP-B-2-GW protocol ikev2 ike-crypto-profile SCM-GCP-B-2-IKE
+# set network ike gateway SCM-GCP-B-2-GW protocol ikev2 dpd enable yes
+# set network ike gateway SCM-GCP-B-2-GW protocol-common nat-traversal enable no
+# set network ike gateway SCM-GCP-B-2-GW local-address interface ethernet1/1
+# set network ike gateway SCM-GCP-B-2-GW local-address ip 198.51.100.1/30
+# set network ike gateway SCM-GCP-B-2-GW peer-address ip 203.0.113.11
+# set network tunnel ipsec SCM-GCP-B-2-TUN auto-key ike-gateway SCM-GCP-B-2-GW
+# set network tunnel ipsec SCM-GCP-B-2-TUN auto-key ipsec-crypto-profile SCM-GCP-B-2-IPSEC
+# set network tunnel ipsec SCM-GCP-B-2-TUN tunnel-interface tunnel.11
+# set network tunnel ipsec SCM-GCP-B-2-TUN anti-replay yes
+# set network virtual-router default protocol bgp enable yes
+# set network virtual-router default protocol bgp router-id 169.254.100.2
+# set network virtual-router default protocol bgp local-as 65001
+# set network virtual-router default protocol bgp install-route yes
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG enable yes
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG type ebgp remove-private-as no
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG type ebgp import-nexthop original
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG type ebgp export-nexthop resolve
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG peer SCM-GCP-B-2-P1 enable yes
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG peer SCM-GCP-B-2-P1 peer-as 64514
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG peer SCM-GCP-B-2-P1 local-address interface tunnel.11
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG peer SCM-GCP-B-2-P1 local-address ip 169.254.101.2/30
+# set network virtual-router default protocol bgp peer-group SCM-GCP-B-2-PG peer SCM-GCP-B-2-P1 peer-address ip 169.254.101.1
+# set rulebase security rules SCM-GCP-B-2-out from trust
+# set rulebase security rules SCM-GCP-B-2-out to SCM-GCP-B-2-VPN
+# set rulebase security rules SCM-GCP-B-2-out source 10.1.0.0/24
+# set rulebase security rules SCM-GCP-B-2-out destination 10.100.0.0/16
+# set rulebase security rules SCM-GCP-B-2-out source-user any
+# set rulebase security rules SCM-GCP-B-2-out category any
+# set rulebase security rules SCM-GCP-B-2-out application any
+# set rulebase security rules SCM-GCP-B-2-out service any
+# set rulebase security rules SCM-GCP-B-2-out action allow
+# set rulebase security rules SCM-GCP-B-2-out log-end yes
+# set rulebase security rules SCM-GCP-B-2-out description "SCM-GCP-B-2 (IPSEC Tunnel Maker)"
+# set rulebase security rules SCM-GCP-B-2-in from SCM-GCP-B-2-VPN
+# set rulebase security rules SCM-GCP-B-2-in to trust
+# set rulebase security rules SCM-GCP-B-2-in source 10.100.0.0/16
+# set rulebase security rules SCM-GCP-B-2-in destination 10.1.0.0/24
+# set rulebase security rules SCM-GCP-B-2-in source-user any
+# set rulebase security rules SCM-GCP-B-2-in category any
+# set rulebase security rules SCM-GCP-B-2-in application any
+# set rulebase security rules SCM-GCP-B-2-in service any
+# set rulebase security rules SCM-GCP-B-2-in action allow
+# set rulebase security rules SCM-GCP-B-2-in log-end yes
+# set rulebase security rules SCM-GCP-B-2-in description "SCM-GCP-B-2 (IPSEC Tunnel Maker)"
+# Push: SCM GUI Push Config, or POST /config/operations/v1/config-versions/candidate:push (API tab).
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (Palo Alto PAN-OS (Strata Cloud Manager)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+# MTU / MSS (Palo Alto PAN-OS (Strata Cloud Manager)): tunnel interface MTU 1460 and TCP MSS clamp 1420 on tunnel.10, tunnel.11 (Google Cloud).
+
+## PAN-OS via Strata Cloud Manager — GUI
+
+--- Google Cloud tunnel 1 of 2 (active) ---
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.10: IPv4 169.254.100.2/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-GCP-B-1-VPN.
+Device Settings > Zones > Add "SCM-GCP-B-1-VPN" (Layer3) with tunnel.10.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-GCP-B-1-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 36000 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-GCP-B-1-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 10800 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-GCP-B-1-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 203.0.113.10; Pre-shared key (paste twice); IKE crypto SCM-GCP-B-1-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-GCP-B-1-TUN": Tunnel interface tunnel.10; IKE gateway SCM-GCP-B-1-GW; IPSec crypto SCM-GCP-B-1-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.100.2; Local AS 65001; Peer group "SCM-GCP-B-1-PG" (eBGP) with peer "SCM-GCP-B-1-P1": Peer AS 64514, Local address tunnel.10 169.254.100.2/30, Peer address 169.254.100.1. Network: 10.1.0.0/24.
+Security Services > Security Policy > Add pre-rules "SCM-GCP-B-1-out" (trust -> SCM-GCP-B-1-VPN) and "SCM-GCP-B-1-in" (SCM-GCP-B-1-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-GCP-B-1-nonat" (trust -> SCM-GCP-B-1-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+--- Google Cloud tunnel 2 of 2 (active) ---
+Scope: Strata Cloud Manager > Manage > Configuration > NGFW and Prisma Access; choose folder "All Firewalls" in the configuration scope (top left). Objects created in a parent folder are inherited by child folders and their firewalls.
+Device Settings > Network Profiles > Interface Management > Add "ITM-PING" with only Ping (skip if it exists).
+Device Settings > Interfaces > Tunnel > Add tunnel.11: IPv4 169.254.101.2/30; Interface Management profile ITM-PING; Logical router default; Zone SCM-GCP-B-2-VPN.
+Device Settings > Zones > Add "SCM-GCP-B-2-VPN" (Layer3) with tunnel.11.
+Device Settings > IPSec Tunnels > IKE Crypto Profiles > Add "SCM-GCP-B-2-IKE": Encryption aes-256-gcm; Authentication non-auth; DH group group20; Lifetime 36000 s.
+Device Settings > IPSec Tunnels > IPSec Crypto Profiles > Add "SCM-GCP-B-2-IPSEC": ESP aes-256-gcm; Authentication none; DH group group20; Lifetime 10800 s.
+Device Settings > IPSec Tunnels > IKE Gateways > Add "SCM-GCP-B-2-GW": IKEv2 only; Interface ethernet1/1, Local IP 198.51.100.1/30; Peer IP 203.0.113.11; Pre-shared key (paste twice); IKE crypto SCM-GCP-B-2-IKE; NAT-T off; Liveness check on.
+Device Settings > IPSec Tunnels > Add "SCM-GCP-B-2-TUN": Tunnel interface tunnel.11; IKE gateway SCM-GCP-B-2-GW; IPSec crypto SCM-GCP-B-2-IPSEC; no Proxy IDs (route-based).
+Device Settings > Routing > Logical Routers > default > BGP: Enable; Router ID 169.254.100.2; Local AS 65001; Peer group "SCM-GCP-B-2-PG" (eBGP) with peer "SCM-GCP-B-2-P1": Peer AS 64514, Local address tunnel.11 169.254.101.2/30, Peer address 169.254.101.1.
+Security Services > Security Policy > Add pre-rules "SCM-GCP-B-2-out" (trust -> SCM-GCP-B-2-VPN) and "SCM-GCP-B-2-in" (SCM-GCP-B-2-VPN -> trust) for the protected networks, action Allow.
+Network Policies > NAT > Add pre-rule "SCM-GCP-B-2-nonat" (trust -> SCM-GCP-B-2-VPN), source 10.1.0.0/24, destination 10.100.0.0/16, no translation (only if a source NAT rule would match).
+Push Config (top right) > select All Firewalls (and the target firewalls) > Push. Watch Operations > Jobs until the push completes.
+BGP multipath (Palo Alto PAN-OS (Strata Cloud Manager)): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (Palo Alto PAN-OS (Strata Cloud Manager)): tunnel interface MTU 1460 and TCP MSS clamp 1420 on tunnel.10, tunnel.11 (Google Cloud).
+
+## PAN-OS via Strata Cloud Manager — API
+
+# tunnel 1
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-GCP-B-1-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":10}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-GCP-B-1-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":3}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.10","folder":"All Firewalls","ip":[{"name":"169.254.100.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-GCP-B-1-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.10"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-GCP-B-1-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.10"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-GCP-B-1-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-GCP-B-1-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.10","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-GCP-B-1-GW"}],"ipsec_crypto_profile":"SCM-GCP-B-1-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.10"],"bgp":{"enable":true,"router_id":"169.254.100.2","local_as":"65001","install_route":true,"peer_group":[{"name":"SCM-GCP-B-1-PG","type":{"ebgp":{}},"peer":[{"name":"SCM-GCP-B-1-P1","enable":true,"peer_as":"64514","local_address":{"interface":"tunnel.10","ip":"169.254.100.2/30"},"peer_address":{"ip":"169.254.100.1"}}]}],"network":[{"name":"10.1.0.0/24"}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-GCP-B-1-out","folder":"All Firewalls","from":["trust"],"to":["SCM-GCP-B-1-VPN"],"source":["10.1.0.0/24"],"destination":["10.100.0.0/16"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-GCP-B-1-in","folder":"All Firewalls","from":["SCM-GCP-B-1-VPN"],"to":["trust"],"source":["10.100.0.0/16"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-GCP-B-1"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+# tunnel 2
+# Strata Cloud Manager configuration API (https://api.strata.paloaltonetworks.com). Token: POST https://auth.apps.paloaltonetworks.com/oauth2/access_token
+#   grant_type=client_credentials, scope=tsg_id:<TSG ID>, basic auth with a service account client ID / secret (keep it out of files and git).
+# Each object names exactly one container (folder, snippet or device). GET the collection first and PUT instead of POST when the object exists;
+# field names follow pan.dev "NGFW network / security" APIs; check them against your tenant's API version before running.
+POST /config/network/v1/ike-crypto-profiles
+{"name":"SCM-GCP-B-2-IKE","folder":"All Firewalls","encryption":["aes-256-gcm"],"hash":["non-auth"],"dh_group":["group20"],"lifetime":{"hours":10}}
+POST /config/network/v1/ipsec-crypto-profiles
+{"name":"SCM-GCP-B-2-IPSEC","folder":"All Firewalls","esp":{"encryption":["aes-256-gcm"],"authentication":["none"]},"dh_group":"group20","lifetime":{"hours":3}}
+POST /config/network/v1/tunnel-interfaces
+{"name":"tunnel.11","folder":"All Firewalls","ip":[{"name":"169.254.101.2/30"}],"interface_management_profile":"ITM-PING"}
+POST /config/network/v1/zones
+{"name":"SCM-GCP-B-2-VPN","folder":"All Firewalls","network":{"layer3":["tunnel.11"]}}
+POST /config/network/v1/ike-gateways
+{"name":"SCM-GCP-B-2-GW","folder":"All Firewalls","authentication":{"pre_shared_key":{"key":"<PSK>"}},"peer_address":{"ip":"203.0.113.11"},"local_address":{"interface":"ethernet1/1","ip":"198.51.100.1/30"},"protocol":{"version":"ikev2","ikev2":{"ike_crypto_profile":"SCM-GCP-B-2-IKE","dpd":{"enable":true}}},"protocol_common":{"nat_traversal":{"enable":false}}}
+POST /config/network/v1/ipsec-tunnels
+{"name":"SCM-GCP-B-2-TUN","folder":"All Firewalls","tunnel_interface":"tunnel.11","anti_replay":true,"auto_key":{"ike_gateway":[{"name":"SCM-GCP-B-2-GW"}],"ipsec_crypto_profile":"SCM-GCP-B-2-IPSEC"}}
+PUT /config/network/v1/logical-routers/{id of "default"}
+{"name":"default","folder":"All Firewalls","vrf":[{"name":"default","interface":["tunnel.11"],"bgp":{"enable":true,"router_id":"169.254.100.2","local_as":"65001","install_route":true,"peer_group":[{"name":"SCM-GCP-B-2-PG","type":{"ebgp":{}},"peer":[{"name":"SCM-GCP-B-2-P1","enable":true,"peer_as":"64514","local_address":{"interface":"tunnel.11","ip":"169.254.101.2/30"},"peer_address":{"ip":"169.254.101.1"}}]}]}}]}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-GCP-B-2-out","folder":"All Firewalls","from":["trust"],"to":["SCM-GCP-B-2-VPN"],"source":["10.1.0.0/24"],"destination":["10.100.0.0/16"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/security/v1/security-rules?position=pre
+{"name":"SCM-GCP-B-2-in","folder":"All Firewalls","from":["SCM-GCP-B-2-VPN"],"to":["trust"],"source":["10.100.0.0/16"],"destination":["10.1.0.0/24"],"source_user":["any"],"application":["any"],"service":["application-default"],"category":["any"],"action":"allow"}
+POST /config/operations/v1/config-versions/candidate:push
+{"folders":["All Firewalls"],"description":"ITM SCM-GCP-B-2"}
+GET /config/operations/v1/jobs/{job_id}   (repeat until status FIN and result OK)
+
+## PAN-OS via Strata Cloud Manager — Verify
+
+# tunnel 1
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-GCP-B-1-GW
+show vpn ipsec-sa tunnel SCM-GCP-B-1-TUN
+test vpn ike-sa gateway SCM-GCP-B-1-GW
+test vpn ipsec-sa tunnel SCM-GCP-B-1-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+# tunnel 2
+# On the firewall (operational commands work on SCM-managed firewalls):
+show vpn ike-sa gateway SCM-GCP-B-2-GW
+show vpn ipsec-sa tunnel SCM-GCP-B-2-TUN
+test vpn ike-sa gateway SCM-GCP-B-2-GW
+test vpn ipsec-sa tunnel SCM-GCP-B-2-TUN
+show advanced-routing bgp peer status logical-router default
+show advanced-routing route logical-router default type bgp
+less mp-log ikemgr.log
+# In SCM: Operations > Jobs (push result); Monitor > IPSec tunnels / Incidents; troubleshoot with the firewall's Device > Troubleshooting or the CLI above
+
+## Google Cloud HA VPN — CLI
+
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create scm-gcp-b-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create scm-gcp-b-peer --interfaces=0=198.51.100.1
+gcloud compute routers create scm-gcp-b-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create scm-gcp-b-t1 --region=REGION --vpn-gateway=scm-gcp-b-havpn --interface=0 --peer-external-gateway=scm-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=scm-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create scm-gcp-b-t2 --region=REGION --vpn-gateway=scm-gcp-b-havpn --interface=1 --peer-external-gateway=scm-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=scm-gcp-b-cr --phase1-encryption=AES-GCM-16-256 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface scm-gcp-b-cr --region=REGION --interface-name=scm-gcp-b-if1 --vpn-tunnel=scm-gcp-b-t1 --ip-address=169.254.100.1 --mask-length=30
+gcloud compute routers add-bgp-peer scm-gcp-b-cr --region=REGION --peer-name=scm-gcp-b-peer1 --interface=scm-gcp-b-if1 --peer-ip-address=169.254.100.2 --peer-asn=65001
+gcloud compute routers add-interface scm-gcp-b-cr --region=REGION --interface-name=scm-gcp-b-if2 --vpn-tunnel=scm-gcp-b-t2 --ip-address=169.254.101.1 --mask-length=30
+gcloud compute routers add-bgp-peer scm-gcp-b-cr --region=REGION --peer-name=scm-gcp-b-peer2 --interface=scm-gcp-b-if2 --peer-ip-address=169.254.101.2 --peer-asn=65001
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create scm-gcp-b-onprem --network=VPC --allow=all --source-ranges=10.1.0.0/24
+
+## Google Cloud HA VPN — GUI
+
+Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name scm-gcp-b-havpn, network VPC, region REGION, IPv4.
+Peer VPN gateway > On-prem or Non Google Cloud > Create new: scm-gcp-b-peer with 1 interface(s): 198.51.100.1 (SINGLE_IP_INTERNALLY_REDUNDANT).
+High availability: Create a pair of VPN tunnels; Cloud Router: create scm-gcp-b-cr, Google ASN 64514.
+Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-GCM-16-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Configure BGP session for tunnel 1: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.100.1, BGP peer IP 169.254.100.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+Configure BGP session for tunnel 2: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.101.1, BGP peer IP 169.254.101.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+VPC network > Firewall: allow 10.1.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+
+## Google Cloud HA VPN — Verify
+
+gcloud compute vpn-tunnels list --filter="name~^scm-gcp-b" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status scm-gcp-b-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe scm-gcp-b-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.

@@ -1,0 +1,362 @@
+# sim-pan-standalone
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Sim FortiGate (FortiGate)
+---- cli
+config vpn ipsec phase1-interface
+    edit "SIM-T10"
+        set interface "port1"
+        set ike-version 2
+        set local-gw 203.0.113.41
+        set peertype any
+        set net-device disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 20
+        set keylife 28800
+        set nattraversal disable
+        set dpd on-idle
+        set remote-gw 203.0.113.42
+        set psksecret <PSK>
+    next
+end
+config vpn ipsec phase2-interface
+    edit "SIM-T10"
+        set phase1name "SIM-T10"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 20
+        set keylifeseconds 3600
+        set auto-negotiate enable
+    next
+end
+config system interface
+    edit "SIM-T10"
+        set vdom "root"
+        set ip 169.254.110.1 255.255.255.255
+        set remote-ip 169.254.110.2 255.255.255.252
+        set allowaccess ping
+    next
+end
+config firewall address
+    edit "SIM-PANSTAND-L1"
+        set subnet 10.110.1.0 255.255.255.0
+    next
+    edit "SIM-PANSTAND-R1"
+        set subnet 10.110.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 0
+        set dst 10.110.2.0 255.255.255.0
+        set device "SIM-T10"
+        set comment "SIM-PANSTAND"
+    next
+    edit 0
+        set dst 10.110.2.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "SIM-PANSTAND blackhole"
+    next
+end
+config firewall policy
+    edit 0
+        set name "SIM-PANSTAND-out"
+        set srcintf "port2"
+        set dstintf "SIM-T10"
+        set srcaddr "SIM-PANSTAND-L1"
+        set dstaddr "SIM-PANSTAND-R1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+    edit 0
+        set name "SIM-PANSTAND-in"
+        set srcintf "SIM-T10"
+        set dstintf "port2"
+        set srcaddr "SIM-PANSTAND-R1"
+        set dstaddr "SIM-PANSTAND-L1"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat disable
+        set status enable
+    next
+end
+---- gui
+1. VPN > IPsec Tunnels > Create New > IPsec Tunnel. Name: SIM-T10. Template type: Custom.
+2. Network: IP version IPv4; Remote gateway: Static IP address 203.0.113.42; Interface: port1; Local gateway: Specify 203.0.113.41; NAT traversal: Disable; Dead peer detection: On idle.
+3. Authentication: Method Pre-shared key; Pre-shared key: (paste the PSK); IKE version: 2.
+4. Phase 1 proposal: Encryption AES256GCM, PRF SHA384; remove every other row. Diffie-Hellman group: 20 only. Key lifetime: 28800 s.
+5. Phase 2 selectors: one entry, Local address 0.0.0.0/0, Remote address 0.0.0.0/0. Advanced: Encryption AES256GCM; Enable Perfect Forward Secrecy, DH group 20; Auto-negotiate on; Key lifetime 3600 s. OK.
+6. Network > Interfaces > expand port1 > edit tunnel SIM-T10: IP 169.254.110.1/32, Remote IP/Netmask 169.254.110.2/30; Administrative access: PING.
+7. Policy & Objects > Addresses: create SIM-PANSTAND-L1 = 10.110.1.0/24, SIM-PANSTAND-R1 = 10.110.2.0/24.
+8. Network > Static Routes > Create New: 10.110.2.0/24 via interface SIM-T10. Also add a Blackhole route for each with Administrative distance 254 (keeps traffic off the default route when the tunnel is down).
+9. Policy & Objects > Firewall Policy > Create New: SIM-PANSTAND-out (port2 -> SIM-T10) and SIM-PANSTAND-in (SIM-T10 -> port2), service ALL, action ACCEPT, NAT off, "Enable this policy" ON. Without an enabled policy FortiOS ignores IKE for this tunnel.
+10. Dashboard > Network > IPsec (or VPN > IPsec Tunnels): right-click SIM-T10 > Bring Up > All Phase 2 Selectors.
+---- api
+POST /api/v2/cmdb/vpn.ipsec/phase1-interface
+{
+  "name": "SIM-T10",
+  "interface": "port1",
+  "ike-version": "2",
+  "local-gw": "203.0.113.41",
+  "peertype": "any",
+  "net-device": "disable",
+  "proposal": "aes256gcm-prfsha384",
+  "dhgrp": "20",
+  "keylife": 28800,
+  "nattraversal": "disable",
+  "dpd": "on-idle",
+  "remote-gw": "203.0.113.42",
+  "psksecret": "<PSK>"
+}
+
+POST /api/v2/cmdb/vpn.ipsec/phase2-interface
+{
+  "name": "SIM-T10",
+  "phase1name": "SIM-T10",
+  "proposal": "aes256gcm",
+  "pfs": "enable",
+  "dhgrp": "20",
+  "keylifeseconds": 3600,
+  "auto-negotiate": "enable"
+}
+
+PUT /api/v2/cmdb/system/interface/SIM-T10
+{
+  "ip": "169.254.110.1 255.255.255.255",
+  "remote-ip": "169.254.110.2 255.255.255.252",
+  "allowaccess": "ping"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-PANSTAND-L1",
+  "subnet": "10.110.1.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/firewall/address
+{
+  "name": "SIM-PANSTAND-R1",
+  "subnet": "10.110.2.0 255.255.255.0"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.110.2.0 255.255.255.0",
+  "device": "SIM-T10",
+  "comment": "SIM-PANSTAND"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.110.2.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "SIM-PANSTAND blackhole"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-PANSTAND-out",
+  "srcintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "SIM-T10"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-PANSTAND-L1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-PANSTAND-R1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+
+POST /api/v2/cmdb/firewall/policy
+{
+  "name": "SIM-PANSTAND-in",
+  "srcintf": [
+    {
+      "name": "SIM-T10"
+    }
+  ],
+  "dstintf": [
+    {
+      "name": "port2"
+    }
+  ],
+  "srcaddr": [
+    {
+      "name": "SIM-PANSTAND-R1"
+    }
+  ],
+  "dstaddr": [
+    {
+      "name": "SIM-PANSTAND-L1"
+    }
+  ],
+  "action": "accept",
+  "schedule": "always",
+  "service": [
+    {
+      "name": "ALL"
+    }
+  ],
+  "nat": "disable",
+  "status": "enable"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name SIM-T10
+diagnose vpn tunnel list name SIM-T10
+get router info routing-table static
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "SIM-T10" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 SIM-PANSTAND ; show firewall policy | grep -B2 SIM-PANSTAND
+config firewall policy
+    delete <id of SIM-PANSTAND-out>
+    delete <id of SIM-PANSTAND-in>
+end
+config router static
+    delete <id(s) with comment SIM-PANSTAND>
+end
+config firewall address
+    delete "SIM-PANSTAND-L1"
+    delete "SIM-PANSTAND-R1"
+end
+config vpn ipsec phase2-interface
+    delete "SIM-T10"
+end
+config vpn ipsec phase1-interface
+    delete "SIM-T10"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Sim PA standalone (PAN-OS)
+---- cli
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.10 ip 169.254.110.2/30
+set network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.10 comment "SIM-PANSTAND to Sim FortiGate"
+set network virtual-router default interface tunnel.10
+set zone SIM-PANSTAND-VPN network layer3 tunnel.10
+set network ike crypto-profiles ike-crypto-profiles SIM-PANSTAND-IKE encryption aes-256-gcm
+set network ike crypto-profiles ike-crypto-profiles SIM-PANSTAND-IKE hash non-auth
+set network ike crypto-profiles ike-crypto-profiles SIM-PANSTAND-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles SIM-PANSTAND-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSTAND-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSTAND-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSTAND-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles SIM-PANSTAND-IPSEC lifetime hours 1
+set network ike gateway SIM-PANSTAND-GW authentication pre-shared-key key <PSK>
+set network ike gateway SIM-PANSTAND-GW protocol version ikev2
+set network ike gateway SIM-PANSTAND-GW protocol ikev2 ike-crypto-profile SIM-PANSTAND-IKE
+set network ike gateway SIM-PANSTAND-GW protocol ikev2 dpd enable yes
+set network ike gateway SIM-PANSTAND-GW protocol-common nat-traversal enable no
+set network ike gateway SIM-PANSTAND-GW local-address interface ethernet1/1
+set network ike gateway SIM-PANSTAND-GW local-address ip 203.0.113.42/30
+set network ike gateway SIM-PANSTAND-GW peer-address ip 203.0.113.41
+set network tunnel ipsec SIM-PANSTAND-TUN auto-key ike-gateway SIM-PANSTAND-GW
+set network tunnel ipsec SIM-PANSTAND-TUN auto-key ipsec-crypto-profile SIM-PANSTAND-IPSEC
+set network tunnel ipsec SIM-PANSTAND-TUN tunnel-interface tunnel.10
+set network tunnel ipsec SIM-PANSTAND-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route SIM-PANSTAND-RT1 destination 10.110.1.0/24
+set network virtual-router default routing-table ip static-route SIM-PANSTAND-RT1 interface tunnel.10
+set network virtual-router default routing-table ip static-route SIM-PANSTAND-RT1 nexthop ip-address 169.254.110.1
+set rulebase security rules SIM-PANSTAND-out from trust
+set rulebase security rules SIM-PANSTAND-out to SIM-PANSTAND-VPN
+set rulebase security rules SIM-PANSTAND-out source 10.110.2.0/24
+set rulebase security rules SIM-PANSTAND-out destination 10.110.1.0/24
+set rulebase security rules SIM-PANSTAND-out source-user any
+set rulebase security rules SIM-PANSTAND-out category any
+set rulebase security rules SIM-PANSTAND-out application any
+set rulebase security rules SIM-PANSTAND-out service any
+set rulebase security rules SIM-PANSTAND-out action allow
+set rulebase security rules SIM-PANSTAND-out log-end yes
+set rulebase security rules SIM-PANSTAND-out description "SIM-PANSTAND (IPSEC Tunnel Maker)"
+set rulebase security rules SIM-PANSTAND-in from SIM-PANSTAND-VPN
+set rulebase security rules SIM-PANSTAND-in to trust
+set rulebase security rules SIM-PANSTAND-in source 10.110.1.0/24
+set rulebase security rules SIM-PANSTAND-in destination 10.110.2.0/24
+set rulebase security rules SIM-PANSTAND-in source-user any
+set rulebase security rules SIM-PANSTAND-in category any
+set rulebase security rules SIM-PANSTAND-in application any
+set rulebase security rules SIM-PANSTAND-in service any
+set rulebase security rules SIM-PANSTAND-in action allow
+set rulebase security rules SIM-PANSTAND-in log-end yes
+set rulebase security rules SIM-PANSTAND-in description "SIM-PANSTAND (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+commit
+---- gui
+1. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+2. Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone SIM-PANSTAND-VPN (create it, Layer3); IPv4 169.254.110.2/30; Advanced > Management Profile ITM-PING.
+3. Network > Network Profiles > IKE Crypto > Add "SIM-PANSTAND-IKE": DH Group group20; Authentication non-auth (PAN-OS requires non-auth with AES-GCM); Encryption aes-256-gcm; Key Lifetime 8 hours.
+4. Network > Network Profiles > IPSec Crypto > Add "SIM-PANSTAND-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+5. Network > IKE Gateways > Add "SIM-PANSTAND-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 203.0.113.42/30; Peer IP Address Type IP, Peer Address 203.0.113.41; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile SIM-PANSTAND-IKE; Liveness Check on.
+6. Network > IPSec Tunnels > Add "SIM-PANSTAND-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway SIM-PANSTAND-GW; IPSec Crypto Profile SIM-PANSTAND-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+7. Network > Virtual Routers > default > Static Routes > Add: SIM-PANSTAND-RT1 10.110.1.0/24; Interface tunnel.10; Next Hop IP Address 169.254.110.1.
+8. Policies > NAT > Add "SIM-PANSTAND-nonat" (trust -> SIM-PANSTAND-VPN), source 10.110.2.0/24, destination 10.110.1.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+9. Policies > Security > Add "SIM-PANSTAND-out" (trust -> SIM-PANSTAND-VPN) and "SIM-PANSTAND-in" (SIM-PANSTAND-VPN -> trust), sources/destinations as the protected networks, action Allow.
+10. Commit.
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.110.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>SIM-PANSTAND to Sim FortiGate</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="SIM-PANSTAND-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="SIM-PANSTAND-IKE"><encryption><member>aes-256-gcm</member></encryption><hash><member>non-auth</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="SIM-PANSTAND-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="SIM-PANSTAND-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>SIM-PANSTAND-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>203.0.113.42/30</ip></local-address><peer-address><ip>203.0.113.41</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="SIM-PANSTAND-TUN"><auto-key><ike-gateway><entry name="SIM-PANSTAND-GW"/></ike-gateway><ipsec-crypto-profile>SIM-PANSTAND-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="SIM-PANSTAND-RT1"><destination>10.110.1.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.110.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="SIM-PANSTAND-out"><from><member>trust</member></from><to><member>SIM-PANSTAND-VPN</member></to><source><member>10.110.2.0/24</member></source><destination><member>10.110.1.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SIM-PANSTAND (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="SIM-PANSTAND-in"><from><member>SIM-PANSTAND-VPN</member></from><to><member>trust</member></to><source><member>10.110.1.0/24</member></source><destination><member>10.110.2.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>SIM-PANSTAND (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+show vpn ike-sa gateway SIM-PANSTAND-GW
+show vpn ipsec-sa tunnel SIM-PANSTAND-TUN
+test vpn ike-sa gateway SIM-PANSTAND-GW
+test vpn ipsec-sa tunnel SIM-PANSTAND-TUN
+show routing route type static
+---- rollback
+configure
+delete rulebase security rules SIM-PANSTAND-out
+delete rulebase security rules SIM-PANSTAND-in
+delete network virtual-router default routing-table ip static-route SIM-PANSTAND-RT1
+delete network tunnel ipsec SIM-PANSTAND-TUN
+delete network ike gateway SIM-PANSTAND-GW
+delete network ike crypto-profiles ipsec-crypto-profiles SIM-PANSTAND-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles SIM-PANSTAND-IKE
+set zone SIM-PANSTAND-VPN
+delete network virtual-router default interface tunnel.10
+delete network interface tunnel units tunnel.10
+commit
+---- notes
+
+==================== pre-checks
+info forti-policy: Sim FortiGate: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Sim FortiGate: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info pan-mgmt-profile: Sim PA standalone: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.

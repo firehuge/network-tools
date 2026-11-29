@@ -1,0 +1,109 @@
+# Check Point <-> MikroTik RouterOS — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Check Point — CLI
+
+# Part 1: Management Server (expert mode, or any host with mgmt_cli). Management API 1.8+ (R81.10+) for add interoperable-device.
+mgmt_cli login user <admin> > id.txt
+# --- Objects: protected networks, empty VPN domain (forces route-based), interoperable device
+mgmt_cli add network name "CP-ROS-L1" subnet "10.1.0.0" mask-length 24 -s id.txt
+mgmt_cli add network name "CP-ROS-R1" subnet "10.2.0.0" mask-length 24 -s id.txt
+mgmt_cli add group name "CP-ROS-EMPTY" -s id.txt
+mgmt_cli add interoperable-device name "CP-ROS-PEER" ip-address "198.51.100.2" vpn-settings.vpn-domain-type "manual" vpn-settings.vpn-domain "CP-ROS-EMPTY" -s id.txt
+# --- IKE (phase 1) + IPsec (phase 2): star community, IKEv2 only, custom suite, one tunnel per gateway pair (universal 0.0.0.0/0 selectors)
+mgmt_cli add vpn-community-star name "CP-ROS-COMM" center-gateways.1 "<gateway object>" satellite-gateways.1 "CP-ROS-PEER" encryption-method "ikev2 only" encryption-suite "custom" ike-phase-1.encryption-algorithm "aes-256" ike-phase-1.data-integrity "sha384" ike-phase-1.diffie-hellman-group "group-20" ike-phase-1.ike-p1-rekey-time 480 ike-phase-1.ike-p1-rekey-time-unit "minutes" ike-phase-2.encryption-algorithm "aes-gcm-256" ike-phase-2.data-integrity "sha256" ike-phase-2.ike-p2-use-pfs true ike-phase-2.ike-p2-pfs-dh-grp "group-20" ike-phase-2.ike-p2-rekey-time 3600 ike-phase-2.ike-p2-rekey-time-unit "seconds" tunnel-granularity "universal" use-shared-secret true shared-secrets.1.external-gateway "CP-ROS-PEER" shared-secrets.1.shared-secret "<PSK>" -s id.txt
+# Phase 2 AES-GCM carries its own integrity; Check Point still requires a data-integrity value in the suite, it is not negotiated.
+# --- Security policy (access rules matching the community)
+mgmt_cli add access-rule layer "Network" position top name "CP-ROS-out" source.1 "CP-ROS-L1" destination.1 "CP-ROS-R1" vpn.1 "CP-ROS-COMM" action "Accept" track.type "Log" -s id.txt
+mgmt_cli add access-rule layer "Network" position top name "CP-ROS-in" source.1 "CP-ROS-R1" destination.1 "CP-ROS-L1" vpn.1 "CP-ROS-COMM" action "Accept" track.type "Log" -s id.txt
+# --- NAT exemption
+# NAT exemption: not requested. Automatic Hide NAT on 10.1.0.0/24 would also apply to VPN traffic; add a manual "translated = Original" NAT rule above it if so.
+mgmt_cli publish -s id.txt
+mgmt_cli install-policy policy-package "Standard" access true threat-prevention false targets.1 "<gateway object>" -s id.txt
+
+# Part 2: Gateway, Gaia clish (type "clish" in expert mode); "save config" at the end.
+# --- Interface: numbered VTI bound to the interoperable device (peer = exact SmartConsole object name)
+add vpn tunnel 10 type numbered local 169.254.10.1 remote 169.254.10.2 peer CP-ROS-PEER
+set interface vpnt10 state on
+set interface vpnt10 mtu 1400
+# Then SmartConsole: gateway object > Network Management > Get Interfaces With Topology (so vpnt10 appears), and install policy again.
+# --- Static routes
+set static-route 10.2.0.0/24 nexthop gateway address 169.254.10.2 on
+save config
+
+## Check Point — GUI
+
+[Interface] Gaia Portal (https://<gateway>): Network Management > Network Interfaces > Add > VPN Tunnel: VPN Tunnel ID 10, Peer CP-ROS-PEER (exact object name), Type Numbered, Local address 169.254.10.1, Remote address 169.254.10.2. Then SmartConsole > Gateways & Servers > <gateway object> > Network Management > Get Interfaces With Topology.
+[IKE] SmartConsole: Objects > New > More > Network Object > More > Interoperable Device "CP-ROS-PEER", IPv4 198.51.100.2; Topology > VPN Domain: Manually defined = empty group CP-ROS-EMPTY (forces route-based). Objects > Object Explorer > New > VPN Community > Star "CP-ROS-COMM": center <gateway object>, satellite CP-ROS-PEER; Encryption: IKEv2 only, Custom Encryption Suite > Phase 1: AES-256, SHA384, Diffie-Hellman group 20; Advanced: Renegotiate IKE SAs every 480 minutes. Shared Secret: Use only Shared Secret, paste the PSK for CP-ROS-PEER.
+[IPsec] Same community > Encryption > Phase 2: AES-GCM-256; Advanced: Use Perfect Forward Secrecy, group 20; Renegotiate IPsec SAs every 3600 seconds. Tunnel Management: Set Permanent Tunnels; VPN Tunnel Sharing: One VPN tunnel per Gateway pair. Global Properties > VPN > Advanced: Enable VPN Directional Match in VPN Column.
+[Static routes] Gaia Portal: Network Management > IPv4 Static Routes > Add: 10.2.0.0/24, Next Hop Type Normal, gateway 169.254.10.2.
+[Security policy] SmartConsole > Security Policies > Access Control > Policy: add CP-ROS-out (10.1.0.0/24 -> 10.2.0.0/24) and CP-ROS-in (reverse), VPN column = CP-ROS-COMM, Accept, Log. Publish and Install Policy.
+[NAT exemption] (Not requested.) SmartConsole > Security Policies > Access Control > NAT: Add a manual rule above automatic Hide NAT: Original Source = local networks, Original Destination = remote networks, Translated = Original. Install Policy.
+[Verify] SmartConsole > Logs & Monitor (blade VPN); gateway expert mode "vpn tu" > List IKE SAs / IPsec SAs; Gaia Portal > Advanced Routing > Monitoring.
+
+## Check Point — API
+
+# Management API over HTTPS (R81.10+): every mgmt_cli line in the CLI tab is one call, dotted keys become nested JSON, e.g.
+POST https://<mgmt>/web_api/login {"user":"<admin>","password":"(from your vault)"} -> sid
+POST https://<mgmt>/web_api/add-vpn-community-star  (header X-chkp-sid)
+POST https://<mgmt>/web_api/publish
+POST https://<mgmt>/web_api/install-policy
+# Gaia side (VTI, routes, BGP): Gaia REST API https://<gateway>/gaia_api/ (add-vpn-tunnel, set-static-route, BGP calls) or clish as in the CLI tab.
+
+## Check Point — Verify
+
+vpn tu tlist -p 198.51.100.2
+show interface vpnt10
+cpstat vpn -f all
+show route static
+ping -I 169.254.10.1 169.254.10.2
+# Troubleshooting (expert mode): vpn debug trunc ; vpn debug ikeon ; reproduce ; vpn debug ikeoff ; open $FWDIR/log/ike.elg in IKEView, read $FWDIR/log/vpnd.elg ; fw ctl zdebug + drop | grep 198.51.100.2
+# SmartConsole: Logs & Monitor, filter "blade:VPN 198.51.100.2" (IKE failures show as "Key Install" / encryption failure entries).
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="CP-ROS tunnel address holder"
+/ip address add address=169.254.10.2/32 interface=ITM-T10 comment="CP-ROS"
+/ip ipsec profile add name=CP-ROS-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=CP-ROS-PEER address=198.51.100.1/32 local-address=198.51.100.2 exchange-mode=ike2 profile=CP-ROS-PROF send-initial-contact=yes comment="CP-ROS"
+/ip ipsec identity add peer=CP-ROS-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.2 remote-id=address:198.51.100.1 generate-policy=no comment="CP-ROS"
+/ip ipsec proposal add name=CP-ROS-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=CP-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=169.254.10.1/32 proposal=CP-ROS-PROP action=encrypt level=unique comment="CP-ROS tunnel address to peer tunnel address"
+/ip ipsec policy add peer=CP-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=10.1.0.0/24 proposal=CP-ROS-PROP action=encrypt level=unique comment="CP-ROS tunnel address to peer network"
+/ip ipsec policy add peer=CP-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=169.254.10.1/32 proposal=CP-ROS-PROP action=encrypt level=unique comment="CP-ROS network to peer tunnel address"
+/ip ipsec policy add peer=CP-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=10.1.0.0/24 proposal=CP-ROS-PROP action=encrypt level=unique comment="CP-ROS network to peer network"
+/ip route add dst-address=169.254.10.1/32 gateway=198.51.100.1 comment="CP-ROS-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.1 action=accept comment="CP-ROS ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.1 action=accept comment="CP-ROS esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="CP-ROS fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="CP-ROS fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^CP-ROS"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.2.0.0/24 -> 10.1.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 gateway=198.51.100.1 comment="CP-ROS"
+/ip route add dst-address=10.1.0.0/24 blackhole distance=254 comment="CP-ROS-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "CP-ROS-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "CP-ROS-PEER": Address 198.51.100.1/32, Local Address 198.51.100.2, Profile CP-ROS-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer CP-ROS-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.2, Remote ID address 198.51.100.1, Generate Policy no.
+Proposals > Add "CP-ROS-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.2/32, 10.2.0.0/24; destinations 169.254.10.1/32, 10.1.0.0/24): Peer CP-ROS-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal CP-ROS-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.2/32 on it; IP > Routes > Add 169.254.10.1/32 via gateway 198.51.100.1.
+IP > Routes > Add: 10.1.0.0/24 via gateway 198.51.100.1 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.1, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"CP-ROS"
+/ip route print where comment~"CP-ROS"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).

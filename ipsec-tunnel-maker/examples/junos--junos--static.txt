@@ -1,0 +1,186 @@
+# Juniper SRX <-> Juniper SRX — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-SRX to Juniper SRX (Junos)"
+set security zones security-zone SRX-SRX-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-SRX-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-SRX-IKE-P dh-group group20
+set security ike proposal SRX-SRX-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-SRX-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-SRX-IKE-P lifetime-seconds 28800
+set security ike policy SRX-SRX-IKE-POL proposals SRX-SRX-IKE-P
+set security ike policy SRX-SRX-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-SRX-GW ike-policy SRX-SRX-IKE-POL
+set security ike gateway SRX-SRX-GW address 198.51.100.2
+set security ike gateway SRX-SRX-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-SRX-GW local-address 198.51.100.1
+set security ike gateway SRX-SRX-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-SRX-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-SRX-GW version v2-only
+set security ike gateway SRX-SRX-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-SRX-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-SRX-ESP-P protocol esp
+set security ipsec proposal SRX-SRX-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-SRX-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-SRX-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-SRX-ESP-POL proposals SRX-SRX-ESP-P
+set security ipsec vpn SRX-SRX bind-interface st0.10
+set security ipsec vpn SRX-SRX ike gateway SRX-SRX-GW
+set security ipsec vpn SRX-SRX ike ipsec-policy SRX-SRX-ESP-POL
+set security ipsec vpn SRX-SRX establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.2.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-SRX-L1 10.1.0.0/24
+set security address-book global address SRX-SRX-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out match source-address [ SRX-SRX-L1 ]
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out match destination-address [ SRX-SRX-R1 ]
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out match application any
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out then permit
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out then log session-close
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in match source-address [ SRX-SRX-R1 ]
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in match destination-address [ SRX-SRX-L1 ]
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in match application any
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in then permit
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-SRX-VPN); add "source-nat off" only if a rule set targets zone SRX-SRX-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-SRX. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-SRX-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-SRX-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-SRX-IKE-POL; Gateway SRX-SRX-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-SRX-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-SRX-ESP-POL with PFS group20; VPN SRX-SRX: gateway SRX-SRX-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.2.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-SRX-L1 10.1.0.0/24, SRX-SRX-R1 10.2.0.0/24. Security Policies > Add: SRX-SRX-out (trust -> SRX-SRX-VPN) and SRX-SRX-in (SRX-SRX-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-SRX-NONAT from zone trust to zone SRX-SRX-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-SRX
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.2.0.0/24 exact
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-SRX-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-SRX-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.2/30
+set interfaces st0 unit 10 description "SRX-SRX to Juniper SRX (Junos)"
+set security zones security-zone SRX-SRX-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-SRX-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-SRX-IKE-P dh-group group20
+set security ike proposal SRX-SRX-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-SRX-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-SRX-IKE-P lifetime-seconds 28800
+set security ike policy SRX-SRX-IKE-POL proposals SRX-SRX-IKE-P
+set security ike policy SRX-SRX-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-SRX-GW ike-policy SRX-SRX-IKE-POL
+set security ike gateway SRX-SRX-GW address 198.51.100.1
+set security ike gateway SRX-SRX-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-SRX-GW local-address 198.51.100.2
+set security ike gateway SRX-SRX-GW local-identity inet 198.51.100.2
+set security ike gateway SRX-SRX-GW remote-identity inet 198.51.100.1
+set security ike gateway SRX-SRX-GW version v2-only
+set security ike gateway SRX-SRX-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-SRX-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-SRX-ESP-P protocol esp
+set security ipsec proposal SRX-SRX-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-SRX-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-SRX-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-SRX-ESP-POL proposals SRX-SRX-ESP-P
+set security ipsec vpn SRX-SRX bind-interface st0.10
+set security ipsec vpn SRX-SRX ike gateway SRX-SRX-GW
+set security ipsec vpn SRX-SRX ike ipsec-policy SRX-SRX-ESP-POL
+set security ipsec vpn SRX-SRX establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.1.0.0/24 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-SRX-L1 10.2.0.0/24
+set security address-book global address SRX-SRX-R1 10.1.0.0/24
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out match source-address [ SRX-SRX-L1 ]
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out match destination-address [ SRX-SRX-R1 ]
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out match application any
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out then permit
+set security policies from-zone trust to-zone SRX-SRX-VPN policy SRX-SRX-out then log session-close
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in match source-address [ SRX-SRX-R1 ]
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in match destination-address [ SRX-SRX-L1 ]
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in match application any
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in then permit
+set security policies from-zone SRX-SRX-VPN to-zone trust policy SRX-SRX-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-SRX-VPN); add "source-nat off" only if a rule set targets zone SRX-SRX-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.2/30, description SRX-SRX. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-SRX-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-SRX-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-SRX-IKE-POL; Gateway SRX-SRX-GW: remote 198.51.100.1, external interface ge-0/0/0.0, local identity IP 198.51.100.2, remote identity IP 198.51.100.1, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-SRX-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-SRX-ESP-POL with PFS group20; VPN SRX-SRX: gateway SRX-SRX-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.1.0.0/24 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-SRX-L1 10.2.0.0/24, SRX-SRX-R1 10.1.0.0/24. Security Policies > Add: SRX-SRX-out (trust -> SRX-SRX-VPN) and SRX-SRX-in (SRX-SRX-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-SRX-NONAT from zone trust to zone SRX-SRX-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.2.0.0/24 -> 10.1.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.1 detail
+show security ipsec security-associations vpn-name SRX-SRX
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.1.0.0/24 exact
+ping 169.254.10.1 source 169.254.10.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-SRX-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.2 remote-address 198.51.100.1 ; commit ; show log SRX-SRX-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.1.0.0/24 ; show security policies hit-count

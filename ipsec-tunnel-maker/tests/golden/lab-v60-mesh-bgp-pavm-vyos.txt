@@ -1,0 +1,158 @@
+# lab-v60-mesh-bgp-pavm-vyos
+# crypto: {"enc":"aes-256-gcm","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+
+==================== side 0: Lab PA-VM (PAN-OS via Panorama: template TPL-EXAMPLE, stack TS-EXAMPLE, DG DG-EXAMPLE)
+---- cli
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "TPL-EXAMPLE" (member of template stack "TS-EXAMPLE"), rules to device group "DG-EXAMPLE" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack TS-EXAMPLE AND device group DG-EXAMPLE (Panorama > Managed Devices > Summary);
+# zone ITM-LAN, interface ethernet1/1 and virtual router VR-LAB exist in template TPL-EXAMPLE (or another template of TS-EXAMPLE).
+# Switching an existing static tunnel to BGP: first delete the old static routes (ITM-VVY-RT1) under virtual-router VR-LAB, or they win over BGP.
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-BGPA1 destination 10.255.106.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-BGPA1 nexthop discard
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp router-id 10.255.9.2
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp local-as 65104
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp install-route yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG type ebgp remove-private-as no
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG type ebgp import-nexthop original
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG type ebgp export-nexthop resolve
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG peer ITM-VVY-P1 enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG peer ITM-VVY-P1 peer-as 65106
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG peer ITM-VVY-P1 local-address interface tunnel.15
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG peer ITM-VVY-P1 local-address ip 10.255.17.1/30
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG peer ITM-VVY-P1 peer-address ip 10.255.17.2
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-VVY-ADV priority 10
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-VVY-ADV filter type static
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-VVY-ADV filter destination 10.255.106.0/24
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-VVY-ADV action redist
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-VVY-ADV enable yes
+set template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-VVY-ADV address-family-identifier ipv4
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $itm-vvy-tun-ip / $itm-vvy-local-ip / $itm-vvy-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack TS-EXAMPLE variable $itm-vvy-tun-ip type ip-netmask 10.255.17.1/30
+# set template-stack TS-EXAMPLE variable $itm-vvy-local-ip type ip-netmask 172.16.60.2/24
+# set template-stack TS-EXAMPLE variable $itm-vvy-peer-ip type ip-netmask 172.16.60.246
+# set template-stack TS-EXAMPLE devices <firewall serial> variable $itm-vvy-tun-ip type ip-netmask 10.255.17.1/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name TS-EXAMPLE
+commit-all shared-policy device-group DG-EXAMPLE
+---- gui
+1. Network > Virtual Routers > VR-LAB > Static Routes > Add: ITM-VVY-BGPA1 10.255.106.0/24; Next Hop: Discard (anchor for the advertisement).
+2. Network > Virtual Routers > VR-LAB > Redistribution Profile > Add "ITM-VVY-ADV": Priority 10; Type static; Destination 10.255.106.0/24; Redistribute.
+3. Network > Virtual Routers > VR-LAB > BGP: Enable; Router ID 10.255.9.2; AS Number 65104; Install Route on. Peer Group > Add "ITM-VVY-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "ITM-VVY-P1": Peer AS 65106; Local Address interface tunnel.15 IP 10.255.17.1/30; Peer Address 10.255.17.2; Enable.
+4. BGP > Redist Rules > Add: ITM-VVY-ADV, Address Family IPv4, Enable.
+5. Panorama > Templates > Manage (Variables column) of template stack TS-EXAMPLE (optional): add $itm-vvy-tun-ip (IP Netmask 10.255.17.1/30), $itm-vvy-local-ip (172.16.60.2/24), $itm-vvy-peer-ip (172.16.60.246); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+6. Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+7. Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups DG-EXAMPLE and Templates TS-EXAMPLE (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+---- api
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/routing-table/ip/static-route&element=<entry name="ITM-VVY-BGPA1"><destination>10.255.106.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="VR-LAB"><protocol><bgp><enable>yes</enable><router-id>10.255.9.2</router-id><local-as>65104</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/peer-group&element=<entry name="ITM-VVY-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/peer-group/entry[@name='ITM-VVY-PG']/peer&element=<entry name="ITM-VVY-P1"><enable>yes</enable><peer-as>65106</peer-as><local-address><interface>tunnel.15</interface><ip>10.255.17.1/30</ip></local-address><peer-address><ip>10.255.17.2</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/redist-profile&element=<entry name="ITM-VVY-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.255.106.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='TPL-EXAMPLE']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='VR-LAB']/protocol/bgp/redist-rules&element=<entry name="ITM-VVY-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>TS-EXAMPLE</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="DG-EXAMPLE"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+---- verify
+show vpn ike-sa gateway ITM-VVY-GW
+show vpn ipsec-sa tunnel ITM-VVY-TUN
+test vpn ike-sa gateway ITM-VVY-GW
+test vpn ipsec-sa tunnel ITM-VVY-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+ping source 10.255.106.1 host 10.255.113.1
+# On Panorama: show devices connected ; show templates ; show devicegroups name DG-EXAMPLE ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)
+---- rollback
+configure
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-out
+delete device-group DG-EXAMPLE pre-rulebase security rules ITM-VVY-in
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp peer-group ITM-VVY-PG
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol bgp redist-rules ITM-VVY-ADV
+delete template TPL-EXAMPLE config network virtual-router VR-LAB protocol redist-profile ITM-VVY-ADV
+delete template TPL-EXAMPLE config network virtual-router VR-LAB routing-table ip static-route ITM-VVY-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete template TPL-EXAMPLE config network tunnel ipsec ITM-VVY-TUN
+delete template TPL-EXAMPLE config network ike gateway ITM-VVY-GW
+delete template TPL-EXAMPLE config network ike crypto-profiles ipsec-crypto-profiles ITM-VVY-IPSEC
+delete template TPL-EXAMPLE config network ike crypto-profiles ike-crypto-profiles ITM-VVY-IKE
+delete template TPL-EXAMPLE config vsys vsys1 zone ITM-VPN
+delete template TPL-EXAMPLE config vsys vsys1 import network interface tunnel.15
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface tunnel.15
+delete template TPL-EXAMPLE config network interface tunnel units tunnel.15
+delete template TPL-EXAMPLE config network virtual-router VR-LAB interface loopback.15
+delete template TPL-EXAMPLE config network interface loopback units loopback.15
+commit ; then commit-all template-stack name TS-EXAMPLE and commit-all shared-policy device-group DG-EXAMPLE
+---- notes
+Panorama-managed: configure on Panorama, commit to Panorama, then push the template stack TS-EXAMPLE and device group DG-EXAMPLE.
+
+==================== side 1: Lab VyOS (VyOS)
+---- cli
+configure
+# Switching an existing static tunnel to BGP: first delete the old static routes (delete protocols static route <net> next-hop 10.255.17.1); distance 1 beats eBGP (20).
+set protocols static route 10.255.113.0/24 blackhole
+set protocols static route 10.255.106.0/24 blackhole distance 254
+set protocols bgp system-as 65106
+set protocols bgp parameters router-id 10.255.18.2
+set protocols bgp neighbor 10.255.17.1 remote-as 65104
+set protocols bgp neighbor 10.255.17.1 description 'ITM-VVY'
+set protocols bgp neighbor 10.255.17.1 update-source '10.255.17.2'
+set protocols bgp neighbor 10.255.17.1 address-family ipv4-unicast
+set protocols bgp address-family ipv4-unicast network 10.255.113.0/24
+commit
+save
+---- gui
+1. VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+2. Interfaces: vti interface vti3 10.255.17.2/30 ("set interfaces vti vti3 ..."), plus dummy test loopback if used.
+3. IKE (Phase 1): "set vpn ipsec ike-group ITM-VVY-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer ITM-VVY".
+4. ESP (Phase 2): "set vpn ipsec esp-group ITM-VVY-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti3".
+5. Routing (BGP): "set protocols bgp system-as ..., neighbor 10.255.17.1 remote-as ..., address-family ipv4-unicast network ..." with router-id and update-source 10.255.17.2.
+6. Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 172.16.60.2, tcp 179 from the BGP peer.
+7. NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+8. Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+---- api
+(none)
+---- verify
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti3
+show ip bgp summary
+show ip route bgp
+ping 10.255.106.1 source-address 10.255.113.1 count 5
+# Debug only if needed: show log ipsec | match 172.16.60.2   (or: sudo swanctl --list-sas)
+---- rollback
+configure
+delete protocols bgp neighbor 10.255.17.1
+delete protocols bgp address-family ipv4-unicast network 10.255.113.0/24
+delete protocols static route 10.255.113.0/24
+delete protocols static route 10.255.106.0/24
+delete firewall ipv4 input filter rule 130
+delete firewall ipv4 input filter rule 131
+delete firewall ipv4 input filter rule 132
+delete vpn ipsec site-to-site peer ITM-VVY
+delete interfaces vti vti3
+delete system task-scheduler task ITM-up-vti3
+delete vpn ipsec authentication psk ITM-VVY-PSK
+delete vpn ipsec esp-group ITM-VVY-ESP
+delete vpn ipsec ike-group ITM-VVY-IKE
+delete interfaces dummy dum113
+commit
+save
+---- notes
+VyOS output targets VyOS 1.4+ syntax (verified against the lab rolling image). Commit with 'commit-confirm' first when you manage the router over the same network. A task-scheduler job (ITM-up-<vti>, every minute) brings the VTI back up if a DPD restart or IKE rekey leaves it admin-down while the IPsec SA is already re-established.
+
+==================== pre-checks
+info pan-mgmt-profile: Lab PA-VM: tunnel and loopback interfaces get a ping-only management profile (MP-LAB-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info vyos-commit: Lab VyOS: use "commit-confirm" when you manage VyOS over the same network, then "confirm" and "save".
+info caps-note: Lab VyOS: VyOS route-based IPsec uses a VTI (interface vtiN) with 0.0.0.0/0 selectors, like the other route-based devices. Routing is FRR (static and BGP).
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info pano-version: Lab PA-VM: check Panorama runs the same or a later PAN-OS release than the firewall (enter both versions to have this checked).
+info pano-membership: Lab PA-VM: confirm the firewall is in template stack TS-EXAMPLE and device group DG-EXAMPLE (Panorama > Managed Devices > Summary). Import the Panorama XML to check this, and the zones / virtual routers, automatically.
+info pano-push: Lab PA-VM: a Panorama commit changes nothing on the firewall until you push the template stack and the device group.

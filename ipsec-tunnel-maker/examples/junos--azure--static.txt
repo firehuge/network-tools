@@ -1,0 +1,215 @@
+# Juniper SRX <-> Azure VPN Gateway — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+# ===== Azure tunnel 1 of 2 (primary): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.21.2/30
+set interfaces st0 unit 10 description "SRX-AZ-1 to Azure primary"
+set security zones security-zone SRX-AZ-1-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-AZ-1-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-AZ-1-IKE-P dh-group group20
+set security ike proposal SRX-AZ-1-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-AZ-1-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-AZ-1-IKE-P lifetime-seconds 28800
+set security ike policy SRX-AZ-1-IKE-POL proposals SRX-AZ-1-IKE-P
+set security ike policy SRX-AZ-1-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-AZ-1-GW ike-policy SRX-AZ-1-IKE-POL
+set security ike gateway SRX-AZ-1-GW address 203.0.113.10
+set security ike gateway SRX-AZ-1-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-AZ-1-GW local-address 198.51.100.1
+set security ike gateway SRX-AZ-1-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-AZ-1-GW remote-identity inet 203.0.113.10
+set security ike gateway SRX-AZ-1-GW version v2-only
+set security ike gateway SRX-AZ-1-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-AZ-1-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-AZ-1-ESP-P protocol esp
+set security ipsec proposal SRX-AZ-1-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-AZ-1-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-AZ-1-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-AZ-1-ESP-POL proposals SRX-AZ-1-ESP-P
+set security ipsec vpn SRX-AZ-1 bind-interface st0.10
+set security ipsec vpn SRX-AZ-1 ike gateway SRX-AZ-1-GW
+set security ipsec vpn SRX-AZ-1 ike ipsec-policy SRX-AZ-1-ESP-POL
+set security ipsec vpn SRX-AZ-1 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 10.100.0.0/16 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-AZ-1-L1 10.1.0.0/24
+set security address-book global address SRX-AZ-1-R1 10.100.0.0/16
+set security policies from-zone trust to-zone SRX-AZ-1-VPN policy SRX-AZ-1-out match source-address [ SRX-AZ-1-L1 ]
+set security policies from-zone trust to-zone SRX-AZ-1-VPN policy SRX-AZ-1-out match destination-address [ SRX-AZ-1-R1 ]
+set security policies from-zone trust to-zone SRX-AZ-1-VPN policy SRX-AZ-1-out match application any
+set security policies from-zone trust to-zone SRX-AZ-1-VPN policy SRX-AZ-1-out then permit
+set security policies from-zone trust to-zone SRX-AZ-1-VPN policy SRX-AZ-1-out then log session-close
+set security policies from-zone SRX-AZ-1-VPN to-zone trust policy SRX-AZ-1-in match source-address [ SRX-AZ-1-R1 ]
+set security policies from-zone SRX-AZ-1-VPN to-zone trust policy SRX-AZ-1-in match destination-address [ SRX-AZ-1-L1 ]
+set security policies from-zone SRX-AZ-1-VPN to-zone trust policy SRX-AZ-1-in match application any
+set security policies from-zone SRX-AZ-1-VPN to-zone trust policy SRX-AZ-1-in then permit
+set security policies from-zone SRX-AZ-1-VPN to-zone trust policy SRX-AZ-1-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-AZ-1-VPN); add "source-nat off" only if a rule set targets zone SRX-AZ-1-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== Azure tunnel 2 of 2 (standby): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 11 family inet address 169.254.22.2/30
+set interfaces st0 unit 11 description "SRX-AZ-2 to Azure standby"
+set security zones security-zone SRX-AZ-2-VPN interfaces st0.11 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-AZ-2-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-AZ-2-IKE-P dh-group group20
+set security ike proposal SRX-AZ-2-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-AZ-2-IKE-P encryption-algorithm aes-256-gcm
+set security ike proposal SRX-AZ-2-IKE-P lifetime-seconds 28800
+set security ike policy SRX-AZ-2-IKE-POL proposals SRX-AZ-2-IKE-P
+set security ike policy SRX-AZ-2-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-AZ-2-GW ike-policy SRX-AZ-2-IKE-POL
+set security ike gateway SRX-AZ-2-GW address 203.0.113.11
+set security ike gateway SRX-AZ-2-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-AZ-2-GW local-address 198.51.100.1
+set security ike gateway SRX-AZ-2-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-AZ-2-GW remote-identity inet 203.0.113.11
+set security ike gateway SRX-AZ-2-GW version v2-only
+set security ike gateway SRX-AZ-2-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-AZ-2-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-AZ-2-ESP-P protocol esp
+set security ipsec proposal SRX-AZ-2-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-AZ-2-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-AZ-2-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-AZ-2-ESP-POL proposals SRX-AZ-2-ESP-P
+set security ipsec vpn SRX-AZ-2 bind-interface st0.11
+set security ipsec vpn SRX-AZ-2 ike gateway SRX-AZ-2-GW
+set security ipsec vpn SRX-AZ-2 ike ipsec-policy SRX-AZ-2-ESP-POL
+set security ipsec vpn SRX-AZ-2 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-AZ-2-L1 10.1.0.0/24
+set security policies from-zone trust to-zone SRX-AZ-2-VPN policy SRX-AZ-2-out match source-address [ SRX-AZ-2-L1 ]
+set security policies from-zone trust to-zone SRX-AZ-2-VPN policy SRX-AZ-2-out match destination-address [ any ]
+set security policies from-zone trust to-zone SRX-AZ-2-VPN policy SRX-AZ-2-out match application any
+set security policies from-zone trust to-zone SRX-AZ-2-VPN policy SRX-AZ-2-out then permit
+set security policies from-zone trust to-zone SRX-AZ-2-VPN policy SRX-AZ-2-out then log session-close
+set security policies from-zone SRX-AZ-2-VPN to-zone trust policy SRX-AZ-2-in match source-address [ any ]
+set security policies from-zone SRX-AZ-2-VPN to-zone trust policy SRX-AZ-2-in match destination-address [ SRX-AZ-2-L1 ]
+set security policies from-zone SRX-AZ-2-VPN to-zone trust policy SRX-AZ-2-in match application any
+set security policies from-zone SRX-AZ-2-VPN to-zone trust policy SRX-AZ-2-in then permit
+set security policies from-zone SRX-AZ-2-VPN to-zone trust policy SRX-AZ-2-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.11 (zone SRX-AZ-2-VPN); add "source-nat off" only if a rule set targets zone SRX-AZ-2-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== Standby routes
+# Standby (Juniper SRX (Junos)): route 10.100.0.0/16 via st0.11 with a higher administrative distance / metric (20) than via st0.10, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+# MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1350 on st0.10, st0.11 (Azure).
+
+## Juniper SRX — GUI
+
+--- Azure tunnel 1 of 2 (primary) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.21.2/30, description SRX-AZ-1. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-AZ-1-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-AZ-1-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-AZ-1-IKE-POL; Gateway SRX-AZ-1-GW: remote 203.0.113.10, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.10, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-AZ-1-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-AZ-1-ESP-POL with PFS group20; VPN SRX-AZ-1: gateway SRX-AZ-1-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 10.100.0.0/16 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-AZ-1-L1 10.1.0.0/24, SRX-AZ-1-R1 10.100.0.0/16. Security Policies > Add: SRX-AZ-1-out (trust -> SRX-AZ-1-VPN) and SRX-AZ-1-in (SRX-AZ-1-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-AZ-1-NONAT from zone trust to zone SRX-AZ-1-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+--- Azure tunnel 2 of 2 (standby) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 11: IPv4 169.254.22.2/30, description SRX-AZ-2. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-AZ-2-VPN" with st0.11 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-AZ-2-IKE-P (Pre-shared keys, aes-256-gcm, PRF/authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-AZ-2-IKE-POL; Gateway SRX-AZ-2-GW: remote 203.0.113.11, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.11, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-AZ-2-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-AZ-2-ESP-POL with PFS group20; VPN SRX-AZ-2: gateway SRX-AZ-2-GW, bind to tunnel interface st0.11, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add:  next-hop interface st0.11.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-AZ-2-L1 10.1.0.0/24. Security Policies > Add: SRX-AZ-2-out (trust -> SRX-AZ-2-VPN) and SRX-AZ-2-in (SRX-AZ-2-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-AZ-2-NONAT from zone trust to zone SRX-AZ-2-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+Standby (Juniper SRX (Junos)): route 10.100.0.0/16 via st0.11 with a higher administrative distance / metric (20) than via st0.10, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1350 on st0.10, st0.11 (Azure).
+
+## Juniper SRX — API
+
+# tunnel 1
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+# tunnel 2
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+# tunnel 1
+show security ike security-associations 203.0.113.10 detail
+show security ipsec security-associations vpn-name SRX-AZ-1
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 10.100.0.0/16 exact
+ping 169.254.21.1 source 169.254.21.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-AZ-1-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.10 ; commit ; show log SRX-AZ-1-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.100.0.0/16 ; show security policies hit-count
+# tunnel 2
+show security ike security-associations 203.0.113.11 detail
+show security ipsec security-associations vpn-name SRX-AZ-2
+show security ipsec statistics
+show interfaces st0.11 terse
+show route 0.0.0.0/0 exact
+ping 169.254.22.1 source 169.254.22.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-AZ-2-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.11 ; commit ; show log SRX-AZ-2-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 169.254.22.0/30 ; show security policies hit-count
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n SRX-AZ-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n SRX-AZ-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n SRX-AZ-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses SRX-AZ-PIP1 SRX-AZ-PIP2 --no-wait
+az network local-gateway create -g RG -n SRX-AZ-LNG1 --gateway-ip-address 198.51.100.1 --local-address-prefixes 10.1.0.0/24
+az network vpn-connection create -g RG -n SRX-AZ-CONN1 --vnet-gateway1 SRX-AZ-VNG --local-gateway2 SRX-AZ-LNG1 --shared-key "<PSK>"
+az network vpn-connection update -g RG -n SRX-AZ-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name SRX-AZ-CONN1 --ike-encryption GCMAES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP SRX-AZ-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP SRX-AZ-PIP2; Configure BGP Disabled.
+Portal > Local network gateways > Create SRX-AZ-LNG1: Endpoint IP address 198.51.100.1; Address space 10.1.0.0/24.
+Virtual network gateway SRX-AZ-VNG > Connections > Add SRX-AZ-CONN1: Site-to-site (IPsec), local network gateway SRX-AZ-LNG1, Shared key <PSK>, IKE Protocol IKEv2.
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 GCMAES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n SRX-AZ-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name SRX-AZ-CONN1
+az network vnet-gateway show -g RG -n SRX-AZ-VNG --query "ipConfigurations[].publicIpAddress"
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

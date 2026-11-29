@@ -1,0 +1,181 @@
+# Cisco IOS XE <-> PAN-OS via Panorama — Static, IKEv1
+Status: Lab-tested (2026-11-29)
+Limitations:
+- IKEv1 cannot use AES-GCM for IKE (RFC 5282); IKE degrades to AES-256-CBC.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto isakmp policy 210
+ encryption aes 256
+ hash sha384
+ authentication pre-share
+ group 20
+ lifetime 28800
+!
+crypto isakmp key <PSK> address 198.51.100.2
+! IKEv1 DPD and NAT-T (crypto isakmp keepalive / crypto ipsec nat-transparency) are global on IOS XE; this output leaves the existing device settings in place.
+crypto ipsec transform-set XE-PANO-V1-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-PANO-V1-IPSEC-PROF
+ set transform-set XE-PANO-V1-IPSEC
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-PANO-V1 to Palo Alto PAN-OS (Panorama)
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-PANO-V1-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-PANO-V1
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-PANO-V1-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-PANO-V1-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv1 (Phase 1): paste the "crypto isakmp policy" and "crypto isakmp key" blocks: policy encryption aes 256, hash sha384, DH 20, lifetime 28800, key for 198.51.100.2.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-PANO-V1-IPSEC" and "crypto ipsec profile XE-PANO-V1-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto isakmp sa
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto isakmp / debug crypto ipsec (undebug all afterwards).
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "XE-PANO-V1 to Cisco IOS XE"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone XE-PANO-V1-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles XE-PANO-V1-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles XE-PANO-V1-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles XE-PANO-V1-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles XE-PANO-V1-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles XE-PANO-V1-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles XE-PANO-V1-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles XE-PANO-V1-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles XE-PANO-V1-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW protocol version ikev1
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW protocol ikev1 exchange-mode main
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW protocol ikev1 ike-crypto-profile XE-PANO-V1-IKE
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW protocol ikev1 dpd enable yes
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW protocol-common nat-traversal enable no
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway XE-PANO-V1-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec XE-PANO-V1-TUN auto-key ike-gateway XE-PANO-V1-GW
+set template ITM-TPL config network tunnel ipsec XE-PANO-V1-TUN auto-key ipsec-crypto-profile XE-PANO-V1-IPSEC
+set template ITM-TPL config network tunnel ipsec XE-PANO-V1-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec XE-PANO-V1-TUN anti-replay yes
+set template ITM-TPL config network virtual-router default routing-table ip static-route XE-PANO-V1-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route XE-PANO-V1-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route XE-PANO-V1-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out from trust
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out to XE-PANO-V1-VPN
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out source-user any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out category any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out application any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out service any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out action allow
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out log-end yes
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-out description "XE-PANO-V1 (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in from XE-PANO-V1-VPN
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in to trust
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in source-user any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in category any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in application any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in service any
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in action allow
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in log-end yes
+set device-group ITM-DG pre-rulebase security rules XE-PANO-V1-in description "XE-PANO-V1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $xe-pano-v1-tun-ip / $xe-pano-v1-local-ip / $xe-pano-v1-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $xe-pano-v1-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $xe-pano-v1-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $xe-pano-v1-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $xe-pano-v1-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone XE-PANO-V1-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "XE-PANO-V1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "XE-PANO-V1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "XE-PANO-V1-GW": Version IKEv1 only mode, exchange mode Main; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv1 > IKE Crypto Profile XE-PANO-V1-IKE; Dead Peer Detection on.
+Network > IPSec Tunnels > Add "XE-PANO-V1-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway XE-PANO-V1-GW; IPSec Crypto Profile XE-PANO-V1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+Network > Virtual Routers > default > Static Routes > Add: XE-PANO-V1-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "XE-PANO-V1-nonat" (trust -> XE-PANO-V1-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "XE-PANO-V1-out" (trust -> XE-PANO-V1-VPN) and "XE-PANO-V1-in" (XE-PANO-V1-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $xe-pano-v1-tun-ip (IP Netmask 169.254.10.2/30), $xe-pano-v1-local-ip (198.51.100.2/30), $xe-pano-v1-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>XE-PANO-V1 to Cisco IOS XE</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="XE-PANO-V1-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="XE-PANO-V1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="XE-PANO-V1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="XE-PANO-V1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev1</version><ikev1><exchange-mode>main</exchange-mode><ike-crypto-profile>XE-PANO-V1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev1></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="XE-PANO-V1-TUN"><auto-key><ike-gateway><entry name="XE-PANO-V1-GW"/></ike-gateway><ipsec-crypto-profile>XE-PANO-V1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="XE-PANO-V1-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="XE-PANO-V1-out"><from><member>trust</member></from><to><member>XE-PANO-V1-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>XE-PANO-V1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="XE-PANO-V1-in"><from><member>XE-PANO-V1-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>XE-PANO-V1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway XE-PANO-V1-GW
+show vpn ipsec-sa tunnel XE-PANO-V1-TUN
+test vpn ike-sa gateway XE-PANO-V1-GW
+test vpn ipsec-sa tunnel XE-PANO-V1-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

@@ -1,0 +1,186 @@
+# SonicWall <-> Azure VPN Gateway — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## SonicWall — CLI
+
+# ===== Azure tunnel 1 of 2 (active): SonicWall 198.51.100.1 <-> 203.0.113.10, inside 169.254.21.2/30 -> 169.254.21.1/30
+configure
+! --- Address objects and groups
+address-object ipv4 SW_AZ_B_1_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-group ipv4 SW_AZ_B_1_LOCAL
+ address-object ipv4 SW_AZ_B_1_L1
+ exit
+address-group ipv4 SW_AZ_B_1_REMOTE
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_AZ_B_1_VPN
+ gateway primary 203.0.113.10
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 203.0.113.10
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI1
+ policy SW_AZ_B_1_VPN
+ ip 169.254.21.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_AZ_B_1_LOCAL service any destination address group-or-object SW_AZ_B_1_REMOTE name SW_AZ_B_1_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_AZ_B_1_REMOTE service any destination address group-or-object SW_AZ_B_1_LOCAL name SW_AZ_B_1_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+# ===== Azure tunnel 2 of 2 (active): SonicWall 198.51.100.1 <-> 203.0.113.11, inside 169.254.22.2/30 -> 169.254.22.1/30
+configure
+! --- Address objects and groups
+address-object ipv4 SW_AZ_B_2_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-group ipv4 SW_AZ_B_2_LOCAL
+ address-object ipv4 SW_AZ_B_2_L1
+ exit
+address-group ipv4 SW_AZ_B_2_REMOTE
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_AZ_B_2_VPN
+ gateway primary 203.0.113.11
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 203.0.113.11
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 28800
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 3600
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI2
+ policy SW_AZ_B_2_VPN
+ ip 169.254.22.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- Static routes: route policies out the tunnel interface (GUI: Policy > Rules and Policies > Routing Rules)
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_AZ_B_2_LOCAL service any destination address group-or-object SW_AZ_B_2_REMOTE name SW_AZ_B_2_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_AZ_B_2_REMOTE service any destination address group-or-object SW_AZ_B_2_LOCAL name SW_AZ_B_2_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+# ===== Azure active-active BGP from one loopback address
+# Azure active-active BGP (SonicWall): add loopback 169.254.21.250/32, /32 routes to 169.254.21.1 via ITM_TI1, 169.254.22.1 via ITM_TI2, and BGP neighbors 169.254.21.1, 169.254.22.1 remote AS 65515 with eBGP multihop 2, update-source the loopback and multipath 2. The per-tunnel BGP neighbors in the blocks above are replaced by these.
+# ===== MTU / TCP MSS (Azure: MTU 1400, MSS 1350)
+# MTU / MSS (SonicWall): tunnel interface MTU 1400 and TCP MSS clamp 1350 on ITM_TI1, ITM_TI2 (Azure).
+
+## SonicWall — GUI
+
+--- Azure tunnel 1 of 2 (active) ---
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_AZ_B_1_VPN, IPsec primary gateway 203.0.113.10, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 203.0.113.10. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_AZ_B_1_VPN, Name ITM_TI1 (letters, digits, dot, underscore only), IP 169.254.21.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination  (address objects in zone VPN), Service Any, Interface ITM_TI1, Gateway 169.254.21.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_AZ_B_1_LOCAL -> SW_AZ_B_1_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_AZ_B_1_LOCAL, Translated source Original, Original destination SW_AZ_B_1_REMOTE, Translated destination Original, Outbound interface ITM_TI1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+--- Azure tunnel 2 of 2 (active) ---
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_AZ_B_2_VPN, IPsec primary gateway 203.0.113.11, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 203.0.113.11. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 28800 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 3600 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_AZ_B_2_VPN, Name ITM_TI2 (letters, digits, dot, underscore only), IP 169.254.22.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[Static routes] Policy > Rules and Policies > Routing Rules > Add (one per network): Source Any, Destination  (address objects in zone VPN), Service Any, Interface ITM_TI2, Gateway 169.254.22.1, Metric 1.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_AZ_B_2_LOCAL -> SW_AZ_B_2_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_AZ_B_2_LOCAL, Translated source Original, Original destination SW_AZ_B_2_REMOTE, Translated destination Original, Outbound interface ITM_TI2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+Azure active-active BGP (SonicWall): add loopback 169.254.21.250/32, /32 routes to 169.254.21.1 via ITM_TI1, 169.254.22.1 via ITM_TI2, and BGP neighbors 169.254.21.1, 169.254.22.1 remote AS 65515 with eBGP multihop 2, update-source the loopback and multipath 2. The per-tunnel BGP neighbors in the blocks above are replaced by these.
+MTU / MSS (SonicWall): tunnel interface MTU 1400 and TCP MSS clamp 1350 on ITM_TI1, ITM_TI2 (Azure).
+
+## SonicWall — API
+
+# tunnel 1
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+# tunnel 2
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+# tunnel 1
+show vpn policy SW_AZ_B_1_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI1
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.10); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+# tunnel 2
+show vpn policy SW_AZ_B_2_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI2
+show route-policies
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.11); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+
+## Azure VPN Gateway — CLI
+
+# Azure CLI. Resource group RG, virtual network VNET (with a /27 GatewaySubnet). Deployment of a VPN gateway takes 30-45 minutes.
+az network public-ip create -g RG -n SW-AZ-B-PIP1 --sku Standard --allocation-method Static --zone 1 2 3
+az network public-ip create -g RG -n SW-AZ-B-PIP2 --sku Standard --allocation-method Static --zone 1 2 3
+az network vnet subnet create -g RG --vnet-name VNET -n GatewaySubnet --address-prefixes <gateway-subnet>/27
+az network vnet-gateway create -g RG -n SW-AZ-B-VNG --vnet VNET --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --public-ip-addresses SW-AZ-B-PIP1 SW-AZ-B-PIP2 --asn 65515 --no-wait
+# Custom APIPA BGP addresses (instance 0, instance 1): 169.254.21.1, 169.254.22.1
+az network vnet-gateway update -g RG -n SW-AZ-B-VNG --set bgpSettings.bgpPeeringAddresses[0].customBgpIpAddresses='["169.254.21.1"]' bgpSettings.bgpPeeringAddresses[1].customBgpIpAddresses='["169.254.22.1"]'
+az network local-gateway create -g RG -n SW-AZ-B-LNG1 --gateway-ip-address 198.51.100.1 --asn 65001 --bgp-peering-address 169.254.21.250
+az network vpn-connection create -g RG -n SW-AZ-B-CONN1 --vnet-gateway1 SW-AZ-B-VNG --local-gateway2 SW-AZ-B-LNG1 --shared-key "<PSK>" --enable-bgp
+az network vpn-connection update -g RG -n SW-AZ-B-CONN1 --set connectionProtocol=IKEv2 dpdTimeoutSeconds=45
+az network vpn-connection ipsec-policy add -g RG --connection-name SW-AZ-B-CONN1 --ike-encryption AES256 --ike-integrity SHA384 --dh-group ECP384 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group ECP384 --sa-lifetime 3600 --sa-max-size 102400000
+# Network security groups on the workload subnets: allow 10.1.0.0/24.
+
+## Azure VPN Gateway — GUI
+
+Portal > Virtual network gateways > Create: Gateway type VPN, SKU VpnGw2AZ, Generation 2, VNET with GatewaySubnet, Public IP SW-AZ-B-PIP1 (Standard, static, zone-redundant); Enable active-active mode Enabled, second public IP SW-AZ-B-PIP2; Configure BGP Enabled, ASN 65515, Custom Azure APIPA BGP IP 169.254.21.1 / 169.254.22.1.
+Portal > Local network gateways > Create SW-AZ-B-LNG1: Endpoint IP address 198.51.100.1; Address space empty; Advanced > Configure BGP settings Yes, ASN 65001, BGP peer IP 169.254.21.250.
+Virtual network gateway SW-AZ-B-VNG > Connections > Add SW-AZ-B-CONN1: Site-to-site (IPsec), local network gateway SW-AZ-B-LNG1, Shared key <PSK>, IKE Protocol IKEv2, Enable BGP, (APIPA: on-prem initiates BGP).
+Connection > Configuration: IPsec / IKE policy Custom: IKE Phase 1 AES256 / SHA384 / ECP384; IKE Phase 2 GCMAES256 / GCMAES256 / ECP384; IPsec SA lifetime 3600 s, 102400000 KB; DPD timeout 45 s; Use policy based traffic selector Disable. Save.
+Connection > Overview: Status Connected (both instances); Virtual network gateway > BGP peers shows the on-prem peer Connected; Diagnose and solve problems > VPN troubleshoot for IKE logs.
+
+## Azure VPN Gateway — Verify
+
+az network vpn-connection show -g RG -n SW-AZ-B-CONN1 --query "{status:connectionStatus,ingress:ingressBytesTransferred,egress:egressBytesTransferred}"
+az network vpn-connection ipsec-policy list -g RG --connection-name SW-AZ-B-CONN1
+az network vnet-gateway list-bgp-peer-status -g RG -n SW-AZ-B-VNG -o table
+az network vnet-gateway list-learned-routes -g RG -n SW-AZ-B-VNG -o table
+# Troubleshooting: az network vpn-connection show-device-config-script, or Portal > VPN troubleshoot (writes IKE logs to a storage account).

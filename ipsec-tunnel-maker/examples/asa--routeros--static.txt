@@ -1,0 +1,130 @@
+# Cisco ASA (VTI) <-> MikroTik RouterOS — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-ROS-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-ROS-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-ROS-LOCAL
+ network-object object ASA-ROS-L1
+object-group network ASA-ROS-REMOTE
+ network-object object ASA-ROS-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-ROS-PROP
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile ASA-ROS-PROF
+ set ikev2 ipsec-proposal ASA-ROS-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-ROS-PROF
+ no shutdown
+group-policy ASA-ROS-GP internal
+group-policy ASA-ROS-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-ROS-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- Static routes
+route vti10 10.2.0.0 255.255.255.0 169.254.10.2 1
+! --- Security policy
+access-list ASA-ROS-VTI-IN extended permit ip object-group ASA-ROS-REMOTE object-group ASA-ROS-LOCAL
+access-list ASA-ROS-VTI-IN extended permit icmp any any
+access-group ASA-ROS-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-ROS-LOCAL -> ASA-ROS-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-ROS-LOCAL ASA-ROS-LOCAL destination static ASA-ROS-REMOTE ASA-ROS-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-ROS-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-ROS-PROP: ESP encryption aes-gcm-256, integrity null. Advanced > IPsec Proposals > IPsec Profile > Add ASA-ROS-PROF: IKEv2 proposal ASA-ROS-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[Static routes] Configuration > Device Setup > Routing > Static Routes > Add: interface vti10, networks 10.2.0.0/24, gateway 169.254.10.2, metric 1.
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-ROS-REMOTE -> ASA-ROS-LOCAL any, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-ROS-LOCAL, original destination ASA-ROS-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show route vti10
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ASA-ROS tunnel address holder"
+/ip address add address=169.254.10.2/32 interface=ITM-T10 comment="ASA-ROS"
+/ip ipsec profile add name=ASA-ROS-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ASA-ROS-PEER address=198.51.100.1/32 local-address=198.51.100.2 exchange-mode=ike2 profile=ASA-ROS-PROF send-initial-contact=yes comment="ASA-ROS"
+/ip ipsec identity add peer=ASA-ROS-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.2 remote-id=address:198.51.100.1 generate-policy=no comment="ASA-ROS"
+/ip ipsec proposal add name=ASA-ROS-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ASA-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=169.254.10.1/32 proposal=ASA-ROS-PROP action=encrypt level=unique comment="ASA-ROS tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ASA-ROS-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=10.1.0.0/24 proposal=ASA-ROS-PROP action=encrypt level=unique comment="ASA-ROS tunnel address to peer network"
+/ip ipsec policy add peer=ASA-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=169.254.10.1/32 proposal=ASA-ROS-PROP action=encrypt level=unique comment="ASA-ROS network to peer tunnel address"
+/ip ipsec policy add peer=ASA-ROS-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=10.1.0.0/24 proposal=ASA-ROS-PROP action=encrypt level=unique comment="ASA-ROS network to peer network"
+/ip route add dst-address=169.254.10.1/32 gateway=198.51.100.1 comment="ASA-ROS-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.1 action=accept comment="ASA-ROS ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.1 action=accept comment="ASA-ROS esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ASA-ROS fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ASA-ROS fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ASA-ROS"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.2.0.0/24 -> 10.1.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 gateway=198.51.100.1 comment="ASA-ROS"
+/ip route add dst-address=10.1.0.0/24 blackhole distance=254 comment="ASA-ROS-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ASA-ROS-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ASA-ROS-PEER": Address 198.51.100.1/32, Local Address 198.51.100.2, Profile ASA-ROS-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ASA-ROS-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.2, Remote ID address 198.51.100.1, Generate Policy no.
+Proposals > Add "ASA-ROS-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.2/32, 10.2.0.0/24; destinations 169.254.10.1/32, 10.1.0.0/24): Peer ASA-ROS-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ASA-ROS-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.2/32 on it; IP > Routes > Add 169.254.10.1/32 via gateway 198.51.100.1.
+IP > Routes > Add: 10.1.0.0/24 via gateway 198.51.100.1 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.1, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ASA-ROS"
+/ip route print where comment~"ASA-ROS"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).

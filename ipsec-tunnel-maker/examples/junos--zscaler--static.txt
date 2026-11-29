@@ -1,0 +1,257 @@
+# Juniper SRX <-> Zscaler ZIA IPsec — Static, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 86400 s on both ends
+- ESP lifetime 28800 s on both ends
+- AES-GCM in phase 2 needs the Zscaler encryption subscription (NULL otherwise, which this tool never renders); SHA-384/512 in phase 1 only with DH 14.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+# ===== Zscaler ZIA tunnel 1 of 2 (primary ZEN): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.100.2/30
+set interfaces st0 unit 10 description "SRX-ZIA-1 to Zscaler ZIA primary ZEN"
+set security zones security-zone SRX-ZIA-1-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-ZIA-1-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-ZIA-1-IKE-P dh-group group20
+set security ike proposal SRX-ZIA-1-IKE-P authentication-algorithm sha-256
+set security ike proposal SRX-ZIA-1-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-ZIA-1-IKE-P lifetime-seconds 86400
+set security ike policy SRX-ZIA-1-IKE-POL proposals SRX-ZIA-1-IKE-P
+set security ike policy SRX-ZIA-1-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-ZIA-1-GW ike-policy SRX-ZIA-1-IKE-POL
+set security ike gateway SRX-ZIA-1-GW address 203.0.113.10
+set security ike gateway SRX-ZIA-1-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-ZIA-1-GW local-address 198.51.100.1
+set security ike gateway SRX-ZIA-1-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-ZIA-1-GW remote-identity inet 203.0.113.10
+set security ike gateway SRX-ZIA-1-GW version v2-only
+set security ike gateway SRX-ZIA-1-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-ZIA-1-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-ZIA-1-ESP-P protocol esp
+set security ipsec proposal SRX-ZIA-1-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-ZIA-1-ESP-P lifetime-seconds 28800
+set security ipsec policy SRX-ZIA-1-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-ZIA-1-ESP-POL proposals SRX-ZIA-1-ESP-P
+set security ipsec vpn SRX-ZIA-1 bind-interface st0.10
+set security ipsec vpn SRX-ZIA-1 ike gateway SRX-ZIA-1-GW
+set security ipsec vpn SRX-ZIA-1 ike ipsec-policy SRX-ZIA-1-ESP-POL
+set security ipsec vpn SRX-ZIA-1 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+set routing-options static route 0.0.0.0/1 next-hop st0.10
+set routing-options static route 128.0.0.0/1 next-hop st0.10
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-ZIA-1-L1 10.1.0.0/24
+set security address-book global address SRX-ZIA-1-R1 0.0.0.0/1
+set security address-book global address SRX-ZIA-1-R2 128.0.0.0/1
+set security policies from-zone trust to-zone SRX-ZIA-1-VPN policy SRX-ZIA-1-out match source-address [ SRX-ZIA-1-L1 ]
+set security policies from-zone trust to-zone SRX-ZIA-1-VPN policy SRX-ZIA-1-out match destination-address [ SRX-ZIA-1-R1 SRX-ZIA-1-R2 ]
+set security policies from-zone trust to-zone SRX-ZIA-1-VPN policy SRX-ZIA-1-out match application any
+set security policies from-zone trust to-zone SRX-ZIA-1-VPN policy SRX-ZIA-1-out then permit
+set security policies from-zone trust to-zone SRX-ZIA-1-VPN policy SRX-ZIA-1-out then log session-close
+set security policies from-zone SRX-ZIA-1-VPN to-zone trust policy SRX-ZIA-1-in match source-address [ SRX-ZIA-1-R1 SRX-ZIA-1-R2 ]
+set security policies from-zone SRX-ZIA-1-VPN to-zone trust policy SRX-ZIA-1-in match destination-address [ SRX-ZIA-1-L1 ]
+set security policies from-zone SRX-ZIA-1-VPN to-zone trust policy SRX-ZIA-1-in match application any
+set security policies from-zone SRX-ZIA-1-VPN to-zone trust policy SRX-ZIA-1-in then permit
+set security policies from-zone SRX-ZIA-1-VPN to-zone trust policy SRX-ZIA-1-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-ZIA-1-VPN); add "source-nat off" only if a rule set targets zone SRX-ZIA-1-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== Zscaler ZIA tunnel 2 of 2 (secondary ZEN): Juniper SRX (Junos) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 11 family inet address 169.254.101.2/30
+set interfaces st0 unit 11 description "SRX-ZIA-2 to Zscaler ZIA secondary ZEN"
+set security zones security-zone SRX-ZIA-2-VPN interfaces st0.11 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-ZIA-2-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-ZIA-2-IKE-P dh-group group20
+set security ike proposal SRX-ZIA-2-IKE-P authentication-algorithm sha-256
+set security ike proposal SRX-ZIA-2-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-ZIA-2-IKE-P lifetime-seconds 86400
+set security ike policy SRX-ZIA-2-IKE-POL proposals SRX-ZIA-2-IKE-P
+set security ike policy SRX-ZIA-2-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-ZIA-2-GW ike-policy SRX-ZIA-2-IKE-POL
+set security ike gateway SRX-ZIA-2-GW address 203.0.113.11
+set security ike gateway SRX-ZIA-2-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-ZIA-2-GW local-address 198.51.100.1
+set security ike gateway SRX-ZIA-2-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-ZIA-2-GW remote-identity inet 203.0.113.11
+set security ike gateway SRX-ZIA-2-GW version v2-only
+set security ike gateway SRX-ZIA-2-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-ZIA-2-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-ZIA-2-ESP-P protocol esp
+set security ipsec proposal SRX-ZIA-2-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-ZIA-2-ESP-P lifetime-seconds 28800
+set security ipsec policy SRX-ZIA-2-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-ZIA-2-ESP-POL proposals SRX-ZIA-2-ESP-P
+set security ipsec vpn SRX-ZIA-2 bind-interface st0.11
+set security ipsec vpn SRX-ZIA-2 ike gateway SRX-ZIA-2-GW
+set security ipsec vpn SRX-ZIA-2 ike ipsec-policy SRX-ZIA-2-ESP-POL
+set security ipsec vpn SRX-ZIA-2 establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- Static routes (st0 goes down with its SAs, so the route is withdrawn when the tunnel is down)
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-ZIA-2-L1 10.1.0.0/24
+set security policies from-zone trust to-zone SRX-ZIA-2-VPN policy SRX-ZIA-2-out match source-address [ SRX-ZIA-2-L1 ]
+set security policies from-zone trust to-zone SRX-ZIA-2-VPN policy SRX-ZIA-2-out match destination-address [ any ]
+set security policies from-zone trust to-zone SRX-ZIA-2-VPN policy SRX-ZIA-2-out match application any
+set security policies from-zone trust to-zone SRX-ZIA-2-VPN policy SRX-ZIA-2-out then permit
+set security policies from-zone trust to-zone SRX-ZIA-2-VPN policy SRX-ZIA-2-out then log session-close
+set security policies from-zone SRX-ZIA-2-VPN to-zone trust policy SRX-ZIA-2-in match source-address [ any ]
+set security policies from-zone SRX-ZIA-2-VPN to-zone trust policy SRX-ZIA-2-in match destination-address [ SRX-ZIA-2-L1 ]
+set security policies from-zone SRX-ZIA-2-VPN to-zone trust policy SRX-ZIA-2-in match application any
+set security policies from-zone SRX-ZIA-2-VPN to-zone trust policy SRX-ZIA-2-in then permit
+set security policies from-zone SRX-ZIA-2-VPN to-zone trust policy SRX-ZIA-2-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.11 (zone SRX-ZIA-2-VPN); add "source-nat off" only if a rule set targets zone SRX-ZIA-2-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+# ===== Steering internet traffic into ZIA
+# Steering into ZIA (Juniper SRX (Junos)): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via st0.10 (primary) and the same via st0.11 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+# ===== MTU / TCP MSS (Zscaler ZIA: MTU 1400, MSS 1360)
+# MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on st0.10, st0.11 (Zscaler ZIA).
+
+## Juniper SRX — GUI
+
+--- Zscaler ZIA tunnel 1 of 2 (primary ZEN) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.100.2/30, description SRX-ZIA-1. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-ZIA-1-VPN" with st0.10 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-ZIA-1-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-256, DH group20, lifetime 86400 s); Policy SRX-ZIA-1-IKE-POL; Gateway SRX-ZIA-1-GW: remote 203.0.113.10, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.10, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-ZIA-1-ESP-P (ESP, aes-256-gcm, lifetime 28800 s); Policy SRX-ZIA-1-ESP-POL with PFS group20; VPN SRX-ZIA-1: gateway SRX-ZIA-1-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add: 0.0.0.0/1, 128.0.0.0/1 next-hop interface st0.10.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-ZIA-1-L1 10.1.0.0/24, SRX-ZIA-1-R1 0.0.0.0/1, SRX-ZIA-1-R2 128.0.0.0/1. Security Policies > Add: SRX-ZIA-1-out (trust -> SRX-ZIA-1-VPN) and SRX-ZIA-1-in (SRX-ZIA-1-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-ZIA-1-NONAT from zone trust to zone SRX-ZIA-1-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 0.0.0.0/1, 128.0.0.0/1.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+--- Zscaler ZIA tunnel 2 of 2 (secondary ZEN) ---
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 11: IPv4 169.254.101.2/30, description SRX-ZIA-2. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-ZIA-2-VPN" with st0.11 (Host inbound: ping); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-ZIA-2-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-256, DH group20, lifetime 86400 s); Policy SRX-ZIA-2-IKE-POL; Gateway SRX-ZIA-2-GW: remote 203.0.113.11, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 203.0.113.11, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-ZIA-2-ESP-P (ESP, aes-256-gcm, lifetime 28800 s); Policy SRX-ZIA-2-ESP-POL with PFS group20; VPN SRX-ZIA-2: gateway SRX-ZIA-2-GW, bind to tunnel interface st0.11, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[Static routes] Network > Routing > Static Routing > Add:  next-hop interface st0.11.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-ZIA-2-L1 10.1.0.0/24. Security Policies > Add: SRX-ZIA-2-out (trust -> SRX-ZIA-2-VPN) and SRX-ZIA-2-in (SRX-ZIA-2-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-ZIA-2-NONAT from zone trust to zone SRX-ZIA-2-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> .
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information.
+Steering into ZIA (Juniper SRX (Junos)): host routes for the ZENs (203.0.113.10, 203.0.113.11) via the WAN gateway 198.51.100.254; 0.0.0.0/1 + 128.0.0.0/1 via st0.10 (primary) and the same via st0.11 with a higher distance/metric (secondary); or policy-based routing of LAN internet traffic into the primary tunnel. Keep RFC 1918 destinations on the normal table.
+MTU / MSS (Juniper SRX (Junos)): tunnel interface MTU 1400 and TCP MSS clamp 1360 on st0.10, st0.11 (Zscaler ZIA).
+
+## Juniper SRX — API
+
+# tunnel 1
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+# tunnel 2
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+# tunnel 1
+show security ike security-associations 203.0.113.10 detail
+show security ipsec security-associations vpn-name SRX-ZIA-1
+show security ipsec statistics
+show interfaces st0.10 terse
+show route 0.0.0.0/1 exact
+ping 169.254.100.1 source 169.254.100.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-ZIA-1-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.10 ; commit ; show log SRX-ZIA-1-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 0.0.0.0/1 ; show security policies hit-count
+# tunnel 2
+show security ike security-associations 203.0.113.11 detail
+show security ipsec security-associations vpn-name SRX-ZIA-2
+show security ipsec statistics
+show interfaces st0.11 terse
+show route 0.0.0.0/0 exact
+ping 169.254.101.1 source 169.254.101.2 count 5
+# Troubleshooting: set security ike traceoptions file SRX-ZIA-2-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 203.0.113.11 ; commit ; show log SRX-ZIA-2-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 169.254.101.0/30 ; show security policies hit-count
+
+## Zscaler ZIA IPsec — CLI
+
+# Zscaler ZIA has no CLI. Use the Admin Portal steps (GUI tab), the ZIA API calls (API tab) or Terraform (zscaler/zia).
+# Tunnel parameters to match on the device: IKEv2, local ID = public IP 198.51.100.1, remote ID = ZEN IP,
+#   Phase 1 AES-256 / SHA-256 / DH 20 / 86400 s; Phase 2 ESP AES-256-GCM / PFS 20 / 28800 s; DPD 20 s; NAT-T if behind NAT.
+# ESP AES-GCM needs the Zscaler encryption subscription. Zscaler's no-cost option is NULL ESP encryption, which this tool does not render: it gives no confidentiality and fails the Best practice and FIPS profiles.
+
+## Zscaler ZIA IPsec — GUI
+
+ZIA Admin Portal > Administration > Resources > Traffic Forwarding > Static IPs & GRE Tunnels > Add Static IP: 198.51.100.1.
+Traffic Forwarding > VPN Credentials > Add: Authentication type IP Address 198.51.100.1, Pre-Shared Key <PSK>. Save.
+Administration > Resources > Location Management > Add Location: Name SRX-ZIA, Public IP Addresses 198.51.100.1, VPN Credentials (the one above); Gateway Options: Enable Firewall, (optional) Enforce Authentication, Enable SSL Inspection per policy. Save.
+Look up the closest data centers (ZIA Admin Portal > Traffic Forwarding > ... or the Cloud Enforcement Node Ranges page for your cloud) and use them as primary ZEN 203.0.113.10 and secondary ZEN 203.0.113.11 (different data centers).
+Activation > Activate. Then on the device bring up both tunnels; verify at https://ip.zscaler.com from a LAN host ("You are accessing the Internet via Zscaler ... GRE/IPsec tunnel").
+Zscaler per-vendor guides: FortiGate, Palo Alto Networks, Cisco ASA/ISR, and others under help.zscaler.com > ZIA > Traffic Forwarding > IPSec VPN Configuration Guides.
+
+## Zscaler ZIA IPsec — API
+
+# ZIA API (https://zsapi.<cloud>.net/api/v1), session cookie or OAuth via ZIdentity. Changes need POST /status/activate.
+
+POST /api/v1/staticIP
+{
+  "ipAddress": "198.51.100.1",
+  "comment": "SRX-ZIA"
+}
+
+POST /api/v1/vpnCredentials
+{
+  "type": "IP",
+  "ipAddress": "198.51.100.1",
+  "preSharedKey": "<PSK>",
+  "comments": "SRX-ZIA"
+}
+
+GET /api/v1/vips/recommendedList?sourceIp=198.51.100.1   # pick the primary and secondary ZEN VIPs (this design: 203.0.113.10, 203.0.113.11)
+
+POST /api/v1/locations
+{
+  "name": "SRX-ZIA",
+  "ipAddresses": [
+    "198.51.100.1"
+  ],
+  "vpnCredentials": [
+    {
+      "id": "<vpn-credential-id>",
+      "type": "IP"
+    }
+  ],
+  "authRequired": false,
+  "xffForwardEnabled": false,
+  "surrogateIP": false,
+  "ofwEnabled": true
+}
+
+POST /api/v1/status/activate
+
+## Zscaler ZIA IPsec — Verify
+
+GET /api/v1/vpnCredentials?search=SRX-ZIA
+GET /api/v1/locations?search=SRX-ZIA
+# From a LAN host: curl -s https://ip.zscaler.com | grep -i "zscaler"   (shows the ZEN and the tunnel type)
+# Troubleshooting: ZIA Admin Portal > Analytics > Tunnel Insights / Web Insights filtered by location SRX-ZIA.

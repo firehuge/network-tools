@@ -1,0 +1,161 @@
+# Juniper SRX <-> MikroTik RouterOS — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Juniper SRX — CLI
+
+configure
+# --- Interfaces and zones
+set interfaces st0 unit 10 family inet address 169.254.10.1/30
+set interfaces st0 unit 10 description "SRX-ROS-B to MikroTik RouterOS"
+set security zones security-zone SRX-ROS-B-VPN interfaces st0.10 host-inbound-traffic system-services ping
+set security zones security-zone SRX-ROS-B-VPN interfaces st0.10 host-inbound-traffic protocols bgp
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+# --- IKE (phase 1)
+set security ike proposal SRX-ROS-B-IKE-P authentication-method pre-shared-keys
+set security ike proposal SRX-ROS-B-IKE-P dh-group group20
+set security ike proposal SRX-ROS-B-IKE-P authentication-algorithm sha-384
+set security ike proposal SRX-ROS-B-IKE-P encryption-algorithm aes-256-cbc
+set security ike proposal SRX-ROS-B-IKE-P lifetime-seconds 28800
+set security ike policy SRX-ROS-B-IKE-POL proposals SRX-ROS-B-IKE-P
+set security ike policy SRX-ROS-B-IKE-POL pre-shared-key ascii-text "<PSK>"
+set security ike gateway SRX-ROS-B-GW ike-policy SRX-ROS-B-IKE-POL
+set security ike gateway SRX-ROS-B-GW address 198.51.100.2
+set security ike gateway SRX-ROS-B-GW external-interface ge-0/0/0.0
+set security ike gateway SRX-ROS-B-GW local-address 198.51.100.1
+set security ike gateway SRX-ROS-B-GW local-identity inet 198.51.100.1
+set security ike gateway SRX-ROS-B-GW remote-identity inet 198.51.100.2
+set security ike gateway SRX-ROS-B-GW version v2-only
+set security ike gateway SRX-ROS-B-GW dead-peer-detection probe-idle-tunnel interval 10 threshold 3
+set security ike gateway SRX-ROS-B-GW no-nat-traversal
+# --- IPsec (phase 2), bound to the st0 unit: traffic selectors stay 0.0.0.0/0 (route-based)
+set security ipsec proposal SRX-ROS-B-ESP-P protocol esp
+set security ipsec proposal SRX-ROS-B-ESP-P encryption-algorithm aes-256-gcm
+set security ipsec proposal SRX-ROS-B-ESP-P lifetime-seconds 3600
+set security ipsec policy SRX-ROS-B-ESP-POL perfect-forward-secrecy keys group20
+set security ipsec policy SRX-ROS-B-ESP-POL proposals SRX-ROS-B-ESP-P
+set security ipsec vpn SRX-ROS-B bind-interface st0.10
+set security ipsec vpn SRX-ROS-B ike gateway SRX-ROS-B-GW
+set security ipsec vpn SRX-ROS-B ike ipsec-policy SRX-ROS-B-ESP-POL
+set security ipsec vpn SRX-ROS-B establish-tunnels immediately
+set security flow tcp-mss ipsec-vpn mss 1350
+# --- BGP (eBGP over the st0 unit; Junos exports nothing to eBGP without an export policy)
+set routing-options static route 10.1.0.0/24 discard
+set routing-options autonomous-system 65001
+set routing-options router-id 169.254.10.1
+set policy-options policy-statement SRX-ROS-B-EXPORT term nets from route-filter 10.1.0.0/24 exact
+set policy-options policy-statement SRX-ROS-B-EXPORT term nets then accept
+set policy-options policy-statement SRX-ROS-B-EXPORT term rest then reject
+set protocols bgp group SRX-ROS-B type external
+set protocols bgp group SRX-ROS-B local-address 169.254.10.1
+set protocols bgp group SRX-ROS-B peer-as 65002
+set protocols bgp group SRX-ROS-B export SRX-ROS-B-EXPORT
+set protocols bgp group SRX-ROS-B neighbor 169.254.10.2
+# --- Security policies (address book + both directions)
+set security address-book global address SRX-ROS-B-L1 10.1.0.0/24
+set security address-book global address SRX-ROS-B-R1 10.2.0.0/24
+set security policies from-zone trust to-zone SRX-ROS-B-VPN policy SRX-ROS-B-out match source-address [ SRX-ROS-B-L1 ]
+set security policies from-zone trust to-zone SRX-ROS-B-VPN policy SRX-ROS-B-out match destination-address [ SRX-ROS-B-R1 ]
+set security policies from-zone trust to-zone SRX-ROS-B-VPN policy SRX-ROS-B-out match application any
+set security policies from-zone trust to-zone SRX-ROS-B-VPN policy SRX-ROS-B-out then permit
+set security policies from-zone trust to-zone SRX-ROS-B-VPN policy SRX-ROS-B-out then log session-close
+set security policies from-zone SRX-ROS-B-VPN to-zone trust policy SRX-ROS-B-in match source-address [ SRX-ROS-B-R1 ]
+set security policies from-zone SRX-ROS-B-VPN to-zone trust policy SRX-ROS-B-in match destination-address [ SRX-ROS-B-L1 ]
+set security policies from-zone SRX-ROS-B-VPN to-zone trust policy SRX-ROS-B-in match application any
+set security policies from-zone SRX-ROS-B-VPN to-zone trust policy SRX-ROS-B-in then permit
+set security policies from-zone SRX-ROS-B-VPN to-zone trust policy SRX-ROS-B-in then log session-close
+# --- NAT exemption
+# NAT exemption: not requested. A trust -> untrust source NAT rule never matches traffic routed into st0.10 (zone SRX-ROS-B-VPN); add "source-nat off" only if a rule set targets zone SRX-ROS-B-VPN or uses to-interface/any.
+commit check
+commit confirmed 5
+commit
+
+## Juniper SRX — GUI
+
+[Interface] J-Web: Network > Connectivity > Interfaces > st0 > Add logical unit 10: IPv4 169.254.10.1/30, description SRX-ROS-B. Then Security Policies & Objects > Zones/Screens > Add zone "SRX-ROS-B-VPN" with st0.10 (Host inbound: ping, protocol BGP); zone untrust must allow system service IKE on ge-0/0/0.0.
+[IKE] Network > VPN > IPsec VPN > Create VPN > Site to Site (J-Web wizard), or in the IKE (Phase I) settings: Proposal SRX-ROS-B-IKE-P (Pre-shared keys, aes-256-cbc, authentication sha-384, DH group20, lifetime 28800 s); Policy SRX-ROS-B-IKE-POL; Gateway SRX-ROS-B-GW: remote 198.51.100.2, external interface ge-0/0/0.0, local identity IP 198.51.100.1, remote identity IP 198.51.100.2, IKE version v2-only, DPD on (probe idle tunnel, 10 s x 3), NAT-T off.
+[IPsec] IPsec (Phase II) settings: Proposal SRX-ROS-B-ESP-P (ESP, aes-256-gcm, lifetime 3600 s); Policy SRX-ROS-B-ESP-POL with PFS group20; VPN SRX-ROS-B: gateway SRX-ROS-B-GW, bind to tunnel interface st0.10, Establish tunnels immediately. Leave Proxy ID / traffic selectors empty (0.0.0.0/0).
+[BGP] Network > Routing > BGP: Global: AS 65001, router ID 169.254.10.1; Add group SRX-ROS-B (External, peer AS 65002, local address 169.254.10.1) with neighbor 169.254.10.2; export policy SRX-ROS-B-EXPORT (Network > Routing > Policies) accepting 10.1.0.0/24 exact, plus discard routes for them. J-Web BGP pages vary by release; the CLI tab is authoritative.
+[Security policy] Security Policies & Objects > Global Address Book: SRX-ROS-B-L1 10.1.0.0/24, SRX-ROS-B-R1 10.2.0.0/24. Security Policies > Add: SRX-ROS-B-out (trust -> SRX-ROS-B-VPN) and SRX-ROS-B-in (SRX-ROS-B-VPN -> trust), application any, action permit, log at session close.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Network > NAT > Source NAT > Add rule set SRX-ROS-B-NONAT from zone trust to zone SRX-ROS-B-VPN, rule no-nat matching the protected networks, action Off; order it above other matching rule sets.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.2.0.0/24.
+[Commit] Commit > "Commit check", then "commit confirmed 5" from the CLI if you manage the SRX over the same path, then "commit".
+[Verify] Monitor > Network > IPsec VPN (IKE and IPsec SAs); Monitor > Routing > Route Information / BGP.
+
+## Juniper SRX — API
+
+# Junos has no per-object REST API for this; load the CLI tab as one candidate configuration over NETCONF (or the Junos REST API /rpc/load-configuration).
+<rpc><lock><target><candidate/></target></lock></rpc>
+<rpc><load-configuration action="set" format="text"><configuration-set>
+  (paste the "set" lines from the CLI tab, without the # comments)
+</configuration-set></load-configuration></rpc>
+<rpc><commit-configuration><check/></commit-configuration></rpc>
+<rpc><commit-configuration><confirmed/><confirm-timeout>5</confirm-timeout></commit-configuration></rpc>
+<rpc><commit-configuration/></rpc>
+<rpc><unlock><target><candidate/></target></unlock></rpc>
+
+## Juniper SRX — Verify
+
+show security ike security-associations 198.51.100.2 detail
+show security ipsec security-associations vpn-name SRX-ROS-B
+show security ipsec statistics
+show interfaces st0.10 terse
+show bgp summary
+show bgp neighbor 169.254.10.2
+show route receive-protocol bgp 169.254.10.2
+show route advertising-protocol bgp 169.254.10.2
+ping 169.254.10.2 source 169.254.10.1 count 5
+# Troubleshooting: set security ike traceoptions file SRX-ROS-B-ike size 1m ; set security ike traceoptions flag all ; set security ike traceoptions gateway-filter local-address 198.51.100.1 remote-address 198.51.100.2 ; commit ; show log SRX-ROS-B-ike (delete security ike traceoptions afterwards).
+# Policy hits / drops: show security flow session destination-prefix 10.2.0.0/24 ; show security policies hit-count
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="SRX-ROS-B tunnel address holder"
+/ip address add address=169.254.10.2/32 interface=ITM-T10 comment="SRX-ROS-B"
+/ip ipsec profile add name=SRX-ROS-B-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=SRX-ROS-B-PEER address=198.51.100.1/32 local-address=198.51.100.2 exchange-mode=ike2 profile=SRX-ROS-B-PROF send-initial-contact=yes comment="SRX-ROS-B"
+/ip ipsec identity add peer=SRX-ROS-B-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.2 remote-id=address:198.51.100.1 generate-policy=no comment="SRX-ROS-B"
+/ip ipsec proposal add name=SRX-ROS-B-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=SRX-ROS-B-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=169.254.10.1/32 proposal=SRX-ROS-B-PROP action=encrypt level=unique comment="SRX-ROS-B tunnel address to peer tunnel address"
+/ip ipsec policy add peer=SRX-ROS-B-PEER tunnel=yes src-address=169.254.10.2/32 dst-address=10.1.0.0/24 proposal=SRX-ROS-B-PROP action=encrypt level=unique comment="SRX-ROS-B tunnel address to peer network"
+/ip ipsec policy add peer=SRX-ROS-B-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=169.254.10.1/32 proposal=SRX-ROS-B-PROP action=encrypt level=unique comment="SRX-ROS-B network to peer tunnel address"
+/ip ipsec policy add peer=SRX-ROS-B-PEER tunnel=yes src-address=10.2.0.0/24 dst-address=10.1.0.0/24 proposal=SRX-ROS-B-PROP action=encrypt level=unique comment="SRX-ROS-B network to peer network"
+/ip route add dst-address=169.254.10.1/32 gateway=198.51.100.1 comment="SRX-ROS-B-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.1 action=accept comment="SRX-ROS-B ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.1 action=accept comment="SRX-ROS-B esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=169.254.10.1 action=accept comment="SRX-ROS-B bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="SRX-ROS-B fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="SRX-ROS-B fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^SRX-ROS-B"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.2.0.0/24 -> 10.1.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.2.0.0/24 blackhole comment="SRX-ROS-B-bgp-anchor"
+/ip firewall address-list add list=SRX-ROS-B-ADV address=10.2.0.0/24
+/ip route add dst-address=10.1.0.0/24 blackhole distance=254 comment="SRX-ROS-B-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65002 router-id=169.254.10.2 }
+/routing bgp connection add name=SRX-ROS-B instance=ITM-BGP remote.address=169.254.10.1 remote.as=65001 local.address=169.254.10.2 local.role=ebgp multihop=yes output.network=SRX-ROS-B-ADV comment="SRX-ROS-B"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "SRX-ROS-B-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "SRX-ROS-B-PEER": Address 198.51.100.1/32, Local Address 198.51.100.2, Profile SRX-ROS-B-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer SRX-ROS-B-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.2, Remote ID address 198.51.100.1, Generate Policy no.
+Proposals > Add "SRX-ROS-B-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.2/32, 10.2.0.0/24; destinations 169.254.10.1/32, 10.1.0.0/24): Peer SRX-ROS-B-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal SRX-ROS-B-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.2/32 on it; IP > Routes > Add 169.254.10.1/32 via gateway 198.51.100.1.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "SRX-ROS-B": Remote 169.254.10.1 AS 65001, Local 169.254.10.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list SRX-ROS-B-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.1, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"SRX-ROS-B"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).

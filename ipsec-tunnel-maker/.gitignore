@@ -1,0 +1,14 @@
+node_modules/
+*.log
+.DS_Store
+# Never commit real device configs, backups, keys or pre-shared keys.
+*.conf
+*.pw
+*.psk
+*.key
+*.pem
+*.p12
+backups/
+real-configs/
+!docs/examples/*.conf
+sim/last-run.txt

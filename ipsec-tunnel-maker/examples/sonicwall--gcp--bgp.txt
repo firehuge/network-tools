@@ -1,0 +1,229 @@
+# SonicWall <-> Google Cloud HA VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- IKE lifetime 36000 s on both ends
+- ESP lifetime 10800 s on both ends
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## SonicWall — CLI
+
+# ===== Google Cloud tunnel 1 of 2 (active): SonicWall 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+! --- Address objects and groups
+address-object ipv4 SW_GCP_B_1_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-object ipv4 SW_GCP_B_1_R1 network 10.100.0.0 255.255.0.0 zone VPN
+address-group ipv4 SW_GCP_B_1_LOCAL
+ address-object ipv4 SW_GCP_B_1_L1
+ exit
+address-group ipv4 SW_GCP_B_1_REMOTE
+ address-object ipv4 SW_GCP_B_1_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_GCP_B_1_VPN
+ gateway primary 203.0.113.10
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 203.0.113.10
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 36000
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 10800
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI1
+ policy SW_GCP_B_1_VPN
+ ip 169.254.100.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- BGP (needs Network > System > Dynamic Routing > Routing Mode = Advanced Routing, BGP enabled; then the ARS CLI)
+routing
+bgp
+configure terminal
+router bgp 65001
+bgp router-id 169.254.100.2
+neighbor 169.254.100.1 remote-as 64514
+neighbor 169.254.100.1 update-source 169.254.100.2
+neighbor 169.254.100.1 soft-reconfiguration inbound
+network 10.1.0.0/24
+end
+write
+exit
+exit
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_GCP_B_1_LOCAL service any destination address group-or-object SW_GCP_B_1_REMOTE name SW_GCP_B_1_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_GCP_B_1_REMOTE service any destination address group-or-object SW_GCP_B_1_LOCAL name SW_GCP_B_1_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+# ===== Google Cloud tunnel 2 of 2 (active): SonicWall 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+! --- Address objects and groups
+address-object ipv4 SW_GCP_B_2_L1 network 10.1.0.0 255.255.255.0 zone LAN
+address-object ipv4 SW_GCP_B_2_R1 network 10.100.0.0 255.255.0.0 zone VPN
+address-group ipv4 SW_GCP_B_2_LOCAL
+ address-object ipv4 SW_GCP_B_2_L1
+ exit
+address-group ipv4 SW_GCP_B_2_REMOTE
+ address-object ipv4 SW_GCP_B_2_R1
+ exit
+! --- IKE (phase 1) + IPsec (phase 2): VPN policy of type Tunnel Interface (selectors any/any)
+vpn policy tunnel-interface SW_GCP_B_2_VPN
+ gateway primary 203.0.113.11
+ bound-to interface X1
+ auth-method shared-secret
+  shared-secret <PSK>
+  ike-id local ip 198.51.100.1
+  ike-id peer ip 203.0.113.11
+  exit
+ proposal ike exchange ikev2
+ proposal ike dh-group 20
+ proposal ike encryption aes-256
+ proposal ike authentication sha-384
+ proposal ike lifetime 36000
+ proposal ipsec protocol esp
+ proposal ipsec encryption aes-gcm16-256
+ proposal ipsec authentication none
+ proposal ipsec perfect-forward-secrecy dh-group 20
+ proposal ipsec lifetime 10800
+ keep-alive
+ enable
+ commit
+ exit
+! --- Interface: numbered VPN tunnel interface (GUI: Network > System > Interfaces > Add Interface > VPN Tunnel Interface). CLI form; confirm with "tunnel-interface vpn ?" on your firmware
+tunnel-interface vpn ITM_TI2
+ policy SW_GCP_B_2_VPN
+ ip 169.254.101.2 netmask 255.255.255.252
+ management ping
+ commit
+ exit
+! --- BGP (needs Network > System > Dynamic Routing > Routing Mode = Advanced Routing, BGP enabled; then the ARS CLI)
+routing
+bgp
+configure terminal
+router bgp 65001
+bgp router-id 169.254.100.2
+neighbor 169.254.101.1 remote-as 64514
+neighbor 169.254.101.1 update-source 169.254.101.2
+neighbor 169.254.101.1 soft-reconfiguration inbound
+end
+write
+exit
+exit
+! --- Security policy (GUI: Policy > Rules and Policies > Security Rules; classic-mode access rules shown)
+access-rule ipv4 from LAN to VPN action allow source address group-or-object SW_GCP_B_2_LOCAL service any destination address group-or-object SW_GCP_B_2_REMOTE name SW_GCP_B_2_out
+access-rule ipv4 from VPN to LAN action allow source address group-or-object SW_GCP_B_2_REMOTE service any destination address group-or-object SW_GCP_B_2_LOCAL name SW_GCP_B_2_in
+! --- NAT exemption
+! NAT exemption: not requested. The default LAN -> WAN NAT policies do not match traffic leaving a VPN tunnel interface; add an "Original" NAT policy only if a custom policy with outbound Any covers these networks.
+commit
+end
+# ===== BGP multipath across the 2 tunnels
+# BGP multipath (SonicWall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+# ===== MTU / TCP MSS (Google Cloud: MTU 1460, MSS 1420)
+# MTU / MSS (SonicWall): tunnel interface MTU 1460 and TCP MSS clamp 1420 on ITM_TI1, ITM_TI2 (Google Cloud).
+
+## SonicWall — GUI
+
+--- Google Cloud tunnel 1 of 2 (active) ---
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_GCP_B_1_VPN, IPsec primary gateway 203.0.113.10, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 203.0.113.10. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 36000 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 10800 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_GCP_B_1_VPN, Name ITM_TI1 (letters, digits, dot, underscore only), IP 169.254.100.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[BGP] Network > System > Dynamic Routing: Routing Mode Advanced Routing, BGP Enabled (configure through CLI). Then the CLI tab "routing > bgp" block: router bgp 65001, neighbor 169.254.100.1 remote-as 64514, network 10.1.0.0/24.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_GCP_B_1_LOCAL -> SW_GCP_B_1_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_GCP_B_1_LOCAL, Translated source Original, Original destination SW_GCP_B_1_REMOTE, Translated destination Original, Outbound interface ITM_TI1.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+--- Google Cloud tunnel 2 of 2 (active) ---
+[IKE] SonicOS 7: Network > IPSec VPN > Rules and Settings > Policies > Add: Policy type Tunnel Interface, Authentication method IKE using Preshared Secret, Name SW_GCP_B_2_VPN, IPsec primary gateway 203.0.113.11, Shared secret (paste twice), Local IKE ID IPv4 198.51.100.1, Peer IKE ID IPv4 203.0.113.11. Proposals tab > IKE (Phase 1): Exchange IKEv2 Mode, DH group 20, Encryption AES-256, Authentication SHA-384, Life time 36000 s.
+[IPsec] Proposals tab > Ipsec (Phase 2): Protocol ESP, Encryption AES-GCM16-256, Enable Perfect Forward Secrecy, DH group 20, Life time 10800 s. Advanced tab: Enable Keep Alive, VPN Policy bound to X1; do not tick "Allow Advanced Routing" (that is for unnumbered tunnels).
+[Interface] Network > System > Interfaces > Add Interface > VPN Tunnel Interface: VPN policy SW_GCP_B_2_VPN, Name ITM_TI2 (letters, digits, dot, underscore only), IP 169.254.101.2, Subnet mask 255.255.255.252, Management: Ping. (Zone is VPN and cannot change.)
+[BGP] Network > System > Dynamic Routing: Routing Mode Advanced Routing, BGP Enabled (configure through CLI). Then the CLI tab "routing > bgp" block: router bgp 65001, neighbor 169.254.101.1 remote-as 64514, network 10.1.0.0/24.
+[Security policy] Policy > Rules and Policies > Security Rules (Access Rules in classic mode) > Add: LAN -> VPN SW_GCP_B_2_LOCAL -> SW_GCP_B_2_REMOTE Allow, and VPN -> LAN reverse.
+[NAT exemption] NAT exemption: not requested for this tunnel. Add it (Policy > Rules and Policies > NAT Rules > Add: Original source SW_GCP_B_2_LOCAL, Translated source Original, Original destination SW_GCP_B_2_REMOTE, Translated destination Original, Outbound interface ITM_TI2.) when a source NAT / PAT rule covers 10.1.0.0/24 -> 10.100.0.0/16.
+[Verify] Network > IPSec VPN > Rules and Settings > Active Tunnels; Monitor > Logs > System Logs; Network > System > Dynamic Routing > BGP status.
+BGP multipath (SonicWall): allow 2 equal eBGP paths (maximum-paths / ECMP) so traffic uses every tunnel.
+MTU / MSS (SonicWall): tunnel interface MTU 1460 and TCP MSS clamp 1420 on ITM_TI1, ITM_TI2 (Google Cloud).
+
+## SonicWall — API
+
+# tunnel 1
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+# tunnel 2
+# SonicOS API (Device > Settings > Administration > SonicOS API; Basic/Digest or CHAP auth): POST /api/sonicos/auth, then e.g. POST /api/sonicos/vpn/policies/ipv4 (tunnel-interface policy), POST /api/sonicos/address-objects/ipv4, POST /api/sonicos/route-policies/ipv4, POST /api/sonicos/config/pending (commit).
+# Take the exact JSON shape from the on-box API explorer (Swagger) for your firmware; the values to set are the ones in the CLI tab.
+
+## SonicWall — Verify
+
+# tunnel 1
+show vpn policy SW_GCP_B_1_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI1
+routing
+bgp
+show ip bgp summary
+show ip bgp neighbors 169.254.100.1 received-routes
+exit
+exit
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.10); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+# tunnel 2
+show vpn policy SW_GCP_B_2_VPN
+show vpn tunnels ipsec
+show vpn tunnels ike
+show interface ITM_TI2
+routing
+bgp
+show ip bgp summary
+show ip bgp neighbors 169.254.101.1 received-routes
+exit
+exit
+# Troubleshooting: Monitor > Logs > System Logs (category VPN / IKE), Monitor > Tools & Monitors > Packet Monitor (filter 203.0.113.11); Network > IPSec VPN > Rules and Settings > Active Tunnels.
+
+## Google Cloud HA VPN — CLI
+
+# gcloud. VPC network VPC, region REGION.
+gcloud compute vpn-gateways create sw-gcp-b-havpn --network=VPC --region=REGION --stack-type=IPV4_ONLY
+gcloud compute external-vpn-gateways create sw-gcp-b-peer --interfaces=0=198.51.100.1
+gcloud compute routers create sw-gcp-b-cr --region=REGION --network=VPC --asn=64514
+gcloud compute vpn-tunnels create sw-gcp-b-t1 --region=REGION --vpn-gateway=sw-gcp-b-havpn --interface=0 --peer-external-gateway=sw-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=sw-gcp-b-cr --phase1-encryption=AES-CBC-256 --phase1-integrity=HMAC-SHA2-384-192 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute vpn-tunnels create sw-gcp-b-t2 --region=REGION --vpn-gateway=sw-gcp-b-havpn --interface=1 --peer-external-gateway=sw-gcp-b-peer --peer-external-gateway-interface=0 --ike-version=2 --shared-secret="<PSK>" --router=sw-gcp-b-cr --phase1-encryption=AES-CBC-256 --phase1-integrity=HMAC-SHA2-384-192 --phase1-prf=PRF-HMAC-SHA2-384 --phase1-dh=Group-20 --phase2-encryption=AES-GCM-16-256 --phase2-pfs=Group-20
+gcloud compute routers add-interface sw-gcp-b-cr --region=REGION --interface-name=sw-gcp-b-if1 --vpn-tunnel=sw-gcp-b-t1 --ip-address=169.254.100.1 --mask-length=30
+gcloud compute routers add-bgp-peer sw-gcp-b-cr --region=REGION --peer-name=sw-gcp-b-peer1 --interface=sw-gcp-b-if1 --peer-ip-address=169.254.100.2 --peer-asn=65001
+gcloud compute routers add-interface sw-gcp-b-cr --region=REGION --interface-name=sw-gcp-b-if2 --vpn-tunnel=sw-gcp-b-t2 --ip-address=169.254.101.1 --mask-length=30
+gcloud compute routers add-bgp-peer sw-gcp-b-cr --region=REGION --peer-name=sw-gcp-b-peer2 --interface=sw-gcp-b-if2 --peer-ip-address=169.254.101.2 --peer-asn=65001
+# Cipher flags pin the tunnel to one cipher per role (Google recommends a single cipher on both sides). Lifetimes are fixed by Google: Phase 1 36000 s, Phase 2 10800 s; this tool sets the peer to the same values.
+gcloud compute firewall-rules create sw-gcp-b-onprem --network=VPC --allow=all --source-ranges=10.1.0.0/24
+
+## Google Cloud HA VPN — GUI
+
+Hybrid Connectivity > VPN > Create VPN connection > High-availability (HA) VPN: name sw-gcp-b-havpn, network VPC, region REGION, IPv4.
+Peer VPN gateway > On-prem or Non Google Cloud > Create new: sw-gcp-b-peer with 1 interface(s): 198.51.100.1 (SINGLE_IP_INTERNALLY_REDUNDANT).
+High availability: Create a pair of VPN tunnels; Cloud Router: create sw-gcp-b-cr, Google ASN 64514.
+Tunnel 1: HA VPN interface 0 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-CBC-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Tunnel 2: HA VPN interface 1 -> peer interface 0, IKE version IKEv2, IKE pre-shared key <PSK>; Cipher: Phase 1 AES-CBC-256 / PRF-HMAC-SHA2-384 / Group-20, Phase 2 AES-GCM-16-256 / Group-20.
+Configure BGP session for tunnel 1: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.100.1, BGP peer IP 169.254.100.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+Configure BGP session for tunnel 2: Peer ASN 65001, Allocate BGP IPv4 address Manually: Cloud Router BGP IP 169.254.101.1, BGP peer IP 169.254.101.2; Advertised routes: subnets of the VPC (10.100.0.0/16).
+VPC network > Firewall: allow 10.1.0.0/24 to the workloads. Check Hybrid Connectivity > VPN: tunnels Established, BGP sessions BGP established.
+
+## Google Cloud HA VPN — Verify
+
+gcloud compute vpn-tunnels list --filter="name~^sw-gcp-b" --format="table(name,status,detailedStatus)"
+gcloud compute routers get-status sw-gcp-b-cr --region=REGION --format="yaml(result.bgpPeerStatus)"
+gcloud compute vpn-tunnels describe sw-gcp-b-t1 --region=REGION
+# Troubleshooting: Logs Explorer, resource "Cloud VPN Gateway" (vpn_gateway), filter on the peer IP for IKE messages.

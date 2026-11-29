@@ -4,7 +4,8 @@
     "flowmapper/",
     "tsf-reader/",
     "gp-log-viewer/",
-    "pan-physical-upgrade/"
+    "pan-physical-upgrade/",
+    "ipsec-tunnel-maker/"
   ],
   "allow_192_168_paths": [
     "paat/tests/test_fallback_placement.py"
@@ -19,7 +20,9 @@
     "9.9.9.9",
     "45.33.32.77",
     "151.101.1.77",
-    "93.184.216.77"
+    "93.184.216.77",
+    "17.1.2.2",
+    "128.0.0.0"
   ],
   "allow_emails": [],
   "skip_paths": [
@@ -55,6 +58,8 @@
     "tsf-reader/README.md",
     "tsf-reader/build/assemble.py",
     "tsf-reader/pan-tsf-triage.html",
-    "tsf-reader/tests/test_latest_version.mjs"
+    "tsf-reader/tests/test_latest_version.mjs",
+    "ipsec-tunnel-maker/src/core.js",
+    "ipsec-tunnel-maker/ipsec-tunnel-maker.html"
   ]
 }

@@ -1,0 +1,193 @@
+# lab-v60-mesh-bgp-f5-forti
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-cbc","integ":"sha384","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E), F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+# ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+
+==================== side 0: Lab FortiGate 61E (FortiGate)
+---- cli
+# Switching an existing static tunnel to BGP: first delete the old static routes to 10.255.140.0/24 (show router static | grep -B3 'comment "ITM-F5F"'), or they win over BGP (distance 10 vs 20).
+config router static
+    edit 0
+        set dst 10.255.150.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-F5F bgp anchor"
+    next
+    edit 0
+        set dst 10.255.140.0 255.255.255.0
+        set blackhole enable
+        set distance 254
+        set comment "ITM-F5F blackhole"
+    next
+end
+config router bgp
+    set as 65101
+    set router-id 10.255.30.1
+    config neighbor
+        edit "10.255.26.2"
+            set remote-as 65108
+            set soft-reconfiguration enable
+            set description "ITM-F5F"
+        next
+    end
+    config network
+        edit 0
+            set prefix 10.255.150.0 255.255.255.0
+        next
+    end
+end
+---- gui
+1. Network > Static Routes > Create New (anchors): 10.255.150.0/24 as Blackhole, Administrative distance 254 (gives the BGP network statement a route to match); also Blackhole 254 for 10.255.140.0/24.
+2. Network > BGP > Local AS 65101, Router ID 10.255.30.1; Neighbors > Create New: IP 10.255.26.2, Remote AS 65108, Soft reconfiguration on; Networks > Create New: 10.255.150.0/24. Apply.
+---- api
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.150.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-F5F bgp anchor"
+}
+
+POST /api/v2/cmdb/router/static
+{
+  "dst": "10.255.140.0 255.255.255.0",
+  "blackhole": "enable",
+  "distance": 254,
+  "comment": "ITM-F5F blackhole"
+}
+
+PUT /api/v2/cmdb/router/bgp
+{
+  "as": 65101,
+  "router-id": "10.255.30.1"
+}
+
+POST /api/v2/cmdb/router/bgp/neighbor
+{
+  "ip": "10.255.26.2",
+  "remote-as": 65108,
+  "soft-reconfiguration": "enable",
+  "description": "ITM-F5F"
+}
+
+POST /api/v2/cmdb/router/bgp/network
+{
+  "id": 0,
+  "prefix": "10.255.150.0 255.255.255.0"
+}
+---- verify
+get vpn ipsec tunnel summary
+diagnose vpn ike gateway list name ITM-F5F
+diagnose vpn tunnel list name ITM-F5F
+get router info bgp summary
+get router info bgp neighbors 10.255.26.2
+get router info routing-table bgp
+execute ping-options source 10.255.150.1
+execute ping 10.255.140.1
+# If the peer logs "peer SA proposal not match local policy" and this unit never initiates, check that the
+# firewall policies for "ITM-F5F" exist and are enabled (FortiOS ignores IKE for a tunnel with no enabled policy).
+---- rollback
+# Find the route and policy IDs first: show router static | grep -B3 ITM-F5F ; show firewall policy | grep -B2 ITM-F5F
+config firewall policy
+    delete <id of ITM-F5F-out>
+    delete <id of ITM-F5F-in>
+end
+config router static
+    delete <id(s) with comment ITM-F5F>
+end
+config firewall address
+    delete "ITM-F5F-L1"
+    delete "ITM-F5F-R1"
+end
+config router bgp
+    config neighbor
+        delete "10.255.26.2"
+    end
+    # delete the network entries for 10.255.150.0/24 (show router bgp | grep -B2 prefix)
+end
+# The BGP process itself stays (FortiOS has no way to delete it); restore the pre-change backup if it did not exist before.
+config vpn ipsec phase2-interface
+    delete "ITM-F5F"
+end
+config vpn ipsec phase1-interface
+    delete "ITM-F5F"
+end
+config system interface
+    delete "ITM-LO150"
+end
+---- notes
+A loopback created through the REST API starts administratively down: the output sets status up in a second call.
+FortiOS 7.4 asks "Please enter psksecret again:" after set psksecret over SSH; type the PSK again, or set phase 1 with the REST body (API tab).
+
+==================== side 1: Lab BIG-IP VE (F5 BIG-IP)
+---- cli
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ITM-F5F-*. Partition /Common.
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+# Switching an existing static tunnel to BGP: delete the old static routes first (tmsh delete net route ITM-F5F-RT1 ...).
+tmsh modify net self ITM-F5F-SELF allow-service replace-all-with { tcp:179 }
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65108
+ bgp router-id 10.255.140.1
+ neighbor 10.255.26.1 remote-as 65101
+ neighbor 10.255.26.1 description ITM-F5F
+ neighbor 10.255.26.1 update-source 10.255.26.2
+ neighbor 10.255.26.1 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.255.140.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+---- gui
+1. [Underlay] Network > Self IPs > (the self IP with 172.16.60.249 on VLAN FAKE-WAN): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+2. [IPsec] Network > IPsec > IPsec Policies > Create: Name ITM-F5F-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+3. [Selectors] Network > IPsec > Traffic Selectors > Create: Name ITM-F5F-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ITM-F5F-P2. Finished.
+4. [Interface] Network > Tunnels > Profiles > IPsec > Create: Name ITM-F5F-PROF; Parent Profile ipsec; Traffic Selector ITM-F5F-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-F5F; Profile ITM-F5F-PROF; Local Address 172.16.60.249; Remote Address Specify 172.16.60.241; MTU 1400. Network > Self IPs > Create: Name ITM-F5F-SELF; IP Address 10.255.26.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-F5F; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+5. [IKE] Network > IPsec > IKE Peers > Create: Name ITM-F5F-PEER; Remote Address 172.16.60.241; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 172.16.60.249; Peer's Identifier Type Address 172.16.60.241; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ITM-F5F-TS to Selected. Finished.
+6. [Test loopback] Network > VLANs > Create ITM-LO140 with no interfaces; Network > Self IPs > Create ITM-LO140-SELF 10.255.140.1/24 on VLAN ITM-LO140, Port Lockdown Allow None.
+7. [BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65108" block from the CLI tab (neighbor 10.255.26.1 remote-as 65101, network 10.255.140.0/24), then write memory.
+8. [Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ITM-F5F-FWD-OUT1 destination 10.255.150.0/24, VLAN ITM-LO140; ITM-F5F-FWD-IN1 destination 10.255.140.0/24, VLAN ITM-F5F; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+9. [NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.255.150.0/24.
+10. [Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 172.16.60.241. Network > Tunnels > Tunnel List > ITM-F5F: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+---- api
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+---- verify
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 172.16.60.241
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-F5F
+tmsh list net route one-line | grep ITM-F5F
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 -I 10.255.140.1 10.255.150.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
+---- rollback
+# Reverse order. Run from bash on the BIG-IP.
+imish -e "configure terminal" -e "router bgp 65108" -e "no neighbor 10.255.26.1" -e "no network 10.255.140.0/24" -e "end" -e "write memory"
+# (only if no other BGP neighbor remains: tmsh modify net route-domain 0 routing-protocol delete { BGP })
+tmsh save sys config
+---- notes
+F5 BIG-IP interface-mode IPsec (TMOS 17.1). With IKEv2 the child SA PFS group comes from the IKE peer (phase1-perfect-forward-secrecy ecp384); the IPsec policy PFS field takes MODP groups only and is ignored for IKEv2, so it is left at none.
+Lifetimes are in minutes on BIG-IP (phase 1 480, phase 2 60).
+
+==================== pre-checks
+info crypto-degrade: IKE encryption aes-256-gcm is not supported by FortiGate 7.4 strong-crypto / Security Level High (lab 61E), F5 BIG-IP 15.1 / 16.1 / 17.1 (interface-mode IPsec); using aes-256-cbc with sha384 instead.
+info crypto-degrade: ESP encryption aes-256-gcm is not supported on both ends; using aes-256-cbc.
+info forti-policy: Lab FortiGate 61E: FortiOS ignores IKE for a route-based tunnel until an ENABLED firewall policy references the tunnel interface (the peer then logs "peer SA proposal not match local policy"). The output always creates both policies enabled.
+info forti-dup-gw: Lab FortiGate 61E: FortiOS refuses a second phase 1 with the same remote gateway on the same interface ("The remote gateway is a duplicate of another IPsec gateway entry"). Use one tunnel per peer pair, and switch it to BGP with "Tunnel already exists" instead of building a second one.
+info caps-note: Lab FortiGate 61E: Lab FortiGate 61E (7.4.9, strong-crypto) offers only aes256-sha256/384/512 for the IKE SA; aes256gcm is refused in phase 1.
+info caps-note: Lab BIG-IP VE: Phase 1 uses AES-CBC with SHA-2: the tmsh schema accepts aes-gcm for the IKE peer, but in lab testing on 17.1.2.2 an AES-GCM IKE SA failed with NO_PROPOSAL_CHOSEN against strongSwan (VyOS), and AES-GCM ESP from the BIG-IP was received but never decrypted by FortiOS 7.x (VyOS accepted it). ITM therefore uses AES-CBC + SHA-2 for both phases on any tunnel with a BIG-IP end. With IKEv2 the child SA PFS group is the IKE peer's DH group (the IPsec policy PFS field lists MODP only and is ignored), so PFS must equal the IKE DH group. Route-based = IPsec policy mode interface + 0.0.0.0/0 traffic selector + tunnel object. BGP needs the Routing Bundle licence and dynamic routing enabled on the route domain.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info f5-bgp: Lab BIG-IP VE: BGP on BIG-IP needs the Routing Bundle licence (tmsh show sys license) and dynamic routing enabled on route domain 0; BGP is configured in imish.

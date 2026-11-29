@@ -1,0 +1,490 @@
+# sample-cloud-prisma-palo-rn
+# crypto: {"enc":"aes-256-cbc","integ":"sha384","dh":20,"life":28800} {"enc":"aes-256-gcm","integ":"none","pfs":20,"life":3600}
+# IKE encryption aes-256-gcm is not supported by Palo Alto Prisma Access; using aes-256-cbc with sha384 instead.
+
+==================== side 0: Palo Alto PAN-OS to Palo Alto Prisma Access
+---- cli
+# ===== Prisma Access tunnel 1 of 2 (active): Palo Alto PAN-OS 198.51.100.29 <-> 203.0.113.80, inside 10.255.251.2/30 -> 10.255.251.1/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.50 ip 10.255.251.2/30
+set network interface tunnel units tunnel.50 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.50 comment "PRISMA-1-1 to Prisma Access tunnel 1"
+set network virtual-router default interface tunnel.50
+set zone VPN network layer3 tunnel.50
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-1-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-1-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-1-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-1-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-1-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-1-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-1-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-1-IPSEC lifetime hours 1
+set network ike gateway PRISMA-1-1-GW authentication pre-shared-key key <PSK>
+set network ike gateway PRISMA-1-1-GW protocol version ikev2
+set network ike gateway PRISMA-1-1-GW protocol ikev2 ike-crypto-profile PRISMA-1-1-IKE
+set network ike gateway PRISMA-1-1-GW protocol ikev2 dpd enable yes
+set network ike gateway PRISMA-1-1-GW protocol-common nat-traversal enable no
+set network ike gateway PRISMA-1-1-GW local-address interface ethernet1/1
+set network ike gateway PRISMA-1-1-GW local-address ip 198.51.100.29/30
+set network ike gateway PRISMA-1-1-GW peer-address ip 203.0.113.80
+set network tunnel ipsec PRISMA-1-1-TUN auto-key ike-gateway PRISMA-1-1-GW
+set network tunnel ipsec PRISMA-1-1-TUN auto-key ipsec-crypto-profile PRISMA-1-1-IPSEC
+set network tunnel ipsec PRISMA-1-1-TUN tunnel-interface tunnel.50
+set network tunnel ipsec PRISMA-1-1-TUN anti-replay yes
+set network virtual-router default routing-table ip static-route PRISMA-1-1-BGPA1 destination 10.8.0.0/24
+set network virtual-router default routing-table ip static-route PRISMA-1-1-BGPA1 nexthop discard
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.251.2
+set network virtual-router default protocol bgp local-as 65017
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG enable yes
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG peer PRISMA-1-1-P1 enable yes
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG peer PRISMA-1-1-P1 peer-as 65534
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG peer PRISMA-1-1-P1 local-address interface tunnel.50
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG peer PRISMA-1-1-P1 local-address ip 10.255.251.2/30
+set network virtual-router default protocol bgp peer-group PRISMA-1-1-PG peer PRISMA-1-1-P1 peer-address ip 10.255.251.1
+set network virtual-router default protocol redist-profile PRISMA-1-1-ADV priority 10
+set network virtual-router default protocol redist-profile PRISMA-1-1-ADV filter type static
+set network virtual-router default protocol redist-profile PRISMA-1-1-ADV filter destination 10.8.0.0/24
+set network virtual-router default protocol redist-profile PRISMA-1-1-ADV action redist
+set network virtual-router default protocol bgp redist-rules PRISMA-1-1-ADV enable yes
+set network virtual-router default protocol bgp redist-rules PRISMA-1-1-ADV address-family-identifier ipv4
+set rulebase security rules PRISMA-1-1-out from trust
+set rulebase security rules PRISMA-1-1-out to VPN
+set rulebase security rules PRISMA-1-1-out source 10.8.0.0/24
+set rulebase security rules PRISMA-1-1-out destination 10.160.0.0/16
+set rulebase security rules PRISMA-1-1-out source-user any
+set rulebase security rules PRISMA-1-1-out category any
+set rulebase security rules PRISMA-1-1-out application any
+set rulebase security rules PRISMA-1-1-out service any
+set rulebase security rules PRISMA-1-1-out action allow
+set rulebase security rules PRISMA-1-1-out log-end yes
+set rulebase security rules PRISMA-1-1-out description "PRISMA-1-1 (IPSEC Tunnel Maker)"
+set rulebase security rules PRISMA-1-1-in from VPN
+set rulebase security rules PRISMA-1-1-in to trust
+set rulebase security rules PRISMA-1-1-in source 10.160.0.0/16
+set rulebase security rules PRISMA-1-1-in destination 10.8.0.0/24
+set rulebase security rules PRISMA-1-1-in source-user any
+set rulebase security rules PRISMA-1-1-in category any
+set rulebase security rules PRISMA-1-1-in application any
+set rulebase security rules PRISMA-1-1-in service any
+set rulebase security rules PRISMA-1-1-in action allow
+set rulebase security rules PRISMA-1-1-in log-end yes
+set rulebase security rules PRISMA-1-1-in description "PRISMA-1-1 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== Prisma Access tunnel 2 of 2 (active): Palo Alto PAN-OS 198.51.100.29 <-> 203.0.113.81, inside 10.255.251.6/30 -> 10.255.251.5/30
+configure
+set network profiles interface-management-profile ITM-PING ping yes
+set network interface tunnel units tunnel.51 ip 10.255.251.6/30
+set network interface tunnel units tunnel.51 interface-management-profile ITM-PING
+set network interface tunnel units tunnel.51 comment "PRISMA-1-2 to Prisma Access tunnel 2"
+set network virtual-router default interface tunnel.51
+set zone VPN network layer3 tunnel.51
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-2-IKE encryption aes-256-cbc
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-2-IKE hash sha384
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-2-IKE dh-group group20
+set network ike crypto-profiles ike-crypto-profiles PRISMA-1-2-IKE lifetime hours 8
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-2-IPSEC esp encryption aes-256-gcm
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-2-IPSEC esp authentication none
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-2-IPSEC dh-group group20
+set network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-2-IPSEC lifetime hours 1
+set network ike gateway PRISMA-1-2-GW authentication pre-shared-key key <PSK>
+set network ike gateway PRISMA-1-2-GW protocol version ikev2
+set network ike gateway PRISMA-1-2-GW protocol ikev2 ike-crypto-profile PRISMA-1-2-IKE
+set network ike gateway PRISMA-1-2-GW protocol ikev2 dpd enable yes
+set network ike gateway PRISMA-1-2-GW protocol-common nat-traversal enable no
+set network ike gateway PRISMA-1-2-GW local-address interface ethernet1/1
+set network ike gateway PRISMA-1-2-GW local-address ip 198.51.100.29/30
+set network ike gateway PRISMA-1-2-GW peer-address ip 203.0.113.81
+set network tunnel ipsec PRISMA-1-2-TUN auto-key ike-gateway PRISMA-1-2-GW
+set network tunnel ipsec PRISMA-1-2-TUN auto-key ipsec-crypto-profile PRISMA-1-2-IPSEC
+set network tunnel ipsec PRISMA-1-2-TUN tunnel-interface tunnel.51
+set network tunnel ipsec PRISMA-1-2-TUN anti-replay yes
+set network virtual-router default protocol bgp enable yes
+set network virtual-router default protocol bgp router-id 10.255.251.2
+set network virtual-router default protocol bgp local-as 65017
+set network virtual-router default protocol bgp install-route yes
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG enable yes
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG type ebgp remove-private-as no
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG type ebgp import-nexthop original
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG type ebgp export-nexthop resolve
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG peer PRISMA-1-2-P1 enable yes
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG peer PRISMA-1-2-P1 peer-as 65534
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG peer PRISMA-1-2-P1 local-address interface tunnel.51
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG peer PRISMA-1-2-P1 local-address ip 10.255.251.6/30
+set network virtual-router default protocol bgp peer-group PRISMA-1-2-PG peer PRISMA-1-2-P1 peer-address ip 10.255.251.5
+set rulebase security rules PRISMA-1-2-out from trust
+set rulebase security rules PRISMA-1-2-out to VPN
+set rulebase security rules PRISMA-1-2-out source 10.8.0.0/24
+set rulebase security rules PRISMA-1-2-out destination 10.160.0.0/16
+set rulebase security rules PRISMA-1-2-out source-user any
+set rulebase security rules PRISMA-1-2-out category any
+set rulebase security rules PRISMA-1-2-out application any
+set rulebase security rules PRISMA-1-2-out service any
+set rulebase security rules PRISMA-1-2-out action allow
+set rulebase security rules PRISMA-1-2-out log-end yes
+set rulebase security rules PRISMA-1-2-out description "PRISMA-1-2 (IPSEC Tunnel Maker)"
+set rulebase security rules PRISMA-1-2-in from VPN
+set rulebase security rules PRISMA-1-2-in to trust
+set rulebase security rules PRISMA-1-2-in source 10.160.0.0/16
+set rulebase security rules PRISMA-1-2-in destination 10.8.0.0/24
+set rulebase security rules PRISMA-1-2-in source-user any
+set rulebase security rules PRISMA-1-2-in category any
+set rulebase security rules PRISMA-1-2-in application any
+set rulebase security rules PRISMA-1-2-in service any
+set rulebase security rules PRISMA-1-2-in action allow
+set rulebase security rules PRISMA-1-2-in log-end yes
+set rulebase security rules PRISMA-1-2-in description "PRISMA-1-2 (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# ===== BGP multipath across the 2 tunnels
+set network virtual-router default ecmp enable yes
+set network virtual-router default ecmp max-path 2
+# ===== MTU / TCP MSS (Prisma Access: MTU 1400, MSS 1360)
+set network interface tunnel units tunnel.50 mtu 1400
+set network interface tunnel units tunnel.51 mtu 1400
+# PAN-OS: also set Adjust TCP MSS on the LAN-facing Layer3 interface (Advanced > Other Info) so MSS <= 1360.
+commit
+---- gui
+1. --- Prisma Access tunnel 1 of 2 (active) ---
+2. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+3. Network > Interfaces > Tunnel > Add tunnel.50: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 10.255.251.2/30; Advanced > Management Profile ITM-PING.
+4. Network > Network Profiles > IKE Crypto > Add "PRISMA-1-1-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+5. Network > Network Profiles > IPSec Crypto > Add "PRISMA-1-1-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+6. Network > IKE Gateways > Add "PRISMA-1-1-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.29/30; Peer IP Address Type IP, Peer Address 203.0.113.80; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PRISMA-1-1-IKE; Liveness Check on.
+7. Network > IPSec Tunnels > Add "PRISMA-1-1-TUN": Tunnel Interface tunnel.50; Type Auto Key; IKE Gateway PRISMA-1-1-GW; IPSec Crypto Profile PRISMA-1-1-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+8. Network > Virtual Routers > default > Static Routes > Add: PRISMA-1-1-BGPA1 10.8.0.0/24; Next Hop: Discard (anchor for the advertisement).
+9. Network > Virtual Routers > default > Redistribution Profile > Add "PRISMA-1-1-ADV": Priority 10; Type static; Destination 10.8.0.0/24; Redistribute.
+10. Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.251.2; AS Number 65017; Install Route on. Peer Group > Add "PRISMA-1-1-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PRISMA-1-1-P1": Peer AS 65534; Local Address interface tunnel.50 IP 10.255.251.2/30; Peer Address 10.255.251.1; Enable.
+11. BGP > Redist Rules > Add: PRISMA-1-1-ADV, Address Family IPv4, Enable.
+12. Policies > NAT > Add "PRISMA-1-1-nonat" (trust -> VPN), source 10.8.0.0/24, destination 10.160.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+13. Policies > Security > Add "PRISMA-1-1-out" (trust -> VPN) and "PRISMA-1-1-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+14. Commit.
+15. --- Prisma Access tunnel 2 of 2 (active) ---
+16. Firewall: Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+17. Network > Interfaces > Tunnel > Add tunnel.51: Virtual Router default, Security Zone VPN (create it, Layer3); IPv4 10.255.251.6/30; Advanced > Management Profile ITM-PING.
+18. Network > Network Profiles > IKE Crypto > Add "PRISMA-1-2-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+19. Network > Network Profiles > IPSec Crypto > Add "PRISMA-1-2-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+20. Network > IKE Gateways > Add "PRISMA-1-2-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.29/30; Peer IP Address Type IP, Peer Address 203.0.113.81; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal off; IKEv2 > IKE Crypto Profile PRISMA-1-2-IKE; Liveness Check on.
+21. Network > IPSec Tunnels > Add "PRISMA-1-2-TUN": Tunnel Interface tunnel.51; Type Auto Key; IKE Gateway PRISMA-1-2-GW; IPSec Crypto Profile PRISMA-1-2-IPSEC; Proxy IDs: none (route-based; the peer uses 0.0.0.0/0 selectors).
+22. Network > Virtual Routers > default > BGP: Enable; Router ID 10.255.251.2; AS Number 65017; Install Route on. Peer Group > Add "PRISMA-1-2-PG": Type EBGP, Import Next Hop Original, Export Next Hop Resolve. Peer > Add "PRISMA-1-2-P1": Peer AS 65534; Local Address interface tunnel.51 IP 10.255.251.6/30; Peer Address 10.255.251.5; Enable.
+23. Policies > NAT > Add "PRISMA-1-2-nonat" (trust -> VPN), source 10.8.0.0/24, destination 10.160.0.0/16, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+24. Policies > Security > Add "PRISMA-1-2-out" (trust -> VPN) and "PRISMA-1-2-in" (VPN -> trust), sources/destinations as the protected networks, action Allow.
+25. Commit.
+26. Network > Virtual Routers > default > Router Settings > ECMP: Enable, Max Path 2.
+27. Prisma Access MTU/MSS: tunnel MTU 1400, TCP MSS 1360 (provider guidance for aes-256-gcm).
+---- api
+# tunnel 1
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.50"><ip><entry name="10.255.251.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PRISMA-1-1 to Prisma Access tunnel 1</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.50</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.50</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PRISMA-1-1-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PRISMA-1-1-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PRISMA-1-1-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PRISMA-1-1-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.29/30</ip></local-address><peer-address><ip>203.0.113.80</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PRISMA-1-1-TUN"><auto-key><ike-gateway><entry name="PRISMA-1-1-GW"/></ike-gateway><ipsec-crypto-profile>PRISMA-1-1-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.50</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="PRISMA-1-1-BGPA1"><destination>10.8.0.0/24</destination><nexthop><discard/></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.251.2</router-id><local-as>65017</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PRISMA-1-1-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PRISMA-1-1-PG']/peer&element=<entry name="PRISMA-1-1-P1"><enable>yes</enable><peer-as>65534</peer-as><local-address><interface>tunnel.50</interface><ip>10.255.251.2/30</ip></local-address><peer-address><ip>10.255.251.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/redist-profile&element=<entry name="PRISMA-1-1-ADV"><priority>10</priority><filter><type><member>static</member></type><destination><member>10.8.0.0/24</member></destination></filter><action><redist/></action></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/redist-rules&element=<entry name="PRISMA-1-1-ADV"><enable>yes</enable><address-family-identifier>ipv4</address-family-identifier></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PRISMA-1-1-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.8.0.0/24</member></source><destination><member>10.160.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PRISMA-1-1 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PRISMA-1-1-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.160.0.0/16</member></source><destination><member>10.8.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PRISMA-1-1 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+
+# tunnel 2
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.51"><ip><entry name="10.255.251.6/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>PRISMA-1-2 to Prisma Access tunnel 2</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.51</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="VPN"><network><layer3><member>tunnel.51</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="PRISMA-1-2-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="PRISMA-1-2-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="PRISMA-1-2-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>PRISMA-1-2-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>no</enable></nat-traversal></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.29/30</ip></local-address><peer-address><ip>203.0.113.81</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="PRISMA-1-2-TUN"><auto-key><ike-gateway><entry name="PRISMA-1-2-GW"/></ike-gateway><ipsec-crypto-profile>PRISMA-1-2-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.51</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><protocol><bgp><enable>yes</enable><router-id>10.255.251.2</router-id><local-as>65017</local-as><install-route>yes</install-route></bgp></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group&element=<entry name="PRISMA-1-2-PG"><enable>yes</enable><type><ebgp><remove-private-as>no</remove-private-as><import-nexthop>original</import-nexthop><export-nexthop>resolve</export-nexthop></ebgp></type></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/protocol/bgp/peer-group/entry[@name='PRISMA-1-2-PG']/peer&element=<entry name="PRISMA-1-2-P1"><enable>yes</enable><peer-as>65534</peer-as><local-address><interface>tunnel.51</interface><ip>10.255.251.6/30</ip></local-address><peer-address><ip>10.255.251.5</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PRISMA-1-2-out"><from><member>trust</member></from><to><member>VPN</member></to><source><member>10.8.0.0/24</member></source><destination><member>10.160.0.0/16</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PRISMA-1-2 (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/rulebase/security/rules&element=<entry name="PRISMA-1-2-in"><from><member>VPN</member></from><to><member>trust</member></to><source><member>10.160.0.0/16</member></source><destination><member>10.8.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>PRISMA-1-2 (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+---- verify
+# tunnel 1
+show vpn ike-sa gateway PRISMA-1-1-GW
+show vpn ipsec-sa tunnel PRISMA-1-1-TUN
+test vpn ike-sa gateway PRISMA-1-1-GW
+test vpn ipsec-sa tunnel PRISMA-1-1-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+# tunnel 2
+show vpn ike-sa gateway PRISMA-1-2-GW
+show vpn ipsec-sa tunnel PRISMA-1-2-TUN
+test vpn ike-sa gateway PRISMA-1-2-GW
+test vpn ipsec-sa tunnel PRISMA-1-2-TUN
+show routing protocol bgp summary
+show routing protocol bgp peer
+show routing route type bgp
+---- rollback
+# tunnel 2
+configure
+delete rulebase security rules PRISMA-1-2-out
+delete rulebase security rules PRISMA-1-2-in
+delete network virtual-router default protocol bgp peer-group PRISMA-1-2-PG
+delete network virtual-router default protocol bgp redist-rules PRISMA-1-2-ADV
+delete network virtual-router default protocol redist-profile PRISMA-1-2-ADV
+delete network virtual-router default routing-table ip static-route PRISMA-1-2-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec PRISMA-1-2-TUN
+delete network ike gateway PRISMA-1-2-GW
+delete network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-2-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles PRISMA-1-2-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.51
+delete network interface tunnel units tunnel.51
+commit
+# tunnel 1
+configure
+delete rulebase security rules PRISMA-1-1-out
+delete rulebase security rules PRISMA-1-1-in
+delete network virtual-router default protocol bgp peer-group PRISMA-1-1-PG
+delete network virtual-router default protocol bgp redist-rules PRISMA-1-1-ADV
+delete network virtual-router default protocol redist-profile PRISMA-1-1-ADV
+delete network virtual-router default routing-table ip static-route PRISMA-1-1-BGPA1
+# If this virtual router had no BGP before: delete ... protocol bgp (or set protocol bgp enable no)
+delete network tunnel ipsec PRISMA-1-1-TUN
+delete network ike gateway PRISMA-1-1-GW
+delete network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-1-IPSEC
+delete network ike crypto-profiles ike-crypto-profiles PRISMA-1-1-IKE
+set zone VPN
+delete network virtual-router default interface tunnel.50
+delete network interface tunnel units tunnel.50
+commit
+---- notes
+
+==================== side 1: Palo Alto Prisma Access (Remote Network (branch))
+---- cli
+# Panorama-managed Prisma Access (Cloud Services plugin): IKE/IPsec objects live in the Remote_Network_Template template; onboarding is in Panorama > Cloud Services > Configuration > Remote Networks.
+configure
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PRISMA-1-IKE encryption aes-256-cbc
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PRISMA-1-IKE hash sha384
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PRISMA-1-IKE dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PRISMA-1-IKE lifetime hours 8
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-IPSEC esp encryption aes-256-gcm
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-IPSEC esp authentication none
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-IPSEC dh-group group20
+set template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-IPSEC lifetime hours 1
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 protocol version ikev2
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 protocol ikev2 ike-crypto-profile PRISMA-1-IKE
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 peer-address ip 198.51.100.29
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 local-address interface vlan
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW1 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN1 auto-key ike-gateway PRISMA-1-GW1
+set template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN1 auto-key ipsec-crypto-profile PRISMA-1-IPSEC
+set template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN1 tunnel-monitor enable no
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 authentication pre-shared-key key <PSK>
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 protocol version ikev2
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 protocol ikev2 ike-crypto-profile PRISMA-1-IKE
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 protocol ikev2 dpd enable yes
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 peer-address ip 198.51.100.29
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 local-address interface vlan
+set template Remote_Network_Template config network ike gateway PRISMA-1-GW2 protocol-common nat-traversal enable no
+set template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN2 auto-key ike-gateway PRISMA-1-GW2
+set template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN2 auto-key ipsec-crypto-profile PRISMA-1-IPSEC
+set template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN2 tunnel-monitor enable no
+commit
+# Then onboard in the plugin (no CLI for the onboarding itself) and Commit > Commit and Push to Prisma Access.
+# Peer IKE ID: Prisma Access uses its Service IP as the IKE peer; read it after commit (Panorama > Cloud Services > Status > Network Details > Remote Networks > Service IP). This design uses 203.0.113.80, 203.0.113.81 as placeholders.
+---- gui
+1. Strata Cloud Manager > Configuration > NGFW and Prisma Access > Configuration Scope Prisma Access > Remote Networks > Add Remote Network: name PRISMA-1, Prisma Access location, IPSec termination node, ECMP None (one tunnel + optional secondary WAN).
+2. IPSec tunnel > Add (Branch Device Type Other Devices): IKE Gateway PRISMA-1-GW1 peer address 198.51.100.29, pre-shared key <PSK>, IKE Protocol IKEv2 only, IKE Crypto Profile PRISMA-1-IKE (aes-256-cbc, sha384, group20, 28800 s); IPSec Crypto Profile PRISMA-1-IPSEC (ESP aes-256-gcm, group20, 3600 s). Replace the default profile: Others-IKE-Crypto-Default is group2 / aes-128-cbc / sha1.
+3. Secondary tunnel (Enable Secondary WAN) 2: IKE Gateway PRISMA-1-GW2 peer 198.51.100.29, same crypto profiles.
+4. Routing > Dynamic (BGP): Peer IP Address 10.255.251.2 (your BGP router), Peer AS 65017, Local IP Address 10.255.251.1; Don't Advertise Prisma Access Routes off. Infrastructure BGP AS 65534 (Infrastructure Settings).
+5. Infrastructure Settings: infrastructure subnet (a /24 that overlaps nothing, not in 169.254.0.0/16 or 100.64.0.0/10), Infrastructure BGP AS 65534. Push Config > Push. Monitor > Data Centers / Remote Networks: tunnel and BGP status.
+6. Panorama (Cloud Services plugin) > Network > Network Profiles > IKE Crypto (template Remote_Network_Template) > Add PRISMA-1-IKE; IPSec Crypto > Add PRISMA-1-IPSEC; Network > IKE Gateways > Add PRISMA-1-GW1..2; Network > IPSec Tunnels > Add PRISMA-1-TUN1..2.
+7. Panorama > Cloud Services > Configuration > Remote Networks > Add: Primary tunnel PRISMA-1-TUN1, Secondary tunnel PRISMA-1-TUN2, Enable BGP: Peer AS 65017, Peer IP 10.255.251.2, Local IP 10.255.251.1. Commit > Commit and Push.
+---- api
+# Strata Cloud Manager API (https://api.sase.paloaltonetworks.com/sse/config/v1, OAuth2 client credentials, TSG scope). folder="Remote Networks".
+
+POST /sse/config/v1/ike-crypto-profiles?folder=Remote Networks
+{
+  "name": "PRISMA-1-IKE",
+  "encryption": [
+    "aes-256-cbc"
+  ],
+  "hash": [
+    "sha384"
+  ],
+  "dh_group": [
+    "group20"
+  ],
+  "lifetime": {
+    "seconds": 28800
+  }
+}
+
+POST /sse/config/v1/ipsec-crypto-profiles?folder=Remote Networks
+{
+  "name": "PRISMA-1-IPSEC",
+  "esp": {
+    "encryption": [
+      "aes-256-gcm"
+    ],
+    "authentication": [
+      "none"
+    ]
+  },
+  "dh_group": "group20",
+  "lifetime": {
+    "seconds": 3600
+  }
+}
+
+POST /sse/config/v1/ike-gateways?folder=Remote Networks   (one per tunnel: peer_address.ip, authentication.pre_shared_key.key = <PSK>, protocol.ikev2.ike_crypto_profile)
+
+POST /sse/config/v1/ipsec-tunnels?folder=Remote Networks   (auto_key.ike_gateway[], auto_key.ipsec_crypto_profile)
+
+POST /sse/config/v1/remote-networks?folder=Remote Networks   (region, ipsec_tunnel, secondary_ipsec_tunnel, protocol.bgp {enable, peer_as 65017, peer_ip_address, local_ip_address})
+
+POST /sse/config/v1/config-versions/candidate:push   {"folders": ["Remote Networks"]}
+---- terraform
+terraform {
+  required_providers {
+    scm = {
+      source  = "PaloAltoNetworks/scm"
+      version = ">= 1.0"
+    }
+  }
+}
+
+variable "psk" {
+  type      = string
+  sensitive = true
+}
+
+resource "scm_ike_crypto_profile" "prisma_1" {
+  folder     = "Remote Networks"
+  name       = "PRISMA-1-IKE"
+  encryption = ["aes-256-cbc"]
+  hash       = ["sha384"]
+  dh_group   = ["group20"]
+  lifetime = {
+    seconds = 28800
+  }
+}
+
+resource "scm_ipsec_crypto_profile" "prisma_1" {
+  folder   = "Remote Networks"
+  name     = "PRISMA-1-IPSEC"
+  dh_group = "group20"
+  esp = {
+    encryption     = ["aes-256-gcm"]
+    authentication = ["none"]
+  }
+  lifetime = {
+    seconds = 3600
+  }
+}
+
+resource "scm_ike_gateway" "prisma_1_1" {
+  folder = "Remote Networks"
+  name   = "PRISMA-1-GW1"
+  peer_address = {
+    ip = "198.51.100.29"
+  }
+  authentication = {
+    pre_shared_key = {
+      key = var.psk
+    }
+  }
+  protocol = {
+    version = "ikev2"
+    ikev2 = {
+      ike_crypto_profile = scm_ike_crypto_profile.prisma_1.name
+      dpd = {
+        enable = true
+      }
+    }
+  }
+}
+
+resource "scm_ipsec_tunnel" "prisma_1_1" {
+  folder = "Remote Networks"
+  name   = "PRISMA-1-TUN1"
+  auto_key = {
+    ike_gateway = [{
+      name = scm_ike_gateway.prisma_1_1.name
+    }]
+    ipsec_crypto_profile = scm_ipsec_crypto_profile.prisma_1.name
+  }
+}
+
+resource "scm_ike_gateway" "prisma_1_2" {
+  folder = "Remote Networks"
+  name   = "PRISMA-1-GW2"
+  peer_address = {
+    ip = "198.51.100.29"
+  }
+  authentication = {
+    pre_shared_key = {
+      key = var.psk
+    }
+  }
+  protocol = {
+    version = "ikev2"
+    ikev2 = {
+      ike_crypto_profile = scm_ike_crypto_profile.prisma_1.name
+      dpd = {
+        enable = true
+      }
+    }
+  }
+}
+
+resource "scm_ipsec_tunnel" "prisma_1_2" {
+  folder = "Remote Networks"
+  name   = "PRISMA-1-TUN2"
+  auto_key = {
+    ike_gateway = [{
+      name = scm_ike_gateway.prisma_1_2.name
+    }]
+    ipsec_crypto_profile = scm_ipsec_crypto_profile.prisma_1.name
+  }
+}
+
+# The remote network itself (scm_remote_network) references the tunnels above; add it with your Prisma Access region/termination node.
+---- verify
+Panorama: show plugins cloud_services prisma-access remote-network-status   (or Strata Cloud Manager > Monitor > Remote Networks)
+Strata Cloud Manager > Monitor > Data Centers / Remote Networks > PRISMA-1: tunnel status, BGP status, routes learned
+Panorama: show plugins cloud_services prisma-access remote-network-bgp-status
+# Troubleshooting: Strata Logging Service / Cortex Data Lake system logs (subtype vpn) filtered on PRISMA-1; Prisma Access Insights > Remote Networks.
+---- rollback
+Strata Cloud Manager > Remote Networks > PRISMA-1 > Delete; delete PRISMA-1-TUN*, PRISMA-1-GW*, PRISMA-1-IPSEC, PRISMA-1-IKE; Push Config.
+configure
+delete template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN1
+delete template Remote_Network_Template config network tunnel ipsec PRISMA-1-TUN2
+delete template Remote_Network_Template config network ike gateway PRISMA-1-GW1
+delete template Remote_Network_Template config network ike gateway PRISMA-1-GW2
+delete template Remote_Network_Template config network ike crypto-profiles ipsec-crypto-profiles PRISMA-1-IPSEC
+delete template Remote_Network_Template config network ike crypto-profiles ike-crypto-profiles PRISMA-1-IKE
+commit
+---- notes
+Route-based; proxy IDs only for policy-based branch devices.
+IKEv2 liveness check / DPD on by default.
+Supported.
+IKE versions: IKEv2 only, IKEv2 preferred, or IKEv1.
+
+==================== pre-checks
+info pan-mgmt-profile: Palo Alto PAN-OS: tunnel and loopback interfaces get a ping-only management profile (ITM-PING); without one PAN-OS drops pings to its own tunnel/loopback addresses.
+info bgp-scope: BGP: one eBGP neighbour on the peer's tunnel address; only the protected networks (test loopback nets in the lab) are advertised, each with a local discard anchor route. Authentication is not rendered; add MD5/TCP-AO per your policy.
+info cloud-crypto: IKE encryption aes-256-gcm is not supported by Palo Alto Prisma Access; using aes-256-cbc with sha384 instead.
+info cloud-tunnels: Prisma Access: 2 tunnel(s). Remote network: one tunnel, plus a secondary WAN tunnel (active/standby), or up to four tunnels with ECMP load balancing (BGP only). Service connection: primary + secondary tunnel.
+info cloud-asn: Prisma Access: Prisma Access infrastructure AS defaults to 65534 (RFC 6996 private, 2- or 4-byte). Use an RFC 6996 private AS for your peer and a different one from the infrastructure AS.
+info prisma-defaults: Prisma Access default crypto (Others-IKE-Crypto-Default: group2/aes-128-cbc/sha1) is weaker than both profiles; the output replaces it with the profile's crypto.
+info cloud-mtu: Prisma Access: tunnel MTU 1400, TCP MSS 1360 (rendered on the on-prem side).
+info cloud-docs: Prisma Access references: https://docs.paloaltonetworks.com/prisma-access/administration/prisma-access-remote-networks/onboard-a-remote-network , https://docs.paloaltonetworks.com/prisma-access/administration/prisma-access-service-connections/configure-a-service-connection , https://docs.paloaltonetworks.com/prisma-access/administration/prisma-access-setup/configure-the-prisma-access-service-infrastructure , https://docs.paloaltonetworks.com/network-security/ipsec-vpn/administration/set-up-site-to-site-vpn/define-cryptographic-profiles/define-ike-crypto-profiles , https://docs.paloaltonetworks.com/prisma-access/administration/prisma-access-advanced-deployments/service-connection-advanced-deployments/route-preferences-for-service-connection-traffic

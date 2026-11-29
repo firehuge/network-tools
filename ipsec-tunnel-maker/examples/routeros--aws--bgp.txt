@@ -1,0 +1,142 @@
+# MikroTik RouterOS <-> AWS Site-to-Site VPN — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+# ===== AWS tunnel 1 of 2 (active): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+/interface bridge add name=ITM-T10-1 comment="ROS-AWS-B-1 tunnel address holder"
+/ip address add address=169.254.100.2/32 interface=ITM-T10-1 comment="ROS-AWS-B-1"
+/ip ipsec profile add name=ROS-AWS-B-1-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-AWS-B-1-PEER address=203.0.113.10/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-AWS-B-1-PROF send-initial-contact=yes comment="ROS-AWS-B-1"
+/ip ipsec identity add peer=ROS-AWS-B-1-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.10 generate-policy=no comment="ROS-AWS-B-1"
+/ip ipsec proposal add name=ROS-AWS-B-1-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-AWS-B-1-PEER tunnel=yes src-address=169.254.100.2/32 dst-address=169.254.100.1/32 proposal=ROS-AWS-B-1-PROP action=encrypt level=unique comment="ROS-AWS-B-1 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-AWS-B-1-PEER tunnel=yes src-address=169.254.100.2/32 dst-address=10.100.0.0/16 proposal=ROS-AWS-B-1-PROP action=encrypt level=unique comment="ROS-AWS-B-1 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-AWS-B-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.100.1/32 proposal=ROS-AWS-B-1-PROP action=encrypt level=unique comment="ROS-AWS-B-1 network to peer tunnel address"
+/ip ipsec policy add peer=ROS-AWS-B-1-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.100.0.0/16 proposal=ROS-AWS-B-1-PROP action=encrypt level=unique comment="ROS-AWS-B-1 network to peer network"
+/ip route add dst-address=169.254.100.1/32 gateway=203.0.113.10 comment="ROS-AWS-B-1-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.10 action=accept comment="ROS-AWS-B-1 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.10 action=accept comment="ROS-AWS-B-1 esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=169.254.100.1 action=accept comment="ROS-AWS-B-1 bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-AWS-B-1 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-AWS-B-1 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-AWS-B-1"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.100.0.0/16 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 blackhole comment="ROS-AWS-B-1-bgp-anchor"
+/ip firewall address-list add list=ROS-AWS-B-1-ADV address=10.1.0.0/24
+/ip route add dst-address=10.100.0.0/16 blackhole distance=254 comment="ROS-AWS-B-1-blackhole"
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65001 router-id=169.254.100.2 }
+/routing bgp connection add name=ROS-AWS-B-1 instance=ITM-BGP remote.address=169.254.100.1 remote.as=64512 local.address=169.254.100.2 local.role=ebgp multihop=yes output.network=ROS-AWS-B-1-ADV comment="ROS-AWS-B-1"
+# ===== AWS tunnel 2 of 2 (active): MikroTik RouterOS 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+/interface bridge add name=ITM-T10-2 comment="ROS-AWS-B-2 tunnel address holder"
+/ip address add address=169.254.101.2/32 interface=ITM-T10-2 comment="ROS-AWS-B-2"
+/ip ipsec profile add name=ROS-AWS-B-2-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-AWS-B-2-PEER address=203.0.113.11/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-AWS-B-2-PROF send-initial-contact=yes comment="ROS-AWS-B-2"
+/ip ipsec identity add peer=ROS-AWS-B-2-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:203.0.113.11 generate-policy=no comment="ROS-AWS-B-2"
+/ip ipsec proposal add name=ROS-AWS-B-2-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-AWS-B-2-PEER tunnel=yes src-address=169.254.101.2/32 dst-address=169.254.101.1/32 proposal=ROS-AWS-B-2-PROP action=encrypt level=unique comment="ROS-AWS-B-2 tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-AWS-B-2-PEER tunnel=yes src-address=169.254.101.2/32 dst-address=10.100.0.0/16 proposal=ROS-AWS-B-2-PROP action=encrypt level=unique comment="ROS-AWS-B-2 tunnel address to peer network"
+/ip ipsec policy add peer=ROS-AWS-B-2-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.101.1/32 proposal=ROS-AWS-B-2-PROP action=encrypt level=unique comment="ROS-AWS-B-2 network to peer tunnel address"
+/ip ipsec policy add peer=ROS-AWS-B-2-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.100.0.0/16 proposal=ROS-AWS-B-2-PROP action=encrypt level=unique comment="ROS-AWS-B-2 network to peer network"
+/ip route add dst-address=169.254.101.1/32 gateway=203.0.113.11 comment="ROS-AWS-B-2-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=203.0.113.11 action=accept comment="ROS-AWS-B-2 ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=203.0.113.11 action=accept comment="ROS-AWS-B-2 esp"
+/ip firewall filter add chain=input protocol=tcp dst-port=179 src-address=169.254.101.1 action=accept comment="ROS-AWS-B-2 bgp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-AWS-B-2 fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-AWS-B-2 fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-AWS-B-2"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.100.0.0/16 (set natExempt to render it).
+/ip route add dst-address=10.1.0.0/24 blackhole comment="ROS-AWS-B-2-bgp-anchor"
+/ip firewall address-list add list=ROS-AWS-B-2-ADV address=10.1.0.0/24
+# RouterOS 7.20+ defines the BGP process in an instance (AS + router ID). Later tunnels reuse it, so it is only added when missing.
+:if ([:len [/routing bgp instance find name=ITM-BGP]] = 0) do={ /routing bgp instance add name=ITM-BGP as=65001 router-id=169.254.100.2 }
+/routing bgp connection add name=ROS-AWS-B-2 instance=ITM-BGP remote.address=169.254.101.1 remote.as=64512 local.address=169.254.101.2 local.role=ebgp multihop=yes output.network=ROS-AWS-B-2-ADV comment="ROS-AWS-B-2"
+# ===== BGP multipath across the 2 tunnels
+# RouterOS policy-based IPsec carries data on the first matching policy only; the extra BGP sessions give route redundancy, not ECMP.
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn ipsec-policy=out,ipsec action=change-mss new-mss=1406 passthrough=yes comment="ROS-AWS-B mss"
+
+## MikroTik RouterOS — GUI
+
+--- AWS tunnel 1 of 2 (active) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-AWS-B-1-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-AWS-B-1-PEER": Address 203.0.113.10/32, Local Address 198.51.100.1, Profile ROS-AWS-B-1-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-AWS-B-1-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.10, Generate Policy no.
+Proposals > Add "ROS-AWS-B-1-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.100.2/32, 10.1.0.0/24; destinations 169.254.100.1/32, 10.100.0.0/16): Peer ROS-AWS-B-1-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-AWS-B-1-PROP.
+Bridge > Add "ITM-T10-1" (no ports); IP > Addresses > Add 169.254.100.2/32 on it; IP > Routes > Add 169.254.100.1/32 via gateway 203.0.113.10.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ROS-AWS-B-1": Remote 169.254.100.1 AS 64512, Local 169.254.100.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ROS-AWS-B-1-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.10, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+--- AWS tunnel 2 of 2 (active) ---
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-AWS-B-2-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-AWS-B-2-PEER": Address 203.0.113.11/32, Local Address 198.51.100.1, Profile ROS-AWS-B-2-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-AWS-B-2-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 203.0.113.11, Generate Policy no.
+Proposals > Add "ROS-AWS-B-2-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.101.2/32, 10.1.0.0/24; destinations 169.254.101.1/32, 10.100.0.0/16): Peer ROS-AWS-B-2-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-AWS-B-2-PROP.
+Bridge > Add "ITM-T10-2" (no ports); IP > Addresses > Add 169.254.101.2/32 on it; IP > Routes > Add 169.254.101.1/32 via gateway 203.0.113.11.
+Routing > BGP > Instances > Add ITM-BGP (AS, Router ID; RouterOS 7.20+); Connections > Add "ROS-AWS-B-2": Remote 169.254.101.1 AS 64512, Local 169.254.101.2, Role ebgp, Multihop yes (the tunnel addresses are /32s, not a shared network), Output Network = address list ROS-AWS-B-2-ADV.
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 203.0.113.11, action accept; again with protocol ipsec-esp; again tcp port 179 from the BGP peer; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, Routing > BGP > Sessions; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+Routing > BGP: no ECMP for policy-based IPsec.
+AWS MTU/MSS: tunnel MTU 1446, TCP MSS 1406 (provider guidance for aes-256-gcm).
+
+## MikroTik RouterOS — Verify
+
+# tunnel 1
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-AWS-B-1"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+# tunnel 2
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-AWS-B-2"
+/routing bgp session print
+/ip route print where bgp
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your MikroTik RouterOS)
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --bgp-asn 65001 --device-name ROS-AWS-B-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=ROS-AWS-B-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=ROS-AWS-B-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-cbc/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":false,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. BGP: AWS ASN 64512, your ASN 65001; AWS peers from the first host of each inside /30 (169.254.100.1, 169.254.101.1). Up to 100 prefixes from your side.
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name ROS-AWS-B-CGW1, IP address 198.51.100.1, BGP ASN 65001.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing ROS-AWS-B-CGW1, Routing options Dynamic (requires BGP).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > ROS-AWS-B > Tunnel details: both tunnels UP (Details: BGP ROUTES > 0); Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

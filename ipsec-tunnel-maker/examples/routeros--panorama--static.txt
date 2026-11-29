@@ -1,0 +1,183 @@
+# MikroTik RouterOS <-> PAN-OS via Panorama — Static, IKEv2
+Status: Lab-tested (2026-11-28)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## MikroTik RouterOS — CLI
+
+/interface bridge add name=ITM-T10 comment="ROS-PANO tunnel address holder"
+/ip address add address=169.254.10.1/32 interface=ITM-T10 comment="ROS-PANO"
+/ip ipsec profile add name=ROS-PANO-PROF enc-algorithm=aes-256 hash-algorithm=sha384 dh-group=ecp384 lifetime=8h nat-traversal=no dpd-interval=10s dpd-maximum-failures=3 proposal-check=obey
+/ip ipsec peer add name=ROS-PANO-PEER address=198.51.100.2/32 local-address=198.51.100.1 exchange-mode=ike2 profile=ROS-PANO-PROF send-initial-contact=yes comment="ROS-PANO"
+/ip ipsec identity add peer=ROS-PANO-PEER auth-method=pre-shared-key secret="<PSK>" my-id=address:198.51.100.1 remote-id=address:198.51.100.2 generate-policy=no comment="ROS-PANO"
+/ip ipsec proposal add name=ROS-PANO-PROP enc-algorithms=aes-256-gcm auth-algorithms="" pfs-group=ecp384 lifetime=1h
+/ip ipsec policy add peer=ROS-PANO-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=169.254.10.2/32 proposal=ROS-PANO-PROP action=encrypt level=unique comment="ROS-PANO tunnel address to peer tunnel address"
+/ip ipsec policy add peer=ROS-PANO-PEER tunnel=yes src-address=169.254.10.1/32 dst-address=10.2.0.0/24 proposal=ROS-PANO-PROP action=encrypt level=unique comment="ROS-PANO tunnel address to peer network"
+/ip ipsec policy add peer=ROS-PANO-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=169.254.10.2/32 proposal=ROS-PANO-PROP action=encrypt level=unique comment="ROS-PANO network to peer tunnel address"
+/ip ipsec policy add peer=ROS-PANO-PEER tunnel=yes src-address=10.1.0.0/24 dst-address=10.2.0.0/24 proposal=ROS-PANO-PROP action=encrypt level=unique comment="ROS-PANO network to peer network"
+/ip route add dst-address=169.254.10.2/32 gateway=198.51.100.2 comment="ROS-PANO-peer"
+/ip firewall filter add chain=input protocol=udp dst-port=500,4500 src-address=198.51.100.2 action=accept comment="ROS-PANO ike"
+/ip firewall filter add chain=input protocol=ipsec-esp src-address=198.51.100.2 action=accept comment="ROS-PANO esp"
+/ip firewall filter add chain=forward ipsec-policy=in,ipsec action=accept comment="ROS-PANO fwd-in"
+/ip firewall filter add chain=forward ipsec-policy=out,ipsec action=accept comment="ROS-PANO fwd-out"
+# Firewall: these accept rules are appended to the chains; with existing drop rules move them above (/ip firewall filter move [find comment~"^ROS-PANO"] destination=0).
+# NAT exemption: not requested. If a srcnat masquerade rule covers these networks, add an accept rule above it for 10.1.0.0/24 -> 10.2.0.0/24 (set natExempt to render it).
+/ip route add dst-address=10.2.0.0/24 gateway=198.51.100.2 comment="ROS-PANO"
+/ip route add dst-address=10.2.0.0/24 blackhole distance=254 comment="ROS-PANO-blackhole"
+
+## MikroTik RouterOS — GUI
+
+WinBox / WebFig: IP > IPsec.
+Profiles > Add "ROS-PANO-PROF": Hash sha384, Encryption aes-256, DH Group ecp384, Lifetime 8h, NAT Traversal off, DPD 10s / 3 failures.
+Peers > Add "ROS-PANO-PEER": Address 198.51.100.2/32, Local Address 198.51.100.1, Profile ROS-PANO-PROF, Exchange Mode IKE2, Send INITIAL_CONTACT on.
+Identities > Add: Peer ROS-PANO-PEER, Auth. Method pre-shared key, Secret (the PSK), My ID address 198.51.100.1, Remote ID address 198.51.100.2, Generate Policy no.
+Proposals > Add "ROS-PANO-PROP": Auth. Algorithms (none), Encr. Algorithms aes-256-gcm, PFS Group ecp384, Lifetime 1h.
+Policies > Add, one per source/destination pair (sources 169.254.10.1/32, 10.1.0.0/24; destinations 169.254.10.2/32, 10.2.0.0/24): Peer ROS-PANO-PEER, Tunnel on, Src. and Dst. Address as listed, Action encrypt, Level unique (a separate SA per policy), Proposal ROS-PANO-PROP.
+Bridge > Add "ITM-T10" (no ports); IP > Addresses > Add 169.254.10.1/32 on it; IP > Routes > Add 169.254.10.2/32 via gateway 198.51.100.2.
+IP > Routes > Add: 10.2.0.0/24 via gateway 198.51.100.2 (the peer's underlay address).
+IP > Firewall > Filter Rules > Add (chain input): protocol udp, dst port 500,4500, src 198.51.100.2, action accept; again with protocol ipsec-esp; then chain forward, IPsec Policy in:ipsec and out:ipsec, action accept. Move them above any drop rule.
+IP > Firewall > NAT > only if a masquerade rule covers these networks: add an accept rule above it for the tunnel traffic.
+Verify: IP > IPsec > Active Peers and Installed SAs, IP > Routes; troubleshooting: System > Logging > Add topic ipsec (remove afterwards).
+
+## MikroTik RouterOS — Verify
+
+/ip ipsec active-peers print
+/ip ipsec installed-sa print
+/ip ipsec policy print where comment~"ROS-PANO"
+/ip route print where comment~"ROS-PANO"
+# Debug only if needed: /system logging add topics=ipsec,!packet  (remove it afterwards).
+
+## PAN-OS via Panorama — CLI
+
+configure
+# Panorama-managed firewall: run these on PANORAMA (not on the firewall).
+# Network/device objects go to template "ITM-TPL" (member of template stack "ITM-STACK"), rules to device group "ITM-DG" pre-rulebase.
+# Pre-checks: Panorama software >= firewall software; <firewall serial> is in template stack ITM-STACK AND device group ITM-DG (Panorama > Managed Devices > Summary);
+# zone trust, interface ethernet1/1 and virtual router default exist in template ITM-TPL (or another template of ITM-STACK).
+set template ITM-TPL config network profiles interface-management-profile ITM-PING ping yes
+set template ITM-TPL config network interface tunnel units tunnel.10 ip 169.254.10.2/30
+set template ITM-TPL config network interface tunnel units tunnel.10 interface-management-profile ITM-PING
+set template ITM-TPL config network interface tunnel units tunnel.10 comment "ROS-PANO to MikroTik RouterOS"
+set template ITM-TPL config network virtual-router default interface tunnel.10
+set template ITM-TPL config vsys vsys1 import network interface tunnel.10
+set template ITM-TPL config vsys vsys1 zone ROS-PANO-VPN network layer3 tunnel.10
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ROS-PANO-IKE encryption aes-256-cbc
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ROS-PANO-IKE hash sha384
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ROS-PANO-IKE dh-group group20
+set template ITM-TPL config network ike crypto-profiles ike-crypto-profiles ROS-PANO-IKE lifetime hours 8
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ROS-PANO-IPSEC esp encryption aes-256-gcm
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ROS-PANO-IPSEC esp authentication none
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ROS-PANO-IPSEC dh-group group20
+set template ITM-TPL config network ike crypto-profiles ipsec-crypto-profiles ROS-PANO-IPSEC lifetime hours 1
+set template ITM-TPL config network ike gateway ROS-PANO-GW authentication pre-shared-key key <PSK>
+set template ITM-TPL config network ike gateway ROS-PANO-GW protocol version ikev2
+set template ITM-TPL config network ike gateway ROS-PANO-GW protocol ikev2 ike-crypto-profile ROS-PANO-IKE
+set template ITM-TPL config network ike gateway ROS-PANO-GW protocol ikev2 dpd enable yes
+set template ITM-TPL config network ike gateway ROS-PANO-GW protocol-common nat-traversal enable yes
+set template ITM-TPL config network ike gateway ROS-PANO-GW protocol-common passive-mode yes
+set template ITM-TPL config network ike gateway ROS-PANO-GW local-address interface ethernet1/1
+set template ITM-TPL config network ike gateway ROS-PANO-GW local-address ip 198.51.100.2/30
+set template ITM-TPL config network ike gateway ROS-PANO-GW peer-address ip 198.51.100.1
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key ike-gateway ROS-PANO-GW
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key ipsec-crypto-profile ROS-PANO-IPSEC
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN tunnel-interface tunnel.10
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN anti-replay yes
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P1 local 169.254.10.2/32
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P1 remote 169.254.10.1/32
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P1 protocol any
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P2 local 169.254.10.2/32
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P2 remote 10.1.0.0/24
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P2 protocol any
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P3 local 10.2.0.0/24
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P3 remote 169.254.10.1/32
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P3 protocol any
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P4 local 10.2.0.0/24
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P4 remote 10.1.0.0/24
+set template ITM-TPL config network tunnel ipsec ROS-PANO-TUN auto-key proxy-id ROS-PANO-P4 protocol any
+set template ITM-TPL config network virtual-router default routing-table ip static-route ROS-PANO-RT1 destination 10.1.0.0/24
+set template ITM-TPL config network virtual-router default routing-table ip static-route ROS-PANO-RT1 interface tunnel.10
+set template ITM-TPL config network virtual-router default routing-table ip static-route ROS-PANO-RT1 nexthop ip-address 169.254.10.1
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out from trust
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out to ROS-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out source 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out destination 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out source-user any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out category any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out application any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out service any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out action allow
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out log-end yes
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-out description "ROS-PANO (IPSEC Tunnel Maker)"
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in from ROS-PANO-VPN
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in to trust
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in source 10.1.0.0/24
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in destination 10.2.0.0/24
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in source-user any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in category any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in application any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in service any
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in action allow
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in log-end yes
+set device-group ITM-DG pre-rulebase security rules ROS-PANO-in description "ROS-PANO (IPSEC Tunnel Maker)"
+# NAT: none rendered. If this firewall source-NATs traffic towards the tunnel, set natExempt to add a no-NAT rule (rulebase nat) above the NAT rule that would match.
+# Optional: per-firewall values as template-stack variables (one template serving several firewalls). Then use $ros-pano-tun-ip / $ros-pano-local-ip / $ros-pano-peer-ip
+# in the tunnel interface IP, IKE gateway local IP and peer address instead of literals:
+# set template-stack ITM-STACK variable $ros-pano-tun-ip type ip-netmask 169.254.10.2/30
+# set template-stack ITM-STACK variable $ros-pano-local-ip type ip-netmask 198.51.100.2/30
+# set template-stack ITM-STACK variable $ros-pano-peer-ip type ip-netmask 198.51.100.1
+# set template-stack ITM-STACK devices <firewall serial> variable $ros-pano-tun-ip type ip-netmask 169.254.10.2/30   (device-specific value)
+# Commit to Panorama first, then push the template stack and the device group to the firewall:
+commit
+commit-all template-stack name ITM-STACK
+commit-all shared-policy device-group ITM-DG
+
+## PAN-OS via Panorama — GUI
+
+On Panorama select Template "ITM-TPL" in the Network tab (and Device Group "ITM-DG" in the Policies tab). Interfaces added by a template must also be imported into vsys1 (Device > Virtual Systems > vsys1 > Resource/Interfaces, or the template's vsys import list).
+Panorama, Template ITM-TPL (vsys vsys1): Network > Network Profiles > Interface Mgmt > Add "ITM-PING" with only Ping enabled (skip if it exists).
+Network > Interfaces > Tunnel > Add tunnel.10: Virtual Router default, Security Zone ROS-PANO-VPN (create it, Layer3); IPv4 169.254.10.2/30; Advanced > Management Profile ITM-PING.
+Network > Network Profiles > IKE Crypto > Add "ROS-PANO-IKE": DH Group group20; Authentication sha384; Encryption aes-256-cbc; Key Lifetime 8 hours.
+Network > Network Profiles > IPSec Crypto > Add "ROS-PANO-IPSEC": Protocol ESP; Encryption aes-256-gcm; Authentication none; DH Group group20; Lifetime 1 hours.
+Network > IKE Gateways > Add "ROS-PANO-GW": Version IKEv2 only mode; Interface ethernet1/1; Local IP Address 198.51.100.2/30; Peer IP Address Type IP, Peer Address 198.51.100.1; Authentication Pre-Shared Key (paste the PSK twice). Advanced Options: NAT Traversal on; Passive Mode on (the MikroTik peer initiates; PAN-OS must only respond); IKEv2 > IKE Crypto Profile ROS-PANO-IKE; Liveness Check on.
+Network > IPSec Tunnels > Add "ROS-PANO-TUN": Tunnel Interface tunnel.10; Type Auto Key; IKE Gateway ROS-PANO-GW; IPSec Crypto Profile ROS-PANO-IPSEC; Proxy IDs: 169.254.10.2/32 <-> 169.254.10.1/32; 169.254.10.2/32 <-> 10.1.0.0/24; 10.2.0.0/24 <-> 169.254.10.1/32; 10.2.0.0/24 <-> 10.1.0.0/24 (one per policy of the MikroTik peer, protocol any).
+Network > Virtual Routers > default > Static Routes > Add: ROS-PANO-RT1 10.1.0.0/24; Interface tunnel.10; Next Hop IP Address 169.254.10.1.
+Policies > NAT > Add "ROS-PANO-nonat" (trust -> ROS-PANO-VPN), source 10.2.0.0/24, destination 10.1.0.0/24, service any, Translation Type None (a no-NAT rule above any source-NAT rule). Only needed if this firewall source-NATs traffic towards the tunnel..
+Policies > Security > Add "ROS-PANO-out" (trust -> ROS-PANO-VPN) and "ROS-PANO-in" (ROS-PANO-VPN -> trust), sources/destinations as the protected networks, action Allow.
+Panorama > Templates > Manage (Variables column) of template stack ITM-STACK (optional): add $ros-pano-tun-ip (IP Netmask 169.254.10.2/30), $ros-pano-local-ip (198.51.100.2/30), $ros-pano-peer-ip (198.51.100.1); for one firewall, Panorama > Managed Devices > Summary > Edit (Variables column) of <firewall serial> > select the variable > Override. Use the variables in the tunnel interface, IKE gateway local IP and peer address. When you push the device group, Edit Selections > Include Device and Network Templates.
+Overrides: a value set in the template shows a template icon on the firewall; a local override on the firewall wins over the template until you "Revert" it. Prefer template-stack variables to local overrides so Panorama stays the source of truth.
+Commit > Commit to Panorama. Then Commit > Push to Devices > Edit Selections: Device Groups ITM-DG and Templates ITM-STACK (select firewall <firewall serial>), keep "Merge with Device Candidate Config", Push. Check Panorama > Managed Devices > Summary shows Template and Device Group "In sync". (Or Commit > Commit and Push in one step.)
+
+## PAN-OS via Panorama — API
+
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/profiles/interface-management-profile&element=<entry name="ITM-PING"><ping>yes</ping></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/interface/tunnel/units&element=<entry name="tunnel.10"><ip><entry name="169.254.10.2/30"/></ip><interface-management-profile>ITM-PING</interface-management-profile><comment>ROS-PANO to MikroTik RouterOS</comment></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router&element=<entry name="default"><interface><member>tunnel.10</member></interface></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/import/network&element=<interface><member>tunnel.10</member></interface>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys1']/zone&element=<entry name="ROS-PANO-VPN"><network><layer3><member>tunnel.10</member></layer3></network></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ike-crypto-profiles&element=<entry name="ROS-PANO-IKE"><encryption><member>aes-256-cbc</member></encryption><hash><member>sha384</member></hash><dh-group><member>group20</member></dh-group><lifetime><hours>8</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/crypto-profiles/ipsec-crypto-profiles&element=<entry name="ROS-PANO-IPSEC"><esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>none</member></authentication></esp><dh-group>group20</dh-group><lifetime><hours>1</hours></lifetime></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/ike/gateway&element=<entry name="ROS-PANO-GW"><authentication><pre-shared-key><key>&lt;PSK&gt;</key></pre-shared-key></authentication><protocol><version>ikev2</version><ikev2><ike-crypto-profile>ROS-PANO-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd></ikev2></protocol><protocol-common><nat-traversal><enable>yes</enable></nat-traversal><passive-mode>yes</passive-mode></protocol-common><local-address><interface>ethernet1/1</interface><ip>198.51.100.2/30</ip></local-address><peer-address><ip>198.51.100.1</ip></peer-address></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec&element=<entry name="ROS-PANO-TUN"><auto-key><ike-gateway><entry name="ROS-PANO-GW"/></ike-gateway><ipsec-crypto-profile>ROS-PANO-IPSEC</ipsec-crypto-profile></auto-key><tunnel-interface>tunnel.10</tunnel-interface><anti-replay>yes</anti-replay></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PANO-TUN']/auto-key/proxy-id&element=<entry name="ROS-PANO-P1"><local>169.254.10.2/32</local><remote>169.254.10.1/32</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PANO-TUN']/auto-key/proxy-id&element=<entry name="ROS-PANO-P2"><local>169.254.10.2/32</local><remote>10.1.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PANO-TUN']/auto-key/proxy-id&element=<entry name="ROS-PANO-P3"><local>10.2.0.0/24</local><remote>169.254.10.1/32</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/tunnel/ipsec/entry[@name='ROS-PANO-TUN']/auto-key/proxy-id&element=<entry name="ROS-PANO-P4"><local>10.2.0.0/24</local><remote>10.1.0.0/24</remote><protocol><any/></protocol></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/template/entry[@name='ITM-TPL']/config/devices/entry[@name='localhost.localdomain']/network/virtual-router/entry[@name='default']/routing-table/ip/static-route&element=<entry name="ROS-PANO-RT1"><destination>10.1.0.0/24</destination><interface>tunnel.10</interface><nexthop><ip-address>169.254.10.1</ip-address></nexthop></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="ROS-PANO-out"><from><member>trust</member></from><to><member>ROS-PANO-VPN</member></to><source><member>10.2.0.0/24</member></source><destination><member>10.1.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ROS-PANO (IPSEC Tunnel Maker)</description></entry>
+type=config&action=set&xpath=/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='ITM-DG']/pre-rulebase/security/rules&element=<entry name="ROS-PANO-in"><from><member>ROS-PANO-VPN</member></from><to><member>trust</member></to><source><member>10.1.0.0/24</member></source><destination><member>10.2.0.0/24</member></destination><source-user><member>any</member></source-user><category><member>any</member></category><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>yes</log-end><description>ROS-PANO (IPSEC Tunnel Maker)</description></entry>
+type=commit&cmd=<commit></commit>
+type=commit&action=all&cmd=<commit-all><template-stack><name>ITM-STACK</name></template-stack></commit-all>
+type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name="ITM-DG"/></device-group></shared-policy></commit-all>
+# Push job status: type=op&cmd=<show><jobs><all></all></jobs></show> (on Panorama); per-device: type=op&cmd=<show><devices><connected></connected></devices></show>
+
+## PAN-OS via Panorama — Verify
+
+show vpn ike-sa gateway ROS-PANO-GW
+show vpn ipsec-sa tunnel ROS-PANO-TUN
+test vpn ike-sa gateway ROS-PANO-GW
+test vpn ipsec-sa tunnel ROS-PANO-TUN
+show routing route type static
+# On Panorama: show devices connected ; show templates ; show devicegroups name ITM-DG ; show jobs all
+# Push failures: Panorama > Managed Devices > Summary > Last Commit State, or Tasks (bottom right)

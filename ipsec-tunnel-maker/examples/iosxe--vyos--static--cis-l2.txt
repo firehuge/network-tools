@@ -1,0 +1,149 @@
+# Cisco IOS XE <-> VyOS — Static, IKEv2, CIS L2
+Status: Lab-tested (2026-11-29)
+Limitations:
+- CIS L2 PPK on PAN-OS is IKEv2-only. Forti global password-policy / strong-crypto are CIS items; apply them only where appropriate.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco IOS XE — CLI
+
+configure terminal
+! NAT-T: IOS XE floats to UDP 4500 only when it detects NAT; nothing to disable.
+crypto ikev2 proposal XE-VY-L2-IKE
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+!
+crypto ikev2 policy XE-VY-L2-POL
+ match address local 198.51.100.1
+ proposal XE-VY-L2-IKE
+!
+crypto ikev2 keyring XE-VY-L2-KR
+ peer XE-VY-L2-PEER
+  address 198.51.100.2
+  pre-shared-key <PSK>
+ !
+!
+crypto ikev2 profile XE-VY-L2-PROF
+ match identity remote address 198.51.100.2 255.255.255.255
+ identity local address 198.51.100.1
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local XE-VY-L2-KR
+ lifetime 28800
+ dpd 10 3 on-demand
+!
+crypto ipsec transform-set XE-VY-L2-IPSEC esp-gcm 256
+ mode tunnel
+!
+crypto ipsec profile XE-VY-L2-IPSEC-PROF
+ set transform-set XE-VY-L2-IPSEC
+ set ikev2-profile XE-VY-L2-PROF
+ set pfs group20
+ set security-association lifetime seconds 3600
+!
+interface Tunnel10
+ description XE-VY-L2 to VyOS
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel destination 198.51.100.2
+ tunnel protection ipsec profile XE-VY-L2-IPSEC-PROF
+ no shutdown
+!
+ip route 10.2.0.0 255.255.255.0 Tunnel10 169.254.10.2 name XE-VY-L2
+ip route 10.2.0.0 255.255.255.0 Null0 254 name XE-VY-L2-blackhole
+! Firewall: the router itself accepts IKE (udp 500/4500) and ESP unless an interface ACL or zone-based firewall blocks them.
+! With a zone-based firewall: put Tunnel10 in the zone of the remote site, add a zone-pair with a class-map matching the networks below, and permit udp 500/4500 + esp from 198.51.100.2 to the self zone.
+! Networks to allow: 10.1.0.0/24 <-> 10.2.0.0/24
+! NAT exemption: not requested. If "ip nat inside source" covers these networks, add deny entries for them to the top of the NAT ACL (set natExempt to render them).
+end
+
+## Cisco IOS XE — GUI
+
+Web UI: Administration > Command Line Interface (mode Configure) - the IOS XE web UI has no route-based IKEv2 form, so each step is the matching block of the CLI tab.
+Interfaces: Tunnel interface Tunnel10: 169.254.10.1/30, tunnel source 198.51.100.1 (the underlay address, not the interface name: on IOS XE a named source uses the primary address, which breaks a secondary-IP peer), tunnel destination 198.51.100.2, mode ipsec ipv4, tunnel protection ipsec profile XE-VY-L2-IPSEC-PROF. (Configuration > Interfaces > Tunnel in newer web UIs; otherwise paste the "interface Tunnel10" block.)
+IKEv2 (Phase 1): paste the "crypto ikev2 proposal", "crypto ikev2 policy", "crypto ikev2 keyring" and "crypto ikev2 profile" blocks: proposal XE-VY-L2-IKE, match local address 198.51.100.1, remote 198.51.100.2, pre-shared key, lifetime 28800.
+IPsec (Phase 2): paste the "crypto ipsec transform-set XE-VY-L2-IPSEC" and "crypto ipsec profile XE-VY-L2-IPSEC-PROF" blocks: transform esp-gcm 256, PFS group 20, lifetime 3600s.
+Routing (static): Configuration > Routing > Static Routing (or paste the "ip route" lines): 10.2.0.0/24 via Tunnel10 169.254.10.2, plus the distance-254 Null0 backups.
+Firewall rules: if a zone-based firewall is used (Configuration > Security > Zone-Based Firewall), add Tunnel10 to a zone and permit 10.1.0.0/24 <-> 10.2.0.0/24 plus udp 500/4500 and esp from 198.51.100.2 to the self zone.
+NAT exemption: only if the router NATs these networks; add deny entries at the top of the NAT ACL.
+Save: Administration > Save Configuration (or "write memory"). Verify: Monitoring > Security > VPN (or the Verify tab commands).
+
+## Cisco IOS XE — Verify
+
+show crypto ikev2 sa detailed
+show crypto ipsec sa interface Tunnel10
+show crypto session remote 198.51.100.2 detail
+show interfaces Tunnel10
+show ip route static
+! Debug only if needed: debug crypto ikev2 / debug crypto ipsec (undebug all afterwards).
+
+## VyOS — CLI
+
+configure
+set vpn ipsec ike-group XE-VY-L2-IKE key-exchange ikev2
+set vpn ipsec ike-group XE-VY-L2-IKE lifetime 28800
+set vpn ipsec ike-group XE-VY-L2-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group XE-VY-L2-IKE proposal 1 hash sha384
+set vpn ipsec ike-group XE-VY-L2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group XE-VY-L2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group XE-VY-L2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group XE-VY-L2-IKE dead-peer-detection timeout 30
+set vpn ipsec esp-group XE-VY-L2-ESP mode tunnel
+set vpn ipsec esp-group XE-VY-L2-ESP lifetime 3600
+set vpn ipsec esp-group XE-VY-L2-ESP pfs dh-group20
+set vpn ipsec esp-group XE-VY-L2-ESP proposal 1 encryption aes256gcm128
+set vpn ipsec authentication psk XE-VY-L2-PSK id '198.51.100.2'
+set vpn ipsec authentication psk XE-VY-L2-PSK id '198.51.100.1'
+set vpn ipsec authentication psk XE-VY-L2-PSK secret '<PSK>'
+set vpn ipsec interface eth1
+set interfaces vti vti10 address '169.254.10.2/30'
+set interfaces vti vti10 description 'XE-VY-L2 to Cisco IOS XE'
+set vpn ipsec site-to-site peer XE-VY-L2 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer XE-VY-L2 authentication local-id '198.51.100.2'
+set vpn ipsec site-to-site peer XE-VY-L2 authentication remote-id '198.51.100.1'
+set vpn ipsec site-to-site peer XE-VY-L2 connection-type initiate
+set vpn ipsec site-to-site peer XE-VY-L2 ike-group XE-VY-L2-IKE
+set vpn ipsec site-to-site peer XE-VY-L2 default-esp-group XE-VY-L2-ESP
+set vpn ipsec site-to-site peer XE-VY-L2 local-address '198.51.100.2'
+set vpn ipsec site-to-site peer XE-VY-L2 remote-address '198.51.100.1'
+set vpn ipsec site-to-site peer XE-VY-L2 vti bind vti10
+set vpn ipsec site-to-site peer XE-VY-L2 vti esp-group XE-VY-L2-ESP
+set system task-scheduler task ITM-up-vti10 interval 1
+set system task-scheduler task ITM-up-vti10 executable path '/bin/ip'
+set system task-scheduler task ITM-up-vti10 executable arguments 'link set dev vti10 up'
+set protocols static route 10.1.0.0/24 next-hop 169.254.10.1 interface vti10
+set protocols static route 10.1.0.0/24 blackhole distance 254
+set firewall ipv4 input filter rule 200 action accept
+set firewall ipv4 input filter rule 200 protocol 'udp'
+set firewall ipv4 input filter rule 200 destination port '500,4500'
+set firewall ipv4 input filter rule 200 source address '198.51.100.1'
+set firewall ipv4 input filter rule 200 description 'XE-VY-L2 ike'
+set firewall ipv4 input filter rule 201 action accept
+set firewall ipv4 input filter rule 201 protocol 'esp'
+set firewall ipv4 input filter rule 201 source address '198.51.100.1'
+set firewall ipv4 input filter rule 201 description 'XE-VY-L2 esp'
+# Firewall: forwarded traffic through vti10 is accepted unless you set a forward default-action drop; then add: set firewall ipv4 forward filter rule <n> action accept, inbound-interface name vti10.
+# NAT exemption: not requested. If a masquerade rule covers these networks, add: set nat source rule <n> exclude + outbound-interface name vti10 (set natExempt to render it).
+commit
+save
+
+## VyOS — GUI
+
+VyOS has no built-in web editor for IPsec (the rolling "VyOS GUI" console only shows state); every step below is a block of the CLI tab, typed on SSH or the console in "configure" mode.
+Interfaces: vti interface vti10 169.254.10.2/30 ("set interfaces vti vti10 ..."), plus dummy test loopback if used.
+IKE (Phase 1): "set vpn ipsec ike-group XE-VY-L2-IKE ..." (IKEv2, aes-256-gcm, sha384, DH 20, lifetime 28800), pre-shared key under "vpn ipsec authentication psk", peer under "vpn ipsec site-to-site peer XE-VY-L2".
+ESP (Phase 2): "set vpn ipsec esp-group XE-VY-L2-ESP ..." (aes-256-gcm, PFS group 20, lifetime 3600), bound to the VTI with "vti bind vti10".
+Routing (static): "set protocols static route <net> next-hop 169.254.10.1 interface vti10" for 10.1.0.0/24, plus distance-254 blackhole routes.
+Firewall rules: "set firewall ipv4 input filter rule ..." accept udp 500,4500 and esp from 198.51.100.1.
+NAT exemption: only needed when a masquerade rule covers these networks (set natExempt to render it).
+Commit: "compare", then "commit-confirm 5" (confirm with "confirm") if you reach the router over the same network, then "save". Verify with the Verify tab commands in operational mode.
+
+## VyOS — Verify
+
+show vpn ike sa
+show vpn ipsec sa
+show interfaces vti vti10
+show ip route static
+# Debug only if needed: show log ipsec | match 198.51.100.1   (or: sudo swanctl --list-sas)

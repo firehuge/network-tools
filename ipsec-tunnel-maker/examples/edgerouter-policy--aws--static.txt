@@ -1,0 +1,166 @@
+# Ubiquiti EdgeRouter (policy-based) <-> AWS Site-to-Site VPN — Static, IKEv2, policy-based
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- Selectors: protected networks, mirrored (AWS Site-to-Site VPN: one selector pair)
+- Policy-based: protected networks must be mirrored on the peer.
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Ubiquiti EdgeRouter (policy-based) — CLI
+
+# ===== AWS tunnel 1 of 2 (primary): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.10, inside 169.254.100.2/30 -> 169.254.100.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group ERp-AWS-1-IKE key-exchange ikev2
+set vpn ipsec ike-group ERp-AWS-1-IKE lifetime 28800
+set vpn ipsec ike-group ERp-AWS-1-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ERp-AWS-1-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ERp-AWS-1-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ERp-AWS-1-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ERp-AWS-1-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ERp-AWS-1-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ERp-AWS-1-ESP lifetime 3600
+set vpn ipsec esp-group ERp-AWS-1-ESP pfs dh-group20
+set vpn ipsec esp-group ERp-AWS-1-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.10 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.10 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.10 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 authentication remote-id 203.0.113.10
+set vpn ipsec site-to-site peer 203.0.113.10 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.10 description "ERp-AWS-1"
+set vpn ipsec site-to-site peer 203.0.113.10 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.10 ike-group ERp-AWS-1-IKE
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 local prefix 10.1.0.0/24
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 remote prefix 10.100.0.0/16
+set vpn ipsec site-to-site peer 203.0.113.10 tunnel 1 esp-group ERp-AWS-1-ESP
+# --- Static routes
+set protocols static route 10.100.0.0/16 next-hop 203.0.113.10
+set protocols static route 10.100.0.0/16 blackhole distance 254
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.10.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to 10.100.0.0/16.
+commit ; save
+# ===== AWS tunnel 2 of 2 (standby): Ubiquiti EdgeRouter (EdgeOS) 198.51.100.1 <-> 203.0.113.11, inside 169.254.101.2/30 -> 169.254.101.1/30
+configure
+# --- IPsec firewall / NAT exclude and (route-based) VTI
+set vpn ipsec auto-firewall-nat-exclude enable
+# --- IKE (phase 1)
+set vpn ipsec ike-group ERp-AWS-2-IKE key-exchange ikev2
+set vpn ipsec ike-group ERp-AWS-2-IKE lifetime 28800
+set vpn ipsec ike-group ERp-AWS-2-IKE proposal 1 encryption aes256gcm128
+set vpn ipsec ike-group ERp-AWS-2-IKE proposal 1 hash sha2_384
+set vpn ipsec ike-group ERp-AWS-2-IKE proposal 1 dh-group 20
+set vpn ipsec ike-group ERp-AWS-2-IKE dead-peer-detection action restart
+set vpn ipsec ike-group ERp-AWS-2-IKE dead-peer-detection interval 10
+set vpn ipsec ike-group ERp-AWS-2-IKE dead-peer-detection timeout 30
+# --- IPsec (phase 2)
+set vpn ipsec esp-group ERp-AWS-2-ESP lifetime 3600
+set vpn ipsec esp-group ERp-AWS-2-ESP pfs dh-group20
+set vpn ipsec esp-group ERp-AWS-2-ESP proposal 1 encryption aes256gcm128
+# --- Site-to-site peer
+set vpn ipsec site-to-site peer 203.0.113.11 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.11 authentication pre-shared-secret "<PSK>"
+set vpn ipsec site-to-site peer 203.0.113.11 authentication id 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 authentication remote-id 203.0.113.11
+set vpn ipsec site-to-site peer 203.0.113.11 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.11 description "ERp-AWS-2"
+set vpn ipsec site-to-site peer 203.0.113.11 local-address 198.51.100.1
+set vpn ipsec site-to-site peer 203.0.113.11 ike-group ERp-AWS-2-IKE
+# --- Static routes
+# --- Security policy / NAT exemption
+# auto-firewall-nat-exclude already allows IKE (UDP 500/4500) and ESP from the peer and excludes IPsec from NAT.
+# If the WAN_LOCAL / WAN_IN policy is drop-by-default and that feature is off, add accept rules for udp 500,4500 and esp from 203.0.113.11.
+# NAT exemption: not requested. If a masquerade rule on eth0 covers these networks, add an exclude rule for traffic to .
+commit ; save
+# ===== Standby routes
+# Standby (Ubiquiti EdgeRouter (EdgeOS)): route 10.100.0.0/16 via vti1 with a higher administrative distance / metric (20) than via vti0, so they carry traffic only when tunnel 1 is down.
+# ===== MTU / TCP MSS (AWS: MTU 1446, MSS 1406)
+# MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1446 and TCP MSS clamp 1406 on vti0, vti1 (AWS).
+
+## Ubiquiti EdgeRouter (policy-based) — GUI
+
+--- AWS tunnel 1 of 2 (primary) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ERp-AWS-1-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.10: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ERp-AWS-1-IKE, id 198.51.100.1, remote-id 203.0.113.10.
+[IPsec] Config Tree > vpn > ipsec > esp-group ERp-AWS-1-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.10 > tunnel N: local/remote prefix pairs 10.1.0.0/24 <-> 10.100.0.0/16, esp-group ERp-AWS-1-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 10.100.0.0/16 next-hop 203.0.113.10; blackhole distance 254 for the same prefixes.
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.10 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+--- AWS tunnel 2 of 2 (standby) ---
+[Interface] EdgeOS GUI (Config Tree or Dashboard > CLI): add no VTI (policy-based selectors on the peer). WAN / underlay is eth0 (198.51.100.1). VPN > IPsec (or Config Tree > vpn > ipsec): enable auto-firewall-nat-exclude.
+[IKE] Config Tree > vpn > ipsec > ike-group ERp-AWS-2-IKE (or the CLI tab): key-exchange ikev2, lifetime 28800, proposal 1 encryption aes256gcm128, hash sha2_384, dh-group 20, dead-peer-detection action restart interval 10 timeout 30. Site-to-site peer 203.0.113.11: authentication pre-shared-secret <PSK>, local-address 198.51.100.1, ike-group ERp-AWS-2-IKE, id 198.51.100.1, remote-id 203.0.113.11.
+[IPsec] Config Tree > vpn > ipsec > esp-group ERp-AWS-2-ESP: lifetime 3600, pfs dh-group20, proposal 1 encryption aes256gcm128. Peer 203.0.113.11 > tunnel N: local/remote prefix pairs 10.1.0.0/24 <-> , esp-group ERp-AWS-2-ESP.
+[Static routes] Routing > Static Routes (or Config Tree > protocols > static): 
+[Security policy] auto-firewall-nat-exclude enable already allows IKE/ESP from 203.0.113.11 and excludes IPsec from NAT. If WAN_LOCAL is drop-by-default and that feature is off, add accept rules for UDP 500/4500 and ESP from the peer.
+[NAT exemption] Not requested. Add an exclude if a masquerade rule on the WAN would rewrite VPN traffic.
+[Verify] Tools > CLI (or SSH operational mode): show vpn ike sa ; show vpn ipsec sa ; show ip route. Commit with "commit ; save" (use commit-confirm if you manage the router over this path).
+Standby (Ubiquiti EdgeRouter (EdgeOS)): route 10.100.0.0/16 via vti1 with a higher administrative distance / metric (20) than via vti0, so they carry traffic only when tunnel 1 is down.
+MTU / MSS (Ubiquiti EdgeRouter (EdgeOS)): tunnel interface MTU 1446 and TCP MSS clamp 1406 on vti0, vti1 (AWS).
+
+## Ubiquiti EdgeRouter (policy-based) — API
+
+# tunnel 1
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+# tunnel 2
+# EdgeOS has no first-party configuration API for IPsec. Apply the CLI tab (or Config Tree).
+
+## Ubiquiti EdgeRouter (policy-based) — Verify
+
+# tunnel 1
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 169.254.100.1 source-address 169.254.100.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.10 and \( udp port 500 or udp port 4500 or esp \).
+# tunnel 2
+show vpn ike sa
+show vpn ipsec sa
+show vpn ipsec status
+show ip route
+show ip route static
+ping 169.254.101.1 source-address 169.254.101.2 count 5
+# Troubleshooting: show log | match ipsec ; sudo swanctl --list-sas ; sudo tcpdump -ni eth0 host 203.0.113.11 and \( udp port 500 or udp port 4500 or esp \).
+
+## AWS Site-to-Site VPN — CLI
+
+# AWS CLI v2. Replace <...> ids with your own; <PSK> stays a placeholder unless you opt in.
+# 1. Customer gateway (your Ubiquiti EdgeRouter (EdgeOS))
+aws ec2 create-customer-gateway --type ipsec.1 --ip-address 198.51.100.1 --device-name ERp-AWS-CGW1 --tag-specifications 'ResourceType=customer-gateway,Tags=[{Key=Name,Value=ERp-AWS-CGW1}]'
+# 2. Virtual private gateway, attached to the VPC, with route propagation
+aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 --tag-specifications 'ResourceType=vpn-gateway,Tags=[{Key=Name,Value=ERp-AWS-VGW}]'
+aws ec2 attach-vpn-gateway --vpn-gateway-id <vgw-id> --vpc-id <vpc-id>
+aws ec2 enable-vgw-route-propagation --route-table-id <rtb-id> --gateway-id <vgw-id>
+# 3. VPN connection(s): two tunnels each, tunnel options pinned to the Best practice profile (IKE aes-256-gcm/sha384/DH20, ESP aes-256-gcm/PFS20)
+aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id <cgw-id-1> --vpn-gateway-id <vgw-id> --options '{"StaticRoutesOnly":true,"TunnelOptions":[{"TunnelInsideCidr":"169.254.100.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"},{"TunnelInsideCidr":"169.254.101.0/30","PreSharedKey":"<PSK>","IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}]}'
+# Existing connection (for example after importing AWS's downloaded config): align each tunnel to the profile
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.10 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-id-1> --vpn-tunnel-outside-ip-address 203.0.113.11 --tunnel-options '{"IKEVersions":[{"Value":"ikev2"}],"Phase1EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase1IntegrityAlgorithms":[{"Value":"SHA2-384"}],"Phase1DHGroupNumbers":[{"Value":20}],"Phase1LifetimeSeconds":28800,"Phase2EncryptionAlgorithms":[{"Value":"AES256-GCM-16"}],"Phase2IntegrityAlgorithms":[{"Value":"SHA2-256"}],"Phase2DHGroupNumbers":[{"Value":20}],"Phase2LifetimeSeconds":3600,"DPDTimeoutSeconds":40,"DPDTimeoutAction":"restart","StartupAction":"start"}'
+# 4. Static routes to your networks
+aws ec2 create-vpn-connection-route --vpn-connection-id <vpn-id-1> --destination-cidr-block 10.1.0.0/24
+# 5. Security groups / NACLs: allow 10.1.0.0/24 to the VPC workloads (10.100.0.0/16).
+
+## AWS Site-to-Site VPN — GUI
+
+VPC console > Customer gateways > Create: Name ERp-AWS-CGW1, IP address 198.51.100.1.
+VPC console > Virtual private gateways > Create: ASN Amazon default ASN (64512); Actions > Attach to VPC; Route tables > (VPC table) > Route propagation > Edit > enable the VGW.
+VPC console > Site-to-Site VPN connections > Create: Target gateway Virtual private gateway, Customer gateway Existing ERp-AWS-CGW1, Routing options Static (Static IP prefixes: 10.1.0.0/24).
+Tunnel 1 options: Inside IPv4 CIDR 169.254.100.0/30; Pre-shared key <PSK>; Edit tunnel 1 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Tunnel 2 options: Inside IPv4 CIDR 169.254.101.0/30; Pre-shared key <PSK>; Edit tunnel 2 options > Advanced: Phase 1 encryption AES256-GCM-16 only, Phase 1 integrity SHA2-384, Phase 1 DH 20, Phase 2 encryption AES256-GCM-16, Phase 2 integrity SHA2-256, Phase 2 DH 20, IKE version ikev2 only, Phase 1 lifetime 28800, Phase 2 lifetime 3600, DPD timeout 40, DPD action Restart, Startup action Start. Clear every other algorithm.
+Site-to-Site VPN connections > ERp-AWS > Tunnel details: both tunnels UP; Download configuration only for reference: this tool's on-prem output uses the stronger profile above.
+CloudWatch > Metrics > VPN > TunnelState (1 = up); Site-to-Site VPN > Tunnel logs > CloudWatch Logs for IKE troubleshooting.
+
+## AWS Site-to-Site VPN — Verify
+
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage,AcceptedRouteCount]' --output table
+aws ec2 describe-vpn-connections --vpn-connection-ids <vpn-id-1> --query 'VpnConnections[0].Options.TunnelOptions'
+aws cloudwatch get-metric-statistics --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=<vpn-id-1> --start-time <iso> --end-time <iso> --period 300 --statistics Maximum
+# Troubleshooting: enable tunnel logs: aws ec2 modify-vpn-tunnel-options ... --tunnel-options '{"LogOptions":{"CloudWatchLogOptions":{"LogEnabled":true,"LogGroupArn":"<arn>","LogOutputFormat":"json"}}}'

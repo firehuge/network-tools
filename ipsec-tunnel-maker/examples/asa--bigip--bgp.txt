@@ -1,0 +1,195 @@
+# Cisco ASA (VTI) <-> F5 BIG-IP — BGP, IKEv2
+Status: Simulated only (strongSwan netns passed 2026-11-29)
+Limitations:
+- IKE aes-256-cbc (profile wants aes-256-gcm)
+- ESP aes-256-cbc (profile wants aes-256-gcm)
+
+Synthetic documentation addresses only. The PSK is the placeholder <PSK>.
+
+## Cisco ASA (VTI) — CLI
+
+configure terminal
+! --- Objects (protected networks)
+object network ASA-F5-B-L1
+ subnet 10.1.0.0 255.255.255.0
+object network ASA-F5-B-R1
+ subnet 10.2.0.0 255.255.255.0
+object-group network ASA-F5-B-LOCAL
+ network-object object ASA-F5-B-L1
+object-group network ASA-F5-B-REMOTE
+ network-object object ASA-F5-B-R1
+! --- IKE (phase 1): IKEv2 policy (global, tried by priority)
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha384
+ group 20
+ prf sha384
+ lifetime seconds 28800
+crypto ikev2 enable outside
+! --- IPsec (phase 2): IKEv2 IPsec proposal + IPsec profile
+crypto ipsec ikev2 ipsec-proposal ASA-F5-B-PROP
+ protocol esp encryption aes-256
+ protocol esp integrity sha-384
+crypto ipsec profile ASA-F5-B-PROF
+ set ikev2 ipsec-proposal ASA-F5-B-PROP
+ set pfs group20
+ set security-association lifetime seconds 3600
+! --- Interface: static VTI
+interface Tunnel10
+ nameif vti10
+ ip address 169.254.10.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.2
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile ASA-F5-B-PROF
+ no shutdown
+group-policy ASA-F5-B-GP internal
+group-policy ASA-F5-B-GP attributes
+ vpn-tunnel-protocol ikev2
+tunnel-group 198.51.100.2 type ipsec-l2l
+tunnel-group 198.51.100.2 general-attributes
+ default-group-policy ASA-F5-B-GP
+tunnel-group 198.51.100.2 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key <PSK>
+ ikev2 local-authentication pre-shared-key <PSK>
+ isakmp keepalive threshold 10 retry 2
+! --- BGP over the VTI (ASA 9.8(1)+)
+route Null0 10.1.0.0 255.255.255.0 254
+router bgp 65001
+ bgp log-neighbor-changes
+ bgp router-id 169.254.10.1
+ address-family ipv4 unicast
+  neighbor 169.254.10.2 remote-as 65002
+  neighbor 169.254.10.2 description ASA-F5-B
+  neighbor 169.254.10.2 activate
+  network 10.1.0.0 mask 255.255.255.0
+ exit-address-family
+! --- Security policy
+access-list ASA-F5-B-VTI-IN extended permit ip object-group ASA-F5-B-REMOTE object-group ASA-F5-B-LOCAL
+access-list ASA-F5-B-VTI-IN extended permit tcp host 169.254.10.2 host 169.254.10.1 eq bgp
+access-list ASA-F5-B-VTI-IN extended permit icmp any any
+access-group ASA-F5-B-VTI-IN in interface vti10
+! Traffic from inside to vti10 follows the security levels (VTI default 0) or the ACL bound to inside; permit ASA-F5-B-LOCAL -> ASA-F5-B-REMOTE there if that ACL is restrictive.
+! --- NAT exemption (identity twice NAT)
+! NAT exemption: not requested. Add when a dynamic PAT rule covers these networks: nat (inside,vti10) 1 source static ASA-F5-B-LOCAL ASA-F5-B-LOCAL destination static ASA-F5-B-REMOTE ASA-F5-B-REMOTE no-proxy-arp route-lookup
+end
+write memory
+
+## Cisco ASA (VTI) — GUI
+
+[Interface] ASDM: Configuration > Device Setup > Interface Settings > Interfaces > Add > VTI Interface: Tunnel ID 10, Interface name vti10, IP 169.254.10.1 / 255.255.255.252; Advanced: Destination IP 198.51.100.2, Source interface outside, IPsec profile ASA-F5-B-PROF.
+[IKE] Configuration > Site-to-Site VPN > Advanced > IKE Policies > IKEv2 Policies > Add: Priority 10, Encryption aes-256, Integrity hash sha384, PRF sha384, D-H group 20, Lifetime 28800 s. Configuration > Site-to-Site VPN > Connection Profiles: Access Interfaces, enable IKEv2 on outside.
+[IPsec] Configuration > Site-to-Site VPN > Advanced > IPsec Proposals (Transform Sets) > IKEv2 IPsec Proposals > Add ASA-F5-B-PROP: ESP encryption aes-256, integrity sha-384. Advanced > IPsec Proposals > IPsec Profile > Add ASA-F5-B-PROF: IKEv2 proposal ASA-F5-B-PROP, PFS group 20, lifetime 3600 s. Connection Profiles > Add: Peer IP 198.51.100.2, IKEv2, local and remote pre-shared keys.
+[BGP] Configuration > Device Setup > Routing > BGP > General: Enable BGP, AS 65001, Router ID 169.254.10.1; IPv4 Family > Neighbor > Add 169.254.10.2, remote AS 65002, activate; Networks > Add 10.1.0.0/24 (with Null0 static routes, metric 254, as anchors).
+[Security policy] Configuration > Firewall > Access Rules: Add on vti10 (incoming): ASA-F5-B-REMOTE -> ASA-F5-B-LOCAL any, TCP 179 from 169.254.10.2, ICMP; and on inside if restrictive.
+[NAT exemption] (Not requested; needed when PAT covers these networks.) Configuration > Firewall > NAT Rules > Add NAT Rule Before "Network Object" NAT Rules: source interface inside, destination vti10, original source ASA-F5-B-LOCAL, original destination ASA-F5-B-REMOTE, translated = original (static), Disable Proxy ARP, Lookup route table.
+[Verify] Monitoring > VPN > VPN Statistics > Sessions (Site-to-Site); Tools > Packet Tracer; Monitoring > Routing > Routes / BGP Neighbors. Apply, then File > Save Running Configuration to Flash.
+
+## Cisco ASA (VTI) — Verify
+
+show crypto ikev2 sa detail
+show crypto ipsec sa peer 198.51.100.2
+show vpn-sessiondb detail l2l filter ipaddress 198.51.100.2
+show interface Tunnel10
+show bgp summary
+show bgp neighbors 169.254.10.2 routes
+show route bgp
+ping vti10 169.254.10.2
+packet-tracer input inside icmp 10.1.0.10 8 0 10.2.0.10 detailed
+# Troubleshooting: debug crypto condition peer 198.51.100.2 ; debug crypto ikev2 protocol 127 ; debug crypto ikev2 platform 127 ; undebug all afterwards. Syslog 750001-750003 / 751xxx show IKEv2 failures.
+
+## F5 BIG-IP — CLI
+
+# Run from bash on the BIG-IP (or drop the leading "tmsh " inside tmsh). Object names: ASA-F5-B-*. Partition /Common.
+# --- Underlay: the self IP that owns 198.51.100.2 must accept IKE (UDP 500/4500) and ESP (IP protocol 50)
+# tmsh modify net self <self IP on VLAN external with 198.51.100.2> allow-service add { udp:500 udp:4500 50:0 }
+# --- IPsec policy (phase 2), interface mode = route-based. IKEv2 rekeys the child SA with the IKE peer's DH group (PFS ecp384)
+tmsh create net ipsec ipsec-policy ASA-F5-B-P2 protocol esp mode interface ike-phase2-encrypt-algorithm aes256 ike-phase2-auth-algorithm sha384 ike-phase2-perfect-forward-secrecy none ike-phase2-lifetime 60
+# --- Traffic selector 0.0.0.0/0 <-> 0.0.0.0/0 (routing decides what enters the tunnel)
+tmsh create net ipsec traffic-selector ASA-F5-B-TS source-address 0.0.0.0/0 destination-address 0.0.0.0/0 ipsec-policy ASA-F5-B-P2
+# --- IPsec tunnel profile and tunnel interface
+tmsh create net tunnels ipsec ASA-F5-B-PROF defaults-from ipsec traffic-selector ASA-F5-B-TS
+tmsh create net tunnels tunnel ITM-TUN profile ASA-F5-B-PROF local-address 198.51.100.2 remote-address 198.51.100.1 mtu 1400 description "ASA-F5-B to Cisco ASA"
+# --- IKE peer (phase 1), IKEv2 only, pre-shared key, IDs = underlay addresses
+tmsh create net ipsec ike-peer ASA-F5-B-PEER remote-address 198.51.100.1 version replace-all-with { v2 } my-id-type address my-id-value 198.51.100.2 peers-id-type address peers-id-value 198.51.100.1 phase1-auth-method pre-shared-key preshared-key "<PSK>" phase1-encrypt-algorithm aes256 phase1-hash-algorithm sha384 prf sha384 phase1-perfect-forward-secrecy ecp384 lifetime 480 dpd-delay 30 nat-traversal off traffic-selector replace-all-with { ASA-F5-B-TS }
+# --- Tunnel self IP (the /30 inside the tunnel)
+tmsh create net self ASA-F5-B-SELF address 169.254.10.2/30 vlan ITM-TUN allow-service replace-all-with { tcp:179 } traffic-group traffic-group-local-only
+# --- BGP (ZebOS): enable dynamic routing on the route domain, then configure in imish
+tmsh modify net route-domain 0 routing-protocol add { BGP }
+imish <<'ITM_IMISH'
+enable
+configure terminal
+router bgp 65002
+ bgp router-id 169.254.10.2
+ neighbor 169.254.10.1 remote-as 65001
+ neighbor 169.254.10.1 description ASA-F5-B
+ neighbor 169.254.10.1 update-source 169.254.10.2
+ neighbor 169.254.10.1 soft-reconfiguration inbound
+ address-family ipv4 unicast
+  network 10.2.0.0/24
+ exit-address-family
+end
+write memory
+ITM_IMISH
+# The network statements need a route in the BIG-IP routing table: a connected self IP (as for the test loopback) or a TMOS static route to the LAN next hop.
+# --- Forwarding (transit traffic between the LAN VLAN and the tunnel). BIG-IP without AFM forwards only through virtual servers
+tmsh create ltm virtual ASA-F5-B-FWD-OUT1 destination 10.1.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { internal } source 10.2.0.0/24 translate-address disabled translate-port disabled
+tmsh create ltm virtual ASA-F5-B-FWD-IN1 destination 10.2.0.0:any mask 255.255.255.0 ip-forward profiles replace-all-with { fastL4 } vlans-enabled vlans replace-all-with { ITM-TUN } source 10.1.0.0/24 translate-address disabled translate-port disabled
+# With AFM provisioned, also allow 10.2.0.0/24 <-> 10.1.0.0/24 in the network firewall policy (route domain or global context).
+# NAT exemption: not requested. BIG-IP does not SNAT forwarded traffic unless a virtual server or SNAT object says so; keep "Source Address Translation: None" on these virtuals.
+# --- TCP MSS over the tunnel (optional): use a fastL4 profile with MSS override, e.g. tmsh create ltm profile fastl4 ASA-F5-B-FL4 defaults-from fastL4 mss-override 1360
+tmsh save sys config
+
+## F5 BIG-IP — GUI
+
+[Underlay] Network > Self IPs > (the self IP with 198.51.100.2 on VLAN external): Port Lockdown Allow Custom: UDP 500, UDP 4500, Protocol 50 (ESP). Update.
+[IPsec] Network > IPsec > IPsec Policies > Create: Name ASA-F5-B-P2; IPsec Protocol ESP; Mode Interface; IKE Phase 2 Authentication Algorithm SHA-384; Encryption Algorithm AES256; Perfect Forward Secrecy None (IKEv2 uses the IKE peer group ECP384); Lifetime 60 minutes. Finished.
+[Selectors] Network > IPsec > Traffic Selectors > Create: Name ASA-F5-B-TS; Source IP Address 0.0.0.0/0; Destination IP Address 0.0.0.0/0; Direction Both; Action Protect; IPsec Policy Name ASA-F5-B-P2. Finished.
+[Interface] Network > Tunnels > Profiles > IPsec > Create: Name ASA-F5-B-PROF; Parent Profile ipsec; Traffic Selector ASA-F5-B-TS. Then Network > Tunnels > Tunnel List > Create: Name ITM-TUN; Profile ASA-F5-B-PROF; Local Address 198.51.100.2; Remote Address Specify 198.51.100.1; MTU 1400. Network > Self IPs > Create: Name ASA-F5-B-SELF; IP Address 169.254.10.2; Netmask 255.255.255.252; VLAN/Tunnel ITM-TUN; Port Lockdown Allow Custom TCP 179; Traffic Group traffic-group-local-only.
+[IKE] Network > IPsec > IKE Peers > Create: Name ASA-F5-B-PEER; Remote Address 198.51.100.1; State Enabled; Version IKEv2 only; Authentication Method Preshared Key (paste the PSK); Encryption Algorithm AES256; Authentication (Hash) Algorithm SHA-384; Pseudo-Random Function SHA-384; Perfect Forward Secrecy ECP384; Lifetime 480 minutes; My Identifier Type Address 198.51.100.2; Peer's Identifier Type Address 198.51.100.1; NAT Traversal Off; Dead Peer Detection Interval 30; Traffic Selector: move ASA-F5-B-TS to Selected. Finished.
+[BGP] Network > Route Domains > 0 > Dynamic Routing Protocols: move BGP to Enabled. Update. BGP itself has no GUI: open the BIG-IP shell, run imish and paste the "router bgp 65002" block from the CLI tab (neighbor 169.254.10.1 remote-as 65001, network 10.2.0.0/24), then write memory.
+[Security policy] Local Traffic > Virtual Servers > Create (Type Forwarding (IP)), one per direction: ASA-F5-B-FWD-OUT1 destination 10.1.0.0/24, VLAN internal; ASA-F5-B-FWD-IN1 destination 10.2.0.0/24, VLAN ITM-TUN; Protocol All, Profile fastL4, Source Address Translation None. With AFM: Security > Network Firewall > Active Rules, allow the same networks.
+[NAT exemption] (Not requested.) Keep Source Address Translation None on the forwarding virtual servers and do not attach a SNAT pool to traffic for 10.1.0.0/24.
+[Verify] Network > IPsec > IPsec Security Associations (and IKE Security Associations): both SAs listed for 198.51.100.1. Network > Tunnels > Tunnel List > ITM-TUN: status. Network > Routes: BGP routes (imish show ip route bgp). Statistics > Module Statistics > Network > IPsec. System > Configuration > Save (or tmsh save sys config).
+
+## F5 BIG-IP — API
+
+# iControl REST (Basic auth or X-F5-Auth-Token, https://<mgmt>/mgmt/tm/...). One call per block, in order:
+
+POST /mgmt/tm/net/ipsec/ipsec-policy
+{"name":"ASA-F5-B-P2","protocol":"esp","mode":"interface","ikePhase2EncryptAlgorithm":"aes256","ikePhase2AuthAlgorithm":"sha384","ikePhase2PerfectForwardSecrecy":"none","ikePhase2Lifetime":60}
+
+POST /mgmt/tm/net/ipsec/traffic-selector
+{"name":"ASA-F5-B-TS","sourceAddress":"0.0.0.0/0","destinationAddress":"0.0.0.0/0","ipsecPolicy":"ASA-F5-B-P2"}
+
+POST /mgmt/tm/net/tunnels/ipsec
+{"name":"ASA-F5-B-PROF","defaultsFrom":"/Common/ipsec","trafficSelector":"ASA-F5-B-TS"}
+
+POST /mgmt/tm/net/tunnels/tunnel
+{"name":"ITM-TUN","profile":"ASA-F5-B-PROF","localAddress":"198.51.100.2","remoteAddress":"198.51.100.1","mtu":1400}
+
+POST /mgmt/tm/net/ipsec/ike-peer
+{"name":"ASA-F5-B-PEER","remoteAddress":"198.51.100.1","version":["v2"],"myIdType":"address","myIdValue":"198.51.100.2","peersIdType":"address","peersIdValue":"198.51.100.1","phase1AuthMethod":"pre-shared-key","presharedKey":"<PSK>","phase1EncryptAlgorithm":"aes256","phase1HashAlgorithm":"sha384","prf":"sha384","phase1PerfectForwardSecrecy":"ecp384","lifetime":480,"dpdDelay":30,"natTraversal":"off","trafficSelector":["ASA-F5-B-TS"]}
+
+POST /mgmt/tm/net/self
+{"name":"ASA-F5-B-SELF","address":"169.254.10.2/30","vlan":"ITM-TUN","allowService":["tcp:179"],"trafficGroup":"traffic-group-local-only"}
+
+PATCH /mgmt/tm/net/route-domain/~Common~0
+{"routingProtocol":["BGP"]}
+
+# BGP: POST /mgmt/tm/util/bash {"command":"run","utilCmdArgs":"-c 'imish -e \"...\"'"} or use tmsh net routing bgp (TMOS 14.1+); the imish block is in the CLI tab.
+
+POST /mgmt/tm/sys/config
+{"command":"save"}
+
+## F5 BIG-IP — Verify
+
+tmsh show sys failover   # must be active: a forced_offline/standby unit drops IKE silently
+tmsh show net ipsec ike-sa peer-ip 198.51.100.1
+tmsh show net ipsec ipsec-sa
+tmsh show net tunnels tunnel ITM-TUN
+tmsh list net route one-line | grep ASA-F5-B
+imish -e "show ip bgp summary"
+imish -e "show ip route bgp"
+ping -c 5 169.254.10.1
+# IKE problems: /var/log/ipsec.log (tmsh modify net ipsec ike-daemon ikedaemon log-level debug2 only while troubleshooting, then back to info).
