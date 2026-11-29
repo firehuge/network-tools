@@ -1,0 +1,157 @@
+# Firewall Conversion Tool: unifi -> EdgeOS 2.x. Paste in configure mode, review rules marked FCT-REVIEW (disabled), then commit and save.
+set interfaces ethernet eth0 description 'UniFi LAN port / switch uplink (VLAN parent)'
+set interfaces ethernet eth1 description 'Internet 1'
+set interfaces ethernet eth1 address '203.0.113.40/29'
+set interfaces ethernet eth2 description 'Internet 2'
+set interfaces ethernet eth2 address 'dhcp'
+set interfaces ethernet eth3 description 'UniFi network Default (corporate)'
+set interfaces ethernet eth3 address '10.70.1.1/24'
+set interfaces ethernet eth0 vif 20 description 'UniFi network IoT (corporate)'
+set interfaces ethernet eth0 vif 20 address '10.70.20.1/24'
+set interfaces ethernet eth0 vif 30 description 'UniFi network Guest (guest)'
+set interfaces ethernet eth0 vif 30 address '10.70.30.1/24'
+set interfaces ethernet eth0 vif 40 description 'UniFi network Servers (corporate)'
+set interfaces ethernet eth0 vif 40 address '10.70.40.1/24'
+set firewall group network-group H-10_70_40_20 network '10.70.40.20/32'
+set firewall group network-group H-10_70_40_21 network '10.70.40.21/32'
+set firewall group network-group R-10_70_20_50-10_70_20_59 network '10.70.20.50/31'
+set firewall group network-group R-10_70_20_50-10_70_20_59 network '10.70.20.52/30'
+set firewall group network-group R-10_70_20_50-10_70_20_59 network '10.70.20.56/30'
+set firewall group network-group N-10_70_20_0_24 network '10.70.20.0/24'
+set firewall group network-group N-10_70_1_0_24 network '10.70.1.0/24'
+set firewall group network-group H-192_0_2_53 network '192.0.2.53/32'
+set firewall group network-group H-10_70_1_50 network '10.70.1.50/32'
+set firewall group network-group N-172_16_70_0_24 network '172.16.70.0/24'
+set firewall group network-group N-10_70_40_0_24 network '10.70.40.0/24'
+set firewall group network-group H-10_70_1_99 network '10.70.1.99/32'
+set firewall group network-group H-203_0_113_40 network '203.0.113.40/32'
+set firewall group network-group N-198_51_100_0_24 network '198.51.100.0/24'
+set firewall group network-group H-10_70_40_30 network '10.70.40.30/32'
+set firewall group network-group H-203_0_113_42 network '203.0.113.42/32'
+set firewall group network-group NAS_hosts network '10.70.40.20/32'
+set firewall group network-group NAS_hosts network '10.70.40.21/32'
+set firewall group network-group Cameras network '10.70.20.50/31'
+set firewall group network-group Cameras network '10.70.20.52/30'
+set firewall group network-group Cameras network '10.70.20.56/30'
+set firewall name 'INTERNAL-EXTERNAL' rule 1 action accept
+set firewall name 'INTERNAL-EXTERNAL' rule 1 state established enable
+set firewall name 'INTERNAL-EXTERNAL' rule 1 state related enable
+set firewall name 'INTERNAL-EXTERNAL' rule 2 action drop
+set firewall name 'INTERNAL-EXTERNAL' rule 2 state invalid enable
+set firewall name 'INTERNAL-EXTERNAL' default-action drop
+set firewall name 'INTERNAL-EXTERNAL' rule 10 action accept
+set firewall name 'INTERNAL-EXTERNAL' rule 10 description Internal_to_Internet
+set firewall name 'IOT_ZONE-EXTERNAL' rule 1 action accept
+set firewall name 'IOT_ZONE-EXTERNAL' rule 1 state established enable
+set firewall name 'IOT_ZONE-EXTERNAL' rule 1 state related enable
+set firewall name 'IOT_ZONE-EXTERNAL' rule 2 action drop
+set firewall name 'IOT_ZONE-EXTERNAL' rule 2 state invalid enable
+set firewall name 'IOT_ZONE-EXTERNAL' default-action drop
+set firewall name 'IOT_ZONE-EXTERNAL' rule 10 action drop
+set firewall name 'IOT_ZONE-EXTERNAL' rule 10 description Block_cameras_out
+set firewall name 'IOT_ZONE-EXTERNAL' rule 10 source address 10.70.20.50-10.70.20.59
+set firewall name 'IOT_ZONE-EXTERNAL' rule 10 log enable
+set firewall name 'IOT_ZONE-EXTERNAL' rule 20 action accept
+set firewall name 'IOT_ZONE-EXTERNAL' rule 20 description IoT_web_out
+set firewall name 'IOT_ZONE-EXTERNAL' rule 20 source address 10.70.20.0/24
+set firewall name 'IOT_ZONE-EXTERNAL' rule 20 protocol tcp
+set firewall name 'IOT_ZONE-EXTERNAL' rule 20 destination port 80,443,8080-8081
+set firewall name 'HOTSPOT-EXTERNAL' rule 1 action accept
+set firewall name 'HOTSPOT-EXTERNAL' rule 1 state established enable
+set firewall name 'HOTSPOT-EXTERNAL' rule 1 state related enable
+set firewall name 'HOTSPOT-EXTERNAL' rule 2 action drop
+set firewall name 'HOTSPOT-EXTERNAL' rule 2 state invalid enable
+set firewall name 'HOTSPOT-EXTERNAL' default-action drop
+set firewall name 'HOTSPOT-EXTERNAL' rule 10 action accept
+set firewall name 'HOTSPOT-EXTERNAL' rule 10 description Guest_DNS_only
+set firewall name 'HOTSPOT-EXTERNAL' rule 10 destination address 192.0.2.53
+set firewall name 'HOTSPOT-EXTERNAL' rule 10 protocol udp
+set firewall name 'HOTSPOT-EXTERNAL' rule 10 destination port 53
+set firewall name 'INTERNAL-EXTERNAL' rule 20 action reject
+set firewall name 'INTERNAL-EXTERNAL' rule 20 description Kids_gaming_hours
+set firewall name 'INTERNAL-EXTERNAL' rule 20 source address 10.70.1.50
+set firewall name 'INTERNAL-EXTERNAL' rule 20 protocol tcp_udp
+set firewall name 'INTERNAL-EXTERNAL' rule 20 destination port 3074
+set firewall name 'INTERNAL-EXTERNAL' rule 20 time starttime 21:00:00
+set firewall name 'INTERNAL-EXTERNAL' rule 20 time stoptime 23:59:00
+set firewall name 'INTERNAL-EXTERNAL' rule 20 time weekdays Mon,Tue,Wed,Thu,Fri
+set firewall name 'INTERNAL-EXTERNAL' rule 30 action drop
+set firewall name 'INTERNAL-EXTERNAL' rule 30 description Block_social
+set firewall name 'INTERNAL-EXTERNAL' rule 30 disable
+set firewall name 'VPN-INTERNAL' rule 1 action accept
+set firewall name 'VPN-INTERNAL' rule 1 state established enable
+set firewall name 'VPN-INTERNAL' rule 1 state related enable
+set firewall name 'VPN-INTERNAL' rule 2 action drop
+set firewall name 'VPN-INTERNAL' rule 2 state invalid enable
+set firewall name 'VPN-INTERNAL' default-action drop
+set firewall name 'VPN-INTERNAL' rule 10 action accept
+set firewall name 'VPN-INTERNAL' rule 10 description Branch_to_servers
+set firewall name 'VPN-INTERNAL' rule 10 source address 172.16.70.0/24
+set firewall name 'VPN-INTERNAL' rule 10 destination address 10.70.40.0/24
+set firewall name 'EXTERNAL-INTERNAL' rule 1 action accept
+set firewall name 'EXTERNAL-INTERNAL' rule 1 state established enable
+set firewall name 'EXTERNAL-INTERNAL' rule 1 state related enable
+set firewall name 'EXTERNAL-INTERNAL' rule 2 action drop
+set firewall name 'EXTERNAL-INTERNAL' rule 2 state invalid enable
+set firewall name 'EXTERNAL-INTERNAL' default-action drop
+set firewall name 'EXTERNAL-INTERNAL' rule 10 action accept
+set firewall name 'EXTERNAL-INTERNAL' rule 10 description pf-NAS_web
+set firewall name 'EXTERNAL-INTERNAL' rule 10 destination address 10.70.40.20
+set firewall name 'EXTERNAL-INTERNAL' rule 10 protocol tcp
+set firewall name 'EXTERNAL-INTERNAL' rule 10 destination port 8443
+set firewall name 'EXTERNAL-INTERNAL' rule 20 action accept
+set firewall name 'EXTERNAL-INTERNAL' rule 20 description pf-Game_server
+set firewall name 'EXTERNAL-INTERNAL' rule 20 source address 198.51.100.0/24
+set firewall name 'EXTERNAL-INTERNAL' rule 20 destination address 10.70.40.20
+set firewall name 'EXTERNAL-INTERNAL' rule 20 protocol tcp_udp
+set firewall name 'EXTERNAL-INTERNAL' rule 20 destination port 27015
+set firewall name 'EXTERNAL-INTERNAL' rule 20 disable
+set zone-policy zone INTERNAL interface 'eth3'
+set zone-policy zone INTERNAL interface 'eth0.40'
+set zone-policy zone INTERNAL default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone INTERNAL intra-zone-filtering action 'accept'
+set zone-policy zone EXTERNAL interface 'eth1'
+set zone-policy zone EXTERNAL interface 'eth2'
+set zone-policy zone EXTERNAL default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone EXTERNAL intra-zone-filtering action 'accept'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN default-action 'drop'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN intra-zone-filtering action 'accept'
+set zone-policy zone HOTSPOT interface 'eth0.30'
+set zone-policy zone HOTSPOT default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone HOTSPOT intra-zone-filtering action 'accept'
+set zone-policy zone IOT_ZONE interface 'eth0.20'
+set zone-policy zone IOT_ZONE default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone IOT_ZONE intra-zone-filtering action 'accept'
+set zone-policy zone EXTERNAL from INTERNAL firewall name 'INTERNAL-EXTERNAL'
+set zone-policy zone EXTERNAL from IOT_ZONE firewall name 'IOT_ZONE-EXTERNAL'
+set zone-policy zone EXTERNAL from HOTSPOT firewall name 'HOTSPOT-EXTERNAL'
+# FCT-REVIEW from-zone without an interface: set firewall zone INTERNAL from VPN firewall name 'VPN-INTERNAL'
+set zone-policy zone INTERNAL from EXTERNAL firewall name 'EXTERNAL-INTERNAL'
+set service nat rule 10 type destination
+set service nat rule 10 description pf-NAS_web
+set service nat rule 10 destination address 203.0.113.40
+set service nat rule 10 protocol tcp
+set service nat rule 10 destination port 443
+set service nat rule 10 inside-address address '10.70.40.20'
+set service nat rule 10 inside-address port '8443'
+set service nat rule 20 type destination
+set service nat rule 20 description pf-Game_server
+set service nat rule 20 destination address 203.0.113.40
+set service nat rule 20 source address 198.51.100.0/24
+set service nat rule 20 protocol tcp_udp
+set service nat rule 20 destination port 27015
+set service nat rule 20 inside-address address '10.70.40.30'
+set service nat rule 20 disable
+set service nat rule 5000 type source
+set service nat rule 5000 description nat-Servers_via_second_IP
+set service nat rule 5000 outbound-interface 'eth1'
+set service nat rule 5000 source address 10.70.40.0/24
+set service nat rule 5000 outside-address address '203.0.113.42'
+set service nat rule 5010 type masquerade
+set service nat rule 5010 description nat-Masquerade_IoT
+set service nat rule 5010 outbound-interface 'eth1'
+set service nat rule 5010 source address 10.70.20.0/24
+set protocols static route 0.0.0.0/0 next-hop 203.0.113.41 distance '1'
+set protocols static route 0.0.0.0/0 dhcp-interface 'eth2'
+set protocols static route 172.16.80.0/24 next-hop 10.70.40.254 distance '1'
+set protocols static route 10.99.0.0/16 blackhole distance '1'

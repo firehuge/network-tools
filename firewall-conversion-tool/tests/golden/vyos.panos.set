@@ -1,0 +1,304 @@
+set network interface ethernet ethernet1/1 layer3 ip 198.51.100.18/29
+set network interface ethernet ethernet1/1 layer3 ip 198.51.100.19/29
+set network interface ethernet ethernet1/1 comment uplink
+set network interface ethernet ethernet1/2 layer3 ip 10.50.1.1/24
+set network interface ethernet ethernet1/2 comment lan
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.30 tag 30
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.30 ip 10.50.30.1/24
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.30 comment guest
+set network interface ethernet ethernet1/3 layer3 ip 172.16.50.1/24
+set network interface loopback units loopback.1 ip 10.255.50.1
+set network interface tunnel units tunnel.1 ip 10.255.51.1/30
+set network interface tunnel units tunnel.1 comment "to branch"
+set network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/2.30 ethernet1/3 loopback.1 tunnel.1 ]
+set zone LAN network layer3 [ ethernet1/2 ethernet1/2.30 ]
+set zone WAN network layer3 [ ethernet1/1 ]
+set zone DMZ network layer3 [ ethernet1/3 ]
+set zone VPN network layer3 [ tunnel.1 ]
+set zone lo network layer3 [ loopback.1 ]
+set address H-172.16.50.10 ip-netmask 172.16.50.10/32
+set address H-172.16.50.11 ip-netmask 172.16.50.11/32
+set address R-10.50.1.20-10.50.1.29 ip-range 10.50.1.20-10.50.1.29
+set address N-10.50.1.0_24 ip-netmask 10.50.1.0/24
+set address N-10.50.30.0_24 ip-netmask 10.50.30.0/24
+set address N-172.16.50.0_24 ip-netmask 172.16.50.0/24
+set address N-10.80.0.0_16 ip-netmask 10.80.0.0/16
+set address updates.example.com fqdn updates.example.com
+set address N-192.0.2.0_24 ip-netmask 192.0.2.0/24
+set address H-198.51.100.19 ip-netmask 198.51.100.19/32
+set address H-198.51.100.18 ip-netmask 198.51.100.18/32
+set address-group WEB-SERVERS static [ H-172.16.50.10 H-172.16.50.11 ]
+set address-group PRINTERS static [ R-10.50.1.20-10.50.1.29 ]
+set address-group LAN-NETS static [ N-10.50.1.0_24 N-10.50.30.0_24 ]
+set address-group ALL-INTERNAL static [ N-172.16.50.0_24 LAN-NETS ]
+set address-group BRANCH-NETS static [ N-10.80.0.0_16 ]
+set address-group UPDATE-HOSTS static [ updates.example.com ]
+set service tcp-80 protocol tcp port 80
+set service tcp-443 protocol tcp port 443
+set service tcp-8000-8080 protocol tcp port 8000-8080
+set service udp-53_123 protocol udp port 53,123
+set service tcp-22 protocol tcp port 22
+set service tcp-3389 protocol tcp port 3389
+set service tcp-8080 protocol tcp port 8080
+set service-group WEB-PORTS-tcp members [ tcp-80 tcp-443 tcp-8000-8080 ]
+set log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules VPN-LAN-10 from [ VPN ]
+set rulebase security rules VPN-LAN-10 to [ LAN ]
+set rulebase security rules VPN-LAN-10 source [ BRANCH-NETS ]
+set rulebase security rules VPN-LAN-10 destination [ any ]
+set rulebase security rules VPN-LAN-10 source-user [ any ]
+set rulebase security rules VPN-LAN-10 category [ any ]
+set rulebase security rules VPN-LAN-10 application [ any ]
+set rulebase security rules VPN-LAN-10 service [ any ]
+set rulebase security rules VPN-LAN-10 action allow
+set rulebase security rules VPN-LAN-10 log-end no
+set rulebase security rules VPN-LAN-10 description "VyOS policy VPN-LAN-10"
+set rulebase security rules LAN-WAN-10 from [ LAN ]
+set rulebase security rules LAN-WAN-10 to [ WAN ]
+set rulebase security rules LAN-WAN-10 source [ LAN-NETS ]
+set rulebase security rules LAN-WAN-10 destination [ any ]
+set rulebase security rules LAN-WAN-10 source-user [ any ]
+set rulebase security rules LAN-WAN-10 category [ any ]
+set rulebase security rules LAN-WAN-10 application [ any ]
+set rulebase security rules LAN-WAN-10 service [ any ]
+set rulebase security rules LAN-WAN-10 action allow
+set rulebase security rules LAN-WAN-10 log-end no
+set rulebase security rules LAN-WAN-10 description "VyOS policy LAN-WAN-10 | lan to internet"
+set rulebase security rules LAN-WAN-GUEST-10 from [ LAN ]
+set rulebase security rules LAN-WAN-GUEST-10 to [ WAN ]
+set rulebase security rules LAN-WAN-GUEST-10 source [ N-10.50.30.0_24 ]
+set rulebase security rules LAN-WAN-GUEST-10 destination [ any ]
+set rulebase security rules LAN-WAN-GUEST-10 source-user [ any ]
+set rulebase security rules LAN-WAN-GUEST-10 category [ any ]
+set rulebase security rules LAN-WAN-GUEST-10 application [ any ]
+set rulebase security rules LAN-WAN-GUEST-10 service [ WEB-PORTS-tcp ]
+set rulebase security rules LAN-WAN-GUEST-10 action allow
+set rulebase security rules LAN-WAN-GUEST-10 log-end no
+set rulebase security rules LAN-WAN-GUEST-10 description "VyOS policy LAN-WAN-GUEST-10 | from jump chain GUEST"
+set rulebase security rules LAN-WAN-GUEST-20 from [ LAN ]
+set rulebase security rules LAN-WAN-GUEST-20 to [ WAN ]
+set rulebase security rules LAN-WAN-GUEST-20 source [ N-10.50.30.0_24 ]
+set rulebase security rules LAN-WAN-GUEST-20 destination [ any ]
+set rulebase security rules LAN-WAN-GUEST-20 source-user [ any ]
+set rulebase security rules LAN-WAN-GUEST-20 category [ any ]
+set rulebase security rules LAN-WAN-GUEST-20 application [ any ]
+set rulebase security rules LAN-WAN-GUEST-20 service [ any ]
+set rulebase security rules LAN-WAN-GUEST-20 action drop
+set rulebase security rules LAN-WAN-GUEST-20 log-end no
+set rulebase security rules LAN-WAN-GUEST-20 description "VyOS policy LAN-WAN-GUEST-20 | from jump chain GUEST"
+set rulebase security rules LAN-WAN-30 from [ LAN ]
+set rulebase security rules LAN-WAN-30 to [ WAN ]
+set rulebase security rules LAN-WAN-30 source [ any ]
+set rulebase security rules LAN-WAN-30 destination [ N-192.0.2.0_24 ]
+set rulebase security rules LAN-WAN-30 source-user [ any ]
+set rulebase security rules LAN-WAN-30 category [ any ]
+set rulebase security rules LAN-WAN-30 application [ any ]
+set rulebase security rules LAN-WAN-30 service [ any ]
+set rulebase security rules LAN-WAN-30 action drop
+set rulebase security rules LAN-WAN-30 log-end no
+set rulebase security rules LAN-WAN-30 description "VyOS policy LAN-WAN-30 | block bad"
+set rulebase security rules DMZ-WAN-10 from [ DMZ ]
+set rulebase security rules DMZ-WAN-10 to [ WAN ]
+set rulebase security rules DMZ-WAN-10 source [ any ]
+set rulebase security rules DMZ-WAN-10 destination [ UPDATE-HOSTS ]
+set rulebase security rules DMZ-WAN-10 source-user [ any ]
+set rulebase security rules DMZ-WAN-10 category [ any ]
+set rulebase security rules DMZ-WAN-10 application [ any ]
+set rulebase security rules DMZ-WAN-10 service [ tcp-443 ]
+set rulebase security rules DMZ-WAN-10 action allow
+set rulebase security rules DMZ-WAN-10 log-end no
+set rulebase security rules DMZ-WAN-10 description "VyOS policy DMZ-WAN-10 | dmz updates"
+set rulebase security rules DMZ-WAN-20 from [ DMZ ]
+set rulebase security rules DMZ-WAN-20 to [ WAN ]
+set rulebase security rules DMZ-WAN-20 source [ any ]
+set rulebase security rules DMZ-WAN-20 destination [ any ]
+set rulebase security rules DMZ-WAN-20 source-user [ any ]
+set rulebase security rules DMZ-WAN-20 category [ any ]
+set rulebase security rules DMZ-WAN-20 application [ ping ]
+set rulebase security rules DMZ-WAN-20 service [ application-default ]
+set rulebase security rules DMZ-WAN-20 action allow
+set rulebase security rules DMZ-WAN-20 log-end no
+set rulebase security rules DMZ-WAN-20 description "VyOS policy DMZ-WAN-20"
+set rulebase security rules DMZ-WAN-30 from [ DMZ ]
+set rulebase security rules DMZ-WAN-30 to [ WAN ]
+set rulebase security rules DMZ-WAN-30 source [ any ]
+set rulebase security rules DMZ-WAN-30 destination [ any ]
+set rulebase security rules DMZ-WAN-30 source-user [ any ]
+set rulebase security rules DMZ-WAN-30 category [ any ]
+set rulebase security rules DMZ-WAN-30 application [ any ]
+set rulebase security rules DMZ-WAN-30 service [ udp-53_123 ]
+set rulebase security rules DMZ-WAN-30 action allow
+set rulebase security rules DMZ-WAN-30 log-end no
+set rulebase security rules DMZ-WAN-30 description "VyOS policy DMZ-WAN-30 | ntp and dns"
+set rulebase security rules WAN-DMZ-10 from [ WAN ]
+set rulebase security rules WAN-DMZ-10 to [ DMZ ]
+set rulebase security rules WAN-DMZ-10 source [ any ]
+set rulebase security rules WAN-DMZ-10 destination [ H-198.51.100.19 ]
+set rulebase security rules WAN-DMZ-10 source-user [ any ]
+set rulebase security rules WAN-DMZ-10 category [ any ]
+set rulebase security rules WAN-DMZ-10 application [ any ]
+set rulebase security rules WAN-DMZ-10 service [ tcp-443 ]
+set rulebase security rules WAN-DMZ-10 action allow
+set rulebase security rules WAN-DMZ-10 log-end no
+set rulebase security rules WAN-DMZ-10 description "VyOS policy WAN-DMZ-10 | web in | destination H-172.16.50.10 -> pre-NAT H-198.51.100.19 (VyOS forward rules match the translated address)"
+set rulebase security rules WAN-DMZ-20 from [ WAN ]
+set rulebase security rules WAN-DMZ-20 to [ DMZ ]
+set rulebase security rules WAN-DMZ-20 source [ any ]
+set rulebase security rules WAN-DMZ-20 destination [ WEB-SERVERS ]
+set rulebase security rules WAN-DMZ-20 source-user [ any ]
+set rulebase security rules WAN-DMZ-20 category [ any ]
+set rulebase security rules WAN-DMZ-20 application [ any ]
+set rulebase security rules WAN-DMZ-20 service [ tcp-80 ]
+set rulebase security rules WAN-DMZ-20 action allow
+set rulebase security rules WAN-DMZ-20 log-end no
+set rulebase security rules WAN-DMZ-20 description "VyOS policy WAN-DMZ-20 | web alt in | FCT-REVIEW: destination contains DNAT target H-172.16.50.10 (pre-NAT H-198.51.100.19); the target matches pre-NAT addresses | FCT-REVIEW: destination contains DNAT target H-172.16.50.11 (pre-NAT H-198.51.100.18); the target matches pre-NAT addresses"
+set rulebase security rules LAN-DMZ-10 from [ LAN ]
+set rulebase security rules LAN-DMZ-10 to [ DMZ ]
+set rulebase security rules LAN-DMZ-10 source [ PRINTERS ]
+set rulebase security rules LAN-DMZ-10 destination [ any ]
+set rulebase security rules LAN-DMZ-10 source-user [ any ]
+set rulebase security rules LAN-DMZ-10 category [ any ]
+set rulebase security rules LAN-DMZ-10 application [ any ]
+set rulebase security rules LAN-DMZ-10 service [ any ]
+set rulebase security rules LAN-DMZ-10 action reset-both
+set rulebase security rules LAN-DMZ-10 log-end no
+set rulebase security rules LAN-DMZ-10 description "VyOS policy LAN-DMZ-10 | no printers"
+set rulebase security rules LAN-DMZ-20 from [ LAN ]
+set rulebase security rules LAN-DMZ-20 to [ DMZ ]
+set rulebase security rules LAN-DMZ-20 source [ any ]
+set rulebase security rules LAN-DMZ-20 destination [ N-172.16.50.0_24 ]
+set rulebase security rules LAN-DMZ-20 source-user [ any ]
+set rulebase security rules LAN-DMZ-20 category [ any ]
+set rulebase security rules LAN-DMZ-20 application [ any ]
+set rulebase security rules LAN-DMZ-20 service [ tcp-22 ]
+set rulebase security rules LAN-DMZ-20 action allow
+set rulebase security rules LAN-DMZ-20 log-end no
+set rulebase security rules LAN-DMZ-20 description "VyOS policy LAN-DMZ-20"
+set rulebase security rules LAN-DMZ-30 from [ LAN ]
+set rulebase security rules LAN-DMZ-30 to [ DMZ ]
+set rulebase security rules LAN-DMZ-30 source [ any ]
+set rulebase security rules LAN-DMZ-30 destination [ any ]
+set rulebase security rules LAN-DMZ-30 source-user [ any ]
+set rulebase security rules LAN-DMZ-30 category [ any ]
+set rulebase security rules LAN-DMZ-30 application [ any ]
+set rulebase security rules LAN-DMZ-30 service [ tcp-3389 ]
+set rulebase security rules LAN-DMZ-30 action allow
+set rulebase security rules LAN-DMZ-30 log-end no
+set rulebase security rules LAN-DMZ-30 disabled yes
+set rulebase security rules LAN-DMZ-30 description "VyOS policy LAN-DMZ-30"
+set rulebase security rules LAN-DMZ-default from [ LAN ]
+set rulebase security rules LAN-DMZ-default to [ DMZ ]
+set rulebase security rules LAN-DMZ-default source [ any ]
+set rulebase security rules LAN-DMZ-default destination [ any ]
+set rulebase security rules LAN-DMZ-default source-user [ any ]
+set rulebase security rules LAN-DMZ-default category [ any ]
+set rulebase security rules LAN-DMZ-default application [ any ]
+set rulebase security rules LAN-DMZ-default service [ any ]
+set rulebase security rules LAN-DMZ-default action allow
+set rulebase security rules LAN-DMZ-default log-end no
+set rulebase security rules LAN-DMZ-default description "VyOS policy LAN-DMZ-default | chain LAN-DMZ default-action accept"
+set rulebase security rules LAN-VPN-10 from [ LAN ]
+set rulebase security rules LAN-VPN-10 to [ VPN ]
+set rulebase security rules LAN-VPN-10 source [ any ]
+set rulebase security rules LAN-VPN-10 destination [ any ]
+set rulebase security rules LAN-VPN-10 source-user [ any ]
+set rulebase security rules LAN-VPN-10 category [ any ]
+set rulebase security rules LAN-VPN-10 application [ gre ]
+set rulebase security rules LAN-VPN-10 service [ application-default ]
+set rulebase security rules LAN-VPN-10 action allow
+set rulebase security rules LAN-VPN-10 log-end no
+set rulebase security rules LAN-VPN-10 description "VyOS policy LAN-VPN-10"
+set rulebase security rules LAN-VPN-20 from [ LAN ]
+set rulebase security rules LAN-VPN-20 to [ VPN ]
+set rulebase security rules LAN-VPN-20 source [ any ]
+set rulebase security rules LAN-VPN-20 destination [ BRANCH-NETS ]
+set rulebase security rules LAN-VPN-20 source-user [ any ]
+set rulebase security rules LAN-VPN-20 category [ any ]
+set rulebase security rules LAN-VPN-20 application [ any ]
+set rulebase security rules LAN-VPN-20 service [ any ]
+set rulebase security rules LAN-VPN-20 action allow
+set rulebase security rules LAN-VPN-20 log-end no
+set rulebase security rules LAN-VPN-20 description "VyOS policy LAN-VPN-20"
+set rulebase nat rules snat-100 from [ LAN ]
+set rulebase nat rules snat-100 to [ WAN ]
+set rulebase nat rules snat-100 source [ LAN-NETS ]
+set rulebase nat rules snat-100 destination [ any ]
+set rulebase nat rules snat-100 service any
+set rulebase nat rules snat-100 to-interface ethernet1/1
+set rulebase nat rules snat-100 source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules snat-100 description "lan masq"
+set rulebase nat rules snat-110 from [ DMZ ]
+set rulebase nat rules snat-110 to [ WAN ]
+set rulebase nat rules snat-110 source [ N-172.16.50.0_24 ]
+set rulebase nat rules snat-110 destination [ any ]
+set rulebase nat rules snat-110 service any
+set rulebase nat rules snat-110 to-interface ethernet1/1
+set rulebase nat rules snat-110 source-translation dynamic-ip-and-port translated-address [ H-198.51.100.19 ]
+set rulebase nat rules snat-110 description "dmz snat"
+set rulebase nat rules dnat-10 from [ WAN ]
+set rulebase nat rules dnat-10 to [ WAN ]
+set rulebase nat rules dnat-10 source [ any ]
+set rulebase nat rules dnat-10 destination [ H-198.51.100.19 ]
+set rulebase nat rules dnat-10 service tcp-443
+set rulebase nat rules dnat-10 destination-translation translated-address H-172.16.50.10
+set rulebase nat rules dnat-10 destination-translation translated-port 443
+set rulebase nat rules dnat-10 description "web dnat"
+set rulebase nat rules dnat-20 from [ WAN ]
+set rulebase nat rules dnat-20 to [ WAN ]
+set rulebase nat rules dnat-20 source [ any ]
+set rulebase nat rules dnat-20 destination [ H-198.51.100.18 ]
+set rulebase nat rules dnat-20 service tcp-8080
+set rulebase nat rules dnat-20 destination-translation translated-address H-172.16.50.11
+set rulebase nat rules dnat-20 destination-translation translated-port 80
+set rulebase nat rules dnat-20 description "web alt dnat | destination was any on eth0: the interface address is used"
+set network virtual-router default routing-table ip static-route default_2 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default_2 interface ethernet1/1
+set network virtual-router default routing-table ip static-route default_2 nexthop ip-address 198.51.100.17
+set network virtual-router default routing-table ip static-route default_2 admin-dist 10
+set network virtual-router default routing-table ip static-route default_2 metric 10
+set network virtual-router default routing-table ip static-route route-10.60.0.0_16 destination 10.60.0.0/16
+set network virtual-router default routing-table ip static-route route-10.60.0.0_16 interface ethernet1/2
+set network virtual-router default routing-table ip static-route route-10.60.0.0_16 nexthop ip-address 10.50.1.254
+set network virtual-router default routing-table ip static-route route-10.60.0.0_16 admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.60.0.0_16 metric 10
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16-vti1 destination 10.80.0.0/16
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16-vti1 interface tunnel.1
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16-vti1 admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16-vti1 metric 10
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole destination 10.99.0.0/16
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole nexthop discard
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole metric 10
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike lifetime hours 8
+set network ike gateway BRANCH authentication pre-shared-key key "<<SET-PSK:BRANCH>>"
+set network ike gateway BRANCH protocol version ikev2
+set network ike gateway BRANCH protocol ikev2 ike-crypto-profile BRANCH-ike
+set network ike gateway BRANCH protocol ikev2 dpd enable yes
+set network ike gateway BRANCH protocol-common nat-traversal enable yes
+set network ike gateway BRANCH local-address interface ethernet1/1
+set network ike gateway BRANCH local-address ip 198.51.100.18/29
+set network ike gateway BRANCH peer-address ip 203.0.113.60
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp encryption [ aes-256-gcm ]
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp authentication [ none ]
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp lifetime hours 1
+set network tunnel ipsec BRANCH auto-key ike-gateway BRANCH
+set network tunnel ipsec BRANCH auto-key ipsec-crypto-profile BRANCH-esp
+set network tunnel ipsec BRANCH tunnel-interface tunnel.1
+set network tunnel ipsec BRANCH anti-replay yes
+set deviceconfig system hostname fct-vyos-synthetic
+set deviceconfig system dns-setting servers primary 10.50.1.53
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.50.1.53
+set deviceconfig system timezone America/Chicago
+set shared log-settings syslog FCT-SYSLOG server syslog-1 server 10.50.1.60
+set shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_USER

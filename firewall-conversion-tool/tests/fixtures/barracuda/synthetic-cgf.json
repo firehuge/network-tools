@@ -1,0 +1,137 @@
+{
+  "_comment": "SYNTHETIC Barracuda CloudGen Firewall bundle (tools/barracuda-export.sh shape) for FCT tests. No customer data.",
+  "fct_bundle": "barracuda-cgf",
+  "box": {
+    "hostname": "SYNTH-CGF-1",
+    "firmware": "9.0.4",
+    "addresses": [
+      { "ifname": "lo", "mtu": 65536, "operstate": "UNKNOWN", "addr_info": [{ "family": "inet", "local": "127.0.0.1", "prefixlen": 8 }] },
+      { "ifname": "port1", "mtu": 1500, "operstate": "UP", "addr_info": [{ "family": "inet", "local": "10.10.0.1", "prefixlen": 24 }, { "family": "inet", "local": "10.10.0.2", "prefixlen": 32, "label": "port1:mip" }] },
+      { "ifname": "port2", "mtu": 1500, "operstate": "UP", "addr_info": [{ "family": "inet", "local": "198.51.100.2", "prefixlen": 24 }] },
+      { "ifname": "port3", "mtu": 1400, "operstate": "UP", "addr_info": [{ "family": "inet", "local": "10.30.0.1", "prefixlen": 24 }] },
+      { "ifname": "port4", "mtu": 1500, "operstate": "UP", "addr_info": [] },
+      { "ifname": "port4.20", "link": "port4", "mtu": 1500, "operstate": "UP", "addr_info": [{ "family": "inet", "local": "10.20.0.1", "prefixlen": 24 }] },
+      { "ifname": "port5", "mtu": 1500, "operstate": "DOWN", "addr_info": [{ "family": "inet", "local": "10.40.0.1", "prefixlen": 24 }] },
+      { "ifname": "tvpn0", "mtu": 1400, "operstate": "UP", "addr_info": [] }
+    ],
+    "routes": [
+      { "dst": "default", "gateway": "198.51.100.1", "dev": "port2", "protocol": "static" },
+      { "dst": "10.10.0.0/24", "dev": "port1", "protocol": "kernel", "scope": "link" },
+      { "dst": "10.50.0.0/16", "gateway": "10.10.0.254", "dev": "port1", "protocol": "static", "metric": 10 },
+      { "dst": "10.60.0.0/16", "gateway": "10.10.0.253", "dev": "port1", "protocol": "ospf" },
+      { "dst": "192.0.2.0/24", "type": "blackhole", "protocol": "static" }
+    ]
+  },
+  "firewall": {
+    "objects": {
+      "networks": [
+        { "name": "Web Server", "type": "singleIPv4Address", "comment": "DMZ web", "included": [{ "entry": { "ip": "10.30.0.10" } }], "excluded": [] },
+        { "name": "Web Public", "type": "singleIPv4Address", "included": [{ "entry": { "ip": "198.51.100.10" } }], "excluded": [] },
+        { "name": "Mail Servers", "type": "listIPv4Address", "included": [{ "entry": { "ip": "10.30.0.25" } }, { "entry": { "ip": "10.30.0.26" } }], "excluded": [] },
+        { "name": "Admin PC", "type": "singleIPv4Address", "included": [{ "entry": { "ip": "10.10.0.50" } }], "excluded": [] },
+        { "name": "LAN", "type": "singleIPv4Network", "included": [{ "entry": { "ip": "10.10.0.0/24" } }], "excluded": [] },
+        { "name": "Servers", "type": "singleIPv4Network", "included": [{ "entry": { "ip": "10.40.0.0/24" } }], "excluded": [] },
+        { "name": "Voice", "type": "singleIPv4Network", "included": [{ "entry": { "ip": "10.20.0.0/24" } }], "excluded": [] },
+        { "name": "Branch", "type": "singleIPv4Network", "included": [{ "entry": { "ip": "10.70.0.0/24" } }], "excluded": [] },
+        { "name": "Printers", "type": "generic", "included": [{ "entry": { "ip": "10.10.0.200-10.10.0.220" } }], "excluded": [] },
+        { "name": "Inside", "type": "generic", "comment": "LAN and servers", "included": [{ "references": "LAN" }, { "references": "Servers" }, { "references": "Printers" }], "excluded": [] },
+        { "name": "LAN no Admin", "type": "generic", "included": [{ "references": "LAN" }], "excluded": [{ "references": "Admin PC" }] },
+        { "name": "Updates", "type": "hostname", "included": [{ "entry": { "hostname": "updates.example.com" } }], "excluded": [] },
+        { "name": "Blocked Geo", "type": "generic", "included": [], "excluded": [], "geo": { "included": ["North Korea"], "excluded": [] } },
+        { "name": "Camera MAC", "type": "generic", "included": [{ "entry": { "mac": "00:11:22:33:44:55" } }], "excluded": [] },
+        { "name": "V6 Net", "type": "singleIPv6Network", "included": [{ "entry": { "ip": "2001:db8:10::/64" } }], "excluded": [] }
+      ],
+      "services": [
+        { "name": "TCP-8443", "entries": [{ "entry": { "protocol": "TCP", "tcp": { "ports": ["8443"], "clientPortUsed": { "from": 1024, "to": 65535 } } } }] },
+        { "name": "App Ports", "comments": "app range", "entries": [{ "entry": { "protocol": "TCP", "tcp": { "ports": ["9000-9010", "9100"], "clientPortUsed": { "from": 1024, "to": 65535 } } } }] },
+        { "name": "SIP", "entries": [{ "entry": { "protocol": "UDP", "udp": { "ports": ["5060"], "clientPortUsed": { "from": 1024, "to": 65535 } } } }, { "entry": { "protocol": "UDP", "udp": { "ports": ["10000-20000"], "clientPortUsed": { "from": 1024, "to": 65535 } } } }] },
+        { "name": "NTP from 123", "entries": [{ "entry": { "protocol": "UDP", "udp": { "ports": ["123"], "clientPortUsed": { "from": 123, "to": 123 } } } }] },
+        { "name": "Ping", "entries": [{ "entry": { "protocol": "ICMP", "icmp": { "maxSize": 10000, "minDelay": 10 } } }] },
+        { "name": "GRE", "entries": [{ "entry": { "protocol": "GRE" } }] },
+        { "name": "Proto 253", "entries": [{ "entry": { "protocol": "253" } }] },
+        { "name": "Web Group", "entries": [{ "references": "HTTP+S" }, { "references": "TCP-8443" }] }
+      ],
+      "connections": [
+        { "name": "SNAT Pool", "comment": "voice pool", "translatedSourceIp": { "explicit": "198.51.100.50-198.51.100.51" } },
+        { "name": "SNAT Web", "translatedSourceIp": { "references": "Web Public" } }
+      ]
+    },
+    "rules": [
+      { "name": "INBOUND", "action": { "type": "group" } },
+      { "name": "web-in", "comment": "publish web server", "deactivated": false, "bidirectional": false, "ipVersion": "IPv4",
+        "source": { "references": "Internet" }, "destination": { "references": "Web Public" }, "service": { "references": "HTTP+S" },
+        "action": { "type": "dnat", "targets": { "list": [{ "entry": { "ip": "10.30.0.10" } }] } }, "policies": { "ips": "Default" } },
+      { "name": "mail-in", "deactivated": false, "bidirectional": false, "ipVersion": "IPv4",
+        "source": { "references": "Any" }, "destination": { "explicit": { "included": [{ "entry": { "ip": "198.51.100.11" } }] } }, "service": { "references": "SMTP" },
+        "action": { "type": "dnat", "targets": { "references": "Mail Servers" } } },
+      { "name": "web-8443", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Any" }, "destination": { "references": "Web Public" }, "service": { "references": "TCP-8443" },
+        "action": { "type": "dnat", "targets": { "list": [{ "entry": { "ip": "10.30.0.10", "port": "443" } }] } } },
+      { "name": "OUTBOUND", "action": { "type": "group" } },
+      { "name": "lan-out", "comment": "LAN to internet", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "LAN no Admin" }, "destination": { "references": "Internet" }, "service": { "explicit": { "entries": [{ "references": "HTTP+S" }, { "references": "DNS" }] } },
+        "action": { "type": "pass", "connection": { "references": "Dynamic NAT" } }, "policies": { "ips": "Default", "application": "Default" } },
+      { "name": "voice-out", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Voice" }, "destination": { "references": "Internet" }, "service": { "references": "SIP" },
+        "action": { "type": "pass", "connection": { "references": "SNAT Pool" } } },
+      { "name": "web-out", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Web Server" }, "destination": { "references": "Internet" }, "service": { "references": "Any" },
+        "action": { "type": "pass", "connection": { "references": "SNAT Web" } } },
+      { "name": "branch-vpn", "deactivated": false, "bidirectional": true, "ipVersion": "IPv4",
+        "source": { "references": "Inside" }, "destination": { "references": "Branch" }, "service": { "references": "Any" },
+        "action": { "type": "pass", "connection": { "references": "No SNAT" } } },
+      { "name": "INTERNAL", "action": { "type": "group" } },
+      { "name": "admin-ssh", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Admin PC" }, "destination": { "references": "Servers" }, "service": { "references": "SSH" },
+        "action": { "type": "pass", "connection": { "references": "Original Source IP" } }, "users": { "references": "Netadmins" } },
+      { "name": "printers", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Printers" }, "destination": { "references": "Servers" }, "service": { "explicit": { "entries": [{ "references": "GRE" }, { "references": "Ping" }] } },
+        "action": { "type": "pass", "connection": { "references": "Original Source IP" } } },
+      { "name": "ntp-srcport", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Servers" }, "destination": { "references": "Internet" }, "service": { "references": "NTP from 123" },
+        "action": { "type": "pass", "connection": { "references": "Dynamic NAT" } } },
+      { "name": "updates", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Servers" }, "destination": { "references": "Updates" }, "service": { "references": "HTTPS" },
+        "action": { "type": "pass", "connection": { "references": "Dynamic NAT" } } },
+      { "name": "geo-block", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Blocked Geo" }, "destination": { "references": "Any" }, "service": { "references": "Any" }, "action": { "type": "block" } },
+      { "name": "proto-253", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "LAN" }, "destination": { "references": "Servers" }, "service": { "references": "Proto 253" }, "action": { "type": "pass" } },
+      { "name": "camera", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Camera MAC" }, "destination": { "references": "Any" }, "service": { "references": "Any" }, "action": { "type": "pass" } },
+      { "name": "v6-web", "deactivated": false, "ipVersion": "IPv6",
+        "source": { "references": "V6 Net" }, "destination": { "references": "Any" }, "service": { "references": "HTTP" }, "action": { "type": "pass" } },
+      { "name": "dmz-cascade", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "LAN" }, "destination": { "explicit": { "included": [{ "entry": { "ip": "10.30.0.0/24" } }] } }, "service": { "references": "Any" },
+        "action": { "type": "cascade", "rulelist": "DMZ-Rules" } },
+      { "name": "map-legacy", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Any" }, "destination": { "explicit": { "included": [{ "entry": { "ip": "198.51.100.64/29" } }] } }, "service": { "references": "Any" },
+        "action": { "type": "map", "destination": "10.30.0.64/29" } },
+      { "name": "deny-lan-dmz", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "LAN" }, "destination": { "references": "Web Server" }, "service": { "references": "Telnet" }, "action": { "type": "deny" } },
+      { "name": "old-rule", "deactivated": true, "comment": "kept for reference", "ipVersion": "IPv4",
+        "source": { "references": "Admin PC" }, "destination": { "references": "Web Server" }, "service": { "references": "TCP-8443" }, "action": { "type": "pass" } },
+      { "name": "BLOCKALL", "deactivated": false, "ipVersion": "IPv4",
+        "source": { "references": "Any" }, "destination": { "references": "Any" }, "service": { "references": "Any" }, "action": { "type": "block" } }
+    ],
+    "lists": {
+      "DMZ-Rules": [
+        { "name": "dmz-web", "deactivated": false, "ipVersion": "IPv4", "source": { "references": "Any" }, "destination": { "references": "Web Server" }, "service": { "references": "Web Group" }, "action": { "type": "pass", "connection": { "references": "Original Source IP" } } },
+        { "name": "dmz-mail", "deactivated": false, "ipVersion": "IPv4", "source": { "references": "Any" }, "destination": { "references": "Mail Servers" }, "service": { "references": "SMTP" }, "action": { "type": "pass" } },
+        { "name": "dmz-back", "action": { "type": "cascadeback" } }
+      ]
+    }
+  },
+  "vpn": [
+    { "name": "BRANCH", "type": "site-to-site", "remoteGateway": "203.0.113.10", "localInterface": "port2", "ikeVersion": 2,
+      "localNetworks": ["10.10.0.0/24", "10.40.0.0/24"], "remoteNetworks": ["10.70.0.0/24"],
+      "phase1": { "encryption": "AES256", "hash": "SHA256", "dhGroup": "Group14", "lifetime": 28800 },
+      "phase2": { "encryption": "AES256-GCM", "hash": "", "dhGroup": "Group14", "lifetime": 3600 },
+      "authentication": "psk", "sharedSecret": "SYNTHETIC-PLACEHOLDER" },
+    { "name": "PARTNER", "type": "site-to-site", "routeBased": true, "tunnelInterface": "tvpn0", "remoteGateway": "203.0.113.20", "localInterface": "port2", "ikeVersion": 1,
+      "phase1": { "encryption": "AES128", "hash": "SHA1", "dhGroup": "Group2", "lifetime": 28800 },
+      "phase2": { "encryption": "AES128", "hash": "SHA1", "dhGroup": "", "lifetime": 3600 }, "remoteNetworks": ["10.80.0.0/24"],
+      "authentication": "psk", "sharedSecret": "SYNTHETIC-PLACEHOLDER" },
+    { "name": "Client-to-Site", "type": "client-to-site" }
+  ]
+}

@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC Sophos Firewall (SFOS 20.0) Entities.xml for FCT tests. Documentation addresses only; no real data. -->
+<Configuration APIVersion="2000.2" IPS_CAT_VER="1">
+  <AdminSettings>
+    <HostnameSettings><HostName>SYNTH-SFOS-1</HostName><HostnameDesc>synthetic</HostnameDesc></HostnameSettings>
+  </AdminSettings>
+  <DNS><IPv4Settings><ObtainDNSFrom>Static</ObtainDNSFrom><DNS1>192.0.2.53</DNS1><DNS2>198.51.100.53</DNS2><DNS3/></IPv4Settings></DNS>
+  <Time><TimeZone>America/Chicago</TimeZone><NTPServer><UseNTPServer>Enable</UseNTPServer><Server1>192.0.2.123</Server1></NTPServer></Time>
+  <SyslogServers>
+    <SyslogServer><Name>siem</Name><IPAddress>192.0.2.10</IPAddress><Port>514</Port><Facility>DAEMON</Facility><SeverityLevel>Information</SeverityLevel><Format>Device standard</Format></SyslogServer>
+  </SyslogServers>
+  <Zone><Name>LAN</Name><Type>LAN</Type><ApplianceAccess><AdminServices><HTTPS>HTTPS</HTTPS><SSH>SSH</SSH></AdminServices><NetworkServices><DNS>DNS</DNS><Ping>Ping</Ping></NetworkServices></ApplianceAccess></Zone>
+  <Zone><Name>WAN</Name><Type>WAN</Type><ApplianceAccess><NetworkServices><Ping>Ping</Ping></NetworkServices></ApplianceAccess></Zone>
+  <Zone><Name>DMZ</Name><Type>DMZ</Type><ApplianceAccess/></Zone>
+  <Zone><Name>VOICE</Name><Type>LAN</Type><Description>voice VLAN</Description><ApplianceAccess><NetworkServices><Ping>Ping</Ping></NetworkServices></ApplianceAccess></Zone>
+  <Interface><IPv4Configuration>Enable</IPv4Configuration><Hardware>Port1</Hardware><Name>Port1</Name><NetworkZone>LAN</NetworkZone><IPv4Assignment>Static</IPv4Assignment><IPAddress>10.10.0.1</IPAddress><Netmask>255.255.255.0</Netmask><MTU>1500</MTU><InterfaceSpeed>Auto Negotiate</InterfaceSpeed><Status>Connected</Status><Description>LAN</Description></Interface>
+  <Interface><IPv4Configuration>Enable</IPv4Configuration><Hardware>Port2</Hardware><Name>Port2</Name><NetworkZone>WAN</NetworkZone><IPv4Assignment>Static</IPv4Assignment><IPAddress>198.51.100.2</IPAddress><Netmask>255.255.255.0</Netmask><IPv4GatewayName>ISP1</IPv4GatewayName><IPv4GatewayAddress>198.51.100.1</IPv4GatewayAddress><MTU>1500</MTU><Status>Connected</Status><Description>Internet</Description></Interface>
+  <Interface><IPv4Configuration>Enable</IPv4Configuration><Hardware>Port3</Hardware><Name>Port3</Name><NetworkZone>DMZ</NetworkZone><IPv4Assignment>Static</IPv4Assignment><IPAddress>172.16.30.1</IPAddress><Netmask>255.255.255.0</Netmask><MTU>1400</MTU><Status>Connected</Status></Interface>
+  <Interface><IPv4Configuration>Enable</IPv4Configuration><Hardware>Port4</Hardware><Name>Port4</Name><NetworkZone>None</NetworkZone><IPv4Assignment/><MTU>1500</MTU><Status>Connected</Status></Interface>
+  <Interface><IPv4Configuration>Enable</IPv4Configuration><Hardware>Port5</Hardware><Name>Port5</Name><NetworkZone>None</NetworkZone><MTU>1500</MTU><Status>Connected</Status></Interface>
+  <Interface><IPv4Configuration>Enable</IPv4Configuration><Hardware>Port6</Hardware><Name>Port6</Name><NetworkZone>None</NetworkZone><MTU>1500</MTU><Status>Connected</Status></Interface>
+  <Interface><IPv4Configuration>Disable</IPv4Configuration><Hardware>Port7</Hardware><Name>Port7</Name><NetworkZone>None</NetworkZone><Status>Disabled</Status></Interface>
+  <VLAN><Zone>VOICE</Zone><Interface>Port4</Interface><Hardware>Port4.20</Hardware><Name>Port4.20</Name><VLANID>20</VLANID><IPv4Configuration>Enable</IPv4Configuration><IPv4Assignment>Static</IPv4Assignment><IPAddress>10.20.0.1</IPAddress><Netmask>255.255.255.0</Netmask></VLAN>
+  <LAG><Name>Servers</Name><Hardware>Servers</Hardware><MemberInterface><Interface>Port5</Interface><Interface>Port6</Interface></MemberInterface><Mode>802.3ad(LACP)</Mode><NetworkZone>LAN</NetworkZone><IPv4Configuration>Enable</IPv4Configuration><IPv4Assignment>Static</IPv4Assignment><IPAddress>10.40.0.1</IPAddress><Netmask>255.255.255.0</Netmask><MTU>1500</MTU></LAG>
+  <UnicastRoute><IPFamily>IPv4</IPFamily><DestinationIP>10.50.0.0</DestinationIP><Netmask>255.255.0.0</Netmask><Gateway>10.10.0.254</Gateway><Interface>Port1</Interface><Distance>0</Distance><AdministrativeDistance>1</AdministrativeDistance></UnicastRoute>
+  <UnicastRoute><IPFamily>IPv4</IPFamily><DestinationIP>10.90.0.0</DestinationIP><Netmask>255.255.0.0</Netmask><Gateway>10.40.0.254</Gateway><Interface>Servers</Interface><Distance>0</Distance><AdministrativeDistance>1</AdministrativeDistance></UnicastRoute>
+  <IPHost><Name>Net_LAN</Name><IPFamily>IPv4</IPFamily><HostType>Network</HostType><IPAddress>10.10.0.0</IPAddress><Subnet>255.255.255.0</Subnet><HostGroupList><HostGroup>G_INTERNAL</HostGroup></HostGroupList></IPHost>
+  <IPHost><Name>Net_VOICE</Name><IPFamily>IPv4</IPFamily><HostType>Network</HostType><IPAddress>10.20.0.0</IPAddress><Subnet>255.255.255.0</Subnet><HostGroupList><HostGroup>G_INTERNAL</HostGroup></HostGroupList></IPHost>
+  <IPHost><Name>Net_SERVERS</Name><IPFamily>IPv4</IPFamily><HostType>Network</HostType><IPAddress>10.40.0.0</IPAddress><Subnet>255.255.255.0</Subnet></IPHost>
+  <IPHost><Name>Net_DMZ</Name><IPFamily>IPv4</IPFamily><HostType>Network</HostType><IPAddress>172.16.30.0</IPAddress><Subnet>255.255.255.0</Subnet></IPHost>
+  <IPHost><Name>Net_BRANCH</Name><IPFamily>IPv4</IPFamily><HostType>Network</HostType><IPAddress>10.70.0.0</IPAddress><Subnet>255.255.255.0</Subnet></IPHost>
+  <IPHost><Name>Net_PARTNER</Name><IPFamily>IPv4</IPFamily><HostType>Network</HostType><IPAddress>10.80.0.0</IPAddress><Subnet>255.255.255.0</Subnet></IPHost>
+  <IPHost><Name>H_WEB</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>172.16.30.10</IPAddress><Description>web server</Description></IPHost>
+  <IPHost><Name>H_WEB_PUB</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>203.0.113.10</IPAddress></IPHost>
+  <IPHost><Name>H_MAIL</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>172.16.30.25</IPAddress></IPHost>
+  <IPHost><Name>H_MAIL_PUB</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>203.0.113.25</IPAddress></IPHost>
+  <IPHost><Name>H_DNS1</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>10.10.0.53</IPAddress></IPHost>
+  <IPHost><Name>H_ADMIN</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>10.10.0.100</IPAddress></IPHost>
+  <IPHost><Name>H_SYSLOG</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>192.0.2.10</IPAddress></IPHost>
+  <IPHost><Name>R_PRINTERS</Name><IPFamily>IPv4</IPFamily><HostType>IPRange</HostType><StartIPAddress>10.10.0.200</StartIPAddress><EndIPAddress>10.10.0.220</EndIPAddress></IPHost>
+  <IPHost><Name>R_VOICE_POOL</Name><IPFamily>IPv4</IPFamily><HostType>IPRange</HostType><StartIPAddress>203.0.113.50</StartIPAddress><EndIPAddress>203.0.113.51</EndIPAddress></IPHost>
+  <IPHost><Name>L_JUMP</Name><IPFamily>IPv4</IPFamily><HostType>IPList</HostType><ListOfIPAddresses>10.10.0.101,10.10.0.102,10.40.0.0/28</ListOfIPAddresses></IPHost>
+  <IPHost><Name>V6_ONLY</Name><IPFamily>IPv6</IPFamily><HostType>IP</HostType><IPAddress>2001:db8::10</IPAddress></IPHost>
+  <IPHostGroup><Name>G_INTERNAL</Name><Description>internal networks</Description><HostList><Host>Net_LAN</Host><Host>Net_VOICE</Host><Host>Net_SERVERS</Host></HostList><IPFamily>IPv4</IPFamily></IPHostGroup>
+  <IPHostGroup><Name>G_PUBLIC</Name><HostList><Host>H_WEB_PUB</Host><Host>H_MAIL_PUB</Host></HostList><IPFamily>IPv4</IPFamily></IPHostGroup>
+  <FQDNHost><Name>F_UPDATES</Name><FQDN>updates.example.com</FQDN><FQDNHostGroupList><FQDNHostGroup>FG_UPDATES</FQDNHostGroup></FQDNHostGroupList></FQDNHost>
+  <FQDNHost><Name>F_CDN</Name><FQDN>*.cdn.example.net</FQDN></FQDNHost>
+  <FQDNHostGroup><Name>FG_UPDATES</Name><FQDNHostList><FQDNHost>F_UPDATES</FQDNHost><FQDNHost>F_CDN</FQDNHost></FQDNHostList></FQDNHostGroup>
+  <MACHost><Name>M_CAMERA</Name><Type>MACAddress</Type><MACAddress>00:00:5e:00:53:01</MACAddress></MACHost>
+  <CountryGroup><Name>CG_BLOCKED</Name><CountryList><Country>Antarctica</Country></CountryList></CountryGroup>
+  <Services><Name>TCP-8443</Name><Type>TCPorUDP</Type><ServiceDetails><ServiceDetail><SourcePort>1:65535</SourcePort><DestinationPort>8443</DestinationPort><Protocol>TCP</Protocol></ServiceDetail></ServiceDetails></Services>
+  <Services><Name>SIP</Name><Type>TCPorUDP</Type><ServiceDetails><ServiceDetail><SourcePort>1:65535</SourcePort><DestinationPort>5060</DestinationPort><Protocol>TCP</Protocol></ServiceDetail><ServiceDetail><SourcePort>1:65535</SourcePort><DestinationPort>5060</DestinationPort><Protocol>UDP</Protocol></ServiceDetail></ServiceDetails></Services>
+  <Services><Name>RTP</Name><Type>TCPorUDP</Type><ServiceDetails><ServiceDetail><SourcePort>1024:65535</SourcePort><DestinationPort>10000:20000</DestinationPort><Protocol>UDP</Protocol></ServiceDetail></ServiceDetails></Services>
+  <Services><Name>GRE</Name><Type>IP</Type><ServiceDetails><ServiceDetail><ProtocolName>GRE</ProtocolName></ServiceDetail></ServiceDetails></Services>
+  <Services><Name>PROTO-253</Name><Type>IP</Type><ServiceDetails><ServiceDetail><ProtocolName>253</ProtocolName></ServiceDetail></ServiceDetails></Services>
+  <Services><Name>PING-ECHO</Name><Type>ICMP</Type><ServiceDetails><ServiceDetail><ICMPType>Echo Request</ICMPType><ICMPCode>Any Code</ICMPCode></ServiceDetail></ServiceDetails></Services>
+  <Services><Name>ICMPv6-ECHO</Name><Type>ICMPv6</Type><ServiceDetails><ServiceDetail><ICMPv6Type>Echo Request</ICMPv6Type><ICMPv6Code>Any Code</ICMPv6Code></ServiceDetail></ServiceDetails></Services>
+  <ServiceGroup><Name>SG_WEB</Name><Description>web</Description><ServiceList><Service>HTTP</Service><Service>HTTPS</Service></ServiceList></ServiceGroup>
+  <ServiceGroup><Name>SG_VOICE</Name><ServiceList><Service>SIP</Service><Service>RTP</Service></ServiceList></ServiceGroup>
+  <Schedule><Name>Work hours</Name><Description>business hours</Description><Type>Recurring</Type><ScheduleDetails><ScheduleDetail><Days><Day>Monday</Day><Day>Tuesday</Day><Day>Wednesday</Day><Day>Thursday</Day><Day>Friday</Day></Days><StartTime>08:00</StartTime><StopTime>18:00</StopTime></ScheduleDetail></ScheduleDetails></Schedule>
+  <Schedule><Name>Split shift</Name><Type>Recurring</Type><ScheduleDetails><ScheduleDetail><Days><Day>All</Day></Days><StartTime>06:00</StartTime><StopTime>09:00</StopTime></ScheduleDetail><ScheduleDetail><Days><Day>All</Day></Days><StartTime>17:00</StartTime><StopTime>20:00</StopTime></ScheduleDetail></ScheduleDetails></Schedule>
+  <Schedule><Name>Maintenance</Name><Type>OneTime</Type><ScheduleDetails><ScheduleDetail><StartDate>2027-01-10</StartDate><StartTime>22:00</StartTime><StopDate>2027-01-11</StopDate><StopTime>04:00</StopTime></ScheduleDetail></ScheduleDetails></Schedule>
+  <FirewallRule><Name>web-in</Name><Description>publish web server</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Top</Position><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><SkipLocalDestined>Disable</SkipLocalDestined><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>WAN</Zone></SourceZones><DestinationZones><Zone>DMZ</Zone></DestinationZones><DestinationNetworks><Network>H_WEB_PUB</Network></DestinationNetworks><Services><Service>TCP-8443</Service></Services>
+      <IntrusionPrevention>dmzpolicy</IntrusionPrevention></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>mail-in</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>web-in</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>WAN</Zone></SourceZones><DestinationZones><Zone>DMZ</Zone></DestinationZones><DestinationNetworks><Network>H_MAIL_PUB</Network></DestinationNetworks><Services><Service>SMTP</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>lan-out</Name><Description>internet access</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Bottom</Position><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone><Zone>VOICE</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><SourceNetworks><Network>G_INTERNAL</Network></SourceNetworks>
+      <WebFilter>Default Workplace Policy</WebFilter><ApplicationControl>Allow All</ApplicationControl><ScanVirus>Enable</ScanVirus></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>block-countries</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Top</Position><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Drop</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>WAN</Zone></SourceZones><SourceNetworks><Network>CG_BLOCKED</Network></SourceNetworks></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>dns</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Before</Position><Before><Name>lan-out</Name></Before><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Disable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone><Zone>VOICE</Zone></SourceZones><DestinationZones><Zone>LAN</Zone></DestinationZones><SourceNetworks><Network>G_INTERNAL</Network></SourceNetworks><DestinationNetworks><Network>H_DNS1</Network></DestinationNetworks><Services><Service>DNS</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>voice-business</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>dns</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>Work hours</Schedule>
+      <SourceZones><Zone>VOICE</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><SourceNetworks><Network>Net_VOICE</Network></SourceNetworks><Services><Service>SG_VOICE</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>voice-split</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>voice-business</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>Split shift</Schedule>
+      <SourceZones><Zone>VOICE</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><SourceNetworks><Network>Net_VOICE</Network></SourceNetworks><Services><Service>SIP</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>admins-ssh</Name><Description>user-based</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>mail-in</Name></After><PolicyType>User</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule><MatchIdentity>Enable</MatchIdentity><Identity><Member>netadmins</Member></Identity>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>LAN</Zone></DestinationZones><DestinationNetworks><Network>Net_SERVERS</Network></DestinationNetworks><Services><Service>SSH</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>syslog-reject</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>admins-ssh</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Reject</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><SourceNetworks><Network>Net_SERVERS</Network></SourceNetworks><DestinationNetworks><Network>H_SYSLOG</Network></DestinationNetworks><Services><Service>Syslog</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>old-rule</Name><Description>disabled</Description><IPFamily>IPv4</IPFamily><Status>Disable</Status><Position>After</Position><After><Name>syslog-reject</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Disable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>DMZ</Zone></SourceZones><DestinationZones><Zone>LAN</Zone></DestinationZones><SourceNetworks><Network>Net_DMZ</Network></SourceNetworks><DestinationNetworks><Network>Net_LAN</Network></DestinationNetworks></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>branch-in</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>old-rule</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>VPN</Zone></SourceZones><DestinationZones><Zone>LAN</Zone></DestinationZones><SourceNetworks><Network>Net_BRANCH</Network></SourceNetworks><DestinationNetworks><Network>Net_LAN</Network><Network>Net_SERVERS</Network></DestinationNetworks></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>branch-out</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>branch-in</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>VPN</Zone></DestinationZones><SourceNetworks><Network>Net_LAN</Network><Network>Net_SERVERS</Network></SourceNetworks><DestinationNetworks><Network>Net_BRANCH</Network><Network>Net_PARTNER</Network></DestinationNetworks></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>jump-hosts</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>branch-out</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>Maintenance</Schedule>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>DMZ</Zone></DestinationZones><SourceNetworks><Network>L_JUMP</Network><Network>H_ADMIN</Network></SourceNetworks><DestinationNetworks><Network>Net_DMZ</Network></DestinationNetworks><Services><Service>SSH</Service><Service>PING-ECHO</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>gre-printers</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>jump-hosts</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>DMZ</Zone></DestinationZones><SourceNetworks><Network>R_PRINTERS</Network></SourceNetworks><DestinationNetworks><Network>Net_DMZ</Network></DestinationNetworks><Services><Service>GRE</Service><Service>PROTO-253</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>updates</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>gre-printers</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><SourceNetworks><Network>Net_SERVERS</Network></SourceNetworks><DestinationNetworks><Network>FG_UPDATES</Network></DestinationNetworks><Services><Service>SG_WEB</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>camera</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>updates</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><SourceNetworks><Network>M_CAMERA</Network></SourceNetworks></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>v6-web</Name><Description/><IPFamily>IPv6</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>camera</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>WAN</Zone></SourceZones><DestinationZones><Zone>DMZ</Zone></DestinationZones><DestinationNetworks><Network>V6_ONLY</Network></DestinationNetworks><Services><Service>HTTPS</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRule><Name>waf-portal</Name><Description>web server protection</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>v6-web</Name></After><PolicyType>HTTPBased</PolicyType>
+    <HTTPBasedPolicy><HostedAddress>#Port2</HostedAddress><ListenPort>443</ListenPort><Protocol>HTTPS</Protocol><WebServers><WebServer>H_WEB</WebServer></WebServers><SourceZones><Zone>WAN</Zone></SourceZones></HTTPBasedPolicy></FirewallRule>
+  <FirewallRule><Name>to-firewall-dns</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>waf-portal</Name></After><PolicyType>Network</PolicyType>
+    <NetworkPolicy><Action>Accept</Action><LogTraffic>Disable</LogTraffic><Schedule>All The Time</Schedule>
+      <SourceZones><Zone>DMZ</Zone></SourceZones><DestinationZones><Zone>LAN</Zone></DestinationZones><DestinationNetworks><Network>#Port1</Network></DestinationNetworks><Services><Service>DNS</Service></Services></NetworkPolicy></FirewallRule>
+  <FirewallRuleGroup><Name>Traffic to WAN</Name><Description>grouping only</Description><SecurityPolicyList><SecurityPolicy>lan-out</SecurityPolicy><SecurityPolicy>updates</SecurityPolicy></SecurityPolicyList></FirewallRuleGroup>
+  <NATRule><Name>dnat-web</Name><Description>publish web</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Top</Position><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>H_WEB</TranslatedDestination><TranslatedService>HTTPS</TranslatedService><OverrideInterfaceNATPolicy>Disable</OverrideInterfaceNATPolicy><TranslatedSource>Original</TranslatedSource>
+    <OriginalDestinationNetworks><Network>H_WEB_PUB</Network></OriginalDestinationNetworks><OriginalServices><Service>TCP-8443</Service></OriginalServices><InboundInterfaces><Interface>Port2</Interface></InboundInterfaces><NATMethod>0</NATMethod><HealthCheck>Disable</HealthCheck></NATRule>
+  <NATRule><Name>dnat-mail</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>dnat-web</Name></After><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>H_MAIL</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>Original</TranslatedSource>
+    <OriginalDestinationNetworks><Network>H_MAIL_PUB</Network></OriginalDestinationNetworks><InboundInterfaces><Interface>Port2</Interface></InboundInterfaces></NATRule>
+  <NATRule><Name>snat-mail</Name><Description>mail server reflexive SNAT</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>dnat-mail</Name></After><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>Original</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>H_MAIL_PUB</TranslatedSource>
+    <OriginalSourceNetworks><Network>H_MAIL</Network></OriginalSourceNetworks><OutboundInterfaces><Interface>Port2</Interface></OutboundInterfaces></NATRule>
+  <NATRule><Name>no-nat-branch</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>snat-mail</Name></After><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>Original</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>Original</TranslatedSource>
+    <OriginalSourceNetworks><Network>Net_LAN</Network></OriginalSourceNetworks><OriginalDestinationNetworks><Network>Net_BRANCH</Network></OriginalDestinationNetworks></NATRule>
+  <NATRule><Name>voice-pool</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>no-nat-branch</Name></After><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>Original</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>R_VOICE_POOL</TranslatedSource>
+    <OriginalSourceNetworks><Network>Net_VOICE</Network></OriginalSourceNetworks><OutboundInterfaces><Interface>Port2</Interface></OutboundInterfaces></NATRule>
+  <NATRule><Name>lan-out-nat</Name><Description>linked to lan-out</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>After</Position><After><Name>voice-pool</Name></After><LinkedFirewallrule>lan-out</LinkedFirewallrule>
+    <TranslatedDestination>Original</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>MASQ</TranslatedSource></NATRule>
+  <NATRule><Name>loopback-web</Name><Description>disabled hairpin</Description><IPFamily>IPv4</IPFamily><Status>Disable</Status><Position>After</Position><After><Name>lan-out-nat</Name></After><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>H_WEB</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>MASQ</TranslatedSource>
+    <OriginalSourceNetworks><Network>G_INTERNAL</Network></OriginalSourceNetworks><OriginalDestinationNetworks><Network>H_WEB_PUB</Network></OriginalDestinationNetworks><InboundInterfaces><Interface>Port1</Interface></InboundInterfaces><OutboundInterfaces><Interface>Port3</Interface></OutboundInterfaces></NATRule>
+  <NATRule><Name>Default SNAT IPv4</Name><Description>default</Description><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Bottom</Position><LinkedFirewallrule>None</LinkedFirewallrule>
+    <TranslatedDestination>Original</TranslatedDestination><TranslatedService>Original</TranslatedService><TranslatedSource>MASQ</TranslatedSource><OutboundInterfaces><Interface>Port2</Interface></OutboundInterfaces></NATRule>
+  <VPNProfile><Name>FCT-IKEv2-strong</Name><Description/><KeyingMethod>Automatic</KeyingMethod><AllowReKeying>Yes</AllowReKeying><KeyNegotiationTries>0</KeyNegotiationTries><AuthenticationMode>MainMode</AuthenticationMode><PassDataInCompression>Disable</PassDataInCompression><KeyExchange>IKEv2</KeyExchange>
+    <Phase1><EncryptionAlgorithm1>AES256</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><DHGroup><DHGroup>14</DHGroup></DHGroup><KeyLife>28800</KeyLife></Phase1>
+    <Phase2><EncryptionAlgorithm1>AES256GCM</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA2_256</AuthenticationAlgorithm1><PFSGroup>14</PFSGroup><KeyLife>3600</KeyLife></Phase2>
+    <DeadPeerDetection>Enable</DeadPeerDetection></VPNProfile>
+  <VPNProfile><Name>FCT-IKEv1-legacy</Name><KeyingMethod>Automatic</KeyingMethod><KeyExchange>IKEv1</KeyExchange><AuthenticationMode>MainMode</AuthenticationMode>
+    <Phase1><EncryptionAlgorithm1>AES128</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA1</AuthenticationAlgorithm1><DHGroup><DHGroup>2</DHGroup></DHGroup><KeyLife>28800</KeyLife></Phase1>
+    <Phase2><EncryptionAlgorithm1>AES128</EncryptionAlgorithm1><AuthenticationAlgorithm1>SHA1</AuthenticationAlgorithm1><PFSGroup>Same as Phase-I</PFSGroup><KeyLife>3600</KeyLife></Phase2></VPNProfile>
+  <VPNIPSecConnection>
+    <Configuration><Name>BRANCH</Name><Description>branch office</Description><ConnectionType>SiteToSite</ConnectionType><Policy>FCT-IKEv2-strong</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>SYNTHETIC-PLACEHOLDER</PresharedKey>
+      <SubnetFamily>Same</SubnetFamily><EndpointFamily>IPv4</EndpointFamily><LocalWANPort>Port2</LocalWANPort><RemoteHost>198.51.100.30</RemoteHost><LocalSubnet>Net_LAN</LocalSubnet><LocalSubnet>Net_SERVERS</LocalSubnet><RemoteNetwork>Net_BRANCH</RemoteNetwork><LocalID/><RemoteID/><UserAuthenticationMode>Disable</UserAuthenticationMode><Status>Active</Status></Configuration>
+    <Configuration><Name>PARTNER</Name><Description>route-based partner tunnel</Description><ConnectionType>TunnelInterface</ConnectionType><Policy>FCT-IKEv1-legacy</Policy><ActionOnVPNRestart>RespondOnly</ActionOnVPNRestart><AuthenticationType>PresharedKey</AuthenticationType><PresharedKey>SYNTHETIC-PLACEHOLDER</PresharedKey>
+      <EndpointFamily>IPv4</EndpointFamily><LocalWANPort>Port2</LocalWANPort><RemoteHost>198.51.100.60</RemoteHost><LocalSubnet>Any</LocalSubnet><RemoteNetwork>Any</RemoteNetwork><Status>Active</Status></Configuration>
+    <Configuration><Name>ROADWARRIOR</Name><ConnectionType>RemoteAccess</ConnectionType><Policy>FCT-IKEv2-strong</Policy><AuthenticationType>PresharedKey</AuthenticationType><Status>Active</Status></Configuration>
+  </VPNIPSecConnection>
+  <UnicastRoute><IPFamily>IPv4</IPFamily><DestinationIP>10.80.0.0</DestinationIP><Netmask>255.255.255.0</Netmask><Gateway/><Interface>xfrm1</Interface><Distance>0</Distance><AdministrativeDistance>1</AdministrativeDistance></UnicastRoute>
+  <XFRMInterface><Name>xfrm1</Name><Hardware>xfrm1</Hardware><Connectionname>PARTNER</Connectionname><IPv4Configuration>Enable</IPv4Configuration><IPv4Address>169.254.10.1</IPv4Address><Netmask>255.255.255.252</Netmask><NetworkZone>VPN</NetworkZone></XFRMInterface>
+</Configuration>

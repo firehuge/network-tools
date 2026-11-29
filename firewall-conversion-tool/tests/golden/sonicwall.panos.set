@@ -1,0 +1,491 @@
+set network interface ethernet ethernet1/1 layer3 ip 10.10.0.1/24
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh https yes
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh ping yes
+set network profiles interface-management-profile FCT-MGMT-https-ping-ssh ssh yes
+set network interface ethernet ethernet1/1 layer3 interface-management-profile FCT-MGMT-https-ping-ssh
+set network interface ethernet ethernet1/1 comment LAN
+set network interface ethernet ethernet1/2 layer3 ip 198.51.100.2/24
+set network profiles interface-management-profile FCT-MGMT-ping ping yes
+set network interface ethernet ethernet1/2 layer3 interface-management-profile FCT-MGMT-ping
+set network interface ethernet ethernet1/2 comment Internet
+set network interface ethernet ethernet1/3 layer3 ip 172.16.30.1/24
+set network interface ethernet ethernet1/3 layer3 mtu 1400
+set network interface ethernet ethernet1/4 layer3
+set network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 tag 20
+set network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 ip 10.20.0.1/24
+set network interface ethernet ethernet1/5 layer3 ip 10.40.0.1/24
+set network interface ethernet ethernet1/5 comment Servers
+set network interface tunnel units tunnel.1 ip 169.254.10.1/30
+set network interface tunnel units tunnel.1 comment "SonicOS VPN tunnel interface (policy PARTNER)"
+set network interface tunnel units tunnel.2 comment "SonicOS VPN policy BRANCH (site-to-site on the source)"
+set network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4.20 ethernet1/5 tunnel.1 tunnel.2 ]
+set zone LAN network layer3 [ ethernet1/1 ethernet1/5 ]
+set zone WAN network layer3 [ ethernet1/2 ]
+set zone DMZ network layer3 [ ethernet1/3 ]
+set zone VOICE network layer3 [ ethernet1/4.20 ]
+set zone VPN network layer3 [ tunnel.1 tunnel.2 ]
+set address Net_LAN ip-netmask 10.10.0.0/24
+set address Net_LAN description "zone LAN"
+set address Net_VOICE ip-netmask 10.20.0.0/24
+set address Net_VOICE description "zone VOICE"
+set address Net_SERVERS ip-netmask 10.40.0.0/24
+set address Net_SERVERS description "zone LAN"
+set address Net_DMZ ip-netmask 172.16.30.0/24
+set address Net_DMZ description "zone DMZ"
+set address Net_BRANCH ip-netmask 10.70.0.0/24
+set address Net_BRANCH description "zone VPN"
+set address Net_PARTNER ip-netmask 10.80.0.0/24
+set address Net_PARTNER description "zone VPN"
+set address Net_RT50 ip-netmask 10.50.0.0/16
+set address Net_RT50 description "zone LAN"
+set address "Web Server" ip-netmask 172.16.30.10/32
+set address "Web Server" description "zone DMZ"
+set address "Web Server Public" ip-netmask 203.0.113.10/32
+set address "Web Server Public" description "zone WAN"
+set address H_MAIL ip-netmask 172.16.30.25/32
+set address H_MAIL description "zone DMZ"
+set address H_MAIL_PUB ip-netmask 203.0.113.25/32
+set address H_MAIL_PUB description "zone WAN"
+set address H_DNS1 ip-netmask 10.10.0.53/32
+set address H_DNS1 description "zone LAN"
+set address H_ADMIN ip-netmask 10.10.0.100/32
+set address H_ADMIN description "zone LAN"
+set address H_SYSLOG ip-netmask 192.0.2.10/32
+set address H_SYSLOG description "zone WAN"
+set address R_PRINTERS ip-range 10.10.0.200-10.10.0.220
+set address R_PRINTERS description "zone LAN"
+set address R_VOICE_POOL ip-range 203.0.113.50-203.0.113.51
+set address R_VOICE_POOL description "zone WAN"
+set address F_UPDATES fqdn updates.example.com
+set address F_UPDATES description "zone WAN"
+set address F_CDN fqdn cdn.example.net
+set address F_CDN description "zone WAN | SonicOS wildcard FQDN *.cdn.example.net: converted to cdn.example.net (sub-domains not matched)"
+set address "X2 IP" ip-netmask 172.16.30.1/32
+set address "X2 IP" description "SonicOS default object"
+set address "X1 IP" ip-netmask 198.51.100.2/32
+set address "X1 IP" description "SonicOS default object"
+set address R-10.10.0.200-10.10.0.220 ip-range 10.10.0.200-10.10.0.220
+set address R-10.10.0.200-10.10.0.220 description "FCT: inline range"
+set address H-10.10.0.53 ip-netmask 10.10.0.53/32
+set address H-10.10.0.53 description "FCT: inline host"
+set address "X0 IP" ip-netmask 10.10.0.1/32
+set address "X0 IP" description "SonicOS default object"
+set address-group G_INTERNAL static [ Net_LAN Net_VOICE Net_SERVERS ]
+set address-group G_LOCAL_VPN static [ Net_LAN Net_SERVERS ]
+set address-group G_UPDATES static [ F_UPDATES F_CDN ]
+set address-group G_MGMT static [ H_ADMIN G_LOCAL_VPN ]
+set service TCP-8443 protocol tcp port 8443
+set service SIP-UDP protocol udp port 5060
+set service SIP-TCP protocol tcp port 5060
+set service RTP protocol udp port 10000-20000
+set service HTTP protocol tcp port 80
+set service HTTP description "SonicOS default service"
+set service HTTPS protocol tcp port 443
+set service HTTPS description "SonicOS default service"
+set service "SMTP _Send E-Mail_" protocol tcp port 25
+set service "SMTP _Send E-Mail_" description "SonicOS default service"
+set service Syslog protocol udp port 514
+set service Syslog description "SonicOS default service"
+set service "DNS _Name Service_-tcp" protocol tcp port 53
+set service "DNS _Name Service_-udp" protocol udp port 53
+set service-group "DNS _Name Service_" members [ "DNS _Name Service_-tcp" "DNS _Name Service_-udp" ]
+set service SSH protocol tcp port 22
+set service SSH description "SonicOS default service"
+set service-group SG_WEB members [ HTTP HTTPS ]
+set service-group SG_VOICE members [ SIP-UDP SIP-TCP RTP ]
+set schedule "Work Hours Custom" schedule-type recurring weekly monday [ 08:00-18:00 ]
+set schedule "Work Hours Custom" schedule-type recurring weekly tuesday [ 08:00-18:00 ]
+set schedule "Work Hours Custom" schedule-type recurring weekly wednesday [ 08:00-18:00 ]
+set schedule "Work Hours Custom" schedule-type recurring weekly thursday [ 08:00-18:00 ]
+set schedule "Work Hours Custom" schedule-type recurring weekly friday [ 08:00-18:00 ]
+set schedule "Split Shift" schedule-type recurring weekly sunday [ 06:00-09:00 17:00-20:00 ]
+set schedule "Split Shift" schedule-type recurring weekly monday [ 06:00-09:00 17:00-20:00 ]
+set schedule "Split Shift" schedule-type recurring weekly tuesday [ 06:00-09:00 17:00-20:00 ]
+set schedule "Split Shift" schedule-type recurring weekly wednesday [ 06:00-09:00 17:00-20:00 ]
+set schedule "Split Shift" schedule-type recurring weekly thursday [ 06:00-09:00 17:00-20:00 ]
+set schedule "Split Shift" schedule-type recurring weekly friday [ 06:00-09:00 17:00-20:00 ]
+set schedule "Split Shift" schedule-type recurring weekly saturday [ 06:00-09:00 17:00-20:00 ]
+set schedule Maintenance schedule-type non-recurring [ 2027/01/10@22:00-2027/01/11@04:00 ]
+set schedule lunch-browsing-sched schedule-type recurring weekly monday [ 12:00-13:00 ]
+set schedule lunch-browsing-sched schedule-type recurring weekly tuesday [ 12:00-13:00 ]
+set schedule lunch-browsing-sched schedule-type recurring weekly wednesday [ 12:00-13:00 ]
+set schedule lunch-browsing-sched schedule-type recurring weekly thursday [ 12:00-13:00 ]
+set schedule lunch-browsing-sched schedule-type recurring weekly friday [ 12:00-13:00 ]
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules web-in from [ WAN ]
+set rulebase security rules web-in to [ WAN ]
+set rulebase security rules web-in source [ any ]
+set rulebase security rules web-in destination [ "Web Server Public" ]
+set rulebase security rules web-in source-user [ any ]
+set rulebase security rules web-in category [ any ]
+set rulebase security rules web-in application [ any ]
+set rulebase security rules web-in service [ TCP-8443 ]
+set rulebase security rules web-in action allow
+set rulebase security rules web-in log-end yes
+set rulebase security rules web-in description "SonicWall policy web-in | publish web server | security services not converted: dpi | to-zone DMZ -> WAN (zone of the pre-NAT destination; SonicOS rules name the server's zone)"
+set rulebase security rules mail-in from [ WAN ]
+set rulebase security rules mail-in to [ WAN ]
+set rulebase security rules mail-in source [ any ]
+set rulebase security rules mail-in destination [ H_MAIL_PUB ]
+set rulebase security rules mail-in source-user [ any ]
+set rulebase security rules mail-in category [ any ]
+set rulebase security rules mail-in application [ any ]
+set rulebase security rules mail-in service [ "SMTP _Send E-Mail_" ]
+set rulebase security rules mail-in action allow
+set rulebase security rules mail-in log-end yes
+set rulebase security rules mail-in description "SonicWall policy mail-in | to-zone DMZ -> WAN (zone of the pre-NAT destination; SonicOS rules name the server's zone)"
+set rulebase security rules wan-lan-default from [ WAN ]
+set rulebase security rules wan-lan-default to [ LAN ]
+set rulebase security rules wan-lan-default source [ any ]
+set rulebase security rules wan-lan-default destination [ any ]
+set rulebase security rules wan-lan-default source-user [ any ]
+set rulebase security rules wan-lan-default category [ any ]
+set rulebase security rules wan-lan-default application [ any ]
+set rulebase security rules wan-lan-default service [ any ]
+set rulebase security rules wan-lan-default action drop
+set rulebase security rules wan-lan-default log-end yes
+set rulebase security rules wan-lan-default description "SonicWall policy wan-lan-default"
+set rulebase security rules lan-out from [ LAN ]
+set rulebase security rules lan-out to [ WAN ]
+set rulebase security rules lan-out source [ G_INTERNAL ]
+set rulebase security rules lan-out destination [ any ]
+set rulebase security rules lan-out source-user [ any ]
+set rulebase security rules lan-out category [ any ]
+set rulebase security rules lan-out application [ any ]
+set rulebase security rules lan-out service [ any ]
+set rulebase security rules lan-out action allow
+set rulebase security rules lan-out log-end yes
+set rulebase security rules lan-out description "SonicWall policy lan-out | security services not converted: botnet-filter, geo-ip-filter"
+set rulebase security rules syslog-deny from [ LAN ]
+set rulebase security rules syslog-deny to [ WAN ]
+set rulebase security rules syslog-deny source [ Net_SERVERS ]
+set rulebase security rules syslog-deny destination [ H_SYSLOG ]
+set rulebase security rules syslog-deny source-user [ any ]
+set rulebase security rules syslog-deny category [ any ]
+set rulebase security rules syslog-deny application [ any ]
+set rulebase security rules syslog-deny service [ Syslog ]
+set rulebase security rules syslog-deny action deny
+set rulebase security rules syslog-deny log-end yes
+set rulebase security rules syslog-deny description "SonicWall policy syslog-deny"
+set rulebase security rules camera from [ LAN ]
+set rulebase security rules camera to [ WAN ]
+set rulebase security rules camera source [ any ]
+set rulebase security rules camera destination [ any ]
+set rulebase security rules camera source-user [ any ]
+set rulebase security rules camera category [ any ]
+set rulebase security rules camera application [ any ]
+set rulebase security rules camera service [ any ]
+set rulebase security rules camera action allow
+set rulebase security rules camera log-end no
+set rulebase security rules camera disabled yes
+set rulebase security rules camera description "FCT-REVIEW: M_CAMERA: address type not convertible | SonicWall policy camera | FCT-REVIEW: M_CAMERA is MAC address object (layer 2 match)"
+set rulebase security rules updates from [ LAN ]
+set rulebase security rules updates to [ WAN ]
+set rulebase security rules updates source [ Net_SERVERS ]
+set rulebase security rules updates destination [ G_UPDATES ]
+set rulebase security rules updates source-user [ any ]
+set rulebase security rules updates category [ any ]
+set rulebase security rules updates application [ any ]
+set rulebase security rules updates service [ SG_WEB ]
+set rulebase security rules updates action allow
+set rulebase security rules updates log-end yes
+set rulebase security rules updates description "SonicWall policy updates"
+set rulebase security rules dns from [ LAN ]
+set rulebase security rules dns to [ LAN ]
+set rulebase security rules dns source [ G_INTERNAL ]
+set rulebase security rules dns destination [ H_DNS1 ]
+set rulebase security rules dns source-user [ any ]
+set rulebase security rules dns category [ any ]
+set rulebase security rules dns application [ any ]
+set rulebase security rules dns service [ "DNS _Name Service_" ]
+set rulebase security rules dns action allow
+set rulebase security rules dns log-end no
+set rulebase security rules dns description "SonicWall policy dns"
+set rulebase security rules admins-ssh from [ LAN ]
+set rulebase security rules admins-ssh to [ LAN ]
+set rulebase security rules admins-ssh source [ any ]
+set rulebase security rules admins-ssh destination [ Net_SERVERS ]
+set rulebase security rules admins-ssh source-user [ any ]
+set rulebase security rules admins-ssh category [ any ]
+set rulebase security rules admins-ssh application [ any ]
+set rulebase security rules admins-ssh service [ SSH ]
+set rulebase security rules admins-ssh action allow
+set rulebase security rules admins-ssh log-end yes
+set rulebase security rules admins-ssh disabled yes
+set rulebase security rules admins-ssh description "FCT-REVIEW: user/group match (Netadmins) needs a PAN-OS User-ID source | SonicWall policy admins-ssh | FCT-REVIEW: users included Netadmins (SSO / user match) not converted"
+set rulebase security rules gre-printers from [ LAN ]
+set rulebase security rules gre-printers to [ DMZ ]
+set rulebase security rules gre-printers source [ R-10.10.0.200-10.10.0.220 ]
+set rulebase security rules gre-printers destination [ Net_DMZ ]
+set rulebase security rules gre-printers source-user [ any ]
+set rulebase security rules gre-printers category [ any ]
+set rulebase security rules gre-printers application [ gre ]
+set rulebase security rules gre-printers service [ application-default ]
+set rulebase security rules gre-printers action allow
+set rulebase security rules gre-printers log-end no
+set rulebase security rules gre-printers description "SonicWall policy gre-printers"
+set rulebase security rules jump-maint from [ LAN ]
+set rulebase security rules jump-maint to [ DMZ ]
+set rulebase security rules jump-maint source [ H_ADMIN ]
+set rulebase security rules jump-maint destination [ Net_DMZ ]
+set rulebase security rules jump-maint source-user [ any ]
+set rulebase security rules jump-maint category [ any ]
+set rulebase security rules jump-maint application [ any ]
+set rulebase security rules jump-maint service [ SSH ]
+set rulebase security rules jump-maint action allow
+set rulebase security rules jump-maint log-end yes
+set rulebase security rules jump-maint schedule Maintenance
+set rulebase security rules jump-maint description "SonicWall policy jump-maint"
+set rulebase security rules proto-253 from [ LAN ]
+set rulebase security rules proto-253 to [ DMZ ]
+set rulebase security rules proto-253 source [ H_ADMIN ]
+set rulebase security rules proto-253 destination [ Net_DMZ ]
+set rulebase security rules proto-253 source-user [ any ]
+set rulebase security rules proto-253 category [ any ]
+set rulebase security rules proto-253 application [ any ]
+set rulebase security rules proto-253 service [ any ]
+set rulebase security rules proto-253 action allow
+set rulebase security rules proto-253 log-end no
+set rulebase security rules proto-253 disabled yes
+set rulebase security rules proto-253 description "FCT-REVIEW: PROTO-253: IP protocol 253 has no PAN-OS mapping | SonicWall policy proto-253"
+set rulebase security rules voice-business from [ VOICE ]
+set rulebase security rules voice-business to [ WAN ]
+set rulebase security rules voice-business source [ Net_VOICE ]
+set rulebase security rules voice-business destination [ any ]
+set rulebase security rules voice-business source-user [ any ]
+set rulebase security rules voice-business category [ any ]
+set rulebase security rules voice-business application [ any ]
+set rulebase security rules voice-business service [ SG_VOICE ]
+set rulebase security rules voice-business action allow
+set rulebase security rules voice-business log-end yes
+set rulebase security rules voice-business schedule "Work Hours Custom"
+set rulebase security rules voice-business description "SonicWall policy voice-business"
+set rulebase security rules voice-split from [ VOICE ]
+set rulebase security rules voice-split to [ WAN ]
+set rulebase security rules voice-split source [ Net_VOICE ]
+set rulebase security rules voice-split destination [ any ]
+set rulebase security rules voice-split source-user [ any ]
+set rulebase security rules voice-split category [ any ]
+set rulebase security rules voice-split application [ any ]
+set rulebase security rules voice-split service [ SIP-UDP ]
+set rulebase security rules voice-split action allow
+set rulebase security rules voice-split log-end no
+set rulebase security rules voice-split schedule "Split Shift"
+set rulebase security rules voice-split description "SonicWall policy voice-split"
+set rulebase security rules voice-ping-dns from [ VOICE ]
+set rulebase security rules voice-ping-dns to [ LAN ]
+set rulebase security rules voice-ping-dns source [ Net_VOICE ]
+set rulebase security rules voice-ping-dns destination [ H-10.10.0.53 ]
+set rulebase security rules voice-ping-dns source-user [ any ]
+set rulebase security rules voice-ping-dns category [ any ]
+set rulebase security rules voice-ping-dns application [ ping ]
+set rulebase security rules voice-ping-dns service [ application-default ]
+set rulebase security rules voice-ping-dns action allow
+set rulebase security rules voice-ping-dns log-end no
+set rulebase security rules voice-ping-dns description "SonicWall policy voice-ping-dns"
+set rulebase security rules old-rule from [ DMZ ]
+set rulebase security rules old-rule to [ LAN ]
+set rulebase security rules old-rule source [ Net_DMZ ]
+set rulebase security rules old-rule destination [ Net_LAN ]
+set rulebase security rules old-rule source-user [ any ]
+set rulebase security rules old-rule category [ any ]
+set rulebase security rules old-rule application [ any ]
+set rulebase security rules old-rule service [ any ]
+set rulebase security rules old-rule action allow
+set rulebase security rules old-rule log-end no
+set rulebase security rules old-rule disabled yes
+set rulebase security rules old-rule description "SonicWall policy old-rule"
+set rulebase security rules to-firewall-dns from [ DMZ ]
+set rulebase security rules to-firewall-dns to [ LAN ]
+set rulebase security rules to-firewall-dns source [ any ]
+set rulebase security rules to-firewall-dns destination [ "X0 IP" ]
+set rulebase security rules to-firewall-dns source-user [ any ]
+set rulebase security rules to-firewall-dns category [ any ]
+set rulebase security rules to-firewall-dns application [ any ]
+set rulebase security rules to-firewall-dns service [ "DNS _Name Service_" ]
+set rulebase security rules to-firewall-dns action allow
+set rulebase security rules to-firewall-dns log-end no
+set rulebase security rules to-firewall-dns description "SonicWall policy to-firewall-dns | destination X0 IP is the firewall itself: on the target this is management / local-in traffic"
+set rulebase security rules branch-in from [ VPN ]
+set rulebase security rules branch-in to [ LAN ]
+set rulebase security rules branch-in source [ Net_BRANCH ]
+set rulebase security rules branch-in destination [ G_LOCAL_VPN ]
+set rulebase security rules branch-in source-user [ any ]
+set rulebase security rules branch-in category [ any ]
+set rulebase security rules branch-in application [ any ]
+set rulebase security rules branch-in service [ any ]
+set rulebase security rules branch-in action allow
+set rulebase security rules branch-in log-end yes
+set rulebase security rules branch-in description "SonicWall policy branch-in"
+set rulebase security rules branch-out from [ LAN ]
+set rulebase security rules branch-out to [ VPN ]
+set rulebase security rules branch-out source [ G_LOCAL_VPN ]
+set rulebase security rules branch-out destination [ Net_BRANCH ]
+set rulebase security rules branch-out source-user [ any ]
+set rulebase security rules branch-out category [ any ]
+set rulebase security rules branch-out application [ any ]
+set rulebase security rules branch-out service [ any ]
+set rulebase security rules branch-out action allow
+set rulebase security rules branch-out log-end yes
+set rulebase security rules branch-out description "SonicWall policy branch-out"
+set rulebase security rules partner-out from [ LAN ]
+set rulebase security rules partner-out to [ VPN ]
+set rulebase security rules partner-out source [ Net_LAN ]
+set rulebase security rules partner-out destination [ Net_PARTNER ]
+set rulebase security rules partner-out source-user [ any ]
+set rulebase security rules partner-out category [ any ]
+set rulebase security rules partner-out application [ any ]
+set rulebase security rules partner-out service [ any ]
+set rulebase security rules partner-out action allow
+set rulebase security rules partner-out log-end no
+set rulebase security rules partner-out description "SonicWall policy partner-out"
+set rulebase security rules lunch-browsing from [ LAN ]
+set rulebase security rules lunch-browsing to [ WAN ]
+set rulebase security rules lunch-browsing source [ Net_LAN ]
+set rulebase security rules lunch-browsing destination [ any ]
+set rulebase security rules lunch-browsing source-user [ any ]
+set rulebase security rules lunch-browsing category [ any ]
+set rulebase security rules lunch-browsing application [ any ]
+set rulebase security rules lunch-browsing service [ any ]
+set rulebase security rules lunch-browsing action allow
+set rulebase security rules lunch-browsing log-end no
+set rulebase security rules lunch-browsing schedule lunch-browsing-sched
+set rulebase security rules lunch-browsing description "SonicWall policy lunch-browsing"
+set rulebase security rules v6-web from [ WAN ]
+set rulebase security rules v6-web to [ DMZ ]
+set rulebase security rules v6-web source [ any ]
+set rulebase security rules v6-web destination [ any ]
+set rulebase security rules v6-web source-user [ any ]
+set rulebase security rules v6-web category [ any ]
+set rulebase security rules v6-web application [ any ]
+set rulebase security rules v6-web service [ HTTPS ]
+set rulebase security rules v6-web action allow
+set rulebase security rules v6-web log-end no
+set rulebase security rules v6-web disabled yes
+set rulebase security rules v6-web description "FCT-REVIEW: V6_ONLY: address type not convertible | SonicWall policy v6-web | FCT-REVIEW: IPv6 rule (IPv6 is not converted) | FCT-REVIEW: V6_ONLY is IPv6 address object (IPv6 is not converted)"
+set rulebase nat rules dnat-web from [ WAN ]
+set rulebase nat rules dnat-web to [ WAN ]
+set rulebase nat rules dnat-web source [ any ]
+set rulebase nat rules dnat-web destination [ "Web Server Public" ]
+set rulebase nat rules dnat-web service TCP-8443
+set rulebase nat rules dnat-web destination-translation translated-address "Web Server"
+set rulebase nat rules dnat-web destination-translation translated-port 443
+set rulebase nat rules dnat-web description "publish web"
+set rulebase nat rules dnat-mail from [ WAN ]
+set rulebase nat rules dnat-mail to [ WAN ]
+set rulebase nat rules dnat-mail source [ any ]
+set rulebase nat rules dnat-mail destination [ H_MAIL_PUB ]
+set rulebase nat rules dnat-mail service any
+set rulebase nat rules dnat-mail destination-translation translated-address H_MAIL
+set rulebase nat rules dnat-mail description "SonicWall NAT rule dnat-mail"
+set rulebase nat rules dnat-mail-reflexive from [ DMZ ]
+set rulebase nat rules dnat-mail-reflexive to [ WAN ]
+set rulebase nat rules dnat-mail-reflexive source [ H_MAIL ]
+set rulebase nat rules dnat-mail-reflexive destination [ any ]
+set rulebase nat rules dnat-mail-reflexive service any
+set rulebase nat rules dnat-mail-reflexive to-interface ethernet1/2
+set rulebase nat rules dnat-mail-reflexive source-translation static-ip translated-address H_MAIL_PUB
+set rulebase nat rules dnat-mail-reflexive description "SonicOS reflexive rule of dnat-mail"
+set rulebase nat rules no-nat-branch from [ any ]
+set rulebase nat rules no-nat-branch to [ VPN ]
+set rulebase nat rules no-nat-branch source [ Net_LAN ]
+set rulebase nat rules no-nat-branch destination [ Net_BRANCH ]
+set rulebase nat rules no-nat-branch service any
+set rulebase nat rules no-nat-branch description "SonicWall NAT rule no-nat-branch"
+set rulebase nat rules voice-pool from [ any ]
+set rulebase nat rules voice-pool to [ WAN ]
+set rulebase nat rules voice-pool source [ Net_VOICE ]
+set rulebase nat rules voice-pool destination [ any ]
+set rulebase nat rules voice-pool service any
+set rulebase nat rules voice-pool to-interface ethernet1/2
+set rulebase nat rules voice-pool source-translation dynamic-ip-and-port translated-address [ R_VOICE_POOL ]
+set rulebase nat rules voice-pool description "SonicWall NAT rule voice-pool"
+set rulebase nat rules loopback-web from [ LAN ]
+set rulebase nat rules loopback-web to [ WAN ]
+set rulebase nat rules loopback-web source [ G_INTERNAL ]
+set rulebase nat rules loopback-web destination [ "Web Server Public" ]
+set rulebase nat rules loopback-web service any
+set rulebase nat rules loopback-web to-interface ethernet1/3
+set rulebase nat rules loopback-web destination-translation translated-address "Web Server"
+set rulebase nat rules loopback-web source-translation dynamic-ip-and-port interface-address interface ethernet1/3
+set rulebase nat rules loopback-web disabled yes
+set rulebase nat rules loopback-web description "SonicWall NAT rule loopback-web"
+set rulebase nat rules default-outbound from [ any ]
+set rulebase nat rules default-outbound to [ WAN ]
+set rulebase nat rules default-outbound source [ any ]
+set rulebase nat rules default-outbound destination [ any ]
+set rulebase nat rules default-outbound service any
+set rulebase nat rules default-outbound to-interface ethernet1/2
+set rulebase nat rules default-outbound source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set rulebase nat rules default-outbound description "SonicWall NAT rule default-outbound"
+set network virtual-router default routing-table ip static-route default-X1 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default-X1 interface ethernet1/2
+set network virtual-router default routing-table ip static-route default-X1 nexthop ip-address 198.51.100.1
+set network virtual-router default routing-table ip static-route default-X1 admin-dist 10
+set network virtual-router default routing-table ip static-route default-X1 metric 10
+set network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 destination 10.70.0.0/24
+set network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 interface tunnel.2
+set network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 admin-dist 10
+set network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 metric 10
+set network virtual-router default routing-table ip static-route rt-50 destination 10.50.0.0/16
+set network virtual-router default routing-table ip static-route rt-50 interface ethernet1/1
+set network virtual-router default routing-table ip static-route rt-50 nexthop ip-address 10.10.0.254
+set network virtual-router default routing-table ip static-route rt-50 admin-dist 10
+set network virtual-router default routing-table ip static-route rt-50 metric 10
+set network virtual-router default routing-table ip static-route rt-partner destination 10.80.0.0/24
+set network virtual-router default routing-table ip static-route rt-partner interface tunnel.1
+set network virtual-router default routing-table ip static-route rt-partner admin-dist 10
+set network virtual-router default routing-table ip static-route rt-partner metric 10
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike lifetime hours 8
+set network ike gateway BRANCH authentication pre-shared-key key "<<SET-PSK:BRANCH>>"
+set network ike gateway BRANCH protocol version ikev2
+set network ike gateway BRANCH protocol ikev2 ike-crypto-profile BRANCH-ike
+set network ike gateway BRANCH protocol ikev2 dpd enable yes
+set network ike gateway BRANCH protocol-common nat-traversal enable yes
+set network ike gateway BRANCH local-address interface ethernet1/2
+set network ike gateway BRANCH local-address ip 198.51.100.2/24
+set network ike gateway BRANCH peer-address ip 198.51.100.30
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp encryption [ aes-256-gcm ]
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp authentication [ none ]
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp lifetime hours 1
+set network tunnel ipsec BRANCH auto-key ike-gateway BRANCH
+set network tunnel ipsec BRANCH auto-key ipsec-crypto-profile BRANCH-esp
+set network tunnel ipsec BRANCH tunnel-interface tunnel.2
+set network tunnel ipsec BRANCH anti-replay yes
+set network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 local 10.10.0.0/24
+set network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 remote 10.70.0.0/24
+set network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 protocol any
+set network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 local 10.40.0.0/24
+set network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 remote 10.70.0.0/24
+set network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 protocol any
+set network ike crypto-profiles ike-crypto-profiles PARTNER-ike encryption [ aes-128-cbc ]
+set network ike crypto-profiles ike-crypto-profiles PARTNER-ike hash [ sha1 ]
+set network ike crypto-profiles ike-crypto-profiles PARTNER-ike dh-group [ group2 ]
+set network ike crypto-profiles ike-crypto-profiles PARTNER-ike lifetime hours 8
+set network ike gateway PARTNER authentication pre-shared-key key "<<SET-PSK:PARTNER>>"
+set network ike gateway PARTNER protocol version ikev1
+set network ike gateway PARTNER protocol ikev1 ike-crypto-profile PARTNER-ike
+set network ike gateway PARTNER protocol ikev1 exchange-mode main
+set network ike gateway PARTNER protocol ikev1 dpd enable yes
+set network ike gateway PARTNER protocol-common nat-traversal enable yes
+set network ike gateway PARTNER local-address interface ethernet1/2
+set network ike gateway PARTNER local-address ip 198.51.100.2/24
+set network ike gateway PARTNER peer-address ip 198.51.100.60
+set network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp esp encryption [ aes-128-cbc ]
+set network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp esp authentication [ sha1 ]
+set network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp dh-group no-pfs
+set network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp lifetime hours 1
+set network tunnel ipsec PARTNER auto-key ike-gateway PARTNER
+set network tunnel ipsec PARTNER auto-key ipsec-crypto-profile PARTNER-esp
+set network tunnel ipsec PARTNER tunnel-interface tunnel.1
+set network tunnel ipsec PARTNER anti-replay yes
+set deviceconfig system hostname SYNTH-SW-1
+set deviceconfig system timezone America/Chicago
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 192.0.2.123
+set deviceconfig system dns-setting servers primary 192.0.2.53
+set deviceconfig system dns-setting servers secondary 198.51.100.53

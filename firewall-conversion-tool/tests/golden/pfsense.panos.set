@@ -1,0 +1,368 @@
+set network interface ethernet ethernet1/1 layer3 ip 198.51.100.34/29
+set network interface ethernet ethernet1/1 layer3 ip 198.51.100.35/29
+set network interface ethernet ethernet1/1 comment "wan - WAN"
+set network interface ethernet ethernet1/2 layer3 ip 10.60.1.1/24
+set network interface ethernet ethernet1/2 comment "lan - LAN"
+set network interface ethernet ethernet1/3 layer3 ip 172.16.60.1/24
+set network interface ethernet ethernet1/3 comment "opt1 - DMZ"
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.30 tag 30
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.30 ip 10.60.30.1/24
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.30 comment "opt2 - GUEST"
+set network interface tunnel units tunnel.1 ip 10.255.61.1/30
+set network interface tunnel units tunnel.1 comment "opt3 - BRANCH_VTI"
+set network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/2.30 tunnel.1 ]
+set zone WAN network layer3 [ ethernet1/1 ]
+set zone LAN network layer3 [ ethernet1/2 ]
+set zone DMZ network layer3 [ ethernet1/3 ]
+set zone GUEST network layer3 [ ethernet1/2.30 ]
+set zone BRANCH_VTI network layer3 [ tunnel.1 ]
+set address N-10.60.1.0_24 ip-netmask 10.60.1.0/24
+set address N-10.60.30.0_24 ip-netmask 10.60.30.0/24
+set address H-172.16.60.10 ip-netmask 172.16.60.10/32
+set address H-172.16.60.11 ip-netmask 172.16.60.11/32
+set address R-10.60.1.20-10.60.1.29 ip-range 10.60.1.20-10.60.1.29
+set address updates.example.com fqdn updates.example.com
+set address N-10.80.0.0_16 ip-netmask 10.80.0.0/16
+set address N-172.16.60.0_24 ip-netmask 172.16.60.0/24
+set address H-198.51.100.35 ip-netmask 198.51.100.35/32
+set address H-198.51.100.34 ip-netmask 198.51.100.34/32
+set address N-192.0.2.0_24 ip-netmask 192.0.2.0/24
+set address H-10.60.1.1 ip-netmask 10.60.1.1/32
+set address H-10.60.1.53 ip-netmask 10.60.1.53/32
+set address-group LAN_NETS static [ N-10.60.1.0_24 N-10.60.30.0_24 ]
+set address-group LAN_NETS description internal
+set address-group WEB_SERVERS static [ H-172.16.60.10 H-172.16.60.11 ]
+set address-group WEB_SERVERS description web
+set address-group PRINTERS static [ R-10.60.1.20-10.60.1.29 ]
+set address-group UPDATE_HOSTS static [ updates.example.com ]
+set address-group BRANCH_NETS static [ N-10.80.0.0_16 ]
+set address-group ALL_INTERNAL static [ LAN_NETS N-172.16.60.0_24 ]
+set service tcp-443 protocol tcp port 443
+set service tcp-8080 protocol tcp port 8080
+set service tcp-8443 protocol tcp port 8443
+set service tcp-22 protocol tcp port 22
+set service tcp-80 protocol tcp port 80
+set service tcp-8000-8080 protocol tcp port 8000-8080
+set service udp-53 protocol udp port 53
+set service tcp-3389 protocol tcp port 3389
+set service-group WEB_PORTS-tcp members [ tcp-80 tcp-443 tcp-8000-8080 ]
+set log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set rulebase security rules FCT-intrazone-WAN from [ WAN ]
+set rulebase security rules FCT-intrazone-WAN to [ WAN ]
+set rulebase security rules FCT-intrazone-WAN source [ any ]
+set rulebase security rules FCT-intrazone-WAN destination [ any ]
+set rulebase security rules FCT-intrazone-WAN source-user [ any ]
+set rulebase security rules FCT-intrazone-WAN category [ any ]
+set rulebase security rules FCT-intrazone-WAN application [ any ]
+set rulebase security rules FCT-intrazone-WAN service [ any ]
+set rulebase security rules FCT-intrazone-WAN action allow
+set rulebase security rules FCT-intrazone-WAN description "FortiGate zone WAN intrazone allow"
+set rulebase security rules FCT-intrazone-LAN from [ LAN ]
+set rulebase security rules FCT-intrazone-LAN to [ LAN ]
+set rulebase security rules FCT-intrazone-LAN source [ any ]
+set rulebase security rules FCT-intrazone-LAN destination [ any ]
+set rulebase security rules FCT-intrazone-LAN source-user [ any ]
+set rulebase security rules FCT-intrazone-LAN category [ any ]
+set rulebase security rules FCT-intrazone-LAN application [ any ]
+set rulebase security rules FCT-intrazone-LAN service [ any ]
+set rulebase security rules FCT-intrazone-LAN action allow
+set rulebase security rules FCT-intrazone-LAN description "FortiGate zone LAN intrazone allow"
+set rulebase security rules FCT-intrazone-DMZ from [ DMZ ]
+set rulebase security rules FCT-intrazone-DMZ to [ DMZ ]
+set rulebase security rules FCT-intrazone-DMZ source [ any ]
+set rulebase security rules FCT-intrazone-DMZ destination [ any ]
+set rulebase security rules FCT-intrazone-DMZ source-user [ any ]
+set rulebase security rules FCT-intrazone-DMZ category [ any ]
+set rulebase security rules FCT-intrazone-DMZ application [ any ]
+set rulebase security rules FCT-intrazone-DMZ service [ any ]
+set rulebase security rules FCT-intrazone-DMZ action allow
+set rulebase security rules FCT-intrazone-DMZ description "FortiGate zone DMZ intrazone allow"
+set rulebase security rules FCT-intrazone-GUEST from [ GUEST ]
+set rulebase security rules FCT-intrazone-GUEST to [ GUEST ]
+set rulebase security rules FCT-intrazone-GUEST source [ any ]
+set rulebase security rules FCT-intrazone-GUEST destination [ any ]
+set rulebase security rules FCT-intrazone-GUEST source-user [ any ]
+set rulebase security rules FCT-intrazone-GUEST category [ any ]
+set rulebase security rules FCT-intrazone-GUEST application [ any ]
+set rulebase security rules FCT-intrazone-GUEST service [ any ]
+set rulebase security rules FCT-intrazone-GUEST action allow
+set rulebase security rules FCT-intrazone-GUEST description "FortiGate zone GUEST intrazone allow"
+set rulebase security rules FCT-intrazone-BRANCH_VTI from [ BRANCH_VTI ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI to [ BRANCH_VTI ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI source [ any ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI destination [ any ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI source-user [ any ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI category [ any ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI application [ any ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI service [ any ]
+set rulebase security rules FCT-intrazone-BRANCH_VTI action allow
+set rulebase security rules FCT-intrazone-BRANCH_VTI description "FortiGate zone BRANCH_VTI intrazone allow"
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules Default-allow-LAN-to-any-rule from [ LAN ]
+set rulebase security rules Default-allow-LAN-to-any-rule to [ any ]
+set rulebase security rules Default-allow-LAN-to-any-rule source [ N-10.60.1.0_24 ]
+set rulebase security rules Default-allow-LAN-to-any-rule destination [ any ]
+set rulebase security rules Default-allow-LAN-to-any-rule source-user [ any ]
+set rulebase security rules Default-allow-LAN-to-any-rule category [ any ]
+set rulebase security rules Default-allow-LAN-to-any-rule application [ any ]
+set rulebase security rules Default-allow-LAN-to-any-rule service [ any ]
+set rulebase security rules Default-allow-LAN-to-any-rule action allow
+set rulebase security rules Default-allow-LAN-to-any-rule log-end no
+set rulebase security rules Default-allow-LAN-to-any-rule description "pfSense policy Default-allow-LAN-to-any-rule | Default allow LAN to any rule"
+set rulebase security rules block-bad-nets from [ LAN ]
+set rulebase security rules block-bad-nets to [ WAN ]
+set rulebase security rules block-bad-nets source [ any ]
+set rulebase security rules block-bad-nets destination [ N-192.0.2.0_24 ]
+set rulebase security rules block-bad-nets source-user [ any ]
+set rulebase security rules block-bad-nets category [ any ]
+set rulebase security rules block-bad-nets application [ any ]
+set rulebase security rules block-bad-nets service [ any ]
+set rulebase security rules block-bad-nets action drop
+set rulebase security rules block-bad-nets log-end no
+set rulebase security rules block-bad-nets description "pfSense policy block-bad-nets | block bad nets"
+set rulebase security rules anti-lockout from [ LAN ]
+set rulebase security rules anti-lockout to [ LAN ]
+set rulebase security rules anti-lockout source [ any ]
+set rulebase security rules anti-lockout destination [ H-10.60.1.1 ]
+set rulebase security rules anti-lockout source-user [ any ]
+set rulebase security rules anti-lockout category [ any ]
+set rulebase security rules anti-lockout application [ any ]
+set rulebase security rules anti-lockout service [ tcp-8443 ]
+set rulebase security rules anti-lockout action allow
+set rulebase security rules anti-lockout log-end no
+set rulebase security rules anti-lockout description "pfSense policy anti-lockout | anti-lockout"
+set rulebase security rules lan-to-dmz-ssh from [ LAN ]
+set rulebase security rules lan-to-dmz-ssh to [ DMZ ]
+set rulebase security rules lan-to-dmz-ssh source [ LAN_NETS ]
+set rulebase security rules lan-to-dmz-ssh destination [ N-172.16.60.0_24 ]
+set rulebase security rules lan-to-dmz-ssh source-user [ any ]
+set rulebase security rules lan-to-dmz-ssh category [ any ]
+set rulebase security rules lan-to-dmz-ssh application [ any ]
+set rulebase security rules lan-to-dmz-ssh service [ tcp-22 ]
+set rulebase security rules lan-to-dmz-ssh action allow
+set rulebase security rules lan-to-dmz-ssh log-end no
+set rulebase security rules lan-to-dmz-ssh description "pfSense policy lan-to-dmz-ssh | lan to dmz ssh"
+set rulebase security rules NAT-web-in from [ WAN ]
+set rulebase security rules NAT-web-in to [ DMZ ]
+set rulebase security rules NAT-web-in source [ any ]
+set rulebase security rules NAT-web-in destination [ H-198.51.100.35 ]
+set rulebase security rules NAT-web-in source-user [ any ]
+set rulebase security rules NAT-web-in category [ any ]
+set rulebase security rules NAT-web-in application [ any ]
+set rulebase security rules NAT-web-in service [ tcp-443 ]
+set rulebase security rules NAT-web-in action allow
+set rulebase security rules NAT-web-in log-end no
+set rulebase security rules NAT-web-in description "pfSense policy NAT-web-in | NAT web in | destination H-172.16.60.10 -> pre-NAT H-198.51.100.35 (pfSense rules match the translated address)"
+set rulebase security rules web-alt-in from [ WAN ]
+set rulebase security rules web-alt-in to [ DMZ ]
+set rulebase security rules web-alt-in source [ any ]
+set rulebase security rules web-alt-in destination [ WEB_SERVERS ]
+set rulebase security rules web-alt-in source-user [ any ]
+set rulebase security rules web-alt-in category [ any ]
+set rulebase security rules web-alt-in application [ any ]
+set rulebase security rules web-alt-in service [ tcp-80 ]
+set rulebase security rules web-alt-in action allow
+set rulebase security rules web-alt-in log-end no
+set rulebase security rules web-alt-in description "pfSense policy web-alt-in | web alt in | FCT-REVIEW: destination contains port-forward target H-172.16.60.10 (pre-NAT H-198.51.100.35) | FCT-REVIEW: destination contains port-forward target H-172.16.60.11 (pre-NAT H-198.51.100.34)"
+set rulebase security rules dmz-updates from [ DMZ ]
+set rulebase security rules dmz-updates to [ any ]
+set rulebase security rules dmz-updates source [ N-172.16.60.0_24 ]
+set rulebase security rules dmz-updates destination [ UPDATE_HOSTS ]
+set rulebase security rules dmz-updates source-user [ any ]
+set rulebase security rules dmz-updates category [ any ]
+set rulebase security rules dmz-updates application [ any ]
+set rulebase security rules dmz-updates service [ tcp-443 ]
+set rulebase security rules dmz-updates action allow
+set rulebase security rules dmz-updates log-end no
+set rulebase security rules dmz-updates description "pfSense policy dmz-updates | dmz updates"
+set rulebase security rules dmz-ping from [ DMZ ]
+set rulebase security rules dmz-ping to [ any ]
+set rulebase security rules dmz-ping source [ any ]
+set rulebase security rules dmz-ping destination [ any ]
+set rulebase security rules dmz-ping source-user [ any ]
+set rulebase security rules dmz-ping category [ any ]
+set rulebase security rules dmz-ping application [ ping ]
+set rulebase security rules dmz-ping service [ application-default ]
+set rulebase security rules dmz-ping action allow
+set rulebase security rules dmz-ping log-end no
+set rulebase security rules dmz-ping description "pfSense policy dmz-ping | dmz ping"
+set rulebase security rules no-printers-from-dmz from [ DMZ ]
+set rulebase security rules no-printers-from-dmz to [ LAN ]
+set rulebase security rules no-printers-from-dmz source [ any ]
+set rulebase security rules no-printers-from-dmz destination [ PRINTERS ]
+set rulebase security rules no-printers-from-dmz source-user [ any ]
+set rulebase security rules no-printers-from-dmz category [ any ]
+set rulebase security rules no-printers-from-dmz application [ any ]
+set rulebase security rules no-printers-from-dmz service [ any ]
+set rulebase security rules no-printers-from-dmz action reset-both
+set rulebase security rules no-printers-from-dmz log-end no
+set rulebase security rules no-printers-from-dmz description "pfSense policy no-printers-from-dmz | no printers from dmz"
+set rulebase security rules guest-web from [ GUEST ]
+set rulebase security rules guest-web to [ any ]
+set rulebase security rules guest-web source [ N-10.60.30.0_24 ]
+set rulebase security rules guest-web destination [ ALL_INTERNAL ]
+set rulebase security rules guest-web source-user [ any ]
+set rulebase security rules guest-web category [ any ]
+set rulebase security rules guest-web application [ any ]
+set rulebase security rules guest-web service [ WEB_PORTS-tcp ]
+set rulebase security rules guest-web action allow
+set rulebase security rules guest-web negate-destination yes
+set rulebase security rules guest-web log-end no
+set rulebase security rules guest-web description "pfSense policy guest-web | guest web"
+set rulebase security rules guest-dns from [ GUEST ]
+set rulebase security rules guest-dns to [ LAN ]
+set rulebase security rules guest-dns source [ any ]
+set rulebase security rules guest-dns destination [ H-10.60.1.53 ]
+set rulebase security rules guest-dns source-user [ any ]
+set rulebase security rules guest-dns category [ any ]
+set rulebase security rules guest-dns application [ any ]
+set rulebase security rules guest-dns service [ udp-53 ]
+set rulebase security rules guest-dns action allow
+set rulebase security rules guest-dns log-end no
+set rulebase security rules guest-dns description "pfSense policy guest-dns | guest dns"
+set rulebase security rules branch-to-lan from [ BRANCH_VTI ]
+set rulebase security rules branch-to-lan to [ LAN GUEST ]
+set rulebase security rules branch-to-lan source [ BRANCH_NETS ]
+set rulebase security rules branch-to-lan destination [ LAN_NETS ]
+set rulebase security rules branch-to-lan source-user [ any ]
+set rulebase security rules branch-to-lan category [ any ]
+set rulebase security rules branch-to-lan application [ any ]
+set rulebase security rules branch-to-lan service [ any ]
+set rulebase security rules branch-to-lan action allow
+set rulebase security rules branch-to-lan log-end no
+set rulebase security rules branch-to-lan description "pfSense policy branch-to-lan | branch to lan"
+set rulebase security rules gre-to-branch from [ LAN ]
+set rulebase security rules gre-to-branch to [ BRANCH_VTI ]
+set rulebase security rules gre-to-branch source [ any ]
+set rulebase security rules gre-to-branch destination [ BRANCH_NETS ]
+set rulebase security rules gre-to-branch source-user [ any ]
+set rulebase security rules gre-to-branch category [ any ]
+set rulebase security rules gre-to-branch application [ gre ]
+set rulebase security rules gre-to-branch service [ application-default ]
+set rulebase security rules gre-to-branch action allow
+set rulebase security rules gre-to-branch log-end no
+set rulebase security rules gre-to-branch description "pfSense policy gre-to-branch | gre to branch"
+set rulebase security rules old-rule from [ LAN ]
+set rulebase security rules old-rule to [ any ]
+set rulebase security rules old-rule source [ any ]
+set rulebase security rules old-rule destination [ any ]
+set rulebase security rules old-rule source-user [ any ]
+set rulebase security rules old-rule category [ any ]
+set rulebase security rules old-rule application [ any ]
+set rulebase security rules old-rule service [ tcp-3389 ]
+set rulebase security rules old-rule action allow
+set rulebase security rules old-rule log-end no
+set rulebase security rules old-rule disabled yes
+set rulebase security rules old-rule description "pfSense policy old-rule | old rule"
+set rulebase security rules work-hours-only from [ LAN ]
+set rulebase security rules work-hours-only to [ any ]
+set rulebase security rules work-hours-only source [ any ]
+set rulebase security rules work-hours-only destination [ any ]
+set rulebase security rules work-hours-only source-user [ any ]
+set rulebase security rules work-hours-only category [ any ]
+set rulebase security rules work-hours-only application [ any ]
+set rulebase security rules work-hours-only service [ any ]
+set rulebase security rules work-hours-only action allow
+set rulebase security rules work-hours-only log-end no
+set rulebase security rules work-hours-only disabled yes
+set rulebase security rules work-hours-only description "pfSense policy work-hours-only | work hours only | FCT-REVIEW: schedule WORKHOURS not converted"
+set rulebase nat rules web-dnat from [ WAN ]
+set rulebase nat rules web-dnat to [ WAN ]
+set rulebase nat rules web-dnat source [ any ]
+set rulebase nat rules web-dnat destination [ H-198.51.100.35 ]
+set rulebase nat rules web-dnat service tcp-443
+set rulebase nat rules web-dnat destination-translation translated-address H-172.16.60.10
+set rulebase nat rules web-dnat destination-translation translated-port 443
+set rulebase nat rules web-dnat description "web dnat"
+set rulebase nat rules web-alt-dnat from [ WAN ]
+set rulebase nat rules web-alt-dnat to [ WAN ]
+set rulebase nat rules web-alt-dnat source [ any ]
+set rulebase nat rules web-alt-dnat destination [ H-198.51.100.34 ]
+set rulebase nat rules web-alt-dnat service tcp-8080
+set rulebase nat rules web-alt-dnat destination-translation translated-address H-172.16.60.11
+set rulebase nat rules web-alt-dnat destination-translation translated-port 80
+set rulebase nat rules web-alt-dnat description "web alt dnat"
+set rulebase nat rules dmz-snat from [ DMZ ]
+set rulebase nat rules dmz-snat to [ WAN ]
+set rulebase nat rules dmz-snat source [ N-172.16.60.0_24 ]
+set rulebase nat rules dmz-snat destination [ any ]
+set rulebase nat rules dmz-snat service any
+set rulebase nat rules dmz-snat to-interface ethernet1/1
+set rulebase nat rules dmz-snat source-translation dynamic-ip-and-port translated-address [ H-198.51.100.35 ]
+set rulebase nat rules dmz-snat description "dmz snat"
+set rulebase nat rules auto-LAN-WAN from [ LAN ]
+set rulebase nat rules auto-LAN-WAN to [ WAN ]
+set rulebase nat rules auto-LAN-WAN source [ N-10.60.1.0_24 ]
+set rulebase nat rules auto-LAN-WAN destination [ any ]
+set rulebase nat rules auto-LAN-WAN service any
+set rulebase nat rules auto-LAN-WAN to-interface ethernet1/1
+set rulebase nat rules auto-LAN-WAN source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules auto-LAN-WAN description "pfSense automatic outbound NAT (hybrid)"
+set rulebase nat rules auto-DMZ-WAN from [ DMZ ]
+set rulebase nat rules auto-DMZ-WAN to [ WAN ]
+set rulebase nat rules auto-DMZ-WAN source [ N-172.16.60.0_24 ]
+set rulebase nat rules auto-DMZ-WAN destination [ any ]
+set rulebase nat rules auto-DMZ-WAN service any
+set rulebase nat rules auto-DMZ-WAN to-interface ethernet1/1
+set rulebase nat rules auto-DMZ-WAN source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules auto-DMZ-WAN description "pfSense automatic outbound NAT (hybrid)"
+set rulebase nat rules auto-GUEST-WAN from [ GUEST ]
+set rulebase nat rules auto-GUEST-WAN to [ WAN ]
+set rulebase nat rules auto-GUEST-WAN source [ N-10.60.30.0_24 ]
+set rulebase nat rules auto-GUEST-WAN destination [ any ]
+set rulebase nat rules auto-GUEST-WAN service any
+set rulebase nat rules auto-GUEST-WAN to-interface ethernet1/1
+set rulebase nat rules auto-GUEST-WAN source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules auto-GUEST-WAN description "pfSense automatic outbound NAT (hybrid)"
+set network virtual-router default routing-table ip static-route default_2 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default_2 interface ethernet1/1
+set network virtual-router default routing-table ip static-route default_2 nexthop ip-address 198.51.100.33
+set network virtual-router default routing-table ip static-route default_2 admin-dist 10
+set network virtual-router default routing-table ip static-route default_2 metric 10
+set network virtual-router default routing-table ip static-route route-10.70.0.0_16 destination 10.70.0.0/16
+set network virtual-router default routing-table ip static-route route-10.70.0.0_16 interface ethernet1/2
+set network virtual-router default routing-table ip static-route route-10.70.0.0_16 nexthop ip-address 10.60.1.254
+set network virtual-router default routing-table ip static-route route-10.70.0.0_16 admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.70.0.0_16 metric 10
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16 destination 10.80.0.0/16
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16 interface tunnel.1
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16 nexthop ip-address 10.255.61.2
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16 admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.80.0.0_16 metric 10
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole destination 10.99.0.0/16
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole nexthop discard
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole admin-dist 10
+set network virtual-router default routing-table ip static-route route-10.99.0.0_16-blackhole metric 10
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike encryption [ aes-256-cbc ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike hash [ sha256 ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike dh-group [ group14 ]
+set network ike crypto-profiles ike-crypto-profiles BRANCH-ike lifetime hours 8
+set network ike gateway BRANCH authentication pre-shared-key key "<<SET-PSK:BRANCH>>"
+set network ike gateway BRANCH protocol version ikev2
+set network ike gateway BRANCH protocol ikev2 ike-crypto-profile BRANCH-ike
+set network ike gateway BRANCH protocol ikev2 dpd enable no
+set network ike gateway BRANCH protocol-common nat-traversal enable yes
+set network ike gateway BRANCH local-address interface ethernet1/1
+set network ike gateway BRANCH local-address ip 198.51.100.34/29
+set network ike gateway BRANCH peer-address ip 203.0.113.70
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp encryption [ aes-256-gcm ]
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp authentication [ none ]
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp dh-group group14
+set network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp lifetime hours 1
+set network tunnel ipsec BRANCH auto-key ike-gateway BRANCH
+set network tunnel ipsec BRANCH auto-key ipsec-crypto-profile BRANCH-esp
+set network tunnel ipsec BRANCH tunnel-interface tunnel.1
+set network tunnel ipsec BRANCH anti-replay yes
+set deviceconfig system hostname fct-pfsense-synthetic
+set deviceconfig system dns-setting servers primary 10.60.1.53
+set deviceconfig system domain example.internal
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.60.1.53
+set deviceconfig system timezone America/Chicago
+set shared log-settings syslog FCT-SYSLOG server syslog-1 server 10.60.1.60
+set shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_USER

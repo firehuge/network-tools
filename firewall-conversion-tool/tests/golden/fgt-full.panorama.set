@@ -1,0 +1,530 @@
+set template FCT-TPL settings default-vsys vsys1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 ip 203.0.113.2/29
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-ping ping yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 comment ISP-A
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 dhcp-client enable yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 ip 10.20.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 ip 10.20.1.1/24
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-snmp-ssh https yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-snmp-ssh ping yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-snmp-ssh snmp yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-snmp-ssh ssh yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 interface-management-profile FCT-MGMT-https-ping-snmp-ssh
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 comment "LAN core"
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 lacp enable yes
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 lacp mode active
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/5 aggregate-group ae1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/6 aggregate-group ae1
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 ip 10.40.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.10 tag 10
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.10 ip 10.30.10.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.10 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 tag 20
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 ip 10.30.20.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 mtu 1400
+set template FCT-TPL config devices localhost.localdomain network interface loopback units loopback.1 ip 10.255.0.1
+set template FCT-TPL config devices localhost.localdomain network interface loopback units loopback.1 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 ip 169.254.10.1/30
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ae1 ethernet1/4.10 ethernet1/4.20 loopback.1 tunnel.1 tunnel.2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 import network interface [ ethernet1/1 ethernet1/2 ethernet1/3 ae1 ethernet1/4.10 ethernet1/4.20 loopback.1 tunnel.1 tunnel.2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone LAN network layer3 [ ethernet1/3 ethernet1/4.10 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone GUEST network layer3 [ ethernet1/4.20 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone wan1 network layer3 [ ethernet1/1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone wan2 network layer3 [ ethernet1/2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone lag1 network layer3 [ ae1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone lo-bgp network layer3 [ loopback.1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone to-hq network layer3 [ tunnel.1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone "Branch Office 2" network layer3 [ tunnel.2 ]
+set device-group FCT-DG address LAN_NET ip-netmask 10.20.0.0/24
+set device-group FCT-DG address VLAN10_NET ip-netmask 10.30.10.0/24
+set device-group FCT-DG address HQ_NET ip-netmask 172.16.0.0/16
+set device-group FCT-DG address WEB01 ip-netmask 10.20.0.10/32
+set device-group FCT-DG address WEB01 description "web server"
+set device-group FCT-DG address DNS_GOOGLE_STYLE fqdn dns.example.net
+set device-group FCT-DG address PRINTERS ip-range 10.20.0.200-10.20.0.220
+set device-group FCT-DG address "Server Farm _old_" ip-netmask 10.20.5.0/24
+set device-group FCT-DG address BRANCH2_A ip-netmask 10.70.1.0/24
+set device-group FCT-DG address BRANCH2_RANGE ip-range 10.70.2.0-10.70.3.255
+set device-group FCT-DG address VIP_WEB ip-netmask 203.0.113.3/32
+set device-group FCT-DG address VIP_WEB description "FortiGate VIP VIP_WEB external address"
+set device-group FCT-DG address VIP_MAIL ip-netmask 203.0.113.4/32
+set device-group FCT-DG address VIP_MAIL description "FortiGate VIP VIP_MAIL external address"
+set device-group FCT-DG address VIP_TWO_WANS ip-netmask 100.64.0.50/32
+set device-group FCT-DG address VIP_TWO_WANS description "FortiGate VIP VIP_TWO_WANS external address"
+set device-group FCT-DG address VIP_ORPHAN ip-netmask 100.64.0.60/32
+set device-group FCT-DG address VIP_ORPHAN description "FortiGate VIP VIP_ORPHAN external address"
+set device-group FCT-DG address-group INSIDE_NETS static [ LAN_NET VLAN10_NET ]
+set device-group FCT-DG address-group ALL_INSIDE static [ INSIDE_NETS PRINTERS ]
+set device-group FCT-DG address-group LAN_EXCEPT_WEB static [ LAN_NET ]
+set device-group FCT-DG address-group BRANCH2_NETS static [ BRANCH2_A BRANCH2_RANGE ]
+set device-group FCT-DG service HTTP protocol tcp port 80
+set device-group FCT-DG service HTTPS protocol tcp port 443
+set device-group FCT-DG service DNS-tcp protocol tcp port 53
+set device-group FCT-DG service DNS-udp protocol udp port 53
+set device-group FCT-DG service-group DNS members [ DNS-tcp DNS-udp ]
+set device-group FCT-DG service APP_8080 protocol tcp port 8080-8081
+set device-group FCT-DG service APP_8080 protocol tcp source-port 1024-65535
+set device-group FCT-DG service APP_8080 description "custom app"
+set device-group FCT-DG service-group WEB members [ HTTP HTTPS ]
+set device-group FCT-DG service-group WEB_AND_PING members [ WEB ]
+set device-group FCT-DG schedule business-hours schedule-type recurring weekly monday [ 08:00-17:00 ]
+set device-group FCT-DG schedule business-hours schedule-type recurring weekly tuesday [ 08:00-17:00 ]
+set device-group FCT-DG schedule business-hours schedule-type recurring weekly wednesday [ 08:00-17:00 ]
+set device-group FCT-DG schedule business-hours schedule-type recurring weekly thursday [ 08:00-17:00 ]
+set device-group FCT-DG schedule business-hours schedule-type recurring weekly friday [ 08:00-17:00 ]
+set device-group FCT-DG schedule maint-window schedule-type non-recurring [ 2026/12/01@22:00-2026/12/01@23:59 ]
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set device-group FCT-DG address POOL_OUT ip-range 203.0.113.5-203.0.113.6
+set device-group FCT-DG address POOL_OUT description "FortiGate IP pool POOL_OUT (overload)"
+set device-group FCT-DG address VIP_WEB-mapped ip-netmask 10.20.0.10/32
+set device-group FCT-DG service VIP_WEB-tcp protocol tcp port 443
+set device-group FCT-DG address VIP_MAIL-mapped ip-netmask 10.20.0.25/32
+set device-group FCT-DG address VIP_TWO_WANS-mapped ip-netmask 10.20.0.30/32
+set device-group FCT-DG address VIP_ORPHAN-mapped ip-netmask 10.20.0.31/32
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST from [ GUEST ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST to [ GUEST ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST source [ any ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST destination [ any ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST category [ any ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST application [ any ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST service [ any ]
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST action allow
+set device-group FCT-DG pre-rulebase security rules FCT-intrazone-GUEST description "FortiGate zone GUEST intrazone allow"
+set device-group FCT-DG post-rulebase default-security-rules rules intrazone-default action deny
+set device-group FCT-DG post-rulebase default-security-rules rules intrazone-default log-end yes
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet source [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet destination [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet category [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet application [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet service [ WEB DNS ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet action allow
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet log-end yes
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules LAN-to-Internet description "FortiGate policy 1"
+set device-group FCT-DG pre-rulebase security rules Web-publish from [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Web-publish to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Web-publish source [ any ]
+set device-group FCT-DG pre-rulebase security rules Web-publish destination [ VIP_WEB ]
+set device-group FCT-DG pre-rulebase security rules Web-publish source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Web-publish category [ any ]
+set device-group FCT-DG pre-rulebase security rules Web-publish application [ any ]
+set device-group FCT-DG pre-rulebase security rules Web-publish service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules Web-publish action allow
+set device-group FCT-DG pre-rulebase security rules Web-publish log-end yes
+set device-group FCT-DG pre-rulebase security rules Web-publish log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Web-publish description "FortiGate policy 2"
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool from [ GUEST ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool to [ wan1 wan2 ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool source [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool category [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool application [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool service [ WEB_AND_PING ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool action allow
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool log-end yes
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool schedule business-hours
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool description "FortiGate policy 3"
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps from [ GUEST ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps to [ wan1 wan2 ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps source [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps category [ any ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps application [ ping ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps action allow
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps log-end yes
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps schedule business-hours
+set device-group FCT-DG pre-rulebase security rules Guest-out-pool-apps description "FortiGate policy 3"
+set device-group FCT-DG pre-rulebase security rules Block-CN from [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Block-CN to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Block-CN source [ CN ]
+set device-group FCT-DG pre-rulebase security rules Block-CN destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Block-CN source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Block-CN category [ any ]
+set device-group FCT-DG pre-rulebase security rules Block-CN application [ any ]
+set device-group FCT-DG pre-rulebase security rules Block-CN service [ any ]
+set device-group FCT-DG pre-rulebase security rules Block-CN action deny
+set device-group FCT-DG pre-rulebase security rules Block-CN log-end yes
+set device-group FCT-DG pre-rulebase security rules Block-CN log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Block-CN description "FortiGate policy 4"
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in from [ to-hq ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in source [ HQ_NET ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in destination [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in service [ any ]
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in action allow
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in log-end yes
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules HQ-VPN-in description "FortiGate policy 5"
+set device-group FCT-DG pre-rulebase security rules Users-only from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Users-only to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Users-only source [ LAN_NET ]
+set device-group FCT-DG pre-rulebase security rules Users-only destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Users-only source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Users-only category [ any ]
+set device-group FCT-DG pre-rulebase security rules Users-only application [ any ]
+set device-group FCT-DG pre-rulebase security rules Users-only service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules Users-only action allow
+set device-group FCT-DG pre-rulebase security rules Users-only log-end yes
+set device-group FCT-DG pre-rulebase security rules Users-only log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Users-only disabled yes
+set device-group FCT-DG pre-rulebase security rules Users-only description "FCT-REVIEW: user/group match (SSO_Staff) needs a PAN-OS User-ID source | FortiGate policy 6"
+set device-group FCT-DG pre-rulebase security rules App-control from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules App-control to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules App-control source [ LAN_NET ]
+set device-group FCT-DG pre-rulebase security rules App-control destination [ any ]
+set device-group FCT-DG pre-rulebase security rules App-control source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules App-control category [ any ]
+set device-group FCT-DG pre-rulebase security rules App-control application [ any ]
+set device-group FCT-DG pre-rulebase security rules App-control service [ any ]
+set device-group FCT-DG pre-rulebase security rules App-control action allow
+set device-group FCT-DG pre-rulebase security rules App-control log-end yes
+set device-group FCT-DG pre-rulebase security rules App-control log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules App-control disabled yes
+set device-group FCT-DG pre-rulebase security rules App-control description "FCT-REVIEW: FortiGuard application IDs/categories (15832,16354) have no App-ID mapping | FortiGate policy 7"
+set device-group FCT-DG pre-rulebase security rules Old-disabled from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled source [ "Server Farm _old_" ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled category [ any ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled application [ any ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled service [ APP_8080 ]
+set device-group FCT-DG pre-rulebase security rules Old-disabled action allow
+set device-group FCT-DG pre-rulebase security rules Old-disabled log-end yes
+set device-group FCT-DG pre-rulebase security rules Old-disabled log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Old-disabled disabled yes
+set device-group FCT-DG pre-rulebase security rules Old-disabled description "FortiGate policy 8"
+set device-group FCT-DG pre-rulebase security rules Negated from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Negated to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Negated source [ WEB01 ]
+set device-group FCT-DG pre-rulebase security rules Negated destination [ DNS_GOOGLE_STYLE ]
+set device-group FCT-DG pre-rulebase security rules Negated source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Negated category [ any ]
+set device-group FCT-DG pre-rulebase security rules Negated application [ any ]
+set device-group FCT-DG pre-rulebase security rules Negated service [ DNS ]
+set device-group FCT-DG pre-rulebase security rules Negated action deny
+set device-group FCT-DG pre-rulebase security rules Negated negate-source yes
+set device-group FCT-DG pre-rulebase security rules Negated log-end yes
+set device-group FCT-DG pre-rulebase security rules Negated log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Negated schedule maint-window
+set device-group FCT-DG pre-rulebase security rules Negated description "FortiGate policy 9"
+set device-group FCT-DG pre-rulebase security rules Excluded-group from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group source [ LAN_EXCEPT_WEB ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group category [ any ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group application [ ipsec-esp ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules Excluded-group action allow
+set device-group FCT-DG pre-rulebase security rules Excluded-group log-end yes
+set device-group FCT-DG pre-rulebase security rules Excluded-group log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Excluded-group disabled yes
+set device-group FCT-DG pre-rulebase security rules Excluded-group description "FCT-REVIEW: LAN_EXCEPT_WEB: exclude-member WEB01 (PAN-OS groups have no exclusions; the group would be broader); WEIRD_PROTO: IP protocol 253 has no PAN-OS mapping | FortiGate policy 10"
+set device-group FCT-DG pre-rulebase security rules Svc-negate from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate source [ any ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate destination [ any ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate category [ any ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate application [ any ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate service [ HTTP ]
+set device-group FCT-DG pre-rulebase security rules Svc-negate action allow
+set device-group FCT-DG pre-rulebase security rules Svc-negate log-end yes
+set device-group FCT-DG pre-rulebase security rules Svc-negate log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Svc-negate disabled yes
+set device-group FCT-DG pre-rulebase security rules Svc-negate description "FCT-REVIEW: service-negate has no PAN-OS equivalent | FortiGate policy 11"
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan from [ lag1 ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan source [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan destination [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan category [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan application [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan action allow
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan log-end yes
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan description "FortiGate policy 12"
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps from [ lag1 ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps source [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps destination [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps category [ any ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps application [ ping ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps action allow
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps log-end yes
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules LAG-to-wan-apps description "FortiGate policy 12"
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App from [ wan1 wan2 ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App source [ any ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App destination [ VIP_TWO_WANS ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App category [ any ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App application [ any ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App action allow
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App log-end yes
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules Two-WANs-to-App description "FortiGate policy 20"
+set device-group FCT-DG pre-rulebase security rules No-CN-egress from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress to [ wan1 ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress source [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress destination [ CN ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress category [ any ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress application [ any ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules No-CN-egress action allow
+set device-group FCT-DG pre-rulebase security rules No-CN-egress log-end yes
+set device-group FCT-DG pre-rulebase security rules No-CN-egress log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules No-CN-egress description "FortiGate policy 21"
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT to [ "Branch Office 2" ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT source [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT destination [ BRANCH2_NETS ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT category [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT application [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT service [ any ]
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT action allow
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT log-end yes
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT disabled yes
+set device-group FCT-DG pre-rulebase security rules LAN-to-Branch2-NAT description "FCT-REVIEW: NAT: egress interface Branch Office 2 has no IP address to source-NAT to (FortiOS uses 0.0.0.0 there): use an IP pool | FortiGate policy 22"
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat from [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat destination [ VIP_WEB ]
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat service VIP_WEB-tcp
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat destination-translation translated-address VIP_WEB-mapped
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat destination-translation translated-port 8443
+set device-group FCT-DG pre-rulebase nat rules VIP_WEB-dnat description "FortiGate VIP VIP_WEB"
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat from [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat destination [ VIP_MAIL ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat service any
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat destination-translation translated-address VIP_MAIL-mapped
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-dnat description "FortiGate VIP VIP_MAIL"
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat from [ LAN ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat source [ VIP_MAIL-mapped ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat service any
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat source-translation static-ip translated-address VIP_MAIL
+set device-group FCT-DG pre-rulebase nat rules VIP_MAIL-snat description "FortiGate VIP VIP_MAIL nat-source-vip"
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 from [ wan1 wan2 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 source [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 destination [ VIP_TWO_WANS ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 service any
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 destination-translation translated-address VIP_TWO_WANS-mapped
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan1 description "FortiGate VIP VIP_TWO_WANS"
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 from [ wan1 wan2 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 to [ wan2 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 source [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 destination [ VIP_TWO_WANS ]
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 service any
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 destination-translation translated-address VIP_TWO_WANS-mapped
+set device-group FCT-DG pre-rulebase nat rules VIP_TWO_WANS-dnat-wan2 description "FortiGate VIP VIP_TWO_WANS"
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat from [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat destination [ VIP_ORPHAN ]
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat service any
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat destination-translation translated-address VIP_ORPHAN-mapped
+set device-group FCT-DG pre-rulebase nat rules VIP_ORPHAN-dnat description "FCT-REVIEW: destination zone wan1 taken from the default route | FortiGate VIP VIP_ORPHAN"
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat from [ LAN ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat source [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat service any
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat source-translation dynamic-ip-and-port interface-address ip 203.0.113.2/29
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Internet-snat description "FortiGate policy 1 NAT"
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 from [ GUEST ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 source [ any ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 service any
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 source-translation dynamic-ip-and-port translated-address [ POOL_OUT ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan1 description "FortiGate policy 3 NAT"
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 from [ GUEST ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 to [ wan2 ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 source [ any ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 service any
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 source-translation dynamic-ip-and-port translated-address [ POOL_OUT ]
+set device-group FCT-DG pre-rulebase nat rules Guest-out-pool-snat-wan2 description "FortiGate policy 3 NAT"
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat from [ lag1 ]
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat source [ any ]
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat service any
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat source-translation dynamic-ip-and-port interface-address ip 203.0.113.2/29
+set device-group FCT-DG pre-rulebase nat rules LAG-to-wan-snat description "FortiGate policy 12 NAT"
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat from [ LAN ]
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat to [ wan1 ]
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat source [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat service HTTPS
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat source-translation dynamic-ip-and-port interface-address ip 203.0.113.2/29
+set device-group FCT-DG pre-rulebase nat rules No-CN-egress-snat description "FCT-REVIEW: geography removed from NAT destination (PAN-OS NAT cannot match regions; the security rule still does) | FortiGate policy 21 NAT"
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat from [ LAN ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat to [ "Branch Office 2" ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat source [ INSIDE_NETS ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat destination [ BRANCH2_NETS ]
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat service any
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat source-translation dynamic-ip-and-port interface-address interface tunnel.2
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat disabled yes
+set device-group FCT-DG pre-rulebase nat rules LAN-to-Branch2-NAT-snat description "FCT-REVIEW: NAT: egress interface Branch Office 2 has no IP address to source-NAT to (FortiOS uses 0.0.0.0 there): use an IP pool | FortiGate policy 22 NAT"
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-1 destination 0.0.0.0/0
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-1 interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-1 nexthop ip-address 203.0.113.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-1 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-1 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-2 destination 172.16.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-2 interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-2 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-2 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-3 destination 10.99.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-3 nexthop discard
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-3 admin-dist 240
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-3 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-6 destination 172.16.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-6 interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-6 nexthop ip-address 203.0.113.9
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-6 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-6 metric 11
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-1 destination 10.70.1.0/24
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-1 interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-1 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-1 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-2 destination 10.70.2.0/23
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-2 interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-2 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route static-5-2 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp router-id 10.255.0.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp local-as 65010
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp install-route yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 peer-as 65000
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 peer-address ip 169.254.10.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 local-address interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP peer peer-169-254-10-2 local-address ip 169.254.10.1/30
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP peer peer-10-255-0-2 enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP peer peer-10-255-0-2 peer-as 65010
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP peer peer-10-255-0-2 peer-address ip 10.255.0.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP peer peer-10-255-0-2 local-address interface loopback.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP peer peer-10-255-0-2 local-address ip 10.255.0.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp remove-private-as no
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp import-nexthop original
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-EBGP type ebgp export-nexthop resolve
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp peer-group FCT-IBGP type ibgp export-nexthop original
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS priority 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS filter type [ connect static ]
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS filter destination [ 10.20.0.0/24 ]
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol redist-profile FCT-BGP-NETWORKS action redist
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp redist-rules FCT-BGP-NETWORKS enable yes
+set template FCT-TPL config devices localhost.localdomain network virtual-router default protocol bgp redist-rules FCT-BGP-NETWORKS address-family-identifier ipv4
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles to-hq-ike encryption [ aes-256-gcm aes-256-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles to-hq-ike hash [ non-auth sha256 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles to-hq-ike dh-group [ group20 group14 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles to-hq-ike lifetime hours 24
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq authentication pre-shared-key key "<<SET-PSK:to-hq>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq protocol version ikev2
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq protocol ikev2 ike-crypto-profile to-hq-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq protocol ikev2 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq local-address interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq local-address ip 203.0.113.2/29
+set template FCT-TPL config devices localhost.localdomain network ike gateway to-hq peer-address ip 198.51.100.10
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles to-hq-esp esp encryption [ aes-256-gcm ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles to-hq-esp esp authentication [ none ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles to-hq-esp dh-group group20
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles to-hq-esp lifetime hours 1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq auto-key ike-gateway to-hq
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq auto-key ipsec-crypto-profile to-hq-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq tunnel-interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq anti-replay yes
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq auto-key proxy-id to-hq-p2 local 10.20.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq auto-key proxy-id to-hq-p2 remote 172.16.0.0/16
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec to-hq auto-key proxy-id to-hq-p2 protocol any
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles Branch_Office_2-ike encryption [ aes-256-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles Branch_Office_2-ike hash [ sha256 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles Branch_Office_2-ike dh-group [ group14 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles Branch_Office_2-ike lifetime hours 24
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 authentication pre-shared-key key "<<SET-PSK:Branch Office 2>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 protocol version ikev2
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 protocol ikev2 ike-crypto-profile Branch_Office_2-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 protocol ikev2 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 local-address interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 local-address ip 203.0.113.2/29
+set template FCT-TPL config devices localhost.localdomain network ike gateway Branch_Office_2 peer-address ip 198.51.100.20
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles Branch_Office_2-esp esp encryption [ aes-256-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles Branch_Office_2-esp esp authentication [ sha256 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles Branch_Office_2-esp dh-group group14
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles Branch_Office_2-esp lifetime hours 12
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key ike-gateway Branch_Office_2
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key ipsec-crypto-profile Branch_Office_2-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 tunnel-interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 anti-replay yes
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-1 local 10.20.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-1 remote 10.70.1.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-1 protocol any
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-2 local 10.20.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-2 remote 10.70.2.0/23
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-2 protocol any
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-3 local 10.30.10.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-3 remote 10.70.1.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-3 protocol any
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-4 local 10.30.10.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-4 remote 10.70.2.0/23
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec Branch_Office_2 auto-key proxy-id Branch_Office_2-p2-4 protocol any
+set template FCT-TPL config devices localhost.localdomain deviceconfig system hostname FCT_SYNTH_BRANCH
+set template FCT-TPL config devices localhost.localdomain deviceconfig system timezone America/Chicago
+set template FCT-TPL config devices localhost.localdomain deviceconfig system dns-setting servers primary 192.0.2.53
+set template FCT-TPL config devices localhost.localdomain deviceconfig system dns-setting servers secondary 198.51.100.53
+set template FCT-TPL config devices localhost.localdomain deviceconfig system domain branch.example.com
+set template FCT-TPL config devices localhost.localdomain deviceconfig system ntp-servers primary-ntp-server ntp-server-address 192.0.2.123
+set template FCT-TPL config devices localhost.localdomain deviceconfig system ntp-servers secondary-ntp-server ntp-server-address 198.51.100.123
+set template FCT-TPL config devices localhost.localdomain network dhcp interface ethernet1/4.20 server mode enabled
+set template FCT-TPL config devices localhost.localdomain network dhcp interface ethernet1/4.20 server ip-pool [ 10.30.20.100-10.30.20.200 ]
+set template FCT-TPL config devices localhost.localdomain network dhcp interface ethernet1/4.20 server option gateway 10.30.20.1
+set template FCT-TPL config devices localhost.localdomain network dhcp interface ethernet1/4.20 server option subnet-mask 255.255.255.0
+set template FCT-TPL config devices localhost.localdomain network dhcp interface ethernet1/4.20 server option lease timeout 10080
+set template FCT-TPL config devices localhost.localdomain network dhcp interface ethernet1/4.20 server reserved 10.30.20.50 mac 00:11:22:33:44:55
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 server 192.0.2.514
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_LOCAL7

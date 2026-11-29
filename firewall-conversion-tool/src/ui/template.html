@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--CSP-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firewall Conversion Tool</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <h1>Firewall Conversion Tool</h1>
+  <span class="meta"><span id="ver"></span> · <a id="latest" target="_blank" rel="noopener noreferrer">Get the latest version</a></span>
+</header>
+<main>
+  <p class="banner">Runs fully offline in your browser; nothing is uploaded. <span id="supported"></span> Every item is labeled exact / approximate / manual / unsupported and lab-tested or doc-inferred. Review the report before applying: anything not exact is listed, and rules that need a decision are emitted disabled with FCT-REVIEW in the description.</p>
+  <section>
+    <h2>1. Source</h2>
+    <label>Backup file <input type="file" id="file"></label>
+    <label>Source vendor <select id="srcVendor"></select></label> Detected: <b id="detected">-</b>
+    <textarea id="src" rows="8" placeholder="Or paste the backup here, then click Analyze"></textarea>
+    <button id="analyze">Analyze</button> <span id="status" class="small"></span>
+  </section>
+  <section>
+    <h2>2. Target</h2>
+    <label>Vendor <select id="tgtCatalog"></select></label>
+    <label>Form factor <select id="formFactor"></select></label>
+    <p class="small" id="ffNote"></p>
+    <label>Platform / model <select id="platform"></select></label>
+    <span id="nicsWrap"><label><span id="nicsLabel">Data ports</span> <input type="number" id="nics" min="1" max="64" value="8"></label></span>
+    <p class="small"><span id="mgmtNote"></span>. Model catalog last reviewed <span id="catDate"></span>; unverified entries need checking against the vendor's EOL page. <span id="emitNote"></span></p>
+    <label>Emitter <select id="tgtVendor"></select></label>
+    <label>Output <select id="outMode"></select></label>
+    <label>Panorama template <input id="tpl" value="FCT-TPL" size="12"></label>
+    <label>Device group <input id="dg" value="FCT-DG" size="12"></label>
+  </section>
+  <section>
+    <h2>3. Interface mapping</h2>
+    <p class="small">Physical ports are mapped in order; change any row. VLANs follow their parent; aggregates, loopbacks and IPsec tunnel interfaces are named automatically for the target. Unused source ports are not migrated.</p>
+    <div id="map"></div>
+    <p id="mapWarn" class="warn"></p>
+    <button id="saveMap">Save map</button> <label>Load map <input type="file" id="loadMap" accept=".json"></label>
+  </section>
+  <section>
+    <h2>4. Convert</h2>
+    <button id="go">Convert</button>
+    <div id="tabs"><button data-tab="firewall">Firewall</button><button data-tab="panorama">Panorama</button><button data-tab="guide">Manual steps</button></div>
+    <textarea id="out" rows="16" readonly></textarea>
+    <button id="copy">Copy</button> <button id="save">Save</button>
+    <div id="report"></div>
+  </section>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

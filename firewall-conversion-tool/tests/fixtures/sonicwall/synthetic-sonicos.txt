@@ -1,0 +1,340 @@
+! SYNTHETIC SonicWall SonicOS 7 "show current-config" for FCT tests. Documentation addresses only; no real data.
+! firmware-version SonicOS 7.0.1
+administration
+    firewall-name SYNTH-SW-1
+    exit
+time
+    timezone "America/Chicago"
+    ntp server 192.0.2.123
+    exit
+dns
+    server 192.0.2.53
+    server 198.51.100.53
+    exit
+zone "VOICE"
+    security-type trusted
+    exit
+interface X0
+    ip-assignment LAN static
+        ip 10.10.0.1
+        netmask 255.255.255.0
+        exit
+    comment "LAN"
+    management https
+    management ping
+    management ssh
+    exit
+interface X1
+    ip-assignment WAN static
+        ip 198.51.100.2
+        netmask 255.255.255.0
+        gateway 198.51.100.1
+        exit
+    comment "Internet"
+    management ping
+    exit
+interface X2
+    ip-assignment DMZ static
+        ip 172.16.30.1
+        netmask 255.255.255.0
+        exit
+    mtu 1400
+    exit
+interface X3
+    exit
+interface X3 vlan 20
+    ip-assignment VOICE static
+        ip 10.20.0.1
+        netmask 255.255.255.0
+        exit
+    exit
+interface X4
+    ip-assignment LAN static
+        ip 10.40.0.1
+        netmask 255.255.255.0
+        exit
+    comment "Servers"
+    exit
+interface X5
+    exit
+address-object ipv4 "Net_LAN"
+    network 10.10.0.0 255.255.255.0
+    zone LAN
+    exit
+address-object ipv4 "Net_VOICE"
+    network 10.20.0.0 255.255.255.0
+    zone VOICE
+    exit
+address-object ipv4 "Net_SERVERS"
+    network 10.40.0.0 /24
+    zone LAN
+    exit
+address-object ipv4 "Net_DMZ"
+    network 172.16.30.0 255.255.255.0
+    zone DMZ
+    exit
+address-object ipv4 "Net_BRANCH"
+    network 10.70.0.0 255.255.255.0
+    zone VPN
+    exit
+address-object ipv4 "Net_PARTNER"
+    network 10.80.0.0 255.255.255.0
+    zone VPN
+    exit
+address-object ipv4 "Net_RT50"
+    network 10.50.0.0 255.255.0.0
+    zone LAN
+    exit
+address-object ipv4 "Web Server"
+    host 172.16.30.10
+    zone DMZ
+    exit
+address-object ipv4 "Web Server Public"
+    host 203.0.113.10
+    zone WAN
+    exit
+address-object ipv4 "H_MAIL"
+    host 172.16.30.25
+    zone DMZ
+    exit
+address-object ipv4 "H_MAIL_PUB"
+    host 203.0.113.25
+    zone WAN
+    exit
+address-object ipv4 "H_DNS1"
+    host 10.10.0.53
+    zone LAN
+    exit
+address-object ipv4 "H_ADMIN"
+    host 10.10.0.100
+    zone LAN
+    exit
+address-object ipv4 "H_SYSLOG"
+    host 192.0.2.10
+    zone WAN
+    exit
+address-object ipv4 "R_PRINTERS"
+    range 10.10.0.200 10.10.0.220
+    zone LAN
+    exit
+address-object ipv4 "R_VOICE_POOL" range 203.0.113.50 203.0.113.51 zone WAN
+address-object fqdn "F_UPDATES"
+    domain updates.example.com
+    zone WAN
+    exit
+address-object fqdn "F_CDN" domain *.cdn.example.net zone WAN
+address-object mac "M_CAMERA"
+    address 00:00:5e:00:53:01
+    zone LAN
+    exit
+address-object ipv6 "V6_ONLY"
+    host 2001:db8::10
+    zone DMZ
+    exit
+address-group ipv4 "G_INTERNAL"
+    address-object ipv4 "Net_LAN"
+    address-object ipv4 "Net_VOICE"
+    address-object ipv4 "Net_SERVERS"
+    exit
+address-group ipv4 "G_LOCAL_VPN"
+    address-object ipv4 "Net_LAN"
+    address-object ipv4 "Net_SERVERS"
+    exit
+address-group ipv4 "G_UPDATES"
+    address-object fqdn "F_UPDATES"
+    address-object fqdn "F_CDN"
+    exit
+address-group ipv4 "G_MGMT"
+    address-object ipv4 "H_ADMIN"
+    address-group ipv4 "G_LOCAL_VPN"
+    exit
+service-object "TCP-8443" tcp 8443 8443
+service-object "SIP-UDP" udp 5060 5060
+service-object "SIP-TCP" tcp 5060 5060
+service-object "RTP" udp 10000 20000
+service-object "GRE-svc" gre
+service-object "PROTO-253" custom 253
+service-object "PING-ECHO" icmp echo-request
+service-object "OSPF-hello" ospf hello
+service-group "SG_WEB"
+    service-object "HTTP"
+    service-object "HTTPS"
+    exit
+service-group "SG_VOICE"
+    service-object "SIP-UDP"
+    service-object "SIP-TCP"
+    service-object "RTP"
+    exit
+schedule "Work Hours Custom"
+    occurs recurring
+    recurring 08:00 18:00 mon tue wed thu fri
+    exit
+schedule "Split Shift"
+    occurs recurring
+    recurring 06:00 09:00 all
+    recurring 17:00 20:00 all
+    exit
+schedule "Maintenance"
+    occurs once
+    event 2027:01:10:22:00 2027:01:11:04:00
+    exit
+access-rule ipv4 from WAN to DMZ action allow source address any service name "TCP-8443" destination address name "Web Server Public"
+    name "web-in"
+    comment "publish web server"
+    logging
+    dpi
+    exit
+access-rule ipv4 from WAN to DMZ action allow source address any service name "SMTP (Send E-Mail)" destination address name "H_MAIL_PUB"
+    name "mail-in"
+    logging
+    exit
+access-rule ipv4 from WAN to LAN action discard source address any service any destination address any
+    name "wan-lan-default"
+    logging
+    exit
+access-rule ipv4 from LAN to WAN action allow source address group "G_INTERNAL" service any destination address any
+    name "lan-out"
+    logging
+    botnet-filter
+    geo-ip-filter
+    exit
+access-rule ipv4 from LAN to WAN action deny source address name "Net_SERVERS" service name "Syslog" destination address name "H_SYSLOG"
+    name "syslog-deny"
+    logging
+    exit
+access-rule ipv4 from LAN to WAN action allow source address name "M_CAMERA" service any destination address any
+    name "camera"
+    exit
+access-rule ipv4 from LAN to WAN action allow source address name "Net_SERVERS" service group "SG_WEB" destination address group "G_UPDATES"
+    name "updates"
+    logging
+    exit
+access-rule ipv4 from LAN to LAN action allow source address group "G_INTERNAL" service name "DNS (Name Service)" destination address name "H_DNS1"
+    name "dns"
+    exit
+access-rule ipv4 from LAN to LAN action allow source address any service name "SSH" destination address name "Net_SERVERS"
+    name "admins-ssh"
+    users included group "Netadmins"
+    logging
+    exit
+access-rule ipv4 from LAN to DMZ action allow source address range 10.10.0.200 10.10.0.220 service name "GRE-svc" destination address name "Net_DMZ"
+    name "gre-printers"
+    exit
+access-rule ipv4 from LAN to DMZ action allow source address name "H_ADMIN" service name "SSH" destination address name "Net_DMZ" schedule name "Maintenance"
+    name "jump-maint"
+    logging
+    exit
+access-rule ipv4 from LAN to DMZ action allow source address name "H_ADMIN" service name "PROTO-253" destination address name "Net_DMZ"
+    name "proto-253"
+    exit
+access-rule ipv4 from VOICE to WAN action allow source address name "Net_VOICE" service group "SG_VOICE" destination address any schedule name "Work Hours Custom"
+    name "voice-business"
+    logging
+    exit
+access-rule ipv4 from VOICE to WAN action allow source address name "Net_VOICE" service name "SIP-UDP" destination address any schedule name "Split Shift"
+    name "voice-split"
+    exit
+access-rule ipv4 from VOICE to LAN action allow source address name "Net_VOICE" service name "PING-ECHO" destination address host 10.10.0.53
+    name "voice-ping-dns"
+    exit
+access-rule ipv4 from DMZ to LAN action allow source address name "Net_DMZ" service any destination address name "Net_LAN"
+    name "old-rule"
+    no enable
+    exit
+access-rule ipv4 from DMZ to LAN action allow source address any service name "DNS (Name Service)" destination address name "X0 IP"
+    name "to-firewall-dns"
+    exit
+access-rule ipv4 from VPN to LAN action allow source address name "Net_BRANCH" service any destination address group "G_LOCAL_VPN"
+    name "branch-in"
+    logging
+    exit
+access-rule ipv4 from LAN to VPN action allow source address group "G_LOCAL_VPN" service any destination address name "Net_BRANCH"
+    name "branch-out"
+    logging
+    exit
+access-rule ipv4 from LAN to VPN action allow source address name "Net_LAN" service any destination address name "Net_PARTNER"
+    name "partner-out"
+    exit
+access-rule ipv4 from LAN to WAN action allow source address name "Net_LAN" service any destination address any schedule days M-T-W-TH-F time 12:00 13:00
+    name "lunch-browsing"
+    exit
+access-rule ipv6 from WAN to DMZ action allow source address any service name "HTTPS" destination address name "V6_ONLY"
+    name "v6-web"
+    exit
+nat-policy ipv4 inbound X1 outbound any source any translated-source original destination name "Web Server Public" translated-destination name "Web Server" service name "TCP-8443" translated-service name "HTTPS"
+    name "dnat-web"
+    comment "publish web"
+    enable
+    exit
+nat-policy ipv4 inbound X1 outbound any source any translated-source original destination name "H_MAIL_PUB" translated-destination name "H_MAIL" service any translated-service original
+    name "dnat-mail"
+    reflexive
+    enable
+    exit
+nat-policy ipv4 inbound any outbound any source name "Net_LAN" translated-source original destination name "Net_BRANCH" translated-destination original service any translated-service original
+    name "no-nat-branch"
+    enable
+    exit
+nat-policy ipv4 inbound any outbound X1 source name "Net_VOICE" translated-source name "R_VOICE_POOL" destination any translated-destination original service any translated-service original
+    name "voice-pool"
+    enable
+    exit
+nat-policy ipv4 inbound X0 outbound X2 source group "G_INTERNAL" translated-source name "X2 IP" destination name "Web Server Public" translated-destination name "Web Server" service any translated-service original
+    name "loopback-web"
+    no enable
+    exit
+nat-policy ipv4 inbound any outbound X1 source any translated-source name "X1 IP" destination any translated-destination original service any translated-service original
+    name "default-outbound"
+    enable
+    exit
+route-policy ipv4 interface X0 metric 1 source any destination name "Net_RT50" service any gateway host 10.10.0.254
+    name "rt-50"
+    exit
+vpn policy site-to-site "BRANCH"
+    gateway primary 198.51.100.30
+    bound-to interface X1
+    auth-method shared-secret
+        shared-secret SYNTHETIC-PLACEHOLDER
+        exit
+    proposal ike exchange ikev2
+    proposal ike encryption aes-256
+    proposal ike authentication sha-256
+    proposal ike dh-group 14
+    proposal ike lifetime 28800
+    proposal ipsec protocol esp
+    proposal ipsec encryption aes-gcm16-256
+    proposal ipsec perfect-forward-secrecy dh-group 14
+    proposal ipsec lifetime 3600
+    network local group "G_LOCAL_VPN"
+    network remote name "Net_BRANCH"
+    enable
+    exit
+vpn policy tunnel-interface "PARTNER"
+    gateway primary 198.51.100.60
+    bound-to interface X1
+    auth-method shared-secret
+        shared-secret SYNTHETIC-PLACEHOLDER
+        exit
+    proposal ike exchange main
+    proposal ike encryption aes-128
+    proposal ike authentication sha-1
+    proposal ike dh-group 2
+    proposal ike lifetime 28800
+    proposal ipsec protocol esp
+    proposal ipsec encryption aes-128
+    proposal ipsec authentication sha-1
+    proposal ipsec lifetime 3600
+    enable
+    exit
+vpn policy group-vpn "WAN GroupVPN"
+    exit
+tunnel-interface vpn "TI-PARTNER"
+    policy "PARTNER"
+    ip-assignment VPN static
+        ip 169.254.10.1
+        netmask 255.255.255.252
+        exit
+    exit
+route-policy ipv4 interface "TI-PARTNER" metric 1 source any destination name "Net_PARTNER" service any gateway default
+    name "rt-partner"
+    exit

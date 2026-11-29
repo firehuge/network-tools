@@ -1,0 +1,27 @@
+set template FCT-TPL settings default-vsys vsys1
+set device-group FCT-DG-root address NET_LAN ip-netmask 10.10.10.0/24
+set device-group FCT-DG-root address NET_LAN description "lab lan"
+set device-group FCT-DG-root address HOST_WEB ip-netmask 192.0.2.10/32
+set device-group FCT-DG-root address RANGE_DHCP ip-range 10.10.10.100-10.10.10.199
+set device-group FCT-DG-root address FQDN_EXAMPLE fqdn www.example.com
+set device-group FCT-DG-root address "Bad Name_With_Chars" ip-netmask 198.51.100.0/24
+set device-group FCT-DG-root post-rulebase default-security-rules rules intrazone-default action deny
+set device-group FCT-DG-root post-rulebase default-security-rules rules intrazone-default log-end yes
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone internal network layer3 [ ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone wan1 network layer3 [ ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 from [ internal ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 to [ wan1 ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 source [ any ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 destination [ any ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 source-user [ any ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 category [ any ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 application [ any ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 service [ any ]
+set device-group FCT-DG-root pre-rulebase security rules policy-1 action allow
+set device-group FCT-DG-root pre-rulebase security rules policy-1 log-end yes
+set device-group FCT-DG-root pre-rulebase security rules policy-1 disabled yes
+set device-group FCT-DG-root pre-rulebase security rules policy-1 description "FCT-REVIEW: interface internal is not mapped to a target port (empty zone internal created); interface wan1 is not mapped to a target port (empty zone wan1 created) | FortiGate policy 1"
+set device-group FCT-DG-LAB2 address NET_LAB2 ip-netmask 172.16.20.0/24
+set device-group FCT-DG-LAB2 post-rulebase default-security-rules rules intrazone-default action deny
+set device-group FCT-DG-LAB2 post-rulebase default-security-rules rules intrazone-default log-end yes
+set template FCT-TPL config devices localhost.localdomain deviceconfig system hostname FCT-SYNTH-01
