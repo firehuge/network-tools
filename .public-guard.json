@@ -61,8 +61,10 @@
     "tsf-reader/pan-tsf-triage.html",
     "tsf-reader/tests/test_latest_version.mjs",
     "ipsec-tunnel-maker/src/core.js",
+    "ipsec-tunnel-maker/src/template.html",
     "ipsec-tunnel-maker/ipsec-tunnel-maker.html",
     "firewall-conversion-tool/src/core/version.js",
+    "firewall-conversion-tool/src/ui/template.html",
     "firewall-conversion-tool/firewall-conversion-tool.html",
     "firewall-conversion-tool/tests/build.test.mjs"
   ]

@@ -12,6 +12,12 @@ Each vendor's own terms are shown next to every field.
 
 Open [`ipsec-tunnel-maker.html`](ipsec-tunnel-maker.html) in a browser. It is one self-contained file and makes no network calls.
 
+> **Read [../LEGAL.md](../LEGAL.md) first.** Provided AS IS, without warranty; use at your own risk. Review any generated
+> configuration and test in a lab before production. Not affiliated with, endorsed, sponsored or supported by any vendor.
+> All trademarks belong to their owners ([LEGAL.md section 7](../LEGAL.md#7-not-affiliated-trademarks)). "Lab-tested" means
+> tested on specific versions in a personal lab, not vendor-certified; simulated items are flagged. This is a personal
+> project and does not represent any employer.
+
 ## Supported ends
 
 | Vendor | Output |
@@ -66,7 +72,7 @@ Per-vendor limits and sources: [docs/VENDORS.md](docs/VENDORS.md). All terms sid
 - **PSK handling:** the pre-shared key is kept in memory only. Output shows `<PSK>` unless you opt in. The key can be generated in the browser (40 characters).
 - Save and load the design as JSON. The PSK is never included.
 - **Site names:** an optional site / customer name per side names the side and drives object names (the `ITM-` prefix is optional). Changing a side's vendor resets that vendor's fields (and restores them if you switch back).
-- **Version:** the footer and About show the version and build date, with a "Get the latest version" link. The page never checks for updates itself.
+- **Version:** the footer and About show the version and build date, with a "Get the latest version" link and a Legal link. The page never checks for updates itself.
 - Help and Dark mode are the last two header buttons. A strict Content-Security-Policy (hash-pinned, `connect-src 'none'`) blocks network access.
 
 ## Lab-verified

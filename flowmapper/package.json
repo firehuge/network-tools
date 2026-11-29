@@ -1,6 +1,6 @@
 {
   "name": "pan-flowmapper",
-  "version": "1.9.4",
+  "version": "1.9.5",
   "private": true,
   "description": "Offline PAN-OS config flow tracer: tests and build helpers",
   "scripts": {

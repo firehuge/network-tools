@@ -1,6 +1,10 @@
 # PAN-OS FlowMapper
 
-> **Read [../LEGAL.md](../LEGAL.md) first.** Provided AS IS, no warranty; use only legally licensed Palo Alto Networks products and do not use it to violate any vendor terms; organizations must have their security team approve it before use. Not affiliated with Palo Alto Networks.
+> **Read [../LEGAL.md](../LEGAL.md) first.** Provided AS IS, without warranty; use at your own risk. Review any generated
+> configuration or report and test in a lab before production. Not affiliated with, endorsed, sponsored or supported by any
+> vendor. All trademarks belong to their owners ([LEGAL.md section 7](../LEGAL.md#7-not-affiliated-trademarks)).
+> "Lab-tested" means tested on specific versions in a personal lab, not vendor-certified; simulated and doc-inferred items
+> are flagged. This is a personal project and does not represent any employer.
 
 A single offline HTML page that reads a Palo Alto Networks **firewall config XML** or a **Panorama export** and answers: *"If 10.1.1.10 talks to 10.2.2.20 on tcp/1433, which firewalls, vsys, zones and rules does it cross, and what must change so it works?"*
 

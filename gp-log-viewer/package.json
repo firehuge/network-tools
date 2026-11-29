@@ -1,6 +1,6 @@
 {
   "name": "gp-log-viewer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Tests for the offline GlobalProtect log viewer HTML page",
   "private": true,
   "type": "module",

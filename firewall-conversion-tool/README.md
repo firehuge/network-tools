@@ -1,10 +1,16 @@
 # Firewall Conversion Tool
 
+> **Read [../LEGAL.md](../LEGAL.md) first.** Provided AS IS, without warranty; use at your own risk. Review any generated
+> configuration or report and test in a lab before production. Not affiliated with, endorsed, sponsored or supported by any
+> vendor. All trademarks belong to their owners ([LEGAL.md section 7](../LEGAL.md#7-not-affiliated-trademarks)).
+> "Lab-tested" means tested on specific versions in a personal lab, not vendor-certified; doc-inferred items are flagged.
+> This is a personal project and does not represent any employer.
+
 Offline, single-file HTML tool for converting firewall configurations between vendors: Palo Alto (incl. Panorama, multi-vsys), Fortinet (VDOMs), Check Point, Cisco FTD and ASA (contexts), Juniper SRX, Sophos, SonicWall, Forcepoint, Barracuda, MikroTik, VyOS, pfSense and Ubiquiti (EdgeOS, UniFi; simulated). For Cisco, FCT covers ASA and FTD only; IOS XE routers are IPsec Tunnel Maker's job.
 
 You upload a backup, pick the target vendor and form factor (virtual, cloud = the same vendor's virtual firewall in a public cloud, or a current physical model), map the interfaces, and get target configuration plus a report. The report rates every item as exact, approximate, manual or unsupported, with the source line. Nothing is dropped silently.
 
-**Status: v0.14.1.** Every conversion goes through one vendor-neutral model ([docs/IR.md](docs/IR.md)), so each vendor needs one parser and one renderer. Every report item is rated exact / approximate / manual / unsupported and labelled **lab-tested**, **doc-inferred** or **unsupported** (`src/core/verification.js`). Vendor limits are in [docs/VENDORS.md](docs/VENDORS.md) and `src/core/limits.js`. Lab runs are in [docs/TESTING.md](docs/TESTING.md). The design and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
+**Status: v0.14.2.** Every conversion goes through one vendor-neutral model ([docs/IR.md](docs/IR.md)), so each vendor needs one parser and one renderer. Every report item is rated exact / approximate / manual / unsupported and labelled **lab-tested**, **doc-inferred** or **unsupported** (`src/core/verification.js`). Vendor limits are in [docs/VENDORS.md](docs/VENDORS.md) and `src/core/limits.js`. Lab runs are in [docs/TESTING.md](docs/TESTING.md). The design and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Tested / inferred matrix
 
@@ -110,4 +116,4 @@ Only synthetic test configs go in this repo, and their first lines must say `SYN
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE). Additional terms and the vendor trademark list are in [../LEGAL.md](../LEGAL.md).

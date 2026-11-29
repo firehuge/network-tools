@@ -87,12 +87,14 @@ def test_sidebar_groups_icons_and_no_external_assets(client):
     assert "class='sidebar'" in t and "Change requests" in t and "Operations" in t and "Administration" in t
     assert "<svg" in t and "id='pl-theme'" in t and "class='usermenu'" in t and "Platform admin" in t
     assert "<link rel='icon' type='image/svg+xml' href='/favicon.svg'>" in t  # the only stylesheet/icon link: same-origin favicon
-    from panlab.web.theme import LATEST_VERSION_URL
+    from panlab.web.theme import LATEST_VERSION_URL, LEGAL_URL
     assert f"href='{LATEST_VERSION_URL}'" in t  # plain 'Get the latest version' link; not fetched by the page
+    assert f"href='{LEGAL_URL}'" in t  # plain Legal link; not fetched by the page
     t = t.replace("<link rel='icon' type='image/svg+xml' href='/favicon.svg'>", "")
     t = t.replace(LATEST_VERSION_URL, "")
+    t = t.replace(LEGAL_URL, "")
     for bad in ("http://", "https://", "<link ", "src='http", 'src="http'):
-        assert bad not in t, bad  # no CDN, fonts or remote scripts; the public latest-version URL is a clickable link only
+        assert bad not in t, bad  # no CDN, fonts or remote scripts; public latest-version and Legal URLs are clickable links only
     client.get("/logout")
     _login(client, "viewer1", "pw-viewer-12345")
     t = client.get("/home").text

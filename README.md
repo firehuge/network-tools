@@ -2,22 +2,27 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Practical tools for people who run **Palo Alto Networks** firewalls and Panorama: plan and trace firewall changes, triage
-tech-support files, and read GlobalProtect logs. Each tool lives in its own folder with its own README, install and usage guide.
+Practical tools for people who run firewalls and related infrastructure: plan and trace Palo Alto Networks changes, triage
+tech-support files, read GlobalProtect logs, build site-to-site IPsec for many vendors and clouds, and convert configurations
+between platforms. Each tool lives in its own folder with its own README, install and usage guide.
 
 > ## Read first: [LEGAL.md](LEGAL.md)
 >
 > Licensed under the [Apache License 2.0](LICENSE). This summary is not legal advice.
-> - **Use at your own risk. Provided AS IS, without warranty of any kind.** The authors are not liable for any damages,
->   outages, security incidents or legal issues arising from use on any network. Users assume all risk and, to the extent
->   permitted by law, **agree to indemnify and hold harmless the authors**.
+> - **Use at your own risk. Provided AS IS, without warranty of any kind.** Review generated configurations and test in a lab
+>   before production. The authors are not liable for any damages, outages, security incidents, data loss or legal issues
+>   arising from use on any network. Users assume all risk and, to the extent permitted by law, **agree to indemnify and hold
+>   harmless the authors**.
 > - **Corporations, businesses, and state, local or federal governments:** your organization's **security team must review and approve**
 >   these tools before you install or use them.
-> - **Use only legally licensed Palo Alto Networks products** (firewalls, Panorama, VM-Series, GlobalProtect, and so on). **Do not use these
->   tools to violate any Palo Alto Networks terms of service, EULA or support agreement**, or the terms of any other vendor.
+> - **Use only legally licensed products** of every vendor you touch. **Do not use these tools to violate any vendor's terms of
+>   service, EULA or support agreement.**
 > - You are responsible for following your own policies and every vendor's terms.
-> - Not affiliated with or endorsed by Palo Alto Networks. All trademarks belong to their owners.
-> - Third-party credits: [LEGAL.md section 9](LEGAL.md#9-third-party-and-open-source-components) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+> - **Not affiliated with, endorsed, sponsored or supported by any vendor.** All trademarks belong to their owners. The full
+>   list of vendors and marks referenced in the builds is in [LEGAL.md section 7](LEGAL.md#7-not-affiliated-trademarks).
+>   "Lab-tested" means tested on specific versions in a personal lab, not certified by a vendor; simulated and doc-inferred
+>   items are flagged.
+> - This is a personal project and does not represent any employer. Third-party credits: [LEGAL.md section 9](LEGAL.md#9-third-party-and-open-source-components) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Tools
 
@@ -62,7 +67,8 @@ LICENSE  NOTICE  LEGAL.md  THIRD_PARTY_NOTICES.md  SECURITY.md  CONTRIBUTING.md
 ## License
 
 [Apache License 2.0](LICENSE). Copyright 2026 Matthew McHugh and network-tools contributors; see [NOTICE](NOTICE).
-Additional terms and disclaimers (AS IS, no liability, indemnification, vendor terms) are in [LEGAL.md](LEGAL.md).
+Additional terms and disclaimers (AS IS, no liability, indemnification, vendor trademarks, lab-tested vs simulated) are in
+[LEGAL.md](LEGAL.md).
 
 ## Security and contributing
 

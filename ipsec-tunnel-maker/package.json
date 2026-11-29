@@ -1,6 +1,6 @@
 {
   "name": "ipsec-tunnel-maker",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "private": true,
   "description": "Offline single-page generator for site-to-site IPsec tunnels (FortiGate, PAN-OS, Panorama, Cisco FTD, IOS XE, RouterOS, VyOS, pfSense, UniFi, EdgeRouter, F5 BIG-IP, cloud and SASE peers)",
   "license": "Apache-2.0",
