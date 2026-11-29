@@ -1,0 +1,270 @@
+# Firewall Conversion Tool: panos -> EdgeOS 2.x. Paste in configure mode, review rules marked FCT-REVIEW (disabled), then commit and save.
+set system host-name 'SYNTH-PA-01'
+set system time-zone 'America/Chicago'
+set system name-server '192.0.2.53'
+set system name-server '198.51.100.53'
+set system domain-name 'lab.example'
+set system ntp server '192.0.2.123'
+set interfaces ethernet eth0 description 'internet uplink'
+set interfaces ethernet eth0 address '203.0.113.2/29'
+set interfaces ethernet eth1 address '10.10.1.1/24'
+set interfaces ethernet eth1 vif 20 description 'voice'
+set interfaces ethernet eth1 vif 20 address '10.10.20.1/24'
+set interfaces ethernet eth2 address '172.16.5.1/24'
+set interfaces ethernet eth3 description 'backup ISP'
+set interfaces ethernet eth3 address 'dhcp'
+set interfaces bonding bond0 address '10.10.30.1/24'
+set interfaces ethernet eth4 bond-group bond0
+set interfaces ethernet eth5 bond-group bond0
+set interfaces bonding bond0 mode '802.3ad'
+set interfaces loopback lo address '10.255.255.1/32'
+set firewall group network-group SH_DNS1 network '192.0.2.53/32'
+set firewall group network-group H_WEB network '172.16.5.10/32'
+set firewall group network-group H_WEB_PUB network '203.0.113.3/32'
+set firewall group network-group H_MAIL network '172.16.5.25/32'
+set firewall group network-group H_MAIL_PUB network '203.0.113.4/32'
+set firewall group network-group N_TRUST network '10.10.1.0/24'
+set firewall group network-group N_VOICE network '10.10.20.0/24'
+set firewall group network-group N_BRANCH network '10.200.0.0/16'
+set firewall group network-group R_DHCP network '10.10.1.100/30'
+set firewall group network-group R_DHCP network '10.10.1.104/29'
+set firewall group network-group R_DHCP network '10.10.1.112/28'
+set firewall group network-group R_DHCP network '10.10.1.128/26'
+set firewall group network-group R_DHCP network '10.10.1.192/29'
+# FCT-REVIEW EdgeOS has no FQDN groups: set firewall group domain-group F_UPDATES address 'updates.example.com'
+set firewall group network-group POOL_OUT network '203.0.113.5/32'
+set firewall group network-group POOL_OUT network '203.0.113.6/32'
+set firewall group network-group G_INSIDE network '10.10.1.0/24'
+set firewall group network-group G_INSIDE network '10.10.20.0/24'
+set firewall group network-group G_SERVERS network '172.16.5.10/32'
+set firewall group network-group G_SERVERS network '172.16.5.25/32'
+set firewall group network-group branch-vpn-sou network '10.10.1.0/24'
+set firewall group network-group branch-vpn-sou network '10.200.0.0/16'
+set firewall group network-group branch-vpn-des network '10.200.0.0/16'
+set firewall group network-group branch-vpn-des network '10.10.1.0/24'
+set firewall name 'TRUST-UNTRUST' rule 1 action accept
+set firewall name 'TRUST-UNTRUST' rule 1 state established enable
+set firewall name 'TRUST-UNTRUST' rule 1 state related enable
+set firewall name 'TRUST-UNTRUST' rule 2 action drop
+set firewall name 'TRUST-UNTRUST' rule 2 state invalid enable
+set firewall name 'TRUST-UNTRUST' default-action drop
+set firewall name 'TRUST-UNTRUST' rule 10 action accept
+set firewall name 'TRUST-UNTRUST' rule 10 description inside-to-internet
+set firewall name 'TRUST-UNTRUST' rule 10 source group network-group G_INSIDE
+set firewall name 'TRUST-UNTRUST' rule 10 log enable
+set firewall name 'UNTRUST-DMZ' rule 1 action accept
+set firewall name 'UNTRUST-DMZ' rule 1 state established enable
+set firewall name 'UNTRUST-DMZ' rule 1 state related enable
+set firewall name 'UNTRUST-DMZ' rule 2 action drop
+set firewall name 'UNTRUST-DMZ' rule 2 state invalid enable
+set firewall name 'UNTRUST-DMZ' default-action drop
+set firewall name 'UNTRUST-DMZ' rule 10 action accept
+set firewall name 'UNTRUST-DMZ' rule 10 description web-in
+set firewall name 'UNTRUST-DMZ' rule 10 destination address 172.16.5.10
+set firewall name 'UNTRUST-DMZ' rule 10 protocol tcp
+set firewall name 'UNTRUST-DMZ' rule 10 destination port 443,8443,80,8080
+set firewall name 'UNTRUST-DMZ' rule 10 log enable
+set firewall name 'UNTRUST-DMZ' rule 20 action accept
+set firewall name 'UNTRUST-DMZ' rule 20 description mail-in
+set firewall name 'UNTRUST-DMZ' rule 20 destination address 172.16.5.25
+set firewall name 'UNTRUST-DMZ' rule 20 protocol tcp
+set firewall name 'UNTRUST-DMZ' rule 20 destination port 25
+set firewall name 'UNTRUST-DMZ' rule 20 log enable
+set firewall name 'TRUST-UNTRUST' rule 20 action accept
+set firewall name 'TRUST-UNTRUST' rule 20 description 'apps-out FCT-REVIEW: App-ID ssl,web-browsing; schedule BUSINESS not convertible'
+set firewall name 'TRUST-UNTRUST' rule 20 source address 10.10.1.0/24
+set firewall name 'TRUST-UNTRUST' rule 20 log enable
+set firewall name 'TRUST-UNTRUST' rule 20 disable
+set firewall name 'TRUST-VPN' rule 1 action accept
+set firewall name 'TRUST-VPN' rule 1 state established enable
+set firewall name 'TRUST-VPN' rule 1 state related enable
+set firewall name 'TRUST-VPN' rule 2 action drop
+set firewall name 'TRUST-VPN' rule 2 state invalid enable
+set firewall name 'TRUST-VPN' default-action drop
+set firewall name 'TRUST-VPN' rule 10 action accept
+set firewall name 'TRUST-VPN' rule 10 description branch-vpn
+set firewall name 'TRUST-VPN' rule 10 source group network-group branch-vpn-sou
+set firewall name 'TRUST-VPN' rule 10 destination group network-group branch-vpn-des
+set firewall name 'TRUST-VPN' rule 10 log enable
+set firewall name 'VPN-TRUST' rule 1 action accept
+set firewall name 'VPN-TRUST' rule 1 state established enable
+set firewall name 'VPN-TRUST' rule 1 state related enable
+set firewall name 'VPN-TRUST' rule 2 action drop
+set firewall name 'VPN-TRUST' rule 2 state invalid enable
+set firewall name 'VPN-TRUST' default-action drop
+set firewall name 'VPN-TRUST' rule 10 action accept
+set firewall name 'VPN-TRUST' rule 10 description branch-vpn
+set firewall name 'VPN-TRUST' rule 10 source group network-group branch-vpn-sou
+set firewall name 'VPN-TRUST' rule 10 destination group network-group branch-vpn-des
+set firewall name 'VPN-TRUST' rule 10 log enable
+set firewall name 'UNTRUST-TRUST' rule 1 action accept
+set firewall name 'UNTRUST-TRUST' rule 1 state established enable
+set firewall name 'UNTRUST-TRUST' rule 1 state related enable
+set firewall name 'UNTRUST-TRUST' rule 2 action drop
+set firewall name 'UNTRUST-TRUST' rule 2 state invalid enable
+set firewall name 'UNTRUST-TRUST' default-action drop
+set firewall name 'UNTRUST-TRUST' rule 10 action drop
+set firewall name 'UNTRUST-TRUST' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'UNTRUST-TRUST' rule 10 log enable
+set firewall name 'UNTRUST-TRUST' rule 10 disable
+set firewall name 'UNTRUST-DMZ' rule 30 action drop
+set firewall name 'UNTRUST-DMZ' rule 30 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'UNTRUST-DMZ' rule 30 log enable
+set firewall name 'UNTRUST-DMZ' rule 30 disable
+set firewall name 'UNTRUST-VPN' rule 1 action accept
+set firewall name 'UNTRUST-VPN' rule 1 state established enable
+set firewall name 'UNTRUST-VPN' rule 1 state related enable
+set firewall name 'UNTRUST-VPN' rule 2 action drop
+set firewall name 'UNTRUST-VPN' rule 2 state invalid enable
+set firewall name 'UNTRUST-VPN' default-action drop
+set firewall name 'UNTRUST-VPN' rule 10 action drop
+set firewall name 'UNTRUST-VPN' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'UNTRUST-VPN' rule 10 log enable
+set firewall name 'UNTRUST-VPN' rule 10 disable
+set firewall name 'TRUST-UNTRUST' rule 30 action drop
+set firewall name 'TRUST-UNTRUST' rule 30 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'TRUST-UNTRUST' rule 30 log enable
+set firewall name 'TRUST-UNTRUST' rule 30 disable
+set firewall name 'TRUST-DMZ' rule 1 action accept
+set firewall name 'TRUST-DMZ' rule 1 state established enable
+set firewall name 'TRUST-DMZ' rule 1 state related enable
+set firewall name 'TRUST-DMZ' rule 2 action drop
+set firewall name 'TRUST-DMZ' rule 2 state invalid enable
+set firewall name 'TRUST-DMZ' default-action drop
+set firewall name 'TRUST-DMZ' rule 10 action drop
+set firewall name 'TRUST-DMZ' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'TRUST-DMZ' rule 10 log enable
+set firewall name 'TRUST-DMZ' rule 10 disable
+set firewall name 'TRUST-VPN' rule 20 action drop
+set firewall name 'TRUST-VPN' rule 20 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'TRUST-VPN' rule 20 log enable
+set firewall name 'TRUST-VPN' rule 20 disable
+set firewall name 'DMZ-UNTRUST' rule 1 action accept
+set firewall name 'DMZ-UNTRUST' rule 1 state established enable
+set firewall name 'DMZ-UNTRUST' rule 1 state related enable
+set firewall name 'DMZ-UNTRUST' rule 2 action drop
+set firewall name 'DMZ-UNTRUST' rule 2 state invalid enable
+set firewall name 'DMZ-UNTRUST' default-action drop
+set firewall name 'DMZ-UNTRUST' rule 10 action drop
+set firewall name 'DMZ-UNTRUST' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'DMZ-UNTRUST' rule 10 log enable
+set firewall name 'DMZ-UNTRUST' rule 10 disable
+set firewall name 'DMZ-TRUST' rule 1 action accept
+set firewall name 'DMZ-TRUST' rule 1 state established enable
+set firewall name 'DMZ-TRUST' rule 1 state related enable
+set firewall name 'DMZ-TRUST' rule 2 action drop
+set firewall name 'DMZ-TRUST' rule 2 state invalid enable
+set firewall name 'DMZ-TRUST' default-action drop
+set firewall name 'DMZ-TRUST' rule 10 action drop
+set firewall name 'DMZ-TRUST' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'DMZ-TRUST' rule 10 log enable
+set firewall name 'DMZ-TRUST' rule 10 disable
+set firewall name 'DMZ-VPN' rule 1 action accept
+set firewall name 'DMZ-VPN' rule 1 state established enable
+set firewall name 'DMZ-VPN' rule 1 state related enable
+set firewall name 'DMZ-VPN' rule 2 action drop
+set firewall name 'DMZ-VPN' rule 2 state invalid enable
+set firewall name 'DMZ-VPN' default-action drop
+set firewall name 'DMZ-VPN' rule 10 action drop
+set firewall name 'DMZ-VPN' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'DMZ-VPN' rule 10 log enable
+set firewall name 'DMZ-VPN' rule 10 disable
+set firewall name 'VPN-UNTRUST' rule 1 action accept
+set firewall name 'VPN-UNTRUST' rule 1 state established enable
+set firewall name 'VPN-UNTRUST' rule 1 state related enable
+set firewall name 'VPN-UNTRUST' rule 2 action drop
+set firewall name 'VPN-UNTRUST' rule 2 state invalid enable
+set firewall name 'VPN-UNTRUST' default-action drop
+set firewall name 'VPN-UNTRUST' rule 10 action drop
+set firewall name 'VPN-UNTRUST' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'VPN-UNTRUST' rule 10 log enable
+set firewall name 'VPN-UNTRUST' rule 10 disable
+set firewall name 'VPN-TRUST' rule 20 action drop
+set firewall name 'VPN-TRUST' rule 20 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'VPN-TRUST' rule 20 log enable
+set firewall name 'VPN-TRUST' rule 20 disable
+set firewall name 'VPN-DMZ' rule 1 action accept
+set firewall name 'VPN-DMZ' rule 1 state established enable
+set firewall name 'VPN-DMZ' rule 1 state related enable
+set firewall name 'VPN-DMZ' rule 2 action drop
+set firewall name 'VPN-DMZ' rule 2 state invalid enable
+set firewall name 'VPN-DMZ' default-action drop
+set firewall name 'VPN-DMZ' rule 10 action drop
+set firewall name 'VPN-DMZ' rule 10 description 'no-quarantine FCT-REVIEW: dynamic group DG_QUARANTINE'
+set firewall name 'VPN-DMZ' rule 10 log enable
+set firewall name 'VPN-DMZ' rule 10 disable
+set firewall name 'DMZ-UNTRUST' rule 20 action reject
+set firewall name 'DMZ-UNTRUST' rule 20 description not-servers
+set firewall name 'DMZ-UNTRUST' rule 20 source group network-group '!G_SERVERS'
+set firewall name 'DMZ-UNTRUST' rule 20 log enable
+set firewall name 'TRUST-DMZ' rule 20 action accept
+set firewall name 'TRUST-DMZ' rule 20 description 'admins-ssh FCT-REVIEW: user match example\netadmins; App-ID ssh'
+set firewall name 'TRUST-DMZ' rule 20 destination group network-group G_SERVERS
+set firewall name 'TRUST-DMZ' rule 20 log enable
+set firewall name 'TRUST-DMZ' rule 20 disable
+set firewall name 'TRUST-DMZ' rule 30 action accept
+set firewall name 'TRUST-DMZ' rule 30 description old-rule
+set firewall name 'TRUST-DMZ' rule 30 source address 10.10.1.100-10.10.1.199
+set firewall name 'TRUST-DMZ' rule 30 destination address 172.16.5.10
+set firewall name 'TRUST-DMZ' rule 30 protocol tcp
+set firewall name 'TRUST-DMZ' rule 30 destination port 8000-8010,9000
+set firewall name 'TRUST-DMZ' rule 30 log enable
+set firewall name 'TRUST-DMZ' rule 30 disable
+set firewall name 'DMZ-TRUST' rule 20 action accept
+set firewall name 'DMZ-TRUST' rule 20 description 'syslog-out FCT-REVIEW: schedule MAINT-2027 not convertible'
+set firewall name 'DMZ-TRUST' rule 20 source group network-group G_SERVERS
+set firewall name 'DMZ-TRUST' rule 20 destination address 192.0.2.53
+set firewall name 'DMZ-TRUST' rule 20 protocol udp
+set firewall name 'DMZ-TRUST' rule 20 destination port 514
+set firewall name 'DMZ-TRUST' rule 20 source port 1024-65535
+set firewall name 'DMZ-TRUST' rule 20 log enable
+set firewall name 'DMZ-TRUST' rule 20 disable
+set zone-policy zone UNTRUST interface 'eth0'
+set zone-policy zone UNTRUST interface 'eth3'
+set zone-policy zone UNTRUST default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone UNTRUST intra-zone-filtering action 'accept'
+set zone-policy zone TRUST interface 'eth1'
+set zone-policy zone TRUST interface 'eth1.20'
+set zone-policy zone TRUST interface 'bond0'
+set zone-policy zone TRUST interface 'dum0'
+set zone-policy zone TRUST default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone TRUST intra-zone-filtering action 'accept'
+set zone-policy zone DMZ interface 'eth2'
+set zone-policy zone DMZ default-action 'drop'
+# FCT-REVIEW intra-zone filtering: set firewall zone DMZ intra-zone-filtering action 'accept'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN default-action 'drop'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN intra-zone-filtering action 'accept'
+set zone-policy zone UNTRUST from TRUST firewall name 'TRUST-UNTRUST'
+set zone-policy zone DMZ from UNTRUST firewall name 'UNTRUST-DMZ'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN from TRUST firewall name 'TRUST-VPN'
+# FCT-REVIEW from-zone without an interface: set firewall zone TRUST from VPN firewall name 'VPN-TRUST'
+set zone-policy zone TRUST from UNTRUST firewall name 'UNTRUST-TRUST'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN from UNTRUST firewall name 'UNTRUST-VPN'
+set zone-policy zone DMZ from TRUST firewall name 'TRUST-DMZ'
+set zone-policy zone UNTRUST from DMZ firewall name 'DMZ-UNTRUST'
+set zone-policy zone TRUST from DMZ firewall name 'DMZ-TRUST'
+# FCT-REVIEW zone without an interface (EdgeOS needs one): set firewall zone VPN from DMZ firewall name 'DMZ-VPN'
+# FCT-REVIEW from-zone without an interface: set firewall zone UNTRUST from VPN firewall name 'VPN-UNTRUST'
+# FCT-REVIEW from-zone without an interface: set firewall zone DMZ from VPN firewall name 'VPN-DMZ'
+set service nat rule 10 type destination
+set service nat rule 10 description web-dnat
+set service nat rule 10 destination address 203.0.113.3
+set service nat rule 10 protocol tcp
+set service nat rule 10 destination port 8443
+set service nat rule 10 inside-address address '172.16.5.10'
+set service nat rule 10 inside-address port '443'
+# FCT-REVIEW set nat static rule 110 description 'mail-static'
+# FCT-REVIEW set nat static rule 110 destination address '203.0.113.4'
+# FCT-REVIEW set nat static rule 110 translation address '172.16.5.25'
+set service nat rule 5000 type source
+set service nat rule 5000 description voice-pool
+set service nat rule 5000 source address 10.10.20.0/24
+set service nat rule 5000 outside-address address '203.0.113.5-203.0.113.6'
+set service nat rule 5000 disable
+set service nat rule 5010 type masquerade
+set service nat rule 5010 description inside-pat
+set service nat rule 5010 outbound-interface 'eth0'
+set service nat rule 5010 source group network-group G_INSIDE
+set protocols static route 0.0.0.0/0 next-hop 203.0.113.1 distance '10'
+set protocols static route 10.99.0.0/16 blackhole distance '200'
+set system syslog host 192.0.2.10 facility all level info

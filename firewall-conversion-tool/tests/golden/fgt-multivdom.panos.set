@@ -1,0 +1,28 @@
+set vsys vsys1 display-name root
+set vsys vsys2 display-name LAB2
+set vsys vsys1 address NET_LAN ip-netmask 10.10.10.0/24
+set vsys vsys1 address NET_LAN description "lab lan"
+set vsys vsys1 address HOST_WEB ip-netmask 192.0.2.10/32
+set vsys vsys1 address RANGE_DHCP ip-range 10.10.10.100-10.10.10.199
+set vsys vsys1 address FQDN_EXAMPLE fqdn www.example.com
+set vsys vsys1 address "Bad Name_With_Chars" ip-netmask 198.51.100.0/24
+set vsys vsys1 rulebase default-security-rules rules intrazone-default action deny
+set vsys vsys1 rulebase default-security-rules rules intrazone-default log-end yes
+set vsys vsys1 zone internal network layer3 [ ]
+set vsys vsys1 zone wan1 network layer3 [ ]
+set vsys vsys1 rulebase security rules policy-1 from [ internal ]
+set vsys vsys1 rulebase security rules policy-1 to [ wan1 ]
+set vsys vsys1 rulebase security rules policy-1 source [ any ]
+set vsys vsys1 rulebase security rules policy-1 destination [ any ]
+set vsys vsys1 rulebase security rules policy-1 source-user [ any ]
+set vsys vsys1 rulebase security rules policy-1 category [ any ]
+set vsys vsys1 rulebase security rules policy-1 application [ any ]
+set vsys vsys1 rulebase security rules policy-1 service [ any ]
+set vsys vsys1 rulebase security rules policy-1 action allow
+set vsys vsys1 rulebase security rules policy-1 log-end yes
+set vsys vsys1 rulebase security rules policy-1 disabled yes
+set vsys vsys1 rulebase security rules policy-1 description "FCT-REVIEW: interface internal is not mapped to a target port (empty zone internal created); interface wan1 is not mapped to a target port (empty zone wan1 created) | FortiGate policy 1"
+set vsys vsys2 address NET_LAB2 ip-netmask 172.16.20.0/24
+set vsys vsys2 rulebase default-security-rules rules intrazone-default action deny
+set vsys vsys2 rulebase default-security-rules rules intrazone-default log-end yes
+set deviceconfig system hostname FCT-SYNTH-01

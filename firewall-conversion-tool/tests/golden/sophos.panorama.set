@@ -1,0 +1,508 @@
+set template FCT-TPL settings default-vsys vsys1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 ip 10.10.0.1/24
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-ssh https yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-ssh ping yes
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-https-ping-ssh ssh yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 layer3 interface-management-profile FCT-MGMT-https-ping-ssh
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/1 comment LAN
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 ip 198.51.100.2/24
+set template FCT-TPL config devices localhost.localdomain network profiles interface-management-profile FCT-MGMT-ping ping yes
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 layer3 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/2 comment Internet
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 ip 172.16.30.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/3 layer3 mtu 1400
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 tag 20
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 ip 10.20.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/4 layer3 units ethernet1/4.20 interface-management-profile FCT-MGMT-ping
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 lacp enable yes
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 lacp mode active
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/5 aggregate-group ae1
+set template FCT-TPL config devices localhost.localdomain network interface ethernet ethernet1/6 aggregate-group ae1
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 ip 10.40.0.1/24
+set template FCT-TPL config devices localhost.localdomain network interface aggregate-ethernet ae1 layer3 interface-management-profile FCT-MGMT-https-ping-ssh
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 ip 169.254.10.1/30
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.1 comment "xfrm interface of IPsec connection PARTNER"
+set template FCT-TPL config devices localhost.localdomain network interface tunnel units tunnel.2 comment "Sophos IPsec BRANCH (policy-based on the source)"
+set template FCT-TPL config devices localhost.localdomain network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4.20 ae1 tunnel.1 tunnel.2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 import network interface [ ethernet1/1 ethernet1/2 ethernet1/3 ethernet1/4.20 ae1 tunnel.1 tunnel.2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone LAN network layer3 [ ethernet1/1 ae1 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone WAN network layer3 [ ethernet1/2 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone DMZ network layer3 [ ethernet1/3 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone VOICE network layer3 [ ethernet1/4.20 ]
+set template FCT-TPL config devices localhost.localdomain vsys vsys1 zone VPN network layer3 [ tunnel.1 tunnel.2 ]
+set device-group FCT-DG address Net_LAN ip-netmask 10.10.0.0/24
+set device-group FCT-DG address Net_VOICE ip-netmask 10.20.0.0/24
+set device-group FCT-DG address Net_SERVERS ip-netmask 10.40.0.0/24
+set device-group FCT-DG address Net_DMZ ip-netmask 172.16.30.0/24
+set device-group FCT-DG address Net_BRANCH ip-netmask 10.70.0.0/24
+set device-group FCT-DG address Net_PARTNER ip-netmask 10.80.0.0/24
+set device-group FCT-DG address H_WEB ip-netmask 172.16.30.10/32
+set device-group FCT-DG address H_WEB description "web server"
+set device-group FCT-DG address H_WEB_PUB ip-netmask 203.0.113.10/32
+set device-group FCT-DG address H_MAIL ip-netmask 172.16.30.25/32
+set device-group FCT-DG address H_MAIL_PUB ip-netmask 203.0.113.25/32
+set device-group FCT-DG address H_DNS1 ip-netmask 10.10.0.53/32
+set device-group FCT-DG address H_ADMIN ip-netmask 10.10.0.100/32
+set device-group FCT-DG address H_SYSLOG ip-netmask 192.0.2.10/32
+set device-group FCT-DG address R_PRINTERS ip-range 10.10.0.200-10.10.0.220
+set device-group FCT-DG address R_VOICE_POOL ip-range 203.0.113.50-203.0.113.51
+set device-group FCT-DG address L_JUMP-1 ip-netmask 10.10.0.101/32
+set device-group FCT-DG address L_JUMP-1 description "item 1 of IP list L_JUMP"
+set device-group FCT-DG address L_JUMP-2 ip-netmask 10.10.0.102/32
+set device-group FCT-DG address L_JUMP-2 description "item 2 of IP list L_JUMP"
+set device-group FCT-DG address L_JUMP-3 ip-netmask 10.40.0.0/28
+set device-group FCT-DG address L_JUMP-3 description "item 3 of IP list L_JUMP"
+set device-group FCT-DG address F_UPDATES fqdn updates.example.com
+set device-group FCT-DG address F_CDN fqdn cdn.example.net
+set device-group FCT-DG address F_CDN description "Sophos wildcard FQDN *.cdn.example.net: converted to cdn.example.net (sub-domains not matched)"
+set device-group FCT-DG address o_Port2 ip-netmask 198.51.100.2/32
+set device-group FCT-DG address o_Port2 description "Sophos system host: Port2 address"
+set device-group FCT-DG address o_Port1 ip-netmask 10.10.0.1/32
+set device-group FCT-DG address o_Port1 description "Sophos system host: Port1 address"
+set device-group FCT-DG address-group L_JUMP static [ L_JUMP-1 L_JUMP-2 L_JUMP-3 ]
+set device-group FCT-DG address-group L_JUMP description "Sophos IP list (3 entries)"
+set device-group FCT-DG address-group G_INTERNAL static [ Net_LAN Net_VOICE Net_SERVERS ]
+set device-group FCT-DG address-group G_INTERNAL description "internal networks"
+set device-group FCT-DG address-group G_PUBLIC static [ H_WEB_PUB H_MAIL_PUB ]
+set device-group FCT-DG address-group FG_UPDATES static [ F_UPDATES F_CDN ]
+set device-group FCT-DG service TCP-8443 protocol tcp port 8443
+set device-group FCT-DG service SIP-tcp protocol tcp port 5060
+set device-group FCT-DG service SIP-udp protocol udp port 5060
+set device-group FCT-DG service-group SIP members [ SIP-tcp SIP-udp ]
+set device-group FCT-DG service RTP protocol udp port 10000-20000
+set device-group FCT-DG service RTP protocol udp source-port 1024-65535
+set device-group FCT-DG service HTTP protocol tcp port 80
+set device-group FCT-DG service HTTP description "Sophos default service"
+set device-group FCT-DG service HTTPS protocol tcp port 443
+set device-group FCT-DG service HTTPS description "Sophos default service"
+set device-group FCT-DG service SMTP protocol tcp port 25
+set device-group FCT-DG service SMTP description "Sophos default service"
+set device-group FCT-DG service SSH protocol tcp port 22
+set device-group FCT-DG service SSH description "Sophos default service"
+set device-group FCT-DG service Syslog protocol udp port 514
+set device-group FCT-DG service Syslog description "Sophos default service"
+set device-group FCT-DG service DNS-tcp protocol tcp port 53
+set device-group FCT-DG service DNS-udp protocol udp port 53
+set device-group FCT-DG service-group DNS members [ DNS-tcp DNS-udp ]
+set device-group FCT-DG service-group SG_WEB members [ HTTP HTTPS ]
+set device-group FCT-DG service-group SG_VOICE members [ SIP RTP ]
+set device-group FCT-DG schedule "Work hours" schedule-type recurring weekly monday [ 08:00-18:00 ]
+set device-group FCT-DG schedule "Work hours" schedule-type recurring weekly tuesday [ 08:00-18:00 ]
+set device-group FCT-DG schedule "Work hours" schedule-type recurring weekly wednesday [ 08:00-18:00 ]
+set device-group FCT-DG schedule "Work hours" schedule-type recurring weekly thursday [ 08:00-18:00 ]
+set device-group FCT-DG schedule "Work hours" schedule-type recurring weekly friday [ 08:00-18:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly sunday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly monday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly tuesday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly wednesday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly thursday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly friday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule "Split shift" schedule-type recurring weekly saturday [ 06:00-09:00 17:00-20:00 ]
+set device-group FCT-DG schedule Maintenance schedule-type non-recurring [ 2027/01/10@22:00-2027/01/11@04:00 ]
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic log-type traffic
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic filter "All Logs"
+set device-group FCT-DG log-settings profiles FCT-LOGFWD match-list traffic send-syslog [ FCT-SYSLOG ]
+set device-group FCT-DG post-rulebase default-security-rules rules intrazone-default action deny
+set device-group FCT-DG post-rulebase default-security-rules rules intrazone-default log-end yes
+set device-group FCT-DG pre-rulebase security rules block-countries from [ WAN ]
+set device-group FCT-DG pre-rulebase security rules block-countries to [ any ]
+set device-group FCT-DG pre-rulebase security rules block-countries source [ AQ ]
+set device-group FCT-DG pre-rulebase security rules block-countries destination [ any ]
+set device-group FCT-DG pre-rulebase security rules block-countries source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules block-countries category [ any ]
+set device-group FCT-DG pre-rulebase security rules block-countries application [ any ]
+set device-group FCT-DG pre-rulebase security rules block-countries service [ any ]
+set device-group FCT-DG pre-rulebase security rules block-countries action drop
+set device-group FCT-DG pre-rulebase security rules block-countries log-end yes
+set device-group FCT-DG pre-rulebase security rules block-countries log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules block-countries description "Sophos policy block-countries"
+set device-group FCT-DG pre-rulebase security rules web-in from [ WAN ]
+set device-group FCT-DG pre-rulebase security rules web-in to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules web-in source [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in destination [ H_WEB_PUB ]
+set device-group FCT-DG pre-rulebase security rules web-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules web-in service [ TCP-8443 ]
+set device-group FCT-DG pre-rulebase security rules web-in action allow
+set device-group FCT-DG pre-rulebase security rules web-in log-end yes
+set device-group FCT-DG pre-rulebase security rules web-in log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules web-in description "Sophos policy web-in | publish web server | security profiles not converted: IPS dmzpolicy | to-zone DMZ -> WAN (zone of the pre-NAT destination; Sophos rules name the translated server's zone)"
+set device-group FCT-DG pre-rulebase security rules mail-in from [ WAN ]
+set device-group FCT-DG pre-rulebase security rules mail-in to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules mail-in source [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in destination [ H_MAIL_PUB ]
+set device-group FCT-DG pre-rulebase security rules mail-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules mail-in service [ SMTP ]
+set device-group FCT-DG pre-rulebase security rules mail-in action allow
+set device-group FCT-DG pre-rulebase security rules mail-in log-end yes
+set device-group FCT-DG pre-rulebase security rules mail-in log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules mail-in description "Sophos policy mail-in | to-zone DMZ -> WAN (zone of the pre-NAT destination; Sophos rules name the translated server's zone)"
+set device-group FCT-DG pre-rulebase security rules admins-ssh from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh source [ any ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh destination [ Net_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh category [ any ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh application [ any ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh service [ SSH ]
+set device-group FCT-DG pre-rulebase security rules admins-ssh action allow
+set device-group FCT-DG pre-rulebase security rules admins-ssh log-end yes
+set device-group FCT-DG pre-rulebase security rules admins-ssh log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules admins-ssh disabled yes
+set device-group FCT-DG pre-rulebase security rules admins-ssh description "FCT-REVIEW: user/group match (netadmins) needs a PAN-OS User-ID source | Sophos policy admins-ssh | user-based | FCT-REVIEW: user / identity match netadmins not converted"
+set device-group FCT-DG pre-rulebase security rules syslog-reject from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject source [ Net_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject destination [ H_SYSLOG ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject category [ any ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject application [ any ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject service [ Syslog ]
+set device-group FCT-DG pre-rulebase security rules syslog-reject action reset-both
+set device-group FCT-DG pre-rulebase security rules syslog-reject log-end yes
+set device-group FCT-DG pre-rulebase security rules syslog-reject log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules syslog-reject description "Sophos policy syslog-reject"
+set device-group FCT-DG pre-rulebase security rules old-rule from [ DMZ ]
+set device-group FCT-DG pre-rulebase security rules old-rule to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules old-rule source [ Net_DMZ ]
+set device-group FCT-DG pre-rulebase security rules old-rule destination [ Net_LAN ]
+set device-group FCT-DG pre-rulebase security rules old-rule source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule category [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule application [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule service [ any ]
+set device-group FCT-DG pre-rulebase security rules old-rule action allow
+set device-group FCT-DG pre-rulebase security rules old-rule log-end no
+set device-group FCT-DG pre-rulebase security rules old-rule disabled yes
+set device-group FCT-DG pre-rulebase security rules old-rule description "Sophos policy old-rule | disabled"
+set device-group FCT-DG pre-rulebase security rules branch-in from [ VPN ]
+set device-group FCT-DG pre-rulebase security rules branch-in to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules branch-in source [ Net_BRANCH ]
+set device-group FCT-DG pre-rulebase security rules branch-in destination [ Net_LAN Net_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules branch-in source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-in category [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-in application [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-in service [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-in action allow
+set device-group FCT-DG pre-rulebase security rules branch-in log-end yes
+set device-group FCT-DG pre-rulebase security rules branch-in log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules branch-in description "Sophos policy branch-in"
+set device-group FCT-DG pre-rulebase security rules branch-out from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules branch-out to [ VPN ]
+set device-group FCT-DG pre-rulebase security rules branch-out source [ Net_LAN Net_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules branch-out destination [ Net_BRANCH Net_PARTNER ]
+set device-group FCT-DG pre-rulebase security rules branch-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-out application [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-out service [ any ]
+set device-group FCT-DG pre-rulebase security rules branch-out action allow
+set device-group FCT-DG pre-rulebase security rules branch-out log-end yes
+set device-group FCT-DG pre-rulebase security rules branch-out log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules branch-out description "Sophos policy branch-out"
+set device-group FCT-DG pre-rulebase security rules jump-hosts from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts to [ DMZ ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts source [ L_JUMP H_ADMIN ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts destination [ Net_DMZ ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts category [ any ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts application [ any ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts service [ SSH ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts action allow
+set device-group FCT-DG pre-rulebase security rules jump-hosts log-end yes
+set device-group FCT-DG pre-rulebase security rules jump-hosts log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules jump-hosts schedule Maintenance
+set device-group FCT-DG pre-rulebase security rules jump-hosts description "Sophos policy jump-hosts"
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps to [ DMZ ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps source [ L_JUMP H_ADMIN ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps destination [ Net_DMZ ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps category [ any ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps application [ ping ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps action allow
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps log-end yes
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps schedule Maintenance
+set device-group FCT-DG pre-rulebase security rules jump-hosts-apps description "Sophos policy jump-hosts"
+set device-group FCT-DG pre-rulebase security rules gre-printers from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules gre-printers to [ DMZ ]
+set device-group FCT-DG pre-rulebase security rules gre-printers source [ R_PRINTERS ]
+set device-group FCT-DG pre-rulebase security rules gre-printers destination [ Net_DMZ ]
+set device-group FCT-DG pre-rulebase security rules gre-printers source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules gre-printers category [ any ]
+set device-group FCT-DG pre-rulebase security rules gre-printers application [ gre ]
+set device-group FCT-DG pre-rulebase security rules gre-printers service [ application-default ]
+set device-group FCT-DG pre-rulebase security rules gre-printers action allow
+set device-group FCT-DG pre-rulebase security rules gre-printers log-end yes
+set device-group FCT-DG pre-rulebase security rules gre-printers log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules gre-printers disabled yes
+set device-group FCT-DG pre-rulebase security rules gre-printers description "FCT-REVIEW: PROTO-253: IP protocol 253 has no PAN-OS mapping | Sophos policy gre-printers"
+set device-group FCT-DG pre-rulebase security rules updates from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules updates to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules updates source [ Net_SERVERS ]
+set device-group FCT-DG pre-rulebase security rules updates destination [ FG_UPDATES ]
+set device-group FCT-DG pre-rulebase security rules updates source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules updates category [ any ]
+set device-group FCT-DG pre-rulebase security rules updates application [ any ]
+set device-group FCT-DG pre-rulebase security rules updates service [ SG_WEB ]
+set device-group FCT-DG pre-rulebase security rules updates action allow
+set device-group FCT-DG pre-rulebase security rules updates log-end yes
+set device-group FCT-DG pre-rulebase security rules updates log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules updates description "Sophos policy updates"
+set device-group FCT-DG pre-rulebase security rules camera from [ LAN ]
+set device-group FCT-DG pre-rulebase security rules camera to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules camera source [ any ]
+set device-group FCT-DG pre-rulebase security rules camera destination [ any ]
+set device-group FCT-DG pre-rulebase security rules camera source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules camera category [ any ]
+set device-group FCT-DG pre-rulebase security rules camera application [ any ]
+set device-group FCT-DG pre-rulebase security rules camera service [ any ]
+set device-group FCT-DG pre-rulebase security rules camera action allow
+set device-group FCT-DG pre-rulebase security rules camera log-end yes
+set device-group FCT-DG pre-rulebase security rules camera log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules camera disabled yes
+set device-group FCT-DG pre-rulebase security rules camera description "FCT-REVIEW: M_CAMERA: address type not convertible | Sophos policy camera | FCT-REVIEW: M_CAMERA is MAC host (layer 2 match)"
+set device-group FCT-DG pre-rulebase security rules v6-web from [ WAN ]
+set device-group FCT-DG pre-rulebase security rules v6-web to [ DMZ ]
+set device-group FCT-DG pre-rulebase security rules v6-web source [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web destination [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web category [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web application [ any ]
+set device-group FCT-DG pre-rulebase security rules v6-web service [ HTTPS ]
+set device-group FCT-DG pre-rulebase security rules v6-web action allow
+set device-group FCT-DG pre-rulebase security rules v6-web log-end yes
+set device-group FCT-DG pre-rulebase security rules v6-web log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules v6-web disabled yes
+set device-group FCT-DG pre-rulebase security rules v6-web description "FCT-REVIEW: V6_ONLY: address type not convertible | Sophos policy v6-web | FCT-REVIEW: IPv6 rule (IPv6 is not converted) | FCT-REVIEW: V6_ONLY is IPv6 host (IPv6 is not converted)"
+set device-group FCT-DG pre-rulebase security rules waf-portal from [ WAN ]
+set device-group FCT-DG pre-rulebase security rules waf-portal to [ any ]
+set device-group FCT-DG pre-rulebase security rules waf-portal source [ any ]
+set device-group FCT-DG pre-rulebase security rules waf-portal destination [ o_Port2 ]
+set device-group FCT-DG pre-rulebase security rules waf-portal source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules waf-portal category [ any ]
+set device-group FCT-DG pre-rulebase security rules waf-portal application [ any ]
+set device-group FCT-DG pre-rulebase security rules waf-portal service [ any ]
+set device-group FCT-DG pre-rulebase security rules waf-portal action allow
+set device-group FCT-DG pre-rulebase security rules waf-portal log-end yes
+set device-group FCT-DG pre-rulebase security rules waf-portal log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules waf-portal disabled yes
+set device-group FCT-DG pre-rulebase security rules waf-portal description "Sophos policy waf-portal | web server protection | FCT-REVIEW: HTTPBased rule (web server protection / WAF reverse proxy) has no firewall-rule equivalent: rebuild as a reverse proxy or DNAT"
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns from [ DMZ ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns source [ any ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns destination [ o_Port1 ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns category [ any ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns application [ any ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns service [ DNS ]
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns action allow
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns log-end no
+set device-group FCT-DG pre-rulebase security rules to-firewall-dns description "Sophos policy to-firewall-dns | destination #Port1 is the firewall itself: on the target this is management / local-in traffic"
+set device-group FCT-DG pre-rulebase security rules dns from [ LAN VOICE ]
+set device-group FCT-DG pre-rulebase security rules dns to [ LAN ]
+set device-group FCT-DG pre-rulebase security rules dns source [ G_INTERNAL ]
+set device-group FCT-DG pre-rulebase security rules dns destination [ H_DNS1 ]
+set device-group FCT-DG pre-rulebase security rules dns source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules dns category [ any ]
+set device-group FCT-DG pre-rulebase security rules dns application [ any ]
+set device-group FCT-DG pre-rulebase security rules dns service [ DNS ]
+set device-group FCT-DG pre-rulebase security rules dns action allow
+set device-group FCT-DG pre-rulebase security rules dns log-end no
+set device-group FCT-DG pre-rulebase security rules dns description "Sophos policy dns"
+set device-group FCT-DG pre-rulebase security rules voice-business from [ VOICE ]
+set device-group FCT-DG pre-rulebase security rules voice-business to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules voice-business source [ Net_VOICE ]
+set device-group FCT-DG pre-rulebase security rules voice-business destination [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-business source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-business category [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-business application [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-business service [ SG_VOICE ]
+set device-group FCT-DG pre-rulebase security rules voice-business action allow
+set device-group FCT-DG pre-rulebase security rules voice-business log-end yes
+set device-group FCT-DG pre-rulebase security rules voice-business log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules voice-business schedule "Work hours"
+set device-group FCT-DG pre-rulebase security rules voice-business description "Sophos policy voice-business"
+set device-group FCT-DG pre-rulebase security rules voice-split from [ VOICE ]
+set device-group FCT-DG pre-rulebase security rules voice-split to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules voice-split source [ Net_VOICE ]
+set device-group FCT-DG pre-rulebase security rules voice-split destination [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-split source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-split category [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-split application [ any ]
+set device-group FCT-DG pre-rulebase security rules voice-split service [ SIP ]
+set device-group FCT-DG pre-rulebase security rules voice-split action allow
+set device-group FCT-DG pre-rulebase security rules voice-split log-end yes
+set device-group FCT-DG pre-rulebase security rules voice-split log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules voice-split schedule "Split shift"
+set device-group FCT-DG pre-rulebase security rules voice-split description "Sophos policy voice-split"
+set device-group FCT-DG pre-rulebase security rules lan-out from [ LAN VOICE ]
+set device-group FCT-DG pre-rulebase security rules lan-out to [ WAN ]
+set device-group FCT-DG pre-rulebase security rules lan-out source [ G_INTERNAL ]
+set device-group FCT-DG pre-rulebase security rules lan-out destination [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out category [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out application [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out service [ any ]
+set device-group FCT-DG pre-rulebase security rules lan-out action allow
+set device-group FCT-DG pre-rulebase security rules lan-out log-end yes
+set device-group FCT-DG pre-rulebase security rules lan-out log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules lan-out description "Sophos policy lan-out | internet access | security profiles not converted: web filter Default Workplace Policy, application control Allow All, ScanVirus"
+set device-group FCT-DG pre-rulebase security rules implicit-drop from [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop to [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop source [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop destination [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop source-user [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop category [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop application [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop service [ any ]
+set device-group FCT-DG pre-rulebase security rules implicit-drop action drop
+set device-group FCT-DG pre-rulebase security rules implicit-drop log-end yes
+set device-group FCT-DG pre-rulebase security rules implicit-drop log-setting FCT-LOGFWD
+set device-group FCT-DG pre-rulebase security rules implicit-drop description "Sophos policy implicit-drop | Sophos implicit default drop (made explicit)"
+set device-group FCT-DG pre-rulebase nat rules dnat-web from [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules dnat-web to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules dnat-web source [ any ]
+set device-group FCT-DG pre-rulebase nat rules dnat-web destination [ H_WEB_PUB ]
+set device-group FCT-DG pre-rulebase nat rules dnat-web service TCP-8443
+set device-group FCT-DG pre-rulebase nat rules dnat-web destination-translation translated-address H_WEB
+set device-group FCT-DG pre-rulebase nat rules dnat-web destination-translation translated-port 443
+set device-group FCT-DG pre-rulebase nat rules dnat-web description "publish web"
+set device-group FCT-DG pre-rulebase nat rules dnat-mail from [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules dnat-mail to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules dnat-mail source [ any ]
+set device-group FCT-DG pre-rulebase nat rules dnat-mail destination [ H_MAIL_PUB ]
+set device-group FCT-DG pre-rulebase nat rules dnat-mail service any
+set device-group FCT-DG pre-rulebase nat rules dnat-mail destination-translation translated-address H_MAIL
+set device-group FCT-DG pre-rulebase nat rules dnat-mail description "Sophos NAT rule dnat-mail"
+set device-group FCT-DG pre-rulebase nat rules snat-mail from [ any ]
+set device-group FCT-DG pre-rulebase nat rules snat-mail to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules snat-mail source [ H_MAIL ]
+set device-group FCT-DG pre-rulebase nat rules snat-mail destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules snat-mail service any
+set device-group FCT-DG pre-rulebase nat rules snat-mail to-interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules snat-mail source-translation static-ip translated-address H_MAIL_PUB
+set device-group FCT-DG pre-rulebase nat rules snat-mail description "mail server reflexive SNAT"
+set device-group FCT-DG pre-rulebase nat rules no-nat-branch from [ any ]
+set device-group FCT-DG pre-rulebase nat rules no-nat-branch to [ VPN ]
+set device-group FCT-DG pre-rulebase nat rules no-nat-branch source [ Net_LAN ]
+set device-group FCT-DG pre-rulebase nat rules no-nat-branch destination [ Net_BRANCH ]
+set device-group FCT-DG pre-rulebase nat rules no-nat-branch service any
+set device-group FCT-DG pre-rulebase nat rules no-nat-branch description "Sophos NAT rule no-nat-branch"
+set device-group FCT-DG pre-rulebase nat rules voice-pool from [ any ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool source [ Net_VOICE ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool service any
+set device-group FCT-DG pre-rulebase nat rules voice-pool to-interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules voice-pool source-translation dynamic-ip-and-port translated-address [ R_VOICE_POOL ]
+set device-group FCT-DG pre-rulebase nat rules voice-pool description "Sophos NAT rule voice-pool"
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat from [ LAN VOICE ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat source [ G_INTERNAL ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat service any
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules lan-out-nat description "linked to lan-out | linked to firewall rule lan-out"
+set device-group FCT-DG pre-rulebase nat rules loopback-web from [ LAN ]
+set device-group FCT-DG pre-rulebase nat rules loopback-web to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules loopback-web source [ G_INTERNAL ]
+set device-group FCT-DG pre-rulebase nat rules loopback-web destination [ H_WEB_PUB ]
+set device-group FCT-DG pre-rulebase nat rules loopback-web service any
+set device-group FCT-DG pre-rulebase nat rules loopback-web to-interface ethernet1/3
+set device-group FCT-DG pre-rulebase nat rules loopback-web destination-translation translated-address H_WEB
+set device-group FCT-DG pre-rulebase nat rules loopback-web source-translation dynamic-ip-and-port interface-address interface ethernet1/3
+set device-group FCT-DG pre-rulebase nat rules loopback-web disabled yes
+set device-group FCT-DG pre-rulebase nat rules loopback-web description "disabled hairpin"
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" from [ any ]
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" to [ WAN ]
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" source [ any ]
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" destination [ any ]
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" service any
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" to-interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set device-group FCT-DG pre-rulebase nat rules "Default SNAT IPv4" description default
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default-Port2 destination 0.0.0.0/0
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default-Port2 interface ethernet1/2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default-Port2 nexthop ip-address 198.51.100.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default-Port2 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route default-Port2 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-1 destination 10.50.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-1 interface ethernet1/1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-1 nexthop ip-address 10.10.0.254
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-1 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-1 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-2 destination 10.90.0.0/16
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-2 interface ae1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-2 nexthop ip-address 10.40.0.254
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-2 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-2 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-3 destination 10.80.0.0/24
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-3 interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-3 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route route-3 metric 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 destination 10.70.0.0/24
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 admin-dist 10
+set template FCT-TPL config devices localhost.localdomain network virtual-router default routing-table ip static-route vpn-BRANCH-10.70.0.0_24 metric 10
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike encryption [ aes-256-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike hash [ sha256 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike dh-group [ group14 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles BRANCH-ike lifetime hours 8
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH authentication pre-shared-key key "<<SET-PSK:BRANCH>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol version ikev2
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol ikev2 ike-crypto-profile BRANCH-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol ikev2 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH local-address interface ethernet1/2
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH local-address ip 198.51.100.2/24
+set template FCT-TPL config devices localhost.localdomain network ike gateway BRANCH peer-address ip 198.51.100.30
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp encryption [ aes-256-gcm ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp esp authentication [ none ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp dh-group group14
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles BRANCH-esp lifetime hours 1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key ike-gateway BRANCH
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key ipsec-crypto-profile BRANCH-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH tunnel-interface tunnel.2
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH anti-replay yes
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 local 10.10.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 remote 10.70.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-1 protocol any
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 local 10.40.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 remote 10.70.0.0/24
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec BRANCH auto-key proxy-id BRANCH-2 protocol any
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike encryption [ aes-128-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike hash [ sha1 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike dh-group [ group2 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ike-crypto-profiles PARTNER-ike lifetime hours 8
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER authentication pre-shared-key key "<<SET-PSK:PARTNER>>"
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol version ikev1
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol ikev1 ike-crypto-profile PARTNER-ike
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol ikev1 exchange-mode main
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol ikev1 dpd enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER protocol-common nat-traversal enable yes
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER local-address interface ethernet1/2
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER local-address ip 198.51.100.2/24
+set template FCT-TPL config devices localhost.localdomain network ike gateway PARTNER peer-address ip 198.51.100.60
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp esp encryption [ aes-128-cbc ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp esp authentication [ sha1 ]
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp dh-group group2
+set template FCT-TPL config devices localhost.localdomain network ike crypto-profiles ipsec-crypto-profiles PARTNER-esp lifetime hours 1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER auto-key ike-gateway PARTNER
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER auto-key ipsec-crypto-profile PARTNER-esp
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER tunnel-interface tunnel.1
+set template FCT-TPL config devices localhost.localdomain network tunnel ipsec PARTNER anti-replay yes
+set template FCT-TPL config devices localhost.localdomain deviceconfig system hostname SYNTH-SFOS-1
+set template FCT-TPL config devices localhost.localdomain deviceconfig system timezone America/Chicago
+set template FCT-TPL config devices localhost.localdomain deviceconfig system dns-setting servers primary 192.0.2.53
+set template FCT-TPL config devices localhost.localdomain deviceconfig system dns-setting servers secondary 198.51.100.53
+set template FCT-TPL config devices localhost.localdomain deviceconfig system ntp-servers primary-ntp-server ntp-server-address 192.0.2.123
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 server 192.0.2.10
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 transport UDP
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 port 514
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 format BSD
+set template FCT-TPL config shared log-settings syslog FCT-SYSLOG server syslog-1 facility LOG_USER

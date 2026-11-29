@@ -1,0 +1,310 @@
+! SYNTHETIC ASA multiple-context bundle for the Firewall Conversion Tool. Invented names, RFC 5737 / RFC 1918 addresses only. No secrets.
+! Captured as: show running-config (system), then per context: changeto context X + show running-config
+ASA Version 9.16(4) <system>
+!
+hostname SYNTH-ASA-MC
+mode multiple
+!
+interface GigabitEthernet0/0
+!
+interface GigabitEthernet0/1
+!
+interface GigabitEthernet0/7
+!
+interface GigabitEthernet0/7.110
+ vlan 110
+!
+admin-context TENANT-A
+context TENANT-A
+  allocate-interface GigabitEthernet0/0-GigabitEthernet0/6
+  allocate-interface Management0/0
+  allocate-interface Port-channel1
+  config-url disk0:/tenant-a.cfg
+!
+context TENANT-B
+  allocate-interface GigabitEthernet0/7.110
+  allocate-interface GigabitEthernet0/7
+  config-url disk0:/tenant-b.cfg
+!
+context TENANT-C
+  config-url disk0:/tenant-c.cfg
+!
+SYNTH-ASA-MC# changeto context TENANT-A
+SYNTH-ASA-MC/TENANT-A# show running-config
+: Saved
+:
+ASA Version 9.16(4)
+!
+hostname SYNTH-ASA-01
+domain-name lab.example
+enable password ***** pbkdf2
+names
+name 192.0.2.53 DNS1 description resolver
+!
+interface GigabitEthernet0/0
+ description internet uplink
+ nameif outside
+ security-level 0
+ ip address 203.0.113.2 255.255.255.248
+!
+interface GigabitEthernet0/1
+ no nameif
+ no security-level
+ no ip address
+!
+interface GigabitEthernet0/1.10
+ vlan 10
+ nameif inside
+ security-level 100
+ ip address 10.10.1.1 255.255.255.0
+!
+interface GigabitEthernet0/1.20
+ description voice
+ vlan 20
+ nameif voice
+ security-level 90
+ ip address 10.10.20.1 255.255.255.0
+!
+interface GigabitEthernet0/2
+ nameif dmz
+ security-level 50
+ ip address 172.16.5.1 255.255.255.0
+!
+interface GigabitEthernet0/3
+ channel-group 1 mode active
+ no nameif
+ no security-level
+ no ip address
+!
+interface GigabitEthernet0/4
+ channel-group 1 mode active
+ no nameif
+ no security-level
+ no ip address
+!
+interface Port-channel1
+ lacp max-bundle 8
+ nameif servers
+ security-level 60
+ ip address 10.10.30.1 255.255.255.0
+!
+interface GigabitEthernet0/5
+ description backup ISP
+ nameif backup
+ security-level 0
+ ip address dhcp setroute
+!
+interface GigabitEthernet0/6
+ shutdown
+ no nameif
+ no security-level
+ no ip address
+!
+interface Management0/0
+ management-only
+ nameif management
+ security-level 100
+ ip address 192.0.2.250 255.255.255.0
+!
+interface Tunnel1
+ nameif vti-branch
+ ip address 169.254.20.1 255.255.255.252
+ tunnel source interface outside
+ tunnel destination 198.51.100.30
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile VTI-PROF
+!
+ftp mode passive
+same-security-traffic permit inter-interface
+dns domain-lookup inside
+dns server-group DefaultDNS
+ name-server 192.0.2.53
+ name-server 198.51.100.53
+ domain-name lab.example
+object network H_WEB
+ host 172.16.5.10
+ description web server
+object network H_WEB2
+ host 172.16.5.11
+ nat (dmz,outside) static 203.0.113.3 service tcp https 8443
+object network H_MAIL
+ host 172.16.5.25
+ nat (dmz,outside) static 203.0.113.4
+object network N_INSIDE
+ subnet 10.10.1.0 255.255.255.0
+ nat (inside,outside) dynamic interface
+object network N_VOICE
+ subnet 10.10.20.0 255.255.255.0
+object network N_BRANCH
+ subnet 10.200.0.0 255.255.0.0
+object network N_BRANCH2
+ subnet 10.201.0.0 255.255.0.0
+object network R_DHCP
+ range 10.10.1.100 10.10.1.199
+object network F_UPDATES
+ fqdn updates.example.com
+object network POOL_OUT
+ range 203.0.113.5 203.0.113.6
+object service TCP-8443
+ service tcp destination eq 8443
+object service SYSLOG
+ service udp source range 1024 65535 destination eq syslog
+ description syslog from high ports
+object-group network G_INSIDE
+ network-object object N_INSIDE
+ network-object object N_VOICE
+object-group network G_SERVERS
+ description servers
+ network-object host 172.16.5.10
+ network-object object H_MAIL
+object-group network G_ALL_INT
+ group-object G_INSIDE
+ network-object 10.10.30.0 255.255.255.0
+object-group service SG_WEB tcp
+ port-object eq www
+ port-object eq https
+object-group service SG_MIXED
+ service-object tcp destination eq ssh
+ service-object udp destination eq domain
+ service-object icmp echo
+ service-object object TCP-8443
+object-group protocol PG_TCPUDP
+ protocol-object tcp
+ protocol-object udp
+time-range BUSINESS
+ periodic weekdays 8:00 to 18:00
+!
+time-range MAINT-2027
+ absolute start 01:00 10 January 2027 end 05:00 10 January 2027
+!
+access-list OUTSIDE_IN remark inbound web and mail
+access-list OUTSIDE_IN extended permit tcp any object H_WEB object-group SG_WEB
+access-list OUTSIDE_IN extended permit tcp any object H_WEB2 eq https
+access-list OUTSIDE_IN extended permit tcp any object H_MAIL eq smtp log
+access-list OUTSIDE_IN extended deny ip any any log
+access-list INSIDE_IN extended permit object-group SG_MIXED object-group G_INSIDE object-group G_SERVERS
+access-list INSIDE_IN extended permit tcp object-group G_INSIDE any object-group SG_WEB time-range BUSINESS
+access-list INSIDE_IN extended permit object-group PG_TCPUDP object N_INSIDE host 192.0.2.53 eq domain
+access-list INSIDE_IN extended permit icmp any any echo
+access-list INSIDE_IN extended permit tcp object N_INSIDE object H_WEB range 8000 8010 inactive
+access-list INSIDE_IN extended permit ip object-group G_INSIDE object N_BRANCH
+access-list INSIDE_IN extended permit ip any any
+access-list DMZ_IN extended permit object SYSLOG object-group G_SERVERS object DNS1 time-range MAINT-2027
+access-list DMZ_IN extended deny ip object-group G_SERVERS object-group G_ALL_INT
+access-list DMZ_IN extended permit tcp 172.16.5.0 255.255.255.0 any eq 8080
+access-list DMZ_IN extended permit udp host 172.16.5.10 interface outside eq ntp
+access-list VPN_BRANCH extended permit ip object-group G_INSIDE object N_BRANCH
+access-group OUTSIDE_IN in interface outside
+access-group INSIDE_IN in interface inside
+access-group DMZ_IN in interface dmz
+pager lines 24
+logging enable
+logging timestamp
+logging trap informational
+logging host inside 192.0.2.10
+mtu outside 1500
+mtu inside 1500
+nat (inside,outside) source static G_INSIDE G_INSIDE destination static N_BRANCH N_BRANCH no-proxy-arp route-lookup
+nat (voice,outside) source dynamic N_VOICE POOL_OUT
+nat (any,outside) after-auto source dynamic any interface
+route outside 0.0.0.0 0.0.0.0 203.0.113.1 1
+route inside 10.50.0.0 255.255.0.0 10.10.1.254 1
+route vti-branch 10.201.0.0 255.255.0.0 169.254.20.2 1
+route Null0 10.99.0.0 255.255.0.0 1
+router bgp 65010
+ bgp log-neighbor-changes
+ address-family ipv4 unicast
+  neighbor 169.254.20.2 remote-as 65020
+  neighbor 169.254.20.2 activate
+  network 10.10.1.0 mask 255.255.255.0
+ exit-address-family
+!
+aaa authentication ssh console LOCAL
+http server enable
+http 10.10.1.0 255.255.255.0 inside
+ssh 10.10.1.0 255.255.255.0 inside
+ssh timeout 30
+ntp server 192.0.2.123 source inside
+clock timezone CST -6
+crypto ipsec ikev2 ipsec-proposal AES256-SHA256
+ protocol esp encryption aes-256
+ protocol esp integrity sha-256
+crypto ipsec ikev2 ipsec-proposal AES256GCM
+ protocol esp encryption aes-gcm-256
+ protocol esp integrity null
+crypto ipsec profile VTI-PROF
+ set ikev2 ipsec-proposal AES256GCM
+ set pfs group14
+crypto map OUTSIDE_MAP 10 match address VPN_BRANCH
+crypto map OUTSIDE_MAP 10 set pfs group14
+crypto map OUTSIDE_MAP 10 set peer 198.51.100.20
+crypto map OUTSIDE_MAP 10 set ikev2 ipsec-proposal AES256-SHA256
+crypto map OUTSIDE_MAP 10 set security-association lifetime seconds 3600
+crypto map OUTSIDE_MAP interface outside
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha256
+ group 14
+ prf sha256
+ lifetime seconds 28800
+crypto ikev2 enable outside
+tunnel-group 198.51.100.20 type ipsec-l2l
+tunnel-group 198.51.100.20 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key *****
+ ikev2 local-authentication pre-shared-key *****
+tunnel-group 198.51.100.30 type ipsec-l2l
+tunnel-group 198.51.100.30 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key *****
+ ikev2 local-authentication pre-shared-key *****
+username admin password ***** pbkdf2 privilege 15
+banner motd SYNTHETIC lab banner
+class-map inspection_default
+ match default-inspection-traffic
+policy-map global_policy
+ class inspection_default
+  inspect dns preset_dns_map
+  inspect ftp
+service-policy global_policy global
+: end
+SYNTH-ASA-MC/TENANT-A# changeto context TENANT-B
+SYNTH-ASA-MC/TENANT-B# show running-config
+: Saved
+:
+ASA Version 9.16(4) <context>
+!
+hostname TENANT-B
+!
+interface GigabitEthernet0/7
+ nameif outside
+ security-level 0
+ ip address 198.51.100.20 255.255.255.240
+!
+interface GigabitEthernet0/7.110
+ nameif inside
+ security-level 100
+ ip address 10.110.0.1 255.255.255.0
+!
+object network B_WEB
+ host 10.110.0.10
+object network B_WEB_PUB
+ host 198.51.100.21
+object network B_INSIDE
+ subnet 10.110.0.0 255.255.255.0
+object-group service B_WEB_PORTS tcp
+ port-object eq https
+ port-object eq 8443
+!
+access-list outside_access_in extended permit tcp any object B_WEB object-group B_WEB_PORTS
+access-list outside_access_in extended deny ip any any log
+access-list inside_access_in extended permit ip object B_INSIDE any
+!
+nat (inside,outside) source static B_WEB B_WEB_PUB
+nat (inside,outside) after-auto source dynamic B_INSIDE interface
+!
+access-group outside_access_in in interface outside
+access-group inside_access_in in interface inside
+route outside 0.0.0.0 0.0.0.0 198.51.100.17 1
+!
+logging enable
+logging host inside 10.110.0.50
+: end

@@ -1,0 +1,289 @@
+set network interface ethernet ethernet1/1 layer3
+set network interface ethernet ethernet1/2 layer3 ip 203.0.113.40/29
+set network interface ethernet ethernet1/2 comment "Internet 1"
+set network interface ethernet ethernet1/3 layer3 dhcp-client enable yes
+set network interface ethernet ethernet1/3 comment "Internet 2"
+set network interface ethernet ethernet1/4 layer3 ip 10.70.1.1/24
+set network interface ethernet ethernet1/4 comment "UniFi network Default (corporate)"
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.20 tag 20
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.20 ip 10.70.20.1/24
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.20 comment "UniFi network IoT (corporate)"
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.30 tag 30
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.30 ip 10.70.30.1/24
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.30 comment "UniFi network Guest (guest)"
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.40 tag 40
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.40 ip 10.70.40.1/24
+set network interface ethernet ethernet1/1 layer3 units ethernet1/1.40 comment "UniFi network Servers (corporate)"
+set network interface tunnel units tunnel.1 comment "UniFi site-to-site VPN Branch VPN"
+set network virtual-router default interface [ ethernet1/2 ethernet1/3 ethernet1/4 ethernet1/1.20 ethernet1/1.30 ethernet1/1.40 tunnel.1 ]
+set zone INTERNAL network layer3 [ ethernet1/4 ethernet1/1.40 ]
+set zone EXTERNAL network layer3 [ ethernet1/2 ethernet1/3 ]
+set zone VPN network layer3 [ tunnel.1 ]
+set zone HOTSPOT network layer3 [ ethernet1/1.30 ]
+set zone IOT_ZONE network layer3 [ ethernet1/1.20 ]
+set address H-10.70.40.20 ip-netmask 10.70.40.20/32
+set address H-10.70.40.21 ip-netmask 10.70.40.21/32
+set address R-10.70.20.50-10.70.20.59 ip-range 10.70.20.50-10.70.20.59
+set address N-10.70.20.0_24 ip-netmask 10.70.20.0/24
+set address N-10.70.1.0_24 ip-netmask 10.70.1.0/24
+set address H-192.0.2.53 ip-netmask 192.0.2.53/32
+set address H-10.70.1.50 ip-netmask 10.70.1.50/32
+set address N-172.16.70.0_24 ip-netmask 172.16.70.0/24
+set address N-10.70.40.0_24 ip-netmask 10.70.40.0/24
+set address H-10.70.1.99 ip-netmask 10.70.1.99/32
+set address H-203.0.113.40 ip-netmask 203.0.113.40/32
+set address N-198.51.100.0_24 ip-netmask 198.51.100.0/24
+set address H-10.70.40.30 ip-netmask 10.70.40.30/32
+set address H-203.0.113.42 ip-netmask 203.0.113.42/32
+set address-group NAS_hosts static [ H-10.70.40.20 H-10.70.40.21 ]
+set address-group NAS_hosts description "UniFi address group NAS hosts"
+set address-group Cameras static [ R-10.70.20.50-10.70.20.59 ]
+set address-group Cameras description "UniFi address group Cameras"
+set service tcp-80 protocol tcp port 80
+set service tcp-443 protocol tcp port 443
+set service tcp-8080-8081 protocol tcp port 8080-8081
+set service tcp-445 protocol tcp port 445
+set service udp-53 protocol udp port 53
+set service tcp_udp-3074-tcp protocol tcp port 3074
+set service tcp_udp-3074-udp protocol udp port 3074
+set service-group tcp_udp-3074 members [ tcp_udp-3074-tcp tcp_udp-3074-udp ]
+set service tcp_udp-27015-tcp protocol tcp port 27015
+set service tcp_udp-27015-udp protocol udp port 27015
+set service-group tcp_udp-27015 members [ tcp_udp-27015-tcp tcp_udp-27015-udp ]
+set service-group Web_ports-tcp members [ tcp-80 tcp-443 tcp-8080-8081 ]
+set schedule sched-1 schedule-type recurring weekly monday [ 21:00-23:59 ]
+set schedule sched-1 schedule-type recurring weekly tuesday [ 21:00-23:59 ]
+set schedule sched-1 schedule-type recurring weekly wednesday [ 21:00-23:59 ]
+set schedule sched-1 schedule-type recurring weekly thursday [ 21:00-23:59 ]
+set schedule sched-1 schedule-type recurring weekly friday [ 21:00-23:59 ]
+set rulebase security rules FCT-intrazone-INTERNAL from [ INTERNAL ]
+set rulebase security rules FCT-intrazone-INTERNAL to [ INTERNAL ]
+set rulebase security rules FCT-intrazone-INTERNAL source [ any ]
+set rulebase security rules FCT-intrazone-INTERNAL destination [ any ]
+set rulebase security rules FCT-intrazone-INTERNAL source-user [ any ]
+set rulebase security rules FCT-intrazone-INTERNAL category [ any ]
+set rulebase security rules FCT-intrazone-INTERNAL application [ any ]
+set rulebase security rules FCT-intrazone-INTERNAL service [ any ]
+set rulebase security rules FCT-intrazone-INTERNAL action allow
+set rulebase security rules FCT-intrazone-INTERNAL description "FortiGate zone INTERNAL intrazone allow"
+set rulebase security rules FCT-intrazone-EXTERNAL from [ EXTERNAL ]
+set rulebase security rules FCT-intrazone-EXTERNAL to [ EXTERNAL ]
+set rulebase security rules FCT-intrazone-EXTERNAL source [ any ]
+set rulebase security rules FCT-intrazone-EXTERNAL destination [ any ]
+set rulebase security rules FCT-intrazone-EXTERNAL source-user [ any ]
+set rulebase security rules FCT-intrazone-EXTERNAL category [ any ]
+set rulebase security rules FCT-intrazone-EXTERNAL application [ any ]
+set rulebase security rules FCT-intrazone-EXTERNAL service [ any ]
+set rulebase security rules FCT-intrazone-EXTERNAL action allow
+set rulebase security rules FCT-intrazone-EXTERNAL description "FortiGate zone EXTERNAL intrazone allow"
+set rulebase security rules FCT-intrazone-VPN from [ VPN ]
+set rulebase security rules FCT-intrazone-VPN to [ VPN ]
+set rulebase security rules FCT-intrazone-VPN source [ any ]
+set rulebase security rules FCT-intrazone-VPN destination [ any ]
+set rulebase security rules FCT-intrazone-VPN source-user [ any ]
+set rulebase security rules FCT-intrazone-VPN category [ any ]
+set rulebase security rules FCT-intrazone-VPN application [ any ]
+set rulebase security rules FCT-intrazone-VPN service [ any ]
+set rulebase security rules FCT-intrazone-VPN action allow
+set rulebase security rules FCT-intrazone-VPN description "FortiGate zone VPN intrazone allow"
+set rulebase security rules FCT-intrazone-HOTSPOT from [ HOTSPOT ]
+set rulebase security rules FCT-intrazone-HOTSPOT to [ HOTSPOT ]
+set rulebase security rules FCT-intrazone-HOTSPOT source [ any ]
+set rulebase security rules FCT-intrazone-HOTSPOT destination [ any ]
+set rulebase security rules FCT-intrazone-HOTSPOT source-user [ any ]
+set rulebase security rules FCT-intrazone-HOTSPOT category [ any ]
+set rulebase security rules FCT-intrazone-HOTSPOT application [ any ]
+set rulebase security rules FCT-intrazone-HOTSPOT service [ any ]
+set rulebase security rules FCT-intrazone-HOTSPOT action allow
+set rulebase security rules FCT-intrazone-HOTSPOT description "FortiGate zone HOTSPOT intrazone allow"
+set rulebase security rules FCT-intrazone-IOT_ZONE from [ IOT_ZONE ]
+set rulebase security rules FCT-intrazone-IOT_ZONE to [ IOT_ZONE ]
+set rulebase security rules FCT-intrazone-IOT_ZONE source [ any ]
+set rulebase security rules FCT-intrazone-IOT_ZONE destination [ any ]
+set rulebase security rules FCT-intrazone-IOT_ZONE source-user [ any ]
+set rulebase security rules FCT-intrazone-IOT_ZONE category [ any ]
+set rulebase security rules FCT-intrazone-IOT_ZONE application [ any ]
+set rulebase security rules FCT-intrazone-IOT_ZONE service [ any ]
+set rulebase security rules FCT-intrazone-IOT_ZONE action allow
+set rulebase security rules FCT-intrazone-IOT_ZONE description "FortiGate zone IOT_ZONE intrazone allow"
+set rulebase default-security-rules rules intrazone-default action deny
+set rulebase default-security-rules rules intrazone-default log-end yes
+set rulebase security rules Internal_to_Internet from [ INTERNAL ]
+set rulebase security rules Internal_to_Internet to [ EXTERNAL ]
+set rulebase security rules Internal_to_Internet source [ any ]
+set rulebase security rules Internal_to_Internet destination [ any ]
+set rulebase security rules Internal_to_Internet source-user [ any ]
+set rulebase security rules Internal_to_Internet category [ any ]
+set rulebase security rules Internal_to_Internet application [ any ]
+set rulebase security rules Internal_to_Internet service [ any ]
+set rulebase security rules Internal_to_Internet action allow
+set rulebase security rules Internal_to_Internet log-end no
+set rulebase security rules Internal_to_Internet description "UniFi policy p-10"
+set rulebase security rules Block_cameras_out from [ IOT_ZONE ]
+set rulebase security rules Block_cameras_out to [ EXTERNAL ]
+set rulebase security rules Block_cameras_out source [ Cameras ]
+set rulebase security rules Block_cameras_out destination [ any ]
+set rulebase security rules Block_cameras_out source-user [ any ]
+set rulebase security rules Block_cameras_out category [ any ]
+set rulebase security rules Block_cameras_out application [ any ]
+set rulebase security rules Block_cameras_out service [ any ]
+set rulebase security rules Block_cameras_out action drop
+set rulebase security rules Block_cameras_out log-end yes
+set rulebase security rules Block_cameras_out description "UniFi policy p-20"
+set rulebase security rules IoT_web_out from [ IOT_ZONE ]
+set rulebase security rules IoT_web_out to [ EXTERNAL ]
+set rulebase security rules IoT_web_out source [ N-10.70.20.0_24 ]
+set rulebase security rules IoT_web_out destination [ any ]
+set rulebase security rules IoT_web_out source-user [ any ]
+set rulebase security rules IoT_web_out category [ any ]
+set rulebase security rules IoT_web_out application [ any ]
+set rulebase security rules IoT_web_out service [ Web_ports-tcp ]
+set rulebase security rules IoT_web_out action allow
+set rulebase security rules IoT_web_out log-end no
+set rulebase security rules IoT_web_out description "UniFi policy p-30"
+set rulebase security rules Internal_to_NAS_SMB from [ INTERNAL ]
+set rulebase security rules Internal_to_NAS_SMB to [ INTERNAL ]
+set rulebase security rules Internal_to_NAS_SMB source [ N-10.70.1.0_24 ]
+set rulebase security rules Internal_to_NAS_SMB destination [ NAS_hosts ]
+set rulebase security rules Internal_to_NAS_SMB source-user [ any ]
+set rulebase security rules Internal_to_NAS_SMB category [ any ]
+set rulebase security rules Internal_to_NAS_SMB application [ any ]
+set rulebase security rules Internal_to_NAS_SMB service [ tcp-445 ]
+set rulebase security rules Internal_to_NAS_SMB action allow
+set rulebase security rules Internal_to_NAS_SMB log-end no
+set rulebase security rules Internal_to_NAS_SMB description "UniFi policy p-40"
+set rulebase security rules Guest_DNS_only from [ HOTSPOT ]
+set rulebase security rules Guest_DNS_only to [ EXTERNAL ]
+set rulebase security rules Guest_DNS_only source [ any ]
+set rulebase security rules Guest_DNS_only destination [ H-192.0.2.53 ]
+set rulebase security rules Guest_DNS_only source-user [ any ]
+set rulebase security rules Guest_DNS_only category [ any ]
+set rulebase security rules Guest_DNS_only application [ any ]
+set rulebase security rules Guest_DNS_only service [ udp-53 ]
+set rulebase security rules Guest_DNS_only action allow
+set rulebase security rules Guest_DNS_only log-end no
+set rulebase security rules Guest_DNS_only description "UniFi policy p-50"
+set rulebase security rules Kids_gaming_hours from [ INTERNAL ]
+set rulebase security rules Kids_gaming_hours to [ EXTERNAL ]
+set rulebase security rules Kids_gaming_hours source [ H-10.70.1.50 ]
+set rulebase security rules Kids_gaming_hours destination [ any ]
+set rulebase security rules Kids_gaming_hours source-user [ any ]
+set rulebase security rules Kids_gaming_hours category [ any ]
+set rulebase security rules Kids_gaming_hours application [ any ]
+set rulebase security rules Kids_gaming_hours service [ tcp_udp-3074 ]
+set rulebase security rules Kids_gaming_hours action reset-both
+set rulebase security rules Kids_gaming_hours log-end no
+set rulebase security rules Kids_gaming_hours schedule sched-1
+set rulebase security rules Kids_gaming_hours description "UniFi policy p-60"
+set rulebase security rules Block_social from [ INTERNAL ]
+set rulebase security rules Block_social to [ EXTERNAL ]
+set rulebase security rules Block_social source [ any ]
+set rulebase security rules Block_social destination [ any ]
+set rulebase security rules Block_social source-user [ any ]
+set rulebase security rules Block_social category [ any ]
+set rulebase security rules Block_social application [ any ]
+set rulebase security rules Block_social service [ any ]
+set rulebase security rules Block_social action drop
+set rulebase security rules Block_social log-end no
+set rulebase security rules Block_social disabled yes
+set rulebase security rules Block_social description "UniFi policy p-70 | FCT-REVIEW: APP matching target has no portable form"
+set rulebase security rules Branch_to_servers from [ VPN ]
+set rulebase security rules Branch_to_servers to [ INTERNAL ]
+set rulebase security rules Branch_to_servers source [ N-172.16.70.0_24 ]
+set rulebase security rules Branch_to_servers destination [ N-10.70.40.0_24 ]
+set rulebase security rules Branch_to_servers source-user [ any ]
+set rulebase security rules Branch_to_servers category [ any ]
+set rulebase security rules Branch_to_servers application [ any ]
+set rulebase security rules Branch_to_servers service [ any ]
+set rulebase security rules Branch_to_servers action allow
+set rulebase security rules Branch_to_servers log-end no
+set rulebase security rules Branch_to_servers description "UniFi policy p-80"
+set rulebase security rules Not_to_printers from [ INTERNAL ]
+set rulebase security rules Not_to_printers to [ INTERNAL ]
+set rulebase security rules Not_to_printers source [ H-10.70.1.99 ]
+set rulebase security rules Not_to_printers destination [ any ]
+set rulebase security rules Not_to_printers source-user [ any ]
+set rulebase security rules Not_to_printers category [ any ]
+set rulebase security rules Not_to_printers application [ any ]
+set rulebase security rules Not_to_printers service [ any ]
+set rulebase security rules Not_to_printers action drop
+set rulebase security rules Not_to_printers negate-source yes
+set rulebase security rules Not_to_printers log-end no
+set rulebase security rules Not_to_printers disabled yes
+set rulebase security rules Not_to_printers description "UniFi policy p-90"
+set rulebase security rules pf-NAS_web from [ EXTERNAL ]
+set rulebase security rules pf-NAS_web to [ INTERNAL ]
+set rulebase security rules pf-NAS_web source [ any ]
+set rulebase security rules pf-NAS_web destination [ H-203.0.113.40 ]
+set rulebase security rules pf-NAS_web source-user [ any ]
+set rulebase security rules pf-NAS_web category [ any ]
+set rulebase security rules pf-NAS_web application [ any ]
+set rulebase security rules pf-NAS_web service [ tcp-443 ]
+set rulebase security rules pf-NAS_web action allow
+set rulebase security rules pf-NAS_web log-end no
+set rulebase security rules pf-NAS_web description "UniFi policy pf-pf-1 | FCT: UniFi allows port-forwarded traffic implicitly; explicit rule added (pre-NAT destination)"
+set rulebase security rules pf-Game_server from [ EXTERNAL ]
+set rulebase security rules pf-Game_server to [ INTERNAL ]
+set rulebase security rules pf-Game_server source [ N-198.51.100.0_24 ]
+set rulebase security rules pf-Game_server destination [ H-203.0.113.40 ]
+set rulebase security rules pf-Game_server source-user [ any ]
+set rulebase security rules pf-Game_server category [ any ]
+set rulebase security rules pf-Game_server application [ any ]
+set rulebase security rules pf-Game_server service [ tcp_udp-27015 ]
+set rulebase security rules pf-Game_server action allow
+set rulebase security rules pf-Game_server log-end no
+set rulebase security rules pf-Game_server disabled yes
+set rulebase security rules pf-Game_server description "UniFi policy pf-pf-2 | FCT: UniFi allows port-forwarded traffic implicitly; explicit rule added (pre-NAT destination)"
+set rulebase nat rules pf-NAS_web from [ EXTERNAL ]
+set rulebase nat rules pf-NAS_web to [ INTERNAL ]
+set rulebase nat rules pf-NAS_web source [ any ]
+set rulebase nat rules pf-NAS_web destination [ H-203.0.113.40 ]
+set rulebase nat rules pf-NAS_web service tcp-443
+set rulebase nat rules pf-NAS_web destination-translation translated-address H-10.70.40.20
+set rulebase nat rules pf-NAS_web destination-translation translated-port 8443
+set rulebase nat rules pf-NAS_web description "NAS web"
+set rulebase nat rules pf-Game_server from [ EXTERNAL ]
+set rulebase nat rules pf-Game_server to [ INTERNAL ]
+set rulebase nat rules pf-Game_server source [ N-198.51.100.0_24 ]
+set rulebase nat rules pf-Game_server destination [ H-203.0.113.40 ]
+set rulebase nat rules pf-Game_server service tcp_udp-27015
+set rulebase nat rules pf-Game_server destination-translation translated-address H-10.70.40.30
+set rulebase nat rules pf-Game_server disabled yes
+set rulebase nat rules pf-Game_server description "Game server"
+set rulebase nat rules nat-Servers_via_second_IP from [ INTERNAL ]
+set rulebase nat rules nat-Servers_via_second_IP to [ EXTERNAL ]
+set rulebase nat rules nat-Servers_via_second_IP source [ N-10.70.40.0_24 ]
+set rulebase nat rules nat-Servers_via_second_IP destination [ any ]
+set rulebase nat rules nat-Servers_via_second_IP service any
+set rulebase nat rules nat-Servers_via_second_IP to-interface ethernet1/2
+set rulebase nat rules nat-Servers_via_second_IP source-translation dynamic-ip-and-port translated-address [ H-203.0.113.42 ]
+set rulebase nat rules nat-Servers_via_second_IP description "Servers via second IP"
+set rulebase nat rules nat-Masquerade_IoT from [ IOT_ZONE ]
+set rulebase nat rules nat-Masquerade_IoT to [ EXTERNAL ]
+set rulebase nat rules nat-Masquerade_IoT source [ N-10.70.20.0_24 ]
+set rulebase nat rules nat-Masquerade_IoT destination [ any ]
+set rulebase nat rules nat-Masquerade_IoT service any
+set rulebase nat rules nat-Masquerade_IoT to-interface ethernet1/2
+set rulebase nat rules nat-Masquerade_IoT source-translation dynamic-ip-and-port interface-address interface ethernet1/2
+set rulebase nat rules nat-Masquerade_IoT description "Masquerade IoT"
+set network virtual-router default routing-table ip static-route default-wan destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default-wan interface ethernet1/2
+set network virtual-router default routing-table ip static-route default-wan nexthop ip-address 203.0.113.41
+set network virtual-router default routing-table ip static-route default-wan admin-dist 10
+set network virtual-router default routing-table ip static-route default-wan metric 10
+set network virtual-router default routing-table ip static-route default-wan2 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route default-wan2 interface ethernet1/3
+set network virtual-router default routing-table ip static-route default-wan2 admin-dist 10
+set network virtual-router default routing-table ip static-route default-wan2 metric 11
+set network virtual-router default routing-table ip static-route vpn-Branch_VPN-172.16.70.0_24 destination 172.16.70.0/24
+set network virtual-router default routing-table ip static-route vpn-Branch_VPN-172.16.70.0_24 interface tunnel.1
+set network virtual-router default routing-table ip static-route vpn-Branch_VPN-172.16.70.0_24 admin-dist 10
+set network virtual-router default routing-table ip static-route vpn-Branch_VPN-172.16.70.0_24 metric 10
+set network virtual-router default routing-table ip static-route Lab_subnet destination 172.16.80.0/24
+set network virtual-router default routing-table ip static-route Lab_subnet nexthop ip-address 10.70.40.254
+set network virtual-router default routing-table ip static-route Lab_subnet admin-dist 10
+set network virtual-router default routing-table ip static-route Lab_subnet metric 10
+set network virtual-router default routing-table ip static-route Sinkhole destination 10.99.0.0/16
+set network virtual-router default routing-table ip static-route Sinkhole nexthop discard
+set network virtual-router default routing-table ip static-route Sinkhole admin-dist 10
+set network virtual-router default routing-table ip static-route Sinkhole metric 10

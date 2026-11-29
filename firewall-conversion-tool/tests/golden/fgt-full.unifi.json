@@ -1,0 +1,787 @@
+{
+ "_comment": "Firewall Conversion Tool: fortigate -> UniFi Network 9.x import plan. Objects reference each other by name. Review every entry with _fct_review, then create them in the UniFi Network application (Settings > Networks / Policy Engine / Routing) or through its API. Doc-inferred: no UniFi lab.",
+ "_fct_format": "unifi-network-import-plan",
+ "networkconf": [
+  {
+   "name": "mgmt",
+   "purpose": "corporate",
+   "vlan_enabled": false,
+   "ip_subnet": "192.0.2.250/24",
+   "enabled": true,
+   "_fct_source": "mgmt"
+  },
+  {
+   "name": "port1",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 100,
+   "ip_subnet": "10.20.0.1/24",
+   "enabled": true,
+   "_fct_source": "port1",
+   "_fct_review": "separate untagged port on the source: VLAN 100 assigned (or give the network its own gateway port)"
+  },
+  {
+   "name": "lag1",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 101,
+   "ip_subnet": "10.40.0.1/24",
+   "enabled": true,
+   "_fct_source": "lag1",
+   "_fct_review": "separate untagged port on the source: VLAN 101 assigned (or give the network its own gateway port)"
+  },
+  {
+   "name": "vlan10",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 10,
+   "ip_subnet": "10.30.10.1/24",
+   "enabled": true,
+   "_fct_source": "vlan10"
+  },
+  {
+   "name": "vlan20",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 20,
+   "ip_subnet": "10.30.20.1/24",
+   "enabled": true,
+   "_fct_source": "vlan20"
+  },
+  {
+   "name": "lo-bgp",
+   "purpose": "corporate",
+   "vlan_enabled": true,
+   "vlan": 102,
+   "ip_subnet": "10.255.0.1/32",
+   "enabled": true,
+   "_fct_source": "lo-bgp",
+   "_fct_review": "separate untagged port on the source: VLAN 102 assigned (or give the network its own gateway port)"
+  }
+ ],
+ "firewallgroup": [
+  {
+   "name": "INSIDE_NETS",
+   "group_type": "address-group",
+   "group_members": [
+    "10.20.0.0/24",
+    "10.30.10.0/24"
+   ]
+  },
+  {
+   "name": "ALL_INSIDE",
+   "group_type": "address-group",
+   "group_members": [
+    "10.20.0.0/24",
+    "10.30.10.0/24",
+    "10.20.0.200-10.20.0.220"
+   ]
+  },
+  {
+   "name": "LAN_EXCEPT_WEB",
+   "group_type": "address-group",
+   "group_members": [
+    "10.20.0.0/29",
+    "10.20.0.8/31",
+    "10.20.0.11",
+    "10.20.0.12/30",
+    "10.20.0.16/28",
+    "10.20.0.32/27",
+    "10.20.0.64/26",
+    "10.20.0.128/25"
+   ]
+  },
+  {
+   "name": "BRANCH2_NETS",
+   "group_type": "address-group",
+   "group_members": [
+    "10.70.1.0/24",
+    "10.70.2.0-10.70.3.255"
+   ]
+  },
+  {
+   "name": "FCT_LAN-to-Internet-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "80",
+    "443",
+    "53"
+   ]
+  },
+  {
+   "name": "FCT_Guest-out-pool-tcp",
+   "group_type": "port-group",
+   "group_members": [
+    "80",
+    "443"
+   ]
+  }
+ ],
+ "firewall_zone": [
+  {
+   "name": "LAN",
+   "network_names": [
+    "port1",
+    "vlan10"
+   ]
+  },
+  {
+   "name": "GUEST",
+   "network_names": [
+    "vlan20"
+   ]
+  },
+  {
+   "name": "lag1",
+   "network_names": [
+    "lag1"
+   ]
+  }
+ ],
+ "firewall_policy": [
+  {
+   "name": "LAN-to-Internet-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10010,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "INSIDE_NETS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_LAN-to-Internet-tcp"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "security profiles not converted (UniFi CyberSecure is per site) | split into 2 UniFi policies (one per protocol)"
+  },
+  {
+   "name": "LAN-to-Internet-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10020,
+   "protocol": "udp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "INSIDE_NETS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "53"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "security profiles not converted (UniFi CyberSecure is per site) | split into 2 UniFi policies (one per protocol)"
+  },
+  {
+   "name": "Web-publish",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10030,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.20.0.10"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "8443"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "destination VIP_WEB -> real 10.20.0.10 (the target filters after destination NAT) | service 443/tcp -> real port 8443"
+  },
+  {
+   "name": "Guest-out-pool-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10040,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "GUEST",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "OBJECT",
+    "port_group": "FCT_Guest-out-pool-tcp"
+   },
+   "schedule": {
+    "mode": "EVERY_WEEK",
+    "repeat_on_days": [
+     "mon",
+     "tue",
+     "wed",
+     "thu",
+     "fri"
+    ],
+    "time_all_day": false,
+    "time_range_start": "08:00",
+    "time_range_end": "17:00"
+   },
+   "description": "split into 2 UniFi policies (one per protocol)"
+  },
+  {
+   "name": "Guest-out-pool-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10050,
+   "protocol": "icmp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "GUEST",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "EVERY_WEEK",
+    "repeat_on_days": [
+     "mon",
+     "tue",
+     "wed",
+     "thu",
+     "fri"
+    ],
+    "time_all_day": false,
+    "time_range_start": "08:00",
+    "time_range_end": "17:00"
+   },
+   "description": "split into 2 UniFi policies (one per protocol)"
+  },
+  {
+   "name": "Block-CN",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10060,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "LAN",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "",
+   "_fct_review": "emitted DISABLED: geo address BLOCK_CN"
+  },
+  {
+   "name": "HQ-VPN-in",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10070,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "172.16.0.0/16"
+    ]
+   },
+   "destination": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "INSIDE_NETS"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  },
+  {
+   "name": "Users-only",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10080,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.20.0.0/24"
+    ]
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "443"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "",
+   "_fct_review": "emitted DISABLED: user match SSO_Staff"
+  },
+  {
+   "name": "App-control",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10090,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.20.0.0/24"
+    ]
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "",
+   "_fct_review": "emitted DISABLED: App-ID 15832,16354 (use UniFi app-based policies by hand)"
+  },
+  {
+   "name": "Old-disabled",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10100,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.20.5.0/24"
+    ]
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "8080-8081"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "source port match not converted"
+  },
+  {
+   "name": "Negated",
+   "enabled": false,
+   "action": "BLOCK",
+   "index": 10110,
+   "protocol": "tcp_udp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.20.0.10"
+    ],
+    "match_opposite_ips": true
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "53"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "",
+   "_fct_review": "emitted DISABLED: FQDN dns.example.net has no UniFi IP-group form; schedule maint-window not convertible"
+  },
+  {
+   "name": "Excluded-group-1",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10120,
+   "protocol": "esp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN_EXCEPT_WEB"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "split into 2 UniFi policies (one per protocol)",
+   "_fct_review": "emitted DISABLED: IP protocol 253 has no UniFi protocol name"
+  },
+  {
+   "name": "Excluded-group-2",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10130,
+   "protocol": "ip",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "LAN_EXCEPT_WEB"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "split into 2 UniFi policies (one per protocol)",
+   "_fct_review": "emitted DISABLED: IP protocol 253 has no UniFi protocol name"
+  },
+  {
+   "name": "Svc-negate",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10140,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "80"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "",
+   "_fct_review": "emitted DISABLED: negated service"
+  },
+  {
+   "name": "LAG-to-wan-1",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10150,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "lag1",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "443"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "split into 2 UniFi policies (one per protocol)"
+  },
+  {
+   "name": "LAG-to-wan-2",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10160,
+   "protocol": "icmp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "lag1",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "split into 2 UniFi policies (one per protocol)"
+  },
+  {
+   "name": "Two-WANs-to-App",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10170,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "External",
+    "matching_target": "ANY"
+   },
+   "destination": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "SPECIFIC",
+    "ips": [
+     "10.20.0.30"
+    ],
+    "port_matching_type": "SPECIFIC",
+    "port": "443"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "destination VIP_TWO_WANS -> real 10.20.0.30 (the target filters after destination NAT)"
+  },
+  {
+   "name": "No-CN-egress",
+   "enabled": false,
+   "action": "ALLOW",
+   "index": 10180,
+   "protocol": "tcp",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "INSIDE_NETS"
+   },
+   "destination": {
+    "zone": "External",
+    "matching_target": "ANY",
+    "port_matching_type": "SPECIFIC",
+    "port": "443"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": "",
+   "_fct_review": "emitted DISABLED: geo address BLOCK_CN"
+  },
+  {
+   "name": "LAN-to-Branch2-NAT",
+   "enabled": true,
+   "action": "ALLOW",
+   "index": 10190,
+   "protocol": "all",
+   "ip_version": "IPV4",
+   "logging": true,
+   "source": {
+    "zone": "LAN",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "INSIDE_NETS"
+   },
+   "destination": {
+    "zone": "Vpn",
+    "matching_target": "IP",
+    "matching_target_type": "OBJECT",
+    "ip_group": "BRANCH2_NETS"
+   },
+   "schedule": {
+    "mode": "ALWAYS"
+   },
+   "description": ""
+  }
+ ],
+ "portforward": [
+  {
+   "name": "VIP_WEB",
+   "enabled": true,
+   "pfwd_interface": "wan",
+   "src": "any",
+   "destination_ip": "203.0.113.3",
+   "dst_port": "443",
+   "fwd": "10.20.0.10",
+   "fwd_port": "8443",
+   "proto": "tcp"
+  }
+ ],
+ "nat": [
+  {
+   "description": "VIP_MAIL",
+   "enabled": true,
+   "type": "DNAT",
+   "in_interface": "wan",
+   "destination_filter": {
+    "address": "203.0.113.4"
+   },
+   "ip_address": "10.20.0.25",
+   "protocol": "all"
+  },
+  {
+   "description": "VIP_MAIL-snat",
+   "enabled": true,
+   "type": "SNAT",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.20.0.25"
+   },
+   "ip_address": "203.0.113.4",
+   "protocol": "all"
+  },
+  {
+   "description": "VIP_TWO_WANS",
+   "enabled": true,
+   "type": "DNAT",
+   "in_interface": "wan",
+   "destination_filter": {
+    "address": "100.64.0.50"
+   },
+   "ip_address": "10.20.0.30",
+   "protocol": "all"
+  },
+  {
+   "description": "VIP_ORPHAN",
+   "enabled": true,
+   "type": "DNAT",
+   "in_interface": "wan",
+   "destination_filter": {
+    "address": "100.64.0.60"
+   },
+   "ip_address": "10.20.0.31",
+   "protocol": "all"
+  },
+  {
+   "description": "LAN-to-Internet-nat",
+   "enabled": true,
+   "type": "MASQUERADE",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.20.0.0/24,10.30.10.0/24"
+   },
+   "destination_filter": {
+    "address": "0.0.0.0/0"
+   },
+   "protocol": "all"
+  },
+  {
+   "description": "Guest-out-pool-nat",
+   "enabled": true,
+   "type": "SNAT",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "0.0.0.0/0"
+   },
+   "ip_address": "203.0.113.5-203.0.113.6",
+   "protocol": "all"
+  },
+  {
+   "description": "LAG-to-wan-nat",
+   "enabled": true,
+   "type": "MASQUERADE",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "0.0.0.0/0"
+   },
+   "destination_filter": {
+    "address": "0.0.0.0/0"
+   },
+   "protocol": "all"
+  },
+  {
+   "description": "No-CN-egress-nat",
+   "enabled": true,
+   "type": "MASQUERADE",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.20.0.0/24,10.30.10.0/24"
+   },
+   "destination_filter": {
+    "address": ""
+   },
+   "protocol": "all"
+  },
+  {
+   "description": "LAN-to-Branch2-NAT-nat",
+   "enabled": true,
+   "type": "MASQUERADE",
+   "out_interface": "wan",
+   "source_filter": {
+    "address": "10.20.0.0/24,10.30.10.0/24"
+   },
+   "destination_filter": {
+    "address": "10.70.1.0/24,10.70.2.0-10.70.3.255"
+   },
+   "protocol": "all"
+  }
+ ],
+ "routing": [
+  {
+   "name": "static-3",
+   "enabled": true,
+   "type": "static-route",
+   "static-route_network": "10.99.0.0/16",
+   "static-route_distance": 254,
+   "static-route_type": "blackhole"
+  },
+  {
+   "name": "static-4",
+   "enabled": false,
+   "type": "static-route",
+   "static-route_network": "10.98.0.0/16",
+   "static-route_distance": 10,
+   "static-route_type": "nexthop-route",
+   "static-route_nexthop": "10.20.0.254"
+  },
+  {
+   "name": "static-6",
+   "enabled": true,
+   "type": "static-route",
+   "static-route_network": "172.16.0.0/16",
+   "static-route_distance": 10,
+   "static-route_type": "nexthop-route",
+   "static-route_nexthop": "203.0.113.9"
+  }
+ ]
+}

@@ -1,0 +1,206 @@
+# SYNTHETIC test fixture for the Firewall Conversion Tool (documentation addresses only, no real data)
+# show configuration | display set
+set version 22.4R3.25
+set system host-name SYNTH-SRX-01
+set system time-zone America/Chicago
+set system name-server 192.0.2.53
+set system name-server 198.51.100.53
+set system domain-name lab.example
+set system ntp server 192.0.2.123
+set system login user admin class super-user
+set system services ssh
+set system services web-management https interface ge-0/0/1.0
+set system syslog host 192.0.2.10 any any
+set system syslog host 192.0.2.10 facility-override local7
+set security log mode stream
+set security log stream TRAFFIC host 192.0.2.10
+set interfaces ge-0/0/0 description "internet uplink"
+set interfaces ge-0/0/0 unit 0 family inet address 203.0.113.2/29
+set interfaces ge-0/0/1 vlan-tagging
+set interfaces ge-0/0/1 unit 10 vlan-id 10
+set interfaces ge-0/0/1 unit 10 family inet address 10.30.1.1/24
+set interfaces ge-0/0/1 unit 20 description voice
+set interfaces ge-0/0/1 unit 20 vlan-id 20
+set interfaces ge-0/0/1 unit 20 family inet address 10.30.20.1/24
+set interfaces ge-0/0/2 unit 0 family inet address 172.30.5.1/24
+set interfaces ge-0/0/3 gigether-options 802.3ad ae0
+set interfaces ge-0/0/4 gigether-options 802.3ad ae0
+set interfaces ae0 aggregated-ether-options lacp active
+set interfaces ae0 unit 0 family inet address 10.30.40.1/24
+set interfaces ge-0/0/5 unit 0 family inet dhcp
+set interfaces ge-0/0/6 disable
+set interfaces lo0 unit 0 family inet address 10.255.30.1/32
+set interfaces st0 unit 0 family inet address 169.254.30.1/30
+set interfaces st0 unit 1 family inet
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/5.0
+set security zones security-zone trust host-inbound-traffic system-services ping
+set security zones security-zone trust host-inbound-traffic system-services ssh
+set security zones security-zone trust host-inbound-traffic system-services https
+set security zones security-zone trust interfaces ge-0/0/1.10
+set security zones security-zone trust interfaces lo0.0
+set security zones security-zone voice interfaces ge-0/0/1.20
+set security zones security-zone dmz address-book address WEB 172.30.5.10/32
+set security zones security-zone dmz address-book address MAIL 172.30.5.25/32
+set security zones security-zone dmz interfaces ge-0/0/2.0
+set security zones security-zone servers interfaces ae0.0
+set security zones security-zone vpn interfaces st0.0
+set security zones security-zone vpn interfaces st0.1
+set security address-book global address N-TRUST 10.30.1.0/24
+set security address-book global address N-VOICE 10.30.20.0/24
+set security address-book global address N-BRANCH 10.230.0.0/16
+set security address-book global address N-PARTNER 10.240.0.0/16
+set security address-book global address WEB 172.30.5.99/32
+set security address-book global address WEB-PUB 203.0.113.3/32
+set security address-book global address MAIL-PUB 203.0.113.4/32
+set security address-book global address DHCP-RANGE range-address 10.30.1.100 to 10.30.1.199
+set security address-book global address UPDATES dns-name updates.example.com
+set security address-book global address W-EVEN wildcard-address 10.30.0.0/255.255.1.0
+set security address-book global address-set G-INSIDE address N-TRUST
+set security address-book global address-set G-INSIDE address N-VOICE
+set applications application TCP-8443 protocol tcp
+set applications application TCP-8443 destination-port 8443
+set applications application SYSLOG-HI protocol udp
+set applications application SYSLOG-HI source-port 1024-65535
+set applications application SYSLOG-HI destination-port 514
+set applications application RANGE-APP protocol tcp
+set applications application RANGE-APP destination-port 8000-8010
+set applications application RANGE-APP inactivity-timeout 3600
+set applications application MIXED term t1 protocol tcp destination-port 22
+set applications application MIXED term t2 protocol icmp icmp-type 8
+set applications application-set AS-WEB application junos-http
+set applications application-set AS-WEB application junos-https
+set schedulers scheduler BUSINESS daily start-time 08:00:00 stop-time 18:00:00
+set schedulers scheduler BUSINESS saturday exclude
+set schedulers scheduler BUSINESS sunday exclude
+set schedulers scheduler BUSINESS friday start-time 08:00:00 stop-time 17:00:00
+set schedulers scheduler MAINT-2027 start-date 2027-01-10.01:00 stop-date 2027-01-10.05:00
+set security policies from-zone untrust to-zone dmz policy web-in match source-address any
+set security policies from-zone untrust to-zone dmz policy web-in match destination-address WEB
+set security policies from-zone untrust to-zone dmz policy web-in match application junos-https
+set security policies from-zone untrust to-zone dmz policy web-in then permit
+set security policies from-zone untrust to-zone dmz policy web-in then log session-close
+set security policies from-zone untrust to-zone dmz policy mail-in match source-address any
+set security policies from-zone untrust to-zone dmz policy mail-in match destination-address MAIL
+set security policies from-zone untrust to-zone dmz policy mail-in match application junos-smtp
+set security policies from-zone untrust to-zone dmz policy mail-in then permit
+set security policies from-zone trust to-zone untrust policy inside-out description "outbound web"
+set security policies from-zone trust to-zone untrust policy inside-out match source-address G-INSIDE
+set security policies from-zone trust to-zone untrust policy inside-out match destination-address any
+set security policies from-zone trust to-zone untrust policy inside-out match application AS-WEB
+set security policies from-zone trust to-zone untrust policy inside-out match application junos-dns-udp
+set security policies from-zone trust to-zone untrust policy inside-out then permit
+set security policies from-zone trust to-zone untrust policy inside-out then log session-init
+set security policies from-zone trust to-zone untrust policy inside-out then log session-close
+set security policies from-zone trust to-zone untrust policy inside-out scheduler-name BUSINESS
+set security policies from-zone trust to-zone untrust policy social match source-address any
+set security policies from-zone trust to-zone untrust policy social match destination-address any
+set security policies from-zone trust to-zone untrust policy social match application any
+set security policies from-zone trust to-zone untrust policy social match dynamic-application junos:FACEBOOK-ACCESS
+set security policies from-zone trust to-zone untrust policy social then deny
+set security policies from-zone trust to-zone dmz policy admin match source-address N-TRUST
+set security policies from-zone trust to-zone dmz policy admin match destination-address WEB
+set security policies from-zone trust to-zone dmz policy admin match application MIXED
+set security policies from-zone trust to-zone dmz policy admin match application RANGE-APP
+set security policies from-zone trust to-zone dmz policy admin then permit
+set security policies from-zone trust to-zone vpn policy to-branch match source-address N-TRUST
+set security policies from-zone trust to-zone vpn policy to-branch match destination-address N-BRANCH
+set security policies from-zone trust to-zone vpn policy to-branch match application any
+set security policies from-zone trust to-zone vpn policy to-branch then permit
+set security policies from-zone vpn to-zone trust policy from-branch match source-address N-BRANCH
+set security policies from-zone vpn to-zone trust policy from-branch match destination-address N-TRUST
+set security policies from-zone vpn to-zone trust policy from-branch match application any
+set security policies from-zone vpn to-zone trust policy from-branch then permit
+set security policies from-zone voice to-zone untrust policy voice-out match source-address N-VOICE
+set security policies from-zone voice to-zone untrust policy voice-out match destination-address any
+set security policies from-zone voice to-zone untrust policy voice-out match application any
+set security policies from-zone voice to-zone untrust policy voice-out then permit
+set security policies from-zone servers to-zone untrust policy syslog-out match source-address any
+set security policies from-zone servers to-zone untrust policy syslog-out match destination-address UPDATES
+set security policies from-zone servers to-zone untrust policy syslog-out match application SYSLOG-HI
+set security policies from-zone servers to-zone untrust policy syslog-out then reject
+set security policies from-zone servers to-zone untrust policy old-rule match source-address DHCP-RANGE
+set security policies from-zone servers to-zone untrust policy old-rule match destination-address W-EVEN
+set security policies from-zone servers to-zone untrust policy old-rule match application junos-ssh
+set security policies from-zone servers to-zone untrust policy old-rule then permit
+deactivate security policies from-zone servers to-zone untrust policy old-rule
+set security policies global policy deny-log match source-address any
+set security policies global policy deny-log match destination-address any
+set security policies global policy deny-log match application any
+set security policies global policy deny-log match from-zone any
+set security policies global policy deny-log match to-zone any
+set security policies global policy deny-log then deny
+set security policies global policy deny-log then log session-init
+set security policies default-policy deny-all
+set security nat source pool POOL-VOICE address 203.0.113.5/32
+set security nat source pool POOL-VOICE port no-translation
+set security nat source pool POOL-VOICE overflow-pool interface
+set security nat source rule-set RS-OUT from zone trust
+set security nat source rule-set RS-OUT from zone voice
+set security nat source rule-set RS-OUT to zone untrust
+set security nat source rule-set RS-OUT rule no-nat-branch match source-address 10.30.1.0/24
+set security nat source rule-set RS-OUT rule no-nat-branch match destination-address 10.230.0.0/16
+set security nat source rule-set RS-OUT rule no-nat-branch then source-nat off
+set security nat source rule-set RS-OUT rule voice-pool match source-address 10.30.20.0/24
+set security nat source rule-set RS-OUT rule voice-pool match destination-address 0.0.0.0/0
+set security nat source rule-set RS-OUT rule voice-pool then source-nat pool POOL-VOICE
+set security nat source rule-set RS-OUT rule rest match source-address 0.0.0.0/0
+set security nat source rule-set RS-OUT rule rest then source-nat interface
+set security nat destination pool DP-WEB address 172.30.5.10/32
+set security nat destination pool DP-WEB address port 443
+set security nat destination rule-set RS-IN from zone untrust
+set security nat destination rule-set RS-IN rule web match destination-address 203.0.113.3/32
+set security nat destination rule-set RS-IN rule web match destination-port 8443
+set security nat destination rule-set RS-IN rule web match protocol tcp
+set security nat destination rule-set RS-IN rule web then destination-nat pool DP-WEB
+set security nat static rule-set RS-STATIC from zone untrust
+set security nat static rule-set RS-STATIC rule mail match destination-address 203.0.113.4/32
+set security nat static rule-set RS-STATIC rule mail then static-nat prefix 172.30.5.25/32
+set security nat proxy-arp interface ge-0/0/0.0 address 203.0.113.3/32 to 203.0.113.5/32
+set routing-options static route 0.0.0.0/0 next-hop 203.0.113.1
+set routing-options static route 10.60.0.0/16 next-hop 10.30.1.254
+set routing-options static route 192.0.2.0/24 discard
+set routing-options static route 10.230.0.0/16 next-hop st0.0
+set routing-options static route 10.240.0.0/16 next-hop st0.1
+set routing-options static route 198.18.0.0/15 qualified-next-hop 203.0.113.1 preference 200
+set routing-options autonomous-system 65030
+set routing-options router-id 10.255.30.1
+set protocols bgp group EBGP type external
+set protocols bgp group EBGP export EXPORT-LAN
+set protocols bgp group EBGP neighbor 169.254.30.2 peer-as 65040
+set protocols bgp group EBGP neighbor 169.254.30.2 description branch
+set policy-options policy-statement EXPORT-LAN term 1 from route-filter 10.30.1.0/24 exact
+set policy-options policy-statement EXPORT-LAN term 1 then accept
+set security ike proposal IKE-P1 authentication-method pre-shared-keys
+set security ike proposal IKE-P1 dh-group group14
+set security ike proposal IKE-P1 authentication-algorithm sha-256
+set security ike proposal IKE-P1 encryption-algorithm aes-256-cbc
+set security ike proposal IKE-P1 lifetime-seconds 28800
+set security ike policy IKE-POL proposals IKE-P1
+set security ike policy IKE-POL pre-shared-key ascii-text "$9$SYNTHETIC-NOT-A-KEY"
+set security ike gateway GW-BRANCH ike-policy IKE-POL
+set security ike gateway GW-BRANCH address 198.51.100.30
+set security ike gateway GW-BRANCH dead-peer-detection
+set security ike gateway GW-BRANCH external-interface ge-0/0/0.0
+set security ike gateway GW-BRANCH version v2-only
+set security ike gateway GW-PARTNER ike-policy IKE-POL
+set security ike gateway GW-PARTNER address 198.51.100.60
+set security ike gateway GW-PARTNER external-interface ge-0/0/0.0
+set security ike gateway GW-PARTNER version v2-only
+set security ipsec proposal ESP-P2 protocol esp
+set security ipsec proposal ESP-P2 encryption-algorithm aes-256-gcm
+set security ipsec proposal ESP-P2 lifetime-seconds 3600
+set security ipsec policy ESP-POL perfect-forward-secrecy keys group14
+set security ipsec policy ESP-POL proposals ESP-P2
+set security ipsec vpn VPN-BRANCH bind-interface st0.0
+set security ipsec vpn VPN-BRANCH ike gateway GW-BRANCH
+set security ipsec vpn VPN-BRANCH ike ipsec-policy ESP-POL
+set security ipsec vpn VPN-BRANCH establish-tunnels immediately
+set security ipsec vpn VPN-PARTNER bind-interface st0.1
+set security ipsec vpn VPN-PARTNER ike gateway GW-PARTNER
+set security ipsec vpn VPN-PARTNER ike ipsec-policy ESP-POL
+set security ipsec vpn VPN-PARTNER traffic-selector TS1 local-ip 10.30.1.0/24
+set security ipsec vpn VPN-PARTNER traffic-selector TS1 remote-ip 10.240.0.0/16
+set security ipsec vpn VPN-PARTNER traffic-selector TS2 local-ip 10.30.20.0/24
+set security ipsec vpn VPN-PARTNER traffic-selector TS2 remote-ip 10.240.0.0/16

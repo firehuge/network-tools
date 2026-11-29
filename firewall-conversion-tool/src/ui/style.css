@@ -1,0 +1,13 @@
+:root{--bg:#fff;--fg:#1b1f24;--mut:#57606a;--acc:#0b5cad;--warn:#9a6700;--bad:#b42318;--ok:#1a7f37}
+body{font:14px/1.45 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid #d0d7de}
+header h1{font-size:18px;margin:0}.meta{color:var(--mut);font-size:12px}
+main{max-width:1100px;margin:0 auto;padding:12px 18px}
+section{margin:14px 0}label{margin-right:14px}textarea{width:100%;font:12px/1.4 ui-monospace,monospace;margin-top:6px}
+.banner{background:#fff8c5;border:1px solid #d4a72c;padding:8px;border-radius:6px}.small{color:var(--mut);font-size:12px}
+table.report{border-collapse:collapse;margin-top:8px}table.report td,table.report th{border:1px solid #d0d7de;padding:3px 8px;text-align:right}
+table.report td:first-child{text-align:left}.c-exact td:first-child{color:var(--ok)}.c-approximate td:first-child{color:var(--warn)}
+.c-manual td:first-child,.c-unsupported td:first-child{color:var(--bad)}.sev-warning{color:var(--warn)}.sev-error{color:var(--bad)}
+table.grid{border-collapse:collapse;font-size:13px}table.grid td,table.grid th{border:1px solid #d0d7de;padding:2px 6px}
+.warnrow td{background:#fff1e5}.warn{color:var(--bad)}#tabs{margin-top:8px}#tabs button.on{font-weight:700;border-bottom:2px solid var(--acc)}
+.cf-approximate{color:var(--warn)}.cf-manual,.cf-unsupported{color:var(--bad)}
