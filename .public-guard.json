@@ -35,6 +35,26 @@
     "paat/README.md",
     "pan-physical-upgrade/build/app.js",
     "pan-physical-upgrade/pan-physical-upgrade.html",
-    "pan-physical-upgrade/docs/DATA_SOURCES.md"
+    "pan-physical-upgrade/docs/DATA_SOURCES.md",
+    "flowmapper/README.md",
+    "flowmapper/build/assemble.py",
+    "flowmapper/build/template.html",
+    "flowmapper/pan-flowmapper.html",
+    "flowmapper/tests/test_latest_version.mjs",
+    "gp-log-viewer/README.md",
+    "gp-log-viewer/gp-log-viewer.html",
+    "gp-log-viewer/scripts/stamp-version.py",
+    "gp-log-viewer/tests/test_latest_version.mjs",
+    "paat/docs/user-manual/about.md",
+    "paat/src/panlab/web/theme.py",
+    "paat/tests/test_latest_version.py",
+    "pan-physical-upgrade/README.md",
+    "pan-physical-upgrade/build/assemble.py",
+    "pan-physical-upgrade/build/template.html",
+    "pan-physical-upgrade/tests/test_latest_version.mjs",
+    "tsf-reader/README.md",
+    "tsf-reader/build/assemble.py",
+    "tsf-reader/pan-tsf-triage.html",
+    "tsf-reader/tests/test_latest_version.mjs"
   ]
 }

@@ -13,6 +13,17 @@ To try it, load `samples/techsupport_fw-issues.tgz` (synthetic data).
 
 Nothing is uploaded; the page works offline. See [INSTALL.md](INSTALL.md) and [USAGE.md](USAGE.md).
 
+
+## Get the latest version
+
+This tool is often passed around as a file. The in-page footer shows the tool name, version and
+build date, and a **Get the latest version** link to this folder (no account needed):
+
+https://github.com/firehuge/network-tools/tree/main/tsf-reader
+
+The link is a plain address. The page does not check for updates by itself.
+
+
 ## Development
 ```
 python3 scripts/generate_samples.py   # rebuild synthetic samples

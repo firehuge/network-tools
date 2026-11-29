@@ -115,7 +115,7 @@ td.num input,td input[type=number]{padding:4px 6px}
 #catbadge{margin-left:auto}
 @media print{
   :root,.dark{--bg:#fff;--card:#fff;--tx:#000;--mu:#444;--bd:#bbb;--gb:#e7f6ee;--yb:#fff6dc;--rb:#fdeaea;--ib:#e8f0fe}
-  header,#drop,.tabs,.actions,.noprint{display:none!important}
+  header,#drop,.tabs,.actions,.noprint,.tool-meta{display:none!important}
   body{background:#fff!important;color:#000!important}
   .card{break-inside:avoid;border-color:#bbb}
   .tabpanel:not(#tab-report){display:none!important}
@@ -127,6 +127,10 @@ td.num input,td input[type=number]{padding:4px 6px}
 #help details{margin:6px 0;border:1px solid var(--bd);border-radius:8px;padding:6px 10px}#help summary{cursor:pointer}#help li{margin:3px 0}
 #help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
 @media print{#help{display:none!important}}
+
+.tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
+.tool-meta a{color:inherit;text-decoration:underline}
+.tool-meta a:hover{color:var(--tx)}
 
 </style>
 </head>
@@ -163,6 +167,9 @@ td.num input,td input[type=number]{padding:4px 6px}
       <li><b>"Check for newer catalog" says it failed:</b> the page is offline or the network blocks <code>raw.githubusercontent.com</code>. The bundled catalog is still in use.</li>
       <li><b>The reload cleared my file:</b> switching to online mode reloads the page. Check for the catalog first, then load your file.</li>
       <li><b>PAN-OS rejects the converted file:</b> you converted from a sanitized tech-support config. Load a real export on the Convert tab.</li></ul></details>
+    <details><summary><b>6. Get the latest version</b></summary>
+      <p>This page is a single HTML file that is often passed around, so the copy you have may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; it only opens when you click it.</p>
+    </details>
   </section>
   <div id="drop" class="card">📂 Drop a Palo Alto tech-support file here (.tgz, .tar.gz, .zip)<br>
     <small>or click to browse. A running-config.xml also works (conversion only, no sizing data).</small>
@@ -194,6 +201,9 @@ td.num input,td input[type=number]{padding:4px 6px}
     <div id="tab-report" class="tabpanel" hidden></div>
   </div>
 </main>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>PAN Physical Upgrade Planner v0.1.0 · built 2026-11-29</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade">Get the latest version</a></footer>
+<!-- /tool-meta -->
 <!-- Native browser APIs only (DecompressionStream, DOMParser). No third-party code, no CDN. -->
 <script>
 /* SPDX-License-Identifier: Apache-2.0 */

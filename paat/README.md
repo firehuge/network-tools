@@ -30,6 +30,17 @@ path-tracing engine (`vendor/flowmapper/`, synced from `../flowmapper/build`).
 | Use it (GUI and command line) | [USAGE.md](USAGE.md) and the [user manual](docs/user-manual/index.md) |
 | Read the design notes | [docs/change-plans.md](docs/change-plans.md), [docs/backup-files.md](docs/backup-files.md) |
 
+
+## Get the latest version
+
+Every PAAT page footer shows the product name, version and build date, and a
+**Get the latest version** link to this folder (no account needed):
+
+https://github.com/firehuge/network-tools/tree/main/paat
+
+The link is a plain address. The app does not check for updates by itself.
+
+
 ## Blank by design
 
 A new install has **no customers, devices, users (apart from the first admin you create), lists or site codes**. See

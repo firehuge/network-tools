@@ -21,7 +21,10 @@ main{max-width:1300px;margin:auto;padding:20px}.card{background:var(--card);bord
 .row.err{background:var(--rb)}.row.warn{background:var(--yb)}.row.hit{outline:3px solid var(--b)}.row .fn{color:var(--mu)}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.ctl input{flex:1;min-width:200px}
 #help details{margin:6px 0;border:1px solid var(--bd);border-radius:8px;padding:6px 10px}#help summary{cursor:pointer}#help li{margin:3px 0}#help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
-@media print{header button,#drop,#logcard,.ctl,#help{display:none!important}body{background:#fff}}
+@media print{header button,#drop,#logcard,.ctl,#help,.tool-meta{display:none!important}body{background:#fff}}
+.tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
+.tool-meta a{color:inherit;text-decoration:underline}
+.tool-meta a:hover{color:var(--tx)}
 </style></head><body>
 <header><h1>🛡️ GlobalProtect Log Viewer</h1><span class="tip">Files stay on this computer. Nothing is uploaded.</span>
 <button id="btn-print" type="button">🖨️ Report / PDF</button><button id="btn-help" type="button" title="How to use this tool: plain-language and technical guide">Help</button><button id="btn-dark" type="button" title="Toggle dark mode">Dark</button></header>
@@ -46,6 +49,9 @@ main{max-width:1300px;margin:auto;padding:20px}.card{background:var(--card);bord
 <li>Client logs almost never include the user's public IP. Look at the firewall or Panorama GlobalProtect logs for that.</li>
 <li>Supported: <code>.zip</code>, <code>.tgz</code>, <code>.tar.gz</code>, <code>.tar</code>, <code>.gz</code>, <code>.log</code>, <code>.txt</code>. Not supported: <code>.7z</code> and password-protected zips; re-save as a normal zip.</li>
 <li>Problem detection matches known wording. A new client version may word errors differently, so check the raw lines when a card looks wrong. Rules were tuned on Windows 6.2 logs; Mac and Linux logs are read but were tested less.</li></ul></details>
+<details><summary><b>5. Get the latest version</b></summary>
+<p>This page is a single HTML file that is often passed around, so the copy you have may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/gp-log-viewer">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; it only opens when you click it.</p>
+</details>
 </section>
 <div id="drop" class="card">📂 Drop the GlobalProtect log file here (.zip, .tgz, .tar.gz, .tar, .gz, .log, .txt)<br><small>or click to browse</small><input id="fi" type="file" multiple hidden></div>
 <div id="out" hidden>
@@ -55,6 +61,9 @@ main{max-width:1300px;margin:auto;padding:20px}.card{background:var(--card);bord
 <select id="ff"><option value="">All files</option></select><select id="sf"><option value="">All severities</option><option value="err">Errors only</option><option value="warn">Errors + warnings</option></select>
 <input id="q" placeholder="Search logs…"></div><div id="cn" class="tip"></div><div id="log"></div></div></div>
 </main>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>GlobalProtect Log Viewer v1.0.0 · built 2026-11-29</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/gp-log-viewer">Get the latest version</a></footer>
+<!-- /tool-meta -->
 <script>
 const $=s=>document.querySelector(s);const dec=new TextDecoder('utf-8');
 async function inflate(u8,fmt){const s=new Blob([u8]).stream().pipeThrough(new DecompressionStream(fmt));return new Uint8Array(await new Response(s).arrayBuffer())}

@@ -55,6 +55,9 @@
       <li><b>"Check for newer catalog" says it failed:</b> the page is offline or the network blocks <code>raw.githubusercontent.com</code>. The bundled catalog is still in use.</li>
       <li><b>The reload cleared my file:</b> switching to online mode reloads the page. Check for the catalog first, then load your file.</li>
       <li><b>PAN-OS rejects the converted file:</b> you converted from a sanitized tech-support config. Load a real export on the Convert tab.</li></ul></details>
+    <details><summary><b>6. Get the latest version</b></summary>
+      <p>This page is a single HTML file that is often passed around, so the copy you have may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; it only opens when you click it.</p>
+    </details>
   </section>
   <div id="drop" class="card">📂 Drop a Palo Alto tech-support file here (.tgz, .tar.gz, .zip)<br>
     <small>or click to browse. A running-config.xml also works (conversion only, no sizing data).</small>
@@ -86,6 +89,9 @@
     <div id="tab-report" class="tabpanel" hidden></div>
   </div>
 </main>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>PAN Physical Upgrade Planner v@@TOOL_VERSION@@ · built @@BUILD_DATE@@</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade">Get the latest version</a></footer>
+<!-- /tool-meta -->
 <!-- Native browser APIs only (DecompressionStream, DOMParser). No third-party code, no CDN. -->
 <script>
 </script>

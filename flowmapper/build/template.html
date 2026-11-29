@@ -95,6 +95,9 @@
     <details><summary><b>8. Before you push a change</b></summary>
       <p>FlowMapper reads configuration only. Always confirm on the firewall with <code>test security-policy-match</code>, <code>test nat-policy-match</code> and <code>test routing fib-lookup</code> (legacy) or <code>test advanced-routing fib-lookup</code> (advanced routing).</p>
     </details>
+    <details><summary><b>9. Get the latest version</b></summary>
+      <p>This page is a single HTML file that is often passed around, so the copy you have may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/flowmapper">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; it only opens when you click it.</p>
+    </details>
   </section>
 
   <section id="files" class="card" hidden></section>
@@ -203,6 +206,9 @@
   <section id="tab-raw" class="tab" hidden><div class="card"><div class="ctl"><label>File <select id="raw-file"></select></label><label><input type="checkbox" id="raw-mask" checked> Hide secrets (hashes, keys, PSKs)</label><input type="search" id="raw-q" placeholder="Find text"></div><pre id="rawview"></pre></div></section>
   <p class="muted foot">PAN-OS FlowMapper works offline. It reads the configuration only; it cannot see dynamic routes, FQDN resolution, User-ID, or App-ID at runtime. Always confirm with <code>test security-policy-match</code>, <code>test nat-policy-match</code> and <code>test routing fib-lookup</code> on the firewall.</p>
 </main>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>PAN-OS FlowMapper v@@TOOL_VERSION@@ · built @@BUILD_DATE@@</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/flowmapper">Get the latest version</a></footer>
+<!-- /tool-meta -->
 <script>
 </script>
 </body>
