@@ -64,7 +64,6 @@
     "ipsec-tunnel-maker/ipsec-tunnel-maker.html",
     "firewall-conversion-tool/src/core/version.js",
     "firewall-conversion-tool/firewall-conversion-tool.html",
-    "firewall-conversion-tool/tests/build.test.mjs",
-    "ipsec-tunnel-maker/tests/gallery.test.mjs"
+    "firewall-conversion-tool/tests/build.test.mjs"
   ]
 }
