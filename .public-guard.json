@@ -6,7 +6,8 @@
     "gp-log-viewer/",
     "pan-physical-upgrade/",
     "ipsec-tunnel-maker/",
-    "firewall-conversion-tool/"
+    "firewall-conversion-tool/",
+    "auto-certificate-renewal/"
   ],
   "allow_192_168_paths": [
     "paat/tests/test_fallback_placement.py"
@@ -66,6 +67,12 @@
     "firewall-conversion-tool/src/core/version.js",
     "firewall-conversion-tool/src/ui/template.html",
     "firewall-conversion-tool/firewall-conversion-tool.html",
-    "firewall-conversion-tool/tests/build.test.mjs"
+    "firewall-conversion-tool/tests/build.test.mjs",
+    "auto-certificate-renewal/app/update.py",
+    "auto-certificate-renewal/app/version.py",
+    "auto-certificate-renewal/deploy/linux/acr.service",
+    "auto-certificate-renewal/docs/INSTALL.md",
+    "auto-certificate-renewal/packaging/build-msi.sh",
+    "auto-certificate-renewal/packaging/linux/nfpm.yaml"
   ]
 }

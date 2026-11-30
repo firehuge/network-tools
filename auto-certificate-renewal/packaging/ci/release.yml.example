@@ -1,0 +1,73 @@
+# Template GitHub Actions workflow for ACR releases. NOT active: copy it to .github/workflows/release.yml yourself.
+# Trigger: push a tag acr-v<semver> (for example acr-v0.3.0-beta.1) whose version matches app/version.py.
+# Secrets (repository or environment "release", with required reviewers):
+#   ACR_RELEASE_ED25519   PEM of the Ed25519 release key (its public key is pinned in app/update.py)
+#   ACR_GPG_PRIVATE       armored GPG signing key (DEB/RPM/apt repo)   ACR_GPG_PASSPHRASE
+#   ACR_MSI_PFX_B64       base64 code-signing PFX (lab) - production: use a cloud HSM signer instead
+#   ACR_MSI_PFX_PASS
+name: acr-release
+on:
+  push:
+    tags: ["acr-v*"]
+permissions:
+  contents: write        # create the release
+  packages: write        # push the image to ghcr.io
+  id-token: write        # provenance attestations
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    environment: release
+    defaults: { run: { working-directory: auto-certificate-renewal } }   # monorepo folder; use . in a single-tool repo
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches version
+        run: test "${GITHUB_REF_NAME#acr-v}" = "$(python3 -c 'import re;print(re.search(r"VERSION = \"(.+?)\"", open("app/version.py").read())[1])')"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Tests
+        run: pip install -r requirements-dev.txt && python -m pytest -q
+      - name: Tools (nfpm, msitools, osslsigncode)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q msitools osslsigncode
+          curl -sSL -o /tmp/nfpm.deb https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_amd64.deb && sudo dpkg -i /tmp/nfpm.deb
+      - name: Keys (only for this job; removed at the end)
+        env:
+          ED: ${{ secrets.ACR_RELEASE_ED25519 }}
+          GPGK: ${{ secrets.ACR_GPG_PRIVATE }}
+          PFX: ${{ secrets.ACR_MSI_PFX_B64 }}
+          PFXPASS: ${{ secrets.ACR_MSI_PFX_PASS }}
+        run: |
+          umask 077; mkdir -p "$RUNNER_TEMP/k"
+          printf '%s' "$ED" > "$RUNNER_TEMP/k/release.pem"; printf '%s' "$GPGK" > "$RUNNER_TEMP/k/gpg.asc"
+          printf '%s' "$PFX" | base64 -d > "$RUNNER_TEMP/k/cs.pfx"; printf '%s' "$PFXPASS" > "$RUNNER_TEMP/k/cs.pass"
+          gpg --batch --import "$RUNNER_TEMP/k/gpg.asc"
+      - name: Build and sign
+        env:
+          ACR_RELEASE_KEY: ${{ runner.temp }}/k/release.pem
+          ACR_SIGN_KEY: ${{ runner.temp }}/k/gpg.asc
+          NFPM_PASSPHRASE: ${{ secrets.ACR_GPG_PASSPHRASE }}
+          ACR_MSI_PFX: ${{ runner.temp }}/k/cs.pfx
+          ACR_MSI_PFX_PASSFILE: ${{ runner.temp }}/k/cs.pass
+          ACR_MSI_TSA: http://timestamp.digicert.com
+        run: |
+          export ACR_SIGN_KEYID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+          echo "${{ secrets.ACR_GPG_PASSPHRASE }}" > "$RUNNER_TEMP/k/gpg.pass"
+          export GPG_PINENTRY="--pinentry-mode loopback --passphrase-file $RUNNER_TEMP/k/gpg.pass"
+          packaging/release.sh --image
+      - name: Push image
+        run: |
+          V="${GITHUB_REF_NAME#acr-v}"; IMG=ghcr.io/${{ github.repository_owner }}/auto-certificate-renewal
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          podman tag "auto-certificate-renewal:$V" "$IMG:$V" && podman push "$IMG:$V"
+          case "$V" in *-*) ;; *) podman tag "$IMG:$V" "$IMG:latest" && podman push "$IMG:latest";; esac
+      - uses: actions/attest-build-provenance@v1
+        with: { subject-path: "auto-certificate-renewal/dist/release/*/*" }
+      - name: GitHub release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V="${GITHUB_REF_NAME#acr-v}"; PRE=""; case "$V" in *-*) PRE="--prerelease";; esac
+          awk "/^## \\[$V\\]/{f=1;next} /^## \\[/{f=0} f" CHANGELOG.md > /tmp/notes.md
+          gh release create "$GITHUB_REF_NAME" $PRE --title "Auto-Certificate-Renewal $V" --notes-file /tmp/notes.md dist/release/"$V"/*
+      - name: Remove keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/k"; gpg --batch --yes --delete-secret-keys $(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10}') 2>/dev/null || true

@@ -1,0 +1,11 @@
+{% macro expiry(iso) -%}
+{%- set d = days_left(iso) -%}
+{%- if d is none -%}<span class="muted">-</span>
+{%- else -%}<span class="pill {{ 'bad' if d < 7 else ('warn' if d < 30 else 'ok') }}" title="{{ iso }}">{{ iso[:10] }} · {{ '%d'|format(d) }}d</span>{%- endif -%}
+{%- endmacro %}
+{% macro status(s) -%}
+{%- if not s -%}<span class="pill">not deployed</span>
+{%- elif s == 'ok' -%}<span class="pill ok">installed</span>
+{%- elif s == 'dry-run' -%}<span class="pill">dry run only</span>
+{%- else -%}<span class="pill bad">{{ s }}</span>{%- endif -%}
+{%- endmacro %}

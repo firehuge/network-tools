@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block title %}About{% endblock %}
+{% block body %}<h1>About</h1>
+<div class="card"><p><b>Auto-Certificate-Renewal</b> v{{ v.version }} · build {{ v.build_date }} · commit {{ v.git_sha }}</p>
+<p><a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a> · <a href="/api/docs">API reference</a></p></div>
+<h2>Cryptography</h2>
+<div class="card"><dl>
+<dt>Self-test</dt><dd>{% if selftest.ok %}<span class="pill ok">passed</span>{% else %}<span class="pill bad">FAILED</span>{% endif %} {{ selftest.ran }} UTC ·
+{% for k, ok in selftest.tests.items() %}<span class="pill {{ 'ok' if ok else 'bad' }}">{{ k }}</span> {% endfor %}</dd>
+<dt>FIPS mode</dt><dd>{% if fips.validated %}<span class="pill ok">FIPS provider active</span>{% else %}<span class="pill warn">not active</span>{% endif %}
+setting ACR_FIPS_MODE={{ fips.mode }} · kernel fips_enabled={{ fips.kernel_fips }} · OpenSSL FIPS provider={{ fips.openssl_fips }}<br>
+<span class="muted small">{{ fips.cryptography_openssl or fips.openssl_version }}. FIPS 140-3 validation needs a validated OS crypto module (for example Ubuntu Pro FIPS or RHEL in FIPS mode) and the cryptography package built against it.</span></dd>
+<dt>Keys</dt><dd>{{ policy.key_types|join(', ') }} · {{ policy.exception|join(', ') }} only as a flagged exception</dd>
+<dt>At rest</dt><dd>AES-256-GCM, master key file mode 600</dd>
+<dt>PKCS#12</dt><dd>PBES2 / PBKDF2-HMAC-SHA256 / AES-256-CBC, HMAC-SHA256 MAC (legacy 3DES only where a device needs it, logged)</dd>
+<dt>TLS</dt><dd>1.2 and 1.3 only · {{ policy.ciphers|join(', ') }}</dd>
+<dt>Public lifetimes</dt><dd>{% for d, n in policy.cabf|reverse %}{{ n }} days from {{ d }}{% if not loop.last %} · {% endif %}{% endfor %} (CA/B Forum SC-081v3) · renewal time from ACME ARI when the CA offers it</dd>
+</dl></div>
+<h2>Supported devices</h2>
+<table><thead><tr><th>Type</th><th>Status</th><th>Can bind to</th><th>Account needs</th><th>Limitations</th></tr></thead><tbody>
+{% for k, c in kinds.items() if k != 'simulated' %}<tr><td>{{ c.cap.label }}</td><td><span class="pill {{ 'ok' if c.cap.status == 'live-verified' else 'warn' }}">{{ c.cap.status }}</span></td>
+<td class="small">{{ c.cap.bindings|join(', ') }}</td><td class="small">{{ c.cap.creds|join(', ') }}</td>
+<td class="small"><ul>{% for l in c.cap.limitations %}<li>{{ l }}</li>{% endfor %}</ul></td></tr>{% endfor %}</tbody></table>
+{% endblock %}

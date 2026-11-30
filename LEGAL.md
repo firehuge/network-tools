@@ -89,9 +89,9 @@ and also belong to their owners.
 - **Cisco Systems, Inc.:** Cisco, Cisco ASA, ASAv, ASDM, Cisco Secure Firewall, Firepower, Firepower Threat Defense (FTD),
   Firepower Device Manager (FDM), Firepower Management Center (FMC), Cisco IOS, IOS XE, Catalyst (including Catalyst 8000V /
   C8000V, ISR and ASR), AnyConnect.
-- **F5, Inc.:** F5, F5 BIG-IP, TMOS.
+- **F5, Inc.:** F5, F5 BIG-IP, BIG-IP Next, TMOS, NGINX (nginx).
 - **Juniper Networks, Inc.:** Juniper, Junos, SRX, vSRX, J-Web.
-- **Check Point Software Technologies Ltd.:** Check Point, Gaia, SmartConsole.
+- **Check Point Software Technologies Ltd.:** Check Point, Gaia, SmartConsole, Mobile Access.
 - **SonicWall Inc.:** SonicWall, SonicOS.
 - **Sophos Ltd.:** Sophos, Sophos Firewall, SFOS.
 - **Forcepoint LLC:** Forcepoint, Forcepoint NGFW, Security Management Center (SMC).
@@ -101,23 +101,48 @@ and also belong to their owners.
   UCG, EdgeRouter, EdgeOS.
 - **MikroTik:** MikroTik, RouterOS, Winbox.
 - **VyOS project:** VyOS; Vyatta appears in historical or compatibility notes.
-- **Amazon Web Services, Inc.:** Amazon Web Services (AWS).
-- **Microsoft Corporation:** Microsoft, Microsoft Azure, Microsoft Windows, Microsoft Excel, PowerShell, Hyper-V, Active
-  Directory, Microsoft Edge.
-- **Google LLC:** Google Cloud (GCP), Google Chrome.
-- **Oracle Corporation:** Oracle Cloud, Oracle Cloud Infrastructure (OCI).
+- **Amazon Web Services, Inc.:** Amazon Web Services (AWS), Amazon Route 53, AWS Identity and Access Management (IAM),
+  AWS Private Certificate Authority (AWS Private CA).
+- **Microsoft Corporation:** Microsoft, Microsoft Azure, Microsoft Windows, Windows Server, Microsoft Excel, PowerShell, Hyper-V, Active
+  Directory, Active Directory Certificate Services (AD CS), Internet Information Services (IIS), Windows Remote Management
+  (WinRM), Just Enough Administration (JEA), Azure Trusted Signing, Microsoft Edge.
+- **Google LLC:** Google Cloud (GCP), Google Cloud CLI (gcloud), Google Trust Services, Google Chrome.
+- **Oracle Corporation:** Oracle Cloud, Oracle Cloud Infrastructure (OCI), Java.
 - **International Business Machines Corporation:** IBM, IBM Cloud.
 - **Zscaler, Inc.:** Zscaler, Zscaler Internet Access (ZIA).
-- **HashiCorp, Inc.:** HashiCorp, Terraform.
-- **VMware, Inc.:** VMware, ESXi.
+- **HashiCorp, Inc.:** HashiCorp, Terraform, Vault.
+- **VMware, Inc.:** VMware, ESXi, vCenter Server, vSphere.
+- **Internet Security Research Group (ISRG):** Let's Encrypt; Pebble (ISRG's ACME test server).
+- **Sectigo Limited:** Sectigo, Sectigo Certificate Manager (SCM), crt.sh.
+- **SSLMate, Inc.:** SSLMate, Cert Spotter.
+- **DigiCert, Inc.:** DigiCert, CertCentral, DigiCert KeyLocker.
+- **Entrust Corporation:** Entrust, Entrust Certificate Services, nShield (formerly nCipher).
+- **Keyfactor, Inc.:** Keyfactor, Keyfactor Command, EJBCA.
+- **CyberArk Software Ltd.:** CyberArk, CyberArk Certificate Manager, Venafi, Venafi Trust Protection Platform (TPP).
+- **Smallstep Labs, Inc.:** Smallstep, step-ca.
+- **Buypass AS:** Buypass.
+- **ZeroSSL:** ZeroSSL.
+- **SSL.com:** SSL.com.
+- **Thales:** Thales, Luna HSM.
+- **Yubico AB:** Yubico, YubiKey, YubiHSM.
+- **Hewlett Packard Enterprise Company:** HPE, iLO, Aruba, AOS-CX.
+- **Dell Technologies Inc.:** Dell, iDRAC.
+- **NetApp, Inc.:** NetApp, ONTAP.
+- **Cloud Software Group, Inc.:** NetScaler, NetScaler ADC (formerly Citrix ADC), Citrix.
+- **HAProxy Technologies LLC:** HAProxy.
+- **The Apache Software Foundation:** Apache, Apache HTTP Server (httpd), Apache Tomcat.
+- **Red Hat, Inc.:** Red Hat, Red Hat Enterprise Linux (RHEL), Fedora.
+- **Canonical Ltd.:** Canonical, Ubuntu.
+- **Docker, Inc.:** Docker.
+- **The Linux Foundation:** Kubernetes, cert-manager, Prometheus, OpenBao.
 - **The strongSwan Project:** strongSwan.
 - **WireGuard:** WireGuard (referenced; not a supported VPN type in these tools).
 - **Center for Internet Security, Inc.:** CIS, CIS Benchmarks (used in IPsec Tunnel Maker alignment notes).
 - **U.S. National Institute of Standards and Technology:** NIST, FIPS, FIPS 140-3.
 - **DigitalOcean, LLC:** DigitalOcean is mentioned only to state that it is not a supported cloud provider.
-- **Other platforms and tools referenced in install, runtime or documentation:** Linux, Ubuntu, Rocky Linux, Red Hat
-  Enterprise Linux (RHEL), Debian, macOS, Safari, Firefox, Docker, Podman, GitHub, nginx, Python, Node.js, Playwright,
-  Ansible, KVM, Citrix, ServiceNow, Splunk, Okta, Snort, Suricata, RADIUS, LDAP.
+- **Other platforms and tools referenced in install, runtime or documentation:** Linux, Rocky Linux, Debian, macOS, Safari,
+  Firefox, Podman, GitHub, systemd, Python, Node.js, Playwright, Ansible, KVM, ServiceNow, Splunk, Okta, Snort, Suricata, RADIUS,
+  LDAP, Kerberos, OpenSSL, GnuPG, SoftHSM, PKCS#11, WiX Toolset, osslsigncode, nFPM, SQLite.
 
 Section 6 still applies: use only legitimately licensed products and do not use these tools to violate any vendor's terms.
 
@@ -130,7 +155,7 @@ the CI guard exist to help prevent that, but they are not a guarantee.
 
 ## 9. Third-party and open-source components
 
-Generated from the actual dependency files (`paat/pyproject.toml`, `paat/requirements.txt`, `tsf-reader/package-lock.json`,
+Generated from the actual dependency files (`paat/pyproject.toml`, `paat/requirements.txt`, `auto-certificate-renewal/requirements.txt`, `tsf-reader/package-lock.json`,
 `flowmapper/package-lock.json`, `pan-physical-upgrade/package-lock.json`, the `Dockerfile` and `docker-compose.yml`) and from `pip-licenses` run against a clean
 virtual environment with `pip install ".[web,offsite]"` (runtime) and `".[web,offsite,dev]"` (development). Full license
 texts and notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). **Licenses are as reported by each package's
@@ -143,7 +168,8 @@ dependency installed from PyPI or npm:
 
 - Permissive licenses (MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0, PSF-2.0, and the Python Software Foundation
   License) may be combined with Apache-2.0 without change to this project's license.
-- **paramiko** (LGPL-2.1, optional SFTP destination) and **certifi** (MPL-2.0, development only) use weak, file- or
+- **paramiko** (LGPL-2.1, optional SFTP destination; SSH device adapters in Auto-Certificate-Renewal) and **certifi** (MPL-2.0,
+  development only in PAAT; a runtime dependency of Auto-Certificate-Renewal through httpx/requests) use weak, file- or
   library-level copyleft. They are used unmodified from their package registries and are compatible with Apache-2.0; those
   copyleft terms apply only to those components, not to this repository. See the notes under 9.1 and 9.2.
 - **No Python or npm dependency in this project is licensed under the GPL** (or another license that would require this
@@ -265,6 +291,7 @@ repository. Its own bundled third-party notices ship inside the npm package as `
 |---|---|---|---|
 | `docker.io/library/python:3.12-slim-bookworm` | `paat/Dockerfile` (base) | Python: PSF-2.0; Debian bookworm packages: various (GPL/LGPL/BSD/MIT and others; see `/usr/share/doc/*/copyright` in the image) | https://hub.docker.com/_/python |
 | `docker.io/library/node:22-bookworm-slim` | `paat/Dockerfile` (only the `node` binary is copied) | Node.js: MIT and the licenses of its bundled dependencies (V8, OpenSSL, ICU, and others) | https://github.com/nodejs/node/blob/main/LICENSE |
+| `docker.io/library/python:3.12-slim` | `auto-certificate-renewal/Dockerfile` (base) | Python: PSF-2.0; Debian packages: various (GPL/LGPL/BSD/MIT and others; see `/usr/share/doc/*/copyright` in the image) | https://hub.docker.com/_/python |
 | `docker.io/library/nginx:1.27-alpine` | `paat/docker-compose.yml`, optional `tls` profile | nginx: BSD-2-Clause; Alpine packages: various | https://hub.docker.com/_/nginx |
 | Node.js (nodejs.org build) | downloaded by `paat/install.sh` if the server has no Node 18+ | MIT and bundled licenses (as above) | https://nodejs.org |
 | nginx, openssl, python3, venv, pip | installed by `paat/install.sh` from the OS package manager (apt/dnf) | per OS package | your OS vendor |
@@ -273,6 +300,63 @@ repository. Its own bundled third-party notices ship inside the npm package as `
 
 Palo Alto Networks documentation links (for example Applipedia) are links only. No Palo Alto Networks content is copied into the
 repository.
+
+
+### 9.7 Auto-Certificate-Renewal: Python packages (runtime: installed from PyPI by the DEB/RPM/MSI installers, `install.sh`,
+`install.ps1` and the container image; not redistributed in this repository)
+
+Resolved from `auto-certificate-renewal/requirements.txt` in a clean virtual environment. Tests also install `pytest`
+(MIT; see 9.2). Full texts for packages not already listed in 9.1 are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+| Name | Version | License | URL | Relationship |
+|---|---|---|---|---|
+| acme | 5.10.0 | Apache-2.0 | https://github.com/certbot/certbot  direct |
+| annotated-doc | 0.0.7 | MIT | https://github.com/fastapi/annotated-doc  transitive |
+| annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types  transitive |
+| anyio | 4.16.0 | MIT | https://anyio.readthedocs.io/en/stable/versionhistory.html  transitive |
+| bcrypt | 5.0.0 | Apache Software License | https://github.com/pyca/bcrypt/  transitive |
+| boto3 | 1.44.15 | Apache-2.0 | https://github.com/boto/boto3  direct |
+| botocore | 1.44.15 | Apache-2.0 | https://github.com/boto/botocore  transitive |
+| certifi | 2026.11.20 | Mozilla Public License 2.0 (MPL 2.0) | https://github.com/certifi/python-certifi  transitive |
+| cffi | 2.1.1 | MIT-0 | https://cffi.readthedocs.io/en/latest/whatsnew.html  transitive |
+| charset-normalizer | 3.5.3 | MIT | https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md  transitive |
+| click | 8.5.1 | BSD-3-Clause | https://github.com/pallets/click/  transitive |
+| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography  direct |
+| dnspython | 2.9.2 | ISC | https://www.dnspython.org  direct |
+| fastapi | 0.165.0 | MIT | https://github.com/fastapi/fastapi  direct |
+| h11 | 0.16.0 | MIT License | https://github.com/python-hyper/h11  transitive |
+| httpcore | 1.0.9 | BSD-3-Clause | https://www.encode.io/httpcore/  transitive |
+| httpx | 0.29.0 | BSD-3-Clause | https://github.com/encode/httpx  direct |
+| idna | 3.20 | BSD-3-Clause | https://github.com/kjd/idna  transitive |
+| invoke | 3.0.3 | BSD-2-Clause | https://github.com/pyinvoke/invoke  transitive |
+| itsdangerous | 2.2.0 | BSD License | https://github.com/pallets/itsdangerous/  direct |
+| Jinja2 | 3.1.6 | BSD License | https://github.com/pallets/jinja/  direct |
+| jmespath | 1.1.0 | MIT License | https://github.com/jmespath/jmespath.py  transitive |
+| josepy | 2.3.0 | Apache-2.0 | https://github.com/certbot/josepy  transitive |
+| MarkupSafe | 3.0.4 | BSD-3-Clause | https://github.com/pallets/markupsafe/  transitive |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api  transitive |
+| paramiko | 5.1.0 | LGPL-2.1 | https://github.com/paramiko/paramiko  direct |
+| pycparser | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser  transitive |
+| pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic  transitive |
+| pydantic_core | 2.50.5 | MIT | https://github.com/pydantic  transitive |
+| PyNaCl | 1.6.2 | Apache Software License | https://github.com/pyca/pynacl  transitive |
+| pyOpenSSL | 26.4.0 | Apache Software License | https://pyopenssl.org/  transitive |
+| pypsrp | 0.9.1 | MIT | https://github.com/jborean93/pypsrp  direct |
+| pyRFC3339 | 2.1.2 | MIT | https://github.com/kurtraschke/pyrfc3339  transitive |
+| pyspnego | 0.12.4 | MIT | https://github.com/jborean93/pyspnego  transitive |
+| python-dateutil | 2.9.0.post0 | Apache Software License; BSD License | https://github.com/dateutil/dateutil  transitive |
+| python-multipart | 0.0.34 | Apache-2.0 | https://github.com/Kludex/python-multipart  direct |
+| pywinrm | 0.5.0 | MIT License | http://github.com/diyan/pywinrm/  direct |
+| requests | 2.34.2 | Apache Software License | https://github.com/psf/requests  transitive |
+| requests_ntlm | 1.3.0 | ISC License (ISCL) | https://github.com/requests/requests-ntlm  transitive |
+| s3transfer | 0.19.3 | Apache Software License | https://github.com/boto/s3transfer  transitive |
+| six | 1.17.0 | MIT License | https://github.com/benjaminp/six  transitive |
+| starlette | 1.10.0 | BSD-3-Clause | https://github.com/Kludex/starlette  transitive |
+| typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection  transitive |
+| typing_extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions  transitive |
+| urllib3 | 2.8.0 | MIT | https://github.com/urllib3/urllib3/blob/main/CHANGES.rst  transitive |
+| uvicorn | 0.55.0 | BSD-3-Clause | https://uvicorn.dev/  direct |
+| xmltodict | 1.0.4 | MIT | https://github.com/martinblech/xmltodict  transitive |
 
 
 ## 10. Lab-tested, simulated, and doc-inferred results

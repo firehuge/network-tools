@@ -1,0 +1,37 @@
+# nfpm (https://nfpm.goreleaser.com) spec for the ACR .deb and .rpm.
+# Built by packaging/build-linux.sh; ${VERSION} and ${STAGE} come from that script.
+name: auto-certificate-renewal
+arch: all
+platform: linux
+version: ${VERSION}
+version_schema: semver   # 0.3.0-beta.1 -> deb 0.3.0~beta.1, sorts before 0.3.0
+release: "1"
+section: admin
+priority: optional
+maintainer: "Auto-Certificate-Renewal maintainers <noreply@example.com>"
+description: |
+  Auto-Certificate-Renewal: issues, renews and deploys TLS certificates to
+  network devices and servers (PAN-OS, BIG-IP, IIS, nginx, ...).
+  Installs to /opt/acr with data in /var/lib/acr and settings in /etc/acr.
+vendor: network-tools
+homepage: https://github.com/firehuge/network-tools/tree/main/auto-certificate-renewal
+license: Apache-2.0
+contents:
+  - src: ${STAGE}/
+    dst: /usr/share/acr/src
+    type: tree
+overrides:
+  deb:
+    depends: ["python3 (>= 3.11)", "python3-venv", "openssl", "ca-certificates"]
+  rpm:
+    depends: ["(python3.11 or python3.12 or python3 >= 3.11)", "openssl", "ca-certificates"]
+scripts:
+  postinstall: packaging/linux/postinst.sh
+  preremove: packaging/linux/prerm.sh
+deb:
+  signature:
+    method: debsign
+    key_file: ${ACR_SIGN_KEY}
+rpm:
+  signature:
+    key_file: ${ACR_SIGN_KEY}

@@ -1,0 +1,164 @@
+# Testing status
+
+This file is the source of truth for what has been proven, and how. `tests/test_docs.py` fails if an
+adapter or issuer exists in the code but is missing here, or if its code status disagrees with this file.
+
+- **Live-verified**: run end to end against real equipment. Device, version and date are listed.
+- **Simulated**: covered by unit or integration tests against a simulator or fake. Not run on real equipment.
+- **Theory / docs-only**: written from vendor documentation. Not run against anything yet.
+- **Inferred / untested**: written from vendor documentation only (see the citations in each adapter and in ADAPTERS.md). Mocked-HTTP unit tests check that ACR sends the documented calls. Never run against a real device.
+
+Lab runs used ACR on lab-acr (Ubuntu 24.04, Python 3.12). All dates are 2026-11-30 (US Central).
+
+## Device adapters
+
+| Kind | Status | Device / version | What was proven |
+|---|---|---|---|
+| panos | Live-verified | PA-440 PAN-OS 11.1.6-h40 (direct); Panorama 11.1.13-h17 → PA-VM via template TPL-LAB-DEVICE / stack TS-LAB-EDGE | Import keypair and chain, SSL/TLS profile bind, partial and full commit, template-stack push, read-back, rotation, rollback (a bad max-version was auto-rolled back), LE prod + staging + lab CA + AD CS certificates; **management certificate** (binding `management`) on Panorama itself (11.1.13-h17, commits 353-355), PA-VM via template push (356-361) and PA-440 in-band mgmt (39693-39702), each with live rollback to the exact previous profile/default cert and re-deploy; **multi-profile** `cert-references`: 3 profiles on the old cert swapped, a 4th on another cert untouched, direct (39723) and via template (366/367) |
+| f5 | Live-verified | BIG-IP 17.1.2.2 | cert/key upload, client-ssl profile, rotation v2 → v3, keep=2 cleanup, config save, inventory with subject/expiry/SAN; **multi-VIP** `cert-references`: 3 test VIPs, a client-ssl profile shared by 2 VIPs, SNI default + a second SNI profile on another cert (left untouched); `openssl s_client` per VIP shows the new leaf; VIP discovery (VS, partition, destination, description, client/server-ssl, cert, expiry, SNI) |
+| cisco-iosxe | Live-verified | C8000V IOS XE 17.18.05 | PKCS#12 terminal import (RSA-3072), `ip http secure-trustpoint`, TLS verify, write memory. ECDSA PKCS#12 is rejected by this IOS XE build. |
+| ftd | Live-verified | FTD 7.4.2-172 (FDM) | internal cert, trusted CA objects (chain finished through AIA), mgmt web UI cert + trustChain, deploy, tolerates the web restart, TLS verify |
+| pfsense | Live-verified | pfSense 2.9.2-RELEASE | cert import, webGUI cert switch (old one kept for rollback), TLS verify after the GUI restart |
+| vyos | Live-verified | VyOS 2026.11.26 rolling | pki cert, `service https certificates`, TLS verify |
+| mikrotik | Live-verified | CHR RouterOS 7.24.7 | import + chain, www-ssl certificate set. No TLS check because www-ssl stays disabled in the lab. |
+| iis | Live-verified | Windows Server 2025, IIS 10.0 (workgroup, then DC) | WinRM HTTPS with a pinned listener, PFX import to LocalMachine\My, HTTP.sys SNI binding, 2 renewals, cleanup, TLS verify; 3rd renew-now 03:36 CST: served SHA-256 4fae7694… → 38b5b5c5… (= DB version 23), HTTPS 200 |
+| nginx | Live-verified | nginx on Ubuntu 24.04 (lab-acr :9443) | PEM files over SSH, `nginx -t` + reload, renewal, TLS verify |
+| apache | Live-verified | Apache 2.4 on Ubuntu 24.04 (lab-acr :9444) | PEM files over SSH, `apachectl configtest` + reload, renewal, TLS verify |
+| ssh-files | Live-verified | Ubuntu 24.04 | the base of nginx/apache |
+| fortigate | Theory / docs-only | FortiGate reachable (192.0.2.2) but not exercised | REST API from the FortiOS 7.x docs |
+| cisco-asa | Inferred / untested | none | `crypto ca import pkcs12`, `ssl trust-point` |
+| junos-srx | Inferred / untested | none | `request security pki local-certificate load`, web-management, `commit confirmed` |
+| aruba-cx | Inferred / untested | none | AOS-CX REST certificates + certificate_associations |
+| netscaler | Inferred / untested | none | NITRO systemfile, sslcertkey add/update, vserver binding, save (mock-tested) |
+| checkpoint | Inferred / untested | none | Mgmt API add/set-server-certificate, publish, install-policy (mock-tested) |
+| strata-cloud-manager | Inferred / untested | none | OAuth2 TSG token, certificates:import, candidate push (mock-tested) |
+| fortimanager | Inferred / untested | none | JSON-RPC device-DB certificate + install/device |
+| vcenter | Inferred / untested | none | PUT /api/vcenter/certificate-management/vcenter/tls (mock-tested) |
+| esxi | Inferred / untested | none | rui.crt/rui.key over SSH + hostd/rhttpproxy restart |
+| netapp-ontap | Inferred / untested | none | POST security/certificates, PATCH cluster/svm certificate (mock-tested) |
+| idrac | Inferred / untested | none | Redfish ImportSSLCertificate (PKCS#12) + iDRACReset |
+| ilo | Inferred / untested | none | Redfish GenerateCSR / ImportCertificate (device-held key; not wired into the scheduler) |
+| kubernetes | Inferred / untested | none | kubernetes.io/tls Secret create/update/rollback (mock-tested) |
+| haproxy | Inferred / untested | none | combined PEM + `haproxy -c` + reload |
+| tomcat | Inferred / untested | none | PKCS#12 keystore over SSH + restart |
+| unifi | Simulated | none | file layout only |
+| simulated | Simulated | none | the test double used by the unit tests |
+
+## Issuers
+
+| Kind | Status | Evidence |
+|---|---|---|
+| acme (Let's Encrypt) | Live-verified | Route 53 DNS-01. Staging: 10 names. Production: 1 cert (pa440.lab.example.com). ARI windows recorded. TXT records cleaned up. Also the Pebble integration test. |
+| adcs (transport winrm) | Live-verified | Windows Server 2025 Enterprise Root CA, template ACRDevice, `certreq` over pinned WinRM as non-admin `svc-acr-cert`. Issued pa440.ad.example.com (RSA-3072/SHA-384) and deployed to PA-440 profile acr-test-adcs (commit 39432). |
+| adcs (transport web) | Theory / docs-only | certsrv web enrollment. Web Enrollment is not installed in the lab (ESC8). |
+| acme presets (zerossl, google, buypass, sslcom, digicert) | Theory / docs-only | Directory URLs from vendor docs; EAB required check is unit-tested. Not contacted. |
+| vault-pki, aws-pca, ejbca, keyfactor, digicert, sectigo, venafi-tpp | Inferred / untested | Mocked API tests only (tests/test_inferred_issuers.py); see docs/CA-PROVIDERS.md |
+| localca | Simulated | lab test CA used by the unit tests and early device runs |
+
+## Platform features
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Scheduling: renew-before / ARI / windows / issue-early / deploy deferral | Simulated + live read-only | unit tests; `acr schedule` over the 18 live bindings |
+| Groups, precedence, conflict merge | Simulated | unit tests |
+| Exposure suggestion (public DNS) | Live read-only | `refresh-exposure` against 1.1.1.1/8.8.8.8 for the lab names (all private → internal) |
+| Renew now (GUI / API / CLI, confirm + audit) | Simulated | web and service tests |
+| Hash-chained audit log | Simulated | unit tests; `audit-verify` on the lab DB |
+| AES-256-GCM vault | Simulated | unit tests; holds the lab credentials |
+| FIPS provider mode | Theory / docs-only | the self-test runs at start-up; not run on a FIPS-enabled OS yet |
+| Web UI | Simulated | TestClient tests; not yet used in a browser on lab-acr |
+
+## Installers
+
+| Installer | Status | Evidence |
+|---|---|---|
+| Linux `deploy/linux/install.sh`: Ubuntu 24.04 | Simulated | Rootless Podman container on the build box (not lab-acr): system install, CLI, HTTPS /healthz, file modes (data 700, DB 600), idempotent re-run, uninstall --purge |
+| Linux installer: Rocky Linux 8 and 9 (RHEL 8+/9) | Simulated | Same container test. RHEL 8 path installs python3.11 with dnf. systemd itself not exercised in the container. |
+| Linux installer: user-mode (no root) | Live-verified | lab-acr Ubuntu 24.04, Python 3.12: throwaway ~/acr-install-test, HTTPS /healthz 200 on 127.0.0.1:18443, v0.2.0 shown; rendered unit scores 1.7 OK in `systemd-analyze security`; removed afterwards. No Docker on lab-acr. |
+| Container image (Dockerfile / compose) | Simulated | Rootless Podman 5.4 build + run on the build box: uid 10001, /healthz 200. Docker not run (it must not touch lab-acr iptables). |
+| Podman Quadlet `deploy/podman/acr.container` | Theory / docs-only | Not loaded by systemd yet |
+| Windows `deploy/windows/install.ps1` | Theory / docs-only | PowerShell parser check only (0 errors). Not run: 192.0.2.190 has no Python, and installing Python on the DC just for this was not judged harmless. |
+| DEB package + signed apt repo (`packaging/build-linux.sh`) | Simulated | Ubuntu 24.04 container 2026-11-30 08:53 CST: apt verified the lab-GPG-signed flat repo `InRelease`, installed `auto-certificate-renewal` 0.2.0 (postinst ran install.sh: user, venv, TLS, build.env sha), `acr --help` OK, remove kept /var/lib/acr + /etc/acr. Negative: unknown key -> NO_PUBKEY, tampered Packages -> hash mismatch. Not installed on lab-acr |
+| RPM package (`packaging/build-linux.sh`) | Simulated | Rocky 9 container: `rpm -K` digests+signatures OK with the lab key, tampered copy NOT OK; `dnf install` with localpkg_gpgcheck=1 pulled python3.12, ran install.sh (data 0700 acr, acr.env 0640); remove kept data |
+| MSI (`packaging/build-msi.sh`, wixl + osslsigncode) | Simulated | Fedora 41 container: built 85-file x64 MSI (ProductVersion 0.2.0, fixed UpgradeCode), Authenticode SHA-256 signed with the lab code-signing cert; `osslsigncode verify` ok with the lab anchor, fails without it (self-signed), tampered copy MISMATCH. Not installed on Windows (install.ps1 still needs Python on the host) |
+
+## "Add new" path (device with no ACR certificate or binding yet)
+
+| Kind | How ACR adds a new binding | Live evidence | Unit test |
+|---|---|---|---|
+| PAN-OS (panos) | imports keypair + intermediates; `create: true` makes the SSL/TLS service profile; `management` also sets the management reference | Panorama had no profile and no mgmt reference (default cert): created and bound live; PA-440 acr-test-profile / acr-mp-1 created | test_panos_mgmt (add new → rollback to default), test_multi_refs (no create flag → clear error) |
+| F5 (f5) | installs cert/key/chain; `create: true` makes a client-ssl profile from /Common/clientssl | acr-test-clientssl and acr-test-vip-ssl-a created live | test_multi_refs::test_f5_add_new_creates_profile_when_missing |
+| IOS XE, FTD, pfsense, vyos, mikrotik, iis | always create a new object (trustpoint / internal cert / cert entry / pki cert / certificate / store cert) and set the service reference | every live deploy started from a device with no ACR certificate | test_adapters plan tests |
+| nginx / Apache / SSH files | stage files, back up an existing file only if it exists | first deploy on lab-acr wrote new files | test_adapters |
+
+## Manual export fallback
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Export PEM cert / chain / full chain / DER; encrypted PEM key; PKCS#12 (AES-256-CBC, PBKDF2-SHA256, SHA-256 MAC); Java PKCS#12 (alias acr); zip bundle with README | Live-verified (PEM chain, full chain, PKCS#12); other formats simulated | tests/test_export.py + LIVE 2026-11-30 07:53 CST on lab-acr (deployed 0b0d24d): cert pa440-adcs v21 exported pem-chain (1 cert) + fullchain (2 certs, `openssl verify` OK, fp f39288f8… = DB) + PKCS#12 (PBES2/PBKDF2/AES-256-CBC, 100k iter, SHA-256 MAC; key matches cert); short password refused; files 0600 then shredded; audit cert.exported / cert.key_exported recorded. GUI on a temporary local uvicorn: login, cert page link, export page, fullchain download, /api/export/instructions all 200. |
+| Legacy PKCS#12 (3DES/SHA-1) | Simulated | allowed only with an explicit flag + warning header; refused in FIPS-strict |
+| Key export policy: admin (or approver via key_export_role), 12+ char password, key_export=deny, FIPS-strict block (allow-fips to permit), audit cert.key_exported | Live-verified (admin CLI, password length, audit); deny/FIPS simulated | tests/test_export.py::test_key_export_policy |
+| Server-side CSR + import signed; device CSR signing with name and key-type checks | Simulated | tests/test_export.py |
+| GUI (/certs/{id}/export), API (/api/certs/{id}/export, csr, import-signed, sign-csr), CLI (export, generate-csr, import-signed, sign-csr) | Live-verified | test_web_export + live GUI/CLI check on lab-acr (see above) |
+| Per-vendor upload instructions (PAN-OS, FortiGate, F5, IIS, IOS XE, ASA, FTD, pfSense, VyOS, MikroTik, nginx, Apache, HAProxy, Tomcat, vCenter, NetScaler, Check Point, Kubernetes) | Theory / docs-only | written from the vendors' import procedures; not each followed by hand |
+
+## Windows least privilege (JEA)
+
+| Item | Status | Evidence |
+|---|---|---|
+| JEA endpoints ACR.IIS (virtual account) and ACR.CertReq (as caller) on 192.0.2.190 | Live-verified 2026-11-30 08:05-08:10 CST | registered via -AsTask; NoLanguage; Get-Process / Invoke-Expression refused |
+| IIS deploy through JEA after svc-acr was removed from BUILTIN\Administrators | Live-verified | target 7: import v33, read-back, HTTP.sys swap 38b5b5c5… -> 44a518d2…, served cert = DB, old v16 deleted; `acr rollback 7` -> 38b5b5c5…, redeploy -> 44a518d2…; HTTPS 200 |
+| svc-acr refused on the default (full) endpoint | Live-verified | Access is denied |
+| AD CS enrollment through ACR.CertReq after svc-acr-cert left Remote Management Users | Live-verified | certutil ping ok; jea-test (jea.ad.example.com) versions 32 and 34 issued from ACRDevice |
+| Break-glass admin EXAMPLE\acr-breakglass | Live-verified | whoami + IsInRole(Administrators) over WinRM |
+
+## Backups, HA, metrics
+
+| Item | Status | Evidence |
+|---|---|---|
+| Encrypted backup (X25519 -> AES-256-GCM), DB and vault key in separate files | Live-verified 2026-11-30 08:14 CST | lab-acr `acr backup` wrote acr-db (176 KB) + acr-vaultkey (445 B), 0600, no plaintext markers |
+| KEK separation + restore | Live-verified | KEK private key only on the box (sec/backup-kek.pem); files copied off, `acr restore` on the box: integrity ok, 22 certs / 34 versions / 12 devices / 27 targets / 207 audit rows, vault key opened 6 sealed secrets; restored copy shredded |
+| Tamper / wrong KEK / no-overwrite / wrong vault key | Simulated | tests/test_backup_metrics.py |
+| HA standby (ACR_HA_ROLE=standby refuses run-once; /healthz role; ha-status) | Live-verified (single node) | lab-acr: run-once refused, ha-status standby; no second node in the lab, promotion is documented (docs/HA.md), not exercised |
+| Prometheus /metrics (token-protected) | Live-verified | temp server on lab-acr: 401 without token, 165 lines with token, per-cert expiry, per-binding is-latest/status, backup age, HA role |
+| Alert rules deploy/prometheus/acr-alerts.yml | Simulated | every metric they use exists (test); not loaded into a Prometheus server in the lab |
+
+## Discovery, CT, revocation
+
+| Item | Status | Evidence |
+|---|---|---|
+| Network TLS discovery on lab subnets | Live-verified 2026-11-30 08:18-08:25 CST | lab-acr: 198.51.100.0/24, 203.0.113.0/24, 192.0.2.3, 192.0.2.190; ports 443,8443,4443,5986,636,18443-18445; 10 probes/s; 4080 probes in 6m51s; 19 endpoints, 12 matched to ACR certs (Panorama, PA-VM, PA-440, C8KV x2, VyOS x2, pfSense, FTD, F5 VIPs x3), 7 unmanaged incl. **198.51.100.251:443 serving the expired \*.example.com (2026-03-08)**, UniFi (50.1/60.1), ittool (50.200), WinRM listener (1.190:5986) |
+| Scan scope refusal | Live-verified | 10.0.0.0/24 refused (outside ACR_SCAN_ALLOW) |
+| CT monitoring example.com | Live-verified | Cert Spotter: 1 unexpired cert logged (pa440.lab.example.com, LE production), matched as ACR-issued; 0 unknown. crt.sh returned 502, then 404, then an empty 200, so Cert Spotter is now primary |
+| Revocation at the CA (ACME) | Live-verified | LE staging iis-le v31 (never deployed) revoked reason superseded 08:25 CST; staging CRL showed it revoked on the next check |
+| CRL checks | Live-verified | 12 LE staging deployed versions CRL good; CRL signature verified |
+| AD CS revocation status | Live-verified 2026-11-30 09:03 CST | Was a finding (http CDP did not resolve from lab-acr). AD DNS already had pki.ad.example -> 192.0.2.190 and IIS site ACR-PKI serves CertEnroll on :80, but lab-acr resolves via UniFi 198.51.100.1; added a Route53 A record (private IP). After the 15 min negative cache expired: CRL HTTP 200 (1350 B, nextUpdate 2026-12-07), all 8 AD CS versions `crl:good` with the CRL signature verified; ldap:// CDP skipped as not-checkable |
+| AD CS revoke via JEA Revoke-AcrCert | Simulated | needs CA officer rights for the enrollment account (not granted) |
+| OCSP | Simulated (code path) | LE dropped OCSP; AD CS has no OCSP responder in the lab |
+
+## HA awareness and device-side keys
+
+| Item | Status | Evidence |
+|---|---|---|
+| PAN-OS HA state in preflight (standalone detection) | Live-verified 2026-11-30 08:40 CST | PA-440, Panorama (local) and Panorama PA-VM all reported `ha: {enabled: false}`; deploys proceed |
+| PAN-OS passive-member refusal, HA config sync, Panorama push to HA peers | Simulated | tests/test_ha_awareness.py (passive/suspended refused unless allow_passive; waits for sync then `request high-availability sync-to-remote running-config`; peer serials added to push). No PAN-OS HA pair in the lab |
+| BIG-IP failover/sync status in preflight | Live-verified 2026-11-30 08:42 CST | F5 17.1.2.2: failover ACTIVE, sync Standalone, no device groups (device_trust_group/gtm excluded) |
+| BIG-IP STANDBY refusal + config-sync to group after save | Simulated | tests/test_ha_awareness.py. Standalone in the lab; FortiGate HA deliberately not touched |
+| Device-side key: PAN-OS (`key_location: device`) | Live-verified 2026-11-30 08:40-08:43 CST | PA-440 11.1.6-h40: `request certificate generate ... signed-by external` RSA-3072 acr-pa440-dk-20261130-v35, CSR signed by AD CS (request 12, ACRDevice), signed cert imported onto the device key, bound to SSL/TLS profile acr-dk-test, commit 39788 OK, mgmt check OK. DB key_enc `device:pa440` (no key stored) |
+| Device-side key: BIG-IP | Live-verified 2026-11-30 08:44 CST | F5 17.1.2.2: `tmsh create sys crypto key ... gen-csr` RSA-4096 acr-f5-dk4-20261130-v36, AD CS signed, installed, client-ssl acr-test-dk-ssl cert-key-chain points at it. First try with RSA-3072 failed cleanly (TMOS only allows 1024/2048/4096) and rolled back; ACR now refuses rsa3072 for BIG-IP device keys |
+| Key export denied for device-held keys | Live-verified | `acr export pa440-dk --format pkcs12` and `f5-dk4` -> ExportDenied, no file written |
+| Device-side key: Cisco IOS XE, FTD, others | Theory / docs-only | not implemented: IOS XE `crypto key generate` + `crypto pki enroll` terminal enrollment is possible but not automated; keys are generated on ACR and pushed |
+
+## Updates and releases
+
+| Item | Status | Evidence |
+|---|---|---|
+| `acr update` signature and hash verification | Simulated | tests/test_update.py (wrong key, edited SHA256SUMS, tampered package, missing .sig, site key file) + Ubuntu 24.04 container 2026-11-30 11:21 CST: tampered .deb refused (rc 2) |
+| `acr update` upgrade (DEB, offline `--from`) | Simulated | Ubuntu 24.04 container: 0.3.0-beta.1 -> 0.3.0-beta.2 from signed release directories: backup, apt install, `acr migrate`, restart, `/healthz` version 0.3.0-beta.2 |
+| `acr update` automatic rollback | Simulated | same container: 0.3.0-beta.3 with a deliberately broken migration -> migrate failed -> beta.2 reinstalled, DB + vault key restored (acr:acr 0600), `/healthz` 0.3.0-beta.2. Unit tests cover the health-check failure and missing rollback package |
+| `acr update` online (GitHub releases API) | Simulated | release listing/selection unit-tested with a fake API (betas only for beta installs, drafts and other tools' tags ignored); no public release existed to test against |
+| `acr update` RPM / MSI / source kinds | Simulated (code path) | command construction unit-tested for RPM; MSI and source kinds not run |
+| Release build (`packaging/release.sh`) | Simulated | built 0.3.0-beta.1/2/3 on the build box: DEB, RPM, source tarball, release.json, SHA256SUMS + Ed25519 .sig (verified against the pinned key) + GPG .asc. MSI and image steps not run in that build (MSI built separately, see Installers) |
+| GUI update notice | Simulated | unit test: off by default (no network call), daily cache when on |
+| CI release workflow | Theory / docs-only | `packaging/ci/release.yml.example`, not run |
+

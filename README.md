@@ -3,8 +3,8 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 Practical tools for people who run firewalls and related infrastructure: plan and trace Palo Alto Networks changes, triage
-tech-support files, read GlobalProtect logs, build site-to-site IPsec for many vendors and clouds, and convert configurations
-between platforms. Each tool lives in its own folder with its own README, install and usage guide.
+tech-support files, read GlobalProtect logs, build site-to-site IPsec for many vendors and clouds, convert configurations
+between platforms, and renew TLS certificates on network devices and servers automatically. Each tool lives in its own folder with its own README, install and usage guide.
 
 > ## Read first: [LEGAL.md](LEGAL.md)
 >
@@ -35,6 +35,7 @@ between platforms. Each tool lives in its own folder with its own README, instal
 | [**PAN Physical Upgrade Planner**](pan-physical-upgrade/) | Offline planner for a Palo Alto firewall refresh: reads the old firewall's tech-support file, sizes the replacement, lists power, optics, cables and licenses to quote, converts the config to the new model or VM-Series, and writes a report and cutover runbook. No prices. Nothing is uploaded. | Open one HTML file in a browser | [README](pan-physical-upgrade/README.md) · [Install](pan-physical-upgrade/INSTALL.md) · [Usage](pan-physical-upgrade/USAGE.md) |
 | [**IPSEC Tunnel Maker**](ipsec-tunnel-maker/) | Offline, single-page site-to-site IPsec builder: one tunnel description gives both ends' CLI, GUI steps, API calls, verify and rollback for 19 firewall and router platforms and seven cloud/SASE providers (with Terraform), Best practice or FIPS 140-3 profiles, pre-checks and an Excel record. Nothing is uploaded. | Open one HTML file in a browser | [README](ipsec-tunnel-maker/README.md) · [Install](ipsec-tunnel-maker/INSTALL.md) · [Usage](ipsec-tunnel-maker/USAGE.md) |
 | [**Firewall Conversion Tool**](firewall-conversion-tool/) | Offline converter between firewall vendors through one vendor-neutral model. Sources: Palo Alto (incl. Panorama), FortiGate, Check Point, Cisco ASA and FTD, Juniper SRX, Sophos, SonicWall, Forcepoint, Barracuda, MikroTik, VyOS, pfSense and Ubiquiti. Targets: PAN-OS / Panorama, FortiOS, Cisco ASA, MikroTik, VyOS, pfSense, EdgeOS and UniFi, for virtual, cloud (same vendor's VM in a cloud) or physical models. You get interface mapping, a report labelling every item lab-tested or doc-inferred, and a cutover guide. Nothing is uploaded. | Open one HTML file in a browser | [README](firewall-conversion-tool/README.md) · [Testing](firewall-conversion-tool/docs/TESTING.md) · [Vendors](firewall-conversion-tool/docs/VENDORS.md) |
+| [**Auto-Certificate-Renewal (ACR)**](auto-certificate-renewal/) · **BETA** | Gets TLS certificates (Let's Encrypt and other ACME CAs with DNS-01 on AWS Route 53, or Microsoft AD CS) and installs and renews them on firewalls, load balancers, routers and servers: PAN-OS and Panorama, F5 BIG-IP, Cisco IOS XE and FTD, pfSense, VyOS, MikroTik, IIS, nginx, Apache and more. Safe mode by default, served-certificate check after every deploy, automatic rollback, audit log and approvals. Beta: check [TESTING-STATUS](auto-certificate-renewal/docs/TESTING-STATUS.md) for what is live-verified, simulated or inferred. | Linux server (DEB/RPM or installer), Docker/Podman container, or Windows (MSI; parse-checked only) | [README](auto-certificate-renewal/README.md) · [Install](auto-certificate-renewal/INSTALL.md) · [Usage](auto-certificate-renewal/USAGE.md) · [Updating](auto-certificate-renewal/docs/UPDATING.md) |
 
 <!-- To add a tool: add one row above (see CONTRIBUTING.md, "Adding a tool"). -->
 
@@ -52,6 +53,7 @@ flowmapper/      FlowMapper (single HTML + build + tests)
 tsf-reader/      TSF Reader (single HTML + build + tests)
 gp-log-viewer/   GP Log Viewer (single HTML + tests)
 pan-physical-upgrade/   PAN Physical Upgrade Planner (single HTML + build + tests)
+auto-certificate-renewal/   Auto-Certificate-Renewal, beta (Python service, web GUI, CLI, packaging, tests)
 scripts/         public_guard.py: blocks private addresses, serials and customer markers
 .githooks/       pre-commit hook template (enable: git config core.hooksPath .githooks)
 .github/         CI: secret scan + guard + per-tool tests (path-filtered)
@@ -62,6 +64,7 @@ LICENSE  NOTICE  LEGAL.md  THIRD_PARTY_NOTICES.md  SECURITY.md  CONTRIBUTING.md
 
 - **Single-page tools:** download the `.html` file from the tool's folder and open it in a current browser. No install. Each page's footer shows the version and build date, and a **Get the latest version** link back to this repository, so a copy that was passed around can be checked against the current file.
 - **PAAT:** `cd paat && sudo ./install.sh` on Ubuntu 22.04/24.04 or Rocky/RHEL 9, or `docker compose up -d --build`. See [paat/INSTALL.md](paat/INSTALL.md). The same version stamp and link appear in the PAAT footer.
+- **Auto-Certificate-Renewal (beta):** install the signed DEB/RPM/MSI from a release, run `sudo ./deploy/linux/install.sh`, or use the container. See [auto-certificate-renewal/INSTALL.md](auto-certificate-renewal/INSTALL.md). The GUI footer shows the version, build date and **Get the latest version** link; `sudo acr update` installs a newer signed release with backup and automatic rollback ([UPDATING.md](auto-certificate-renewal/docs/UPDATING.md)).
 
 
 ## License

@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block title %}Devices{% endblock %}
+{% block body %}
+<h1>Devices</h1>
+<table><thead><tr><th>Device</th><th>Type</th><th>Address</th><th>Identity</th><th>Certificates on device</th><th>Expiring in 30 days</th><th>Last read</th></tr></thead><tbody>
+{% for d in devices %}<tr>
+<td><a href="/devices/{{ d.id }}">{{ d.name }}</a></td>
+<td>{{ d.cap.label }}{% if d.cap.status in ('simulated', 'inferred', 'docs-only') %} <span class="pill warn">{{ 'untested' if d.cap.status == 'inferred' else d.cap.status }}</span>{% endif %}</td>
+<td class="mono">{{ d.host }}{% if d.port %}:{{ d.port }}{% endif %}</td>
+<td>{{ d.identity.hostname or '' }} <span class="muted">{{ d.identity.model or '' }} {{ d.identity.version or '' }}</span></td>
+<td>{{ d.nleaf }} server{% if d.ncerts > d.nleaf %} + {{ d.ncerts - d.nleaf }} CA{% endif %}</td>
+<td>{% if d.soon %}<span class="pill warn">{{ d.soon }}</span>{% else %}0{% endif %}</td>
+<td>{% if d.inv %}{{ d.inv.ts[:16]|replace('T',' ') }} UTC{% if d.inv.error %}<br><span class="bad small">{{ d.inv.error[:90] }}</span>{% endif %}{% else %}<span class="muted">never</span>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="7" class="muted">No devices yet.</td></tr>{% endfor %}</tbody></table>
+<details class="card"><summary>Add a device</summary>
+<form method="post" action="/devices" class="grid" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Name<input name="name" required placeholder="pa440"></label>
+<label>Type<select name="kind">{% for k, c in kinds.items() if k != 'simulated' %}<option value="{{ k }}">{{ c.cap.label }}</option>{% endfor %}</select></label>
+<label>Address<input name="host" required placeholder="10.1.0.3"></label>
+<label>Port<input name="port" placeholder="default"></label>
+<label>Username<input name="username" autocomplete="off"></label>
+<label>Password<input name="password" type="password" autocomplete="new-password"></label>
+<label>API key / token<input name="api_key" type="password" autocomplete="new-password"></label>
+<label>Settings (JSON)<input name="settings" value="{}" placeholder='{"mode":"panorama","template":"TPL","devices":["serial"]}'></label>
+<button>Add device</button></form>
+<p class="muted">Credentials are encrypted with the ACR master key and are never shown again. Give ACR its own account on each device (see About for the permissions each type needs).</p></details>
+{% endblock %}

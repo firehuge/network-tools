@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block title %}Export {{ c.name }}{% endblock %}
+{% block body %}
+<p><a href="/certs/{{ c.id }}">← {{ c.name }}</a></p>
+<h1>Generate &amp; export: {{ c.name }}</h1>
+<p class="muted">Manual fallback for devices ACR cannot reach or does not support. Every export is written to the audit log.
+Private keys leave ACR only encrypted with your password (12+ characters).</p>
+{% if fips %}<p><span class="pill warn">FIPS-strict</span> Private key export is {{ 'allowed (encrypted, AES-256 only)' if policy == 'allow-fips' else 'blocked by policy' }}. Legacy 3DES PKCS#12 is never allowed.</p>{% endif %}
+{% if policy == 'deny' %}<p><span class="pill bad">Key export disabled</span> (key_export=deny). Certificate-only formats still work.</p>{% endif %}
+<div class="cols">
+<div class="card"><h2>Export</h2>
+<form method="post" action="/certs/{{ c.id }}/export"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Format<select name="fmt">
+{% for f in formats %}<option value="{{ f }}">{{ f }}{% if f in key_formats %} (includes private key){% endif %}</option>{% endfor %}
+</select></label>
+<label>Password (for key formats)<input type="password" name="password" autocomplete="new-password" minlength="12"></label>
+{% if not fips %}<label><input type="checkbox" name="legacy"> Legacy PKCS#12 (3DES/SHA-1) for old devices only. <b>Weak encryption.</b></label>{% endif %}
+<button>Download</button></form>
+<p class="small muted">pem-cert / pem-chain / fullchain / der: certificate only. pem-key: encrypted PKCS#8. pkcs12: .pfx (AES-256-CBC, PBKDF2-SHA256, SHA-256 MAC).
+java-pkcs12: keystore for Java 9+/Tomcat (alias "acr"). bundle-zip: all of the above + README with vendor steps.</p></div>
+<div class="card"><h2>CSR</h2>
+<form method="post" action="/certs/{{ c.id }}/csr"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Generate CSR (key stays in ACR)</button></form>
+<p class="small muted">Get it signed anywhere, then paste the signed certificate here to store it as a new version:</p>
+<form method="post" action="/certs/{{ c.id }}/import-signed"><input type="hidden" name="csrf" value="{{ csrf }}"><textarea name="cert_pem" rows="5" placeholder="-----BEGIN CERTIFICATE----- (leaf, then chain)"></textarea><button>Import signed certificate</button></form>
+<p class="small muted">Device-generated key: paste the device's CSR and ACR's issuer for this certificate signs it (the key never leaves the device):</p>
+<form method="post" action="/certs/{{ c.id }}/sign-csr"><input type="hidden" name="csrf" value="{{ csrf }}"><textarea name="csr_pem" rows="5" placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea><button>Sign device CSR</button></form>
+</div></div>
+<h2>Upload instructions by device</h2>
+<table><thead><tr><th>Device</th><th>Format</th><th>Steps</th></tr></thead><tbody>
+{% for k, (f, t) in instructions.items() %}<tr><td>{{ k }}</td><td class="mono">{{ f }}</td><td class="small">{{ t }}</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block title %}Schedules & groups{% endblock %}
+{% block body %}
+<h1>Schedules, maintenance windows &amp; groups</h1>
+<p class="muted">Precedence (most specific wins, per field): <b>binding &gt; cert &gt; group &gt; device &gt; global</b>.
+If a binding is in several groups that disagree, ACR flags it and uses the most restrictive value (largest renew-before, all windows must be open, issue-early off if any group says off).</p>
+<div class="cols">
+<section class="card"><h2>Policies</h2>
+<table><thead><tr><th>Scope</th><th>Id</th><th>Settings</th></tr></thead><tbody>
+{% for p in policies %}<tr><td>{{ p.scope }}</td><td>{{ p.scope_id }}</td><td class="mono small">{{ json.dumps(p.data) }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Defaults only: automatic renewal (ARI, else 1/3 lifetime left), deploy any time.</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="/policies/set" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Scope<select name="scope"><option>global</option><option>group</option><option>device</option><option>cert</option><option>binding</option></select></label>
+<label>Name or id<input name="ref" placeholder="blank for global"></label>
+<label>Settings (JSON)<input name="data" placeholder='{"renew_before_days": 20, "honor_ari": true, "windows": ["sun-0100"], "issue_early": true}'></label>
+<button>Save policy</button></form></section>
+<section class="card"><h2>Maintenance windows</h2>
+<table><thead><tr><th>Name</th><th>Definition</th></tr></thead><tbody>
+{% for w in windows %}<tr><td>{{ w.name }}</td><td class="mono small">{{ json.dumps(w.spec) }}</td></tr>{% else %}<tr><td colspan="2" class="muted">None: deploys run whenever a renewal is ready.</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="/policies/window" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Name<input name="name" placeholder="sun-0100" required></label>
+<label>Definition (JSON)<input name="spec" required placeholder='{"kind":"recurring","tz":"America/Chicago","days":["sun"],"start":"01:00","duration_minutes":120}'></label>
+<button>Add window</button></form>
+<p class="muted small">One-off: {"kind":"oneoff","start":"2026-12-06T01:00-06:00","end":"2026-12-06T03:00-06:00"} · cron: {"kind":"recurring","tz":"UTC","cron":"0 2 * * 0","duration_minutes":60}</p></section>
+</div>
+<section class="card"><h2>Groups</h2>
+<table><thead><tr><th>Group</th><th>Rules (auto-membership)</th><th>Manual members</th><th>Policy</th></tr></thead><tbody>
+{% for g in groups %}<tr><td>{{ g.name }}<br><span class="muted small">{{ g.description }}</span></td><td class="mono small">{{ json.dumps(g.rules) }}</td>
+<td>{% for m in g.members %}{% if m.cert_id %}cert {{ m.cert_id }}{% else %}binding {{ m.target_id }}{% endif %}{{ ', ' if not loop.last }}{% else %}-{% endfor %}</td>
+<td class="mono small">{{ json.dumps(g.policy) }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No groups.</td></tr>{% endfor %}</tbody></table>
+<div class="cols"><form method="post" action="/policies/group" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Name<input name="name" required placeholder="external-gp"></label>
+<label>Description<input name="description"></label>
+<label>Rules (JSON)<input name="rules" placeholder='{"device_kind":["panos"],"exposure":["external"],"issuer_type":["public-acme"]}'></label>
+<button>Add group</button></form>
+<form method="post" action="/policies/member" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Group<input name="group" required></label><label>Certificate name<input name="cert"></label><label>or binding id<input name="target"></label>
+<button>Add member</button></form></div></section>
+{% endblock %}

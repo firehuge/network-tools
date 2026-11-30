@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Audit log{% endblock %}
+{% block body %}<h1>Audit log</h1>
+<p>{% if chain.ok %}<span class="pill ok">chain intact</span> {{ chain.rows }} entries, head <span class="mono small">{{ chain.head[:16] }}</span>{% else %}<span class="pill bad">chain broken at entry {{ chain.broken_at }}</span>{% endif %}</p>
+<table><thead><tr><th>#</th><th>When (UTC)</th><th>Who</th><th>Action</th><th>Subject</th><th>Detail</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ r.ts[:19]|replace('T',' ') }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.subject }}</td><td class="mono small">{{ r.detail[:220] }}</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

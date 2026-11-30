@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Certificates{% endblock %} · Auto-Certificate-Renewal</title>
+<link rel="stylesheet" href="/static/acr.css">
+<script>(function(){try{var t=localStorage.getItem('acr-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script></head>
+<body>
+<header class="top"><a class="brand" href="/">Auto-Certificate-Renewal</a><span class="ver" title="build {{ v.build_date }}">v{{ v.version }}</span>
+{% if user %}<nav><a href="/">Certificates</a><a href="/bindings">Bindings</a><a href="/devices">Devices</a><a href="/policies">Schedules &amp; groups</a><a href="/approvals">Approvals</a><a href="/users">Users</a><a href="/audit">Audit log</a><a href="/about">About</a>
+<form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form></nav>{% endif %}<button type="button" class="theme-toggle" id="acr-theme" aria-label="Switch light or dark mode">◐ Theme</button></header>
+{% if dry_run_only and user %}<div class="banner">Safe mode: every deploy is a dry run (ACR_DRY_RUN_ONLY=true). Devices are read, never changed.</div>{% endif %}
+{% if user %}{% set un = update_notice() %}{% if un %}<div class="banner">Update available: v{{ un.latest }} (installed v{{ un.current }}). <a href="{{ un.url }}" target="_blank" rel="noopener">Release notes</a> · install with <code>sudo acr update</code> (see UPDATING.md). ACR never installs updates by itself.</div>{% endif %}{% endif %}
+<main>{% block body %}{% endblock %}</main>
+<footer>Auto-Certificate-Renewal v{{ v.version }} · build {{ v.build_date }}{% if v.git_sha != 'dev' %} ({{ v.git_sha[:7] }}){% endif %} ·
+<a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a></footer>
+<script>document.getElementById('acr-theme').addEventListener('click',function(){var r=document.documentElement,n=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem('acr-theme',n);}catch(e){}});</script>
+</body></html>

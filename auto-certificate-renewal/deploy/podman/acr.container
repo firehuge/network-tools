@@ -1,0 +1,26 @@
+# Podman Quadlet unit (podman 4.4+). Rootless: copy to ~/.config/containers/systemd/acr.container,
+# then `systemctl --user daemon-reload && systemctl --user start acr` (and `loginctl enable-linger <user>`).
+# Rootful: /etc/containers/systemd/acr.container. Build the image first: podman build -t localhost/auto-certificate-renewal:latest .
+# Rootless podman uses its own user-mode network stack (pasta/slirp4netns), so the host's iptables rules,
+# ip_forward and network namespaces are left alone, unlike rootful Docker.
+[Unit]
+Description=Auto-Certificate-Renewal (container)
+After=network-online.target
+
+[Container]
+Image=localhost/auto-certificate-renewal:latest
+ContainerName=acr
+EnvironmentFile=%h/.config/acr/acr.env
+Volume=acr-data:/data:Z
+PublishPort=127.0.0.1:8443:8443
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+HealthCmd=python -c "import urllib.request,ssl,os;urllib.request.urlopen(('https' if os.environ.get('ACR_TLS_CERT') else 'http')+'://127.0.0.1:8443/healthz',context=ssl._create_unverified_context())"
+HealthInterval=60s
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% from "_macros.html" import expiry, status %}{% block title %}{{ d.name }}{% endblock %}
+{% block body %}
+<p><a href="/devices">← Devices</a></p>
+<h1>{{ d.name }} <span class="muted small">{{ d.cap.label }} · {{ d.host }}</span></h1>
+<div class="cols"><div class="card"><dl>
+<dt>Identity</dt><dd>{{ d.identity.hostname or '-' }} {{ d.identity.model or '' }} {{ d.identity.version or '' }}{% if d.identity.serial %} · SN {{ d.identity.serial }}{% endif %}</dd>
+<dt>Adapter</dt><dd>{{ d.cap.label }} · <span class="pill {{ 'ok' if d.cap.status == 'live-verified' else 'warn' }}">{{ d.cap.status }}</span></dd>
+<dt>Last read</dt><dd>{% if d.inv %}{{ d.inv.ts[:16]|replace('T',' ') }} UTC{% else %}never{% endif %}{% if d.inv and d.inv.error %} · <span class="bad">{{ d.inv.error }}</span>{% endif %}</dd>
+</dl><form method="post" action="/devices/{{ d.id }}/inventory"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Read certificates from device</button></form></div>
+<div class="card"><h2>Managed by ACR here</h2><ul>{% for t in d.targets %}<li><a href="/certs/{{ t.cert_id }}">{{ t.cert_name }}</a> {{ status(t.last_status) }} <span class="mono small">{{ t.deployed_object or '' }}</span></li>{% else %}<li class="muted">Nothing yet.</li>{% endfor %}</ul></div></div>
+<h2>Every certificate on this device</h2>
+<table><thead><tr><th>Object</th><th>Subject</th><th>Issuer</th><th>Expires</th><th>Used by</th><th>Key / signature</th><th>Policy</th><th>Source</th></tr></thead><tbody>
+{% for r in rows %}<tr class="{{ 'ca' if r.ca else '' }}">
+<td class="mono small">{{ r.name }}{% if r.ca %} <span class="pill">CA</span>{% endif %}</td>
+<td class="small">{{ r.subject or '' }}{% if r.sans %}<br><span class="muted">{{ r.sans|join(', ') }}</span>{% endif %}</td>
+<td class="small">{{ r.issuer or '' }}</td>
+<td>{{ expiry(r.not_after) if r.not_after and 'T' in r.not_after else (r.not_after or '-') }}</td>
+<td class="small">{{ (r.used_by or [])|join(', ') or '-' }}</td>
+<td class="small">{{ r.key or '' }}{% if r.sig %} · {{ r.sig }}{% endif %}{% if r.has_key %}<br><span class="muted">private key on device</span>{% endif %}</td>
+<td class="small">{% for f in r.findings or [] %}<span class="pill {{ 'bad' if ('disallowed' in f or 'expired' in f or 'weak' in f) else 'warn' }}">{{ f }}</span><br>{% else %}<span class="pill ok">ok</span>{% endfor %}</td>
+<td>{% if r.managed_by_acr %}<span class="pill ok">ACR</span>{% else %}<span class="muted">existing</span>{% endif %}{% if r.error %}<br><span class="bad small">{{ r.error }}</span>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="8" class="muted">Not read yet. Use "Read certificates from device".</td></tr>{% endfor %}</tbody></table>
+{% if d.identity.tls %}<h2>TLS on bound services</h2><table><thead><tr><th>Service</th><th>TLS 1.3</th><th>TLS 1.2</th><th>TLS 1.1</th><th>TLS 1.0</th><th>Findings</th></tr></thead><tbody>
+{% for t in d.identity.tls %}<tr><td class="mono">{{ t.host }}:{{ t.port }}</td>{% for v in ('TLSv1.3','TLSv1.2','TLSv1.1','TLSv1.0') %}{% set a = (t.accepted or {}).get(v) %}<td class="small">{% if a %}{{ a }}{% elif a is none %}<span class="muted">n/a</span>{% else %}no{% endif %}</td>{% endfor %}
+<td>{% for f in t.issues %}<span class="pill bad">{{ f }}</span><br>{% else %}<span class="pill ok">SP 800-52r2 ok</span>{% endfor %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if d.identity.virtuals %}<h2>Virtual servers (VIPs)</h2><table><thead><tr><th>Virtual server</th><th>Partition</th><th>Destination</th><th>Description</th><th>Client-SSL profile</th><th>Certificate</th><th>Expires</th><th>SNI</th><th>Server-SSL</th></tr></thead><tbody>
+{% for v in d.identity.virtuals %}{% set n = (v.client_ssl|length) or 1 %}{% for cs in (v.client_ssl or [{}]) %}<tr>
+{% if loop.first %}<td rowspan="{{ n }}"><b>{{ v.name }}</b>{% if not v.enabled %} <span class="pill warn">disabled</span>{% endif %}</td><td rowspan="{{ n }}">{{ v.partition }}</td><td rowspan="{{ n }}" class="mono">{{ v.destination }}</td><td rowspan="{{ n }}" class="small">{{ v.description or '' }}</td>{% endif %}
+<td class="mono small">{{ cs.profile or '-' }}</td><td class="mono small">{{ cs.cert or '-' }}<br><span class="muted">{{ cs.subject or '' }}</span></td><td class="small">{{ (cs.not_after or '')[:10] }}</td>
+<td class="small">{% if cs.server_name and cs.server_name != 'none' %}{{ cs.server_name }}{% endif %}{% if cs.sni_default %} <span class="pill ok">SNI default</span>{% endif %}</td>
+{% if loop.first %}<td rowspan="{{ n }}" class="mono small">{% for ss in v.server_ssl %}{{ ss.profile }} ({{ ss.cert }})<br>{% else %}-{% endfor %}</td>{% endif %}</tr>{% endfor %}{% endfor %}</tbody></table>{% endif %}
+{% if d.identity.bindings %}<h2>Certificate references found on the device</h2><p class="muted small">Each row is a separate binding ACR can manage (target type <span class="mono">cert-references</span> swaps every row that uses the old certificate).</p>
+<table><thead><tr><th>Type</th><th>Profile</th><th>Certificate</th><th>Used by</th></tr></thead><tbody>
+{% for b in d.identity.bindings %}<tr><td>{{ b.type }}</td><td class="mono">{{ b.name }}</td><td class="mono small">{{ b.certificate }}</td><td class="small">{{ (b.used_by or ['unreferenced'])|join(', ') }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<h3>Limitations for this device type</h3><ul>{% for l in d.cap.limitations %}<li>{{ l }}</li>{% endfor %}</ul>
+{% endblock %}

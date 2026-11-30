@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Confirm renew now{% endblock %}
+{% block body %}
+<h1>Renew now?</h1>
+<p>This issues new certificates for <b>{{ would.certs|length }}</b> certificate(s) and deploys to <b>{{ would.targets|length }}</b> binding(s)
+<b>immediately, outside any maintenance window</b>. Dry-run bindings are skipped. Every step is written to the audit log.</p>
+<table><thead><tr><th>Device</th><th>Service</th><th>Certificate</th><th>Exposure</th><th>Windows bypassed</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.device }}</td><td>{{ r.binding }} {{ r.binding_name }}</td><td>{{ r.cert }} ({{ r.cn }})</td><td>{{ r.exposure }}</td><td>{{ r.windows|join(', ') or '-' }}</td></tr>{% endfor %}
+</tbody></table>
+<form method="post" action="/renew-now"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="confirm" value="yes">
+{% for t in targets %}<input type="hidden" name="targets" value="{{ t }}">{% endfor %}<input type="hidden" name="group" value="{{ group }}">
+{% if needs_approval %}<p class="banner">Your role needs an approver: this creates a request on the Approvals page instead of running now.</p>
+<label>Reason<input name="reason" required placeholder="why now?"></label>{% endif %}
+<button class="warn">{{ 'Request approval' if needs_approval else 'Yes, renew and deploy now' }}</button> <a href="/bindings">Cancel</a></form>
+{% endblock %}

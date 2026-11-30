@@ -1,0 +1,62 @@
+# Prometheus alert rules for ACR (/metrics). Scrape with a bearer token (ACR_METRICS_TOKEN).
+groups:
+  - name: acr
+    rules:
+      - alert: ACRCertificateExpiresSoon
+        expr: (acr_certificate_expiry_timestamp_seconds{enabled="1"} - time()) / 86400 < 14
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.cert }} ({{ $labels.cn }}) expires in {{ $value | humanize }} days and has not been renewed"}
+      - alert: ACRCertificateExpiresCritical
+        expr: (acr_certificate_expiry_timestamp_seconds{enabled="1"} - time()) / 86400 < 3
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.cert }} expires in under 3 days"}
+      - alert: ACRDeployedCertificateExpiresSoon
+        expr: (acr_target_deployed_expiry_timestamp_seconds - time()) / 86400 < 10
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "binding {{ $labels.target }} on {{ $labels.device }} still serves a certificate that expires in {{ $value | humanize }} days"}
+      - alert: ACRRenewalOverdue
+        expr: time() - acr_certificate_renew_at_timestamp_seconds{enabled="1"} > 2 * 86400
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.cert }} passed its renewal time 2+ days ago"}
+      - alert: ACRDeployFailing
+        expr: acr_target_last_status{status="failed"} == 1
+        for: 6h
+        labels: {severity: warning}
+        annotations: {summary: "deploy of {{ $labels.cert }} to {{ $labels.device }} (binding {{ $labels.target }}) keeps failing"}
+      - alert: ACRBindingNotLatest
+        expr: acr_target_deployed_is_latest == 0
+        for: 2d
+        labels: {severity: info}
+        annotations: {summary: "binding {{ $labels.target }} on {{ $labels.device }} is not on the newest version of {{ $labels.cert }}"}
+      - alert: ACRInventoryStale
+        expr: acr_device_inventory_age_seconds > 3 * 86400 or acr_device_inventory_error == 1
+        for: 1h
+        labels: {severity: info}
+        annotations: {summary: "inventory of {{ $labels.device }} is stale or failing"}
+      - alert: ACRSchedulerStalled
+        expr: (time() - acr_scheduler_last_success_timestamp_seconds) > 6 * 3600 and on() acr_ha_role{role!="standby"} == 1
+        labels: {severity: critical}
+        annotations: {summary: "ACR scheduler has not completed a clean pass in 6 h"}
+      - alert: ACRBackupStale
+        expr: acr_backup_last_age_seconds > 2 * 86400
+        labels: {severity: warning}
+        annotations: {summary: "newest ACR {{ $labels.part }} backup is older than 2 days"}
+      - alert: ACRUnmanagedCertificateExpiring
+        expr: (acr_discovered_expiry_timestamp_seconds - time()) / 86400 < 30
+        labels: {severity: warning}
+        annotations: {summary: "unmanaged certificate {{ $labels.subject }} on {{ $labels.host }}:{{ $labels.port }} expires in {{ $value | humanize }} days"}
+      - alert: ACRUnknownCTCertificate
+        expr: acr_ct_unknown_certificates > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $value }} certificate(s) for watched domains appeared in CT logs that ACR did not issue"}
+      - alert: ACRRevokedCertificateServed
+        expr: acr_revocation_status{status="revoked"} > 0
+        labels: {severity: critical}
+        annotations: {summary: "a served or managed certificate is revoked"}
+      - alert: ACRDown
+        expr: up{job="acr"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "ACR is not answering /metrics"}

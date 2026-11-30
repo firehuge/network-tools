@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Users & teams{% endblock %}
+{% block body %}
+<h1>Users, teams &amp; access</h1>
+<form method="post" action="/settings/access" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="inline-label"><input type="checkbox" name="rbac" value="on" {{ 'checked' if rbac=='on' }}> Role-based access (off = single admin, the default)</label>
+<label class="inline-label"><input type="checkbox" name="approvals" value="on" {{ 'checked' if approvals=='on' }}> Operators need an approver for Renew now and live deploys</label>
+<button>Save</button></form>
+<div class="cols">
+<section class="card"><h2>Users</h2><table><thead><tr><th>User</th><th>Role</th><th>Teams</th></tr></thead><tbody>
+{% for x in users %}<tr><td>{{ x.username }}{% if x.disabled %} <span class="pill bad">disabled</span>{% endif %}</td><td>{{ x.role }}</td><td>{{ x.teams|join(', ') or '-' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Only the bootstrap admin.</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="/users" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Username<input name="username" required></label><label>Password (12+)<input name="password" type="password" minlength="12" required autocomplete="new-password"></label>
+<label>Role<select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label><label>Teams (comma)<input name="teams"></label><button>Add user</button></form></section>
+<section class="card"><h2>Teams</h2><ul>{% for t in teams %}<li>{{ t.name }}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+<form method="post" action="/teams" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Team<input name="name" required></label><button>Add team</button></form>
+<p class="muted small">Set owners with <code>acr set-owner cert|device NAME TEAM</code>. Unowned resources can be handled by any operator.</p></section>
+</div>
+{% endblock %}

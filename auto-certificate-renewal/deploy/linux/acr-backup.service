@@ -1,0 +1,11 @@
+[Unit]
+Description=ACR encrypted backup
+[Service]
+Type=oneshot
+User=acr
+EnvironmentFile=/etc/acr/acr.env
+ExecStart=/opt/acr/venv/bin/python -m app.cli backup
+WorkingDirectory=/opt/acr
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/acr /var/backups/acr

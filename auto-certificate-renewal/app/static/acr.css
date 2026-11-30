@@ -1,0 +1,28 @@
+:root{--bg:#f3f5f8;--fg:#101828;--muted:#667085;--line:#e1e6ed;--card:#fff;--card2:#f8fafc;--th:#eef2f6;--pill:#eef1f5;--input:#fff;
+--ok:#157f3c;--okb:#e6f4ea;--warn:#a15c07;--warnb:#fef4e2;--bad:#c4271f;--badb:#fdecea;--acc:#1f5fd6;--acch:#184cad;--top:#0d1726;--top2:#121f33;--toptext:#aeb9ca;color-scheme:light}
+[data-theme=dark]{--bg:#0b1220;--fg:#e6ebf3;--muted:#93a0b5;--line:#24324a;--card:#111a2b;--card2:#152036;--th:#1b2840;--pill:#1b2537;--input:#152036;
+--ok:#4ac26b;--okb:#11291b;--warn:#e3a23b;--warnb:#2e2310;--bad:#f2645c;--badb:#33161a;--acc:#5b8dff;--acch:#7aa2ff;--top:#070d18;--top2:#0c1424;--toptext:#c4cddb;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+.top{display:flex;align-items:center;gap:24px;padding:10px 24px;background:linear-gradient(90deg,var(--top),var(--top2));color:#fff;flex-wrap:wrap}.top a{color:var(--toptext);text-decoration:none;margin-right:16px}.brand{font-weight:600;color:#fff!important}
+nav{display:flex;align-items:center;flex-wrap:wrap}main{max-width:1300px;margin:0 auto;padding:16px 24px 40px}
+.banner{background:var(--warnb);color:var(--warn);padding:8px 24px;border-bottom:1px solid var(--line)}
+h1{font-size:22px;margin:12px 0}h2{font-size:17px;margin:22px 0 8px}h3{font-size:15px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:var(--th);font-weight:600;font-size:13px}
+tr.ca td{background:var(--card2)}a{color:var(--acc)}.muted{color:var(--muted)}.small{font-size:12px}.mono{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--pill);font-size:12px;white-space:nowrap}.pill.ok{background:var(--okb);color:var(--ok)}.pill.warn{background:var(--warnb);color:var(--warn)}.pill.bad{background:var(--badb);color:var(--bad)}
+.bad{color:var(--bad)}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:12px 0}.narrow{max-width:380px;margin:60px auto}
+.cols{display:grid;grid-template-columns:1fr 1.4fr;gap:16px}@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.stats{display:flex;gap:12px;flex-wrap:wrap}.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 16px;min-width:160px;color:var(--muted)}.stat b{display:block;font-size:22px;color:var(--fg)}
+dl{display:grid;grid-template-columns:130px 1fr;gap:6px 10px;margin:0 0 12px}dt{color:var(--muted)}dd{margin:0}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}input,select{padding:7px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--fg);background:var(--input)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:end;margin-top:10px}
+button:hover{filter:brightness(1.08)}button{background:var(--acc);color:#fff;border:0;border-radius:6px;padding:7px 14px;font:inherit;cursor:pointer}button.small{padding:3px 9px;font-size:12px}button.warn{background:#b45309}button[disabled]{opacity:.45;cursor:not-allowed}
+button.link{background:none;color:var(--acc);padding:0 4px}.top button.link{color:var(--toptext)}form.inline{display:inline}
+summary{cursor:pointer;font-weight:600}pre{background:#0a1222;color:#d6e2ff;padding:10px;border-radius:6px;overflow:auto;font-size:12px}
+footer{text-align:center;color:var(--muted);padding:18px;font-size:12px;border-top:1px solid var(--line)}
+.filters{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:8px 0}.actions{display:flex;gap:12px;align-items:center;margin:10px 0;flex-wrap:wrap}
+.inline-label{flex-direction:row;align-items:center;gap:6px}.table-wrap{overflow-x:auto}
+
+.ver{font-size:11px;color:var(--toptext);opacity:.8;margin-left:-14px}.theme-toggle{background:transparent;border:1px solid rgba(255,255,255,.18);color:var(--toptext);padding:3px 9px;font-size:12px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}

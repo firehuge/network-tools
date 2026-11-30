@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Approvals{% endblock %}
+{% block body %}
+<h1>Approvals</h1>
+{% if msg %}<div class="banner">{{ msg }}</div>{% endif %}
+<p class="muted">With approvals on, an operator's Renew now or live deploy waits here until a different approver for the owning team (or an admin) approves it. Every decision goes in the audit log.</p>
+<table><thead><tr><th>#</th><th>Action</th><th>Scope</th><th>Team</th><th>Requested</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>
+{% for a in rows %}<tr><td>{{ a.id }}</td><td>{{ a.action }}</td><td class="mono small">{{ a.payload }}</td><td>{{ a.team or '-' }}</td>
+<td>{{ a.requested_by }}<br><span class="muted small">{{ a.created[:16]|replace('T',' ') }}</span></td><td>{{ a.reason }}</td>
+<td><span class="pill {{ 'ok' if a.status in ['approved','overridden'] else ('bad' if a.status=='rejected' else 'warn') }}">{{ a.status }}</span>{% if a.decided_by %}<br><span class="muted small">{{ a.decided_by }}: {{ a.decision_note }}</span>{% endif %}</td>
+<td>{% if a.status == 'pending' %}<form method="post" action="/approvals/{{ a.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input name="note" placeholder="note (needed to override)" aria-label="note">
+{% if me.role in ['approver','admin'] and a.requested_by != me.username %}<button name="decision" value="approve" class="small">Approve</button><button name="decision" value="reject" class="small warn">Reject</button>{% endif %}
+{% if me.role == 'admin' %}<button name="decision" value="override" class="small warn">Admin override</button>{% endif %}</form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No requests.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

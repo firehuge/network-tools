@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block title %}Renew now result{% endblock %}
+{% block body %}
+<h1>Renew now: result</h1>
+<h2>Issued</h2><ul>{% for i in out.issued %}<li>certificate {{ i.cert }} → version {{ i.version }}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+<h2>Deployed</h2><ul>{% for d in out.deployed %}<li>binding {{ d.target }}: {{ d.status }}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+{% if out.errors %}<h2>Errors</h2><pre>{{ out.errors|join('\n') }}</pre>{% endif %}
+<p><a href="/bindings">Back to bindings</a></p>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% from "_macros.html" import expiry, status %}
+{% block body %}
+{% set soon = certs|selectattr('v')|selectattr('v.not_after')|list %}
+<section class="stats">
+<div class="stat"><b>{{ certs|length }}</b>certificates</div>
+<div class="stat"><b>{{ devices|length }}</b>devices</div>
+<div class="stat"><b>{{ certs|selectattr('v')|list|length }}</b>issued</div>
+<div class="stat"><b>{{ devices|sum(attribute='soon') }}</b>device certs expire in 30 days</div>
+</section>
+<h1>Certificates</h1>
+{% if not certs %}<p class="muted">No certificates yet. Add one below, then add the devices it goes on.</p>{% endif %}
+<table><thead><tr><th>Certificate</th><th>Names</th><th>Issuer</th><th>Issued / renewed</th><th>Expires</th><th>Next renewal</th><th>Installed on</th></tr></thead><tbody>
+{% for c in certs %}<tr>
+<td><a href="/certs/{{ c.id }}">{{ c.name }}</a></td>
+<td>{{ c.common_name }}{% for s in c.sans_list if s != c.common_name %}<br><span class="muted">{{ s }}</span>{% endfor %}</td>
+<td>{{ c.issuer_label }}</td>
+<td>{% if c.v %}{{ c.v.issued[:16]|replace('T',' ') }} UTC{% if c.versions > 1 %}<br><span class="muted">first {{ c.first_issued[:10] }} · {{ c.versions }} versions</span>{% endif %}{% else %}<span class="muted">not issued</span>{% endif %}</td>
+<td>{{ expiry(c.v.not_after if c.v else none) }}</td>
+<td>{% if c.v %}{{ c.v.renew_at[:16]|replace('T',' ') }} UTC{% if c.v.ari_start %}<br><span class="muted">from CA (ARI)</span>{% endif %}{% else %}-{% endif %}</td>
+<td>{% for t in c.targets %}<a href="/devices/{{ t.device_id }}">{{ t.device_name }}</a> {{ status(t.last_status) }}<br>{% else %}<span class="muted">none</span>{% endfor %}</td>
+</tr>{% endfor %}</tbody></table>
+
+<details class="card"><summary>Add a certificate</summary>
+<form method="post" action="/certs" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Short name<input name="name" placeholder="pa440-mgmt" required pattern="[A-Za-z0-9_.-]+"></label>
+<label>Main name (CN)<input name="common_name" placeholder="pa440.lab.example.org" required></label>
+<label>Other names<input name="sans" placeholder="vpn.lab.example.org, *.lab.example.org"></label>
+<label>Issuer (name)<input name="issuer" placeholder="letsencrypt-staging" required></label>
+<label>Key<select name="key_type"><option value="ec256">ECDSA P-256 (default)</option><option value="ec384">ECDSA P-384</option><option value="rsa3072">RSA 3072</option><option value="rsa4096">RSA 4096</option><option value="rsa2048">RSA 2048 (exception only)</option></select></label>
+<label>RSA 2048 exception reason<input name="key_exception" placeholder="only if a device cannot use stronger keys"></label>
+<label>Profile / template<input name="profile" placeholder="ACME: classic or tlsserver · AD CS: WebServer"></label>
+<button>Add certificate</button></form></details>
+
+<h2>Recent activity</h2>
+<table><thead><tr><th>When (UTC)</th><th>What</th><th>Certificate</th><th>Result</th></tr></thead><tbody>
+{% for r in recent %}<tr><td>{{ r.started[:16]|replace('T',' ') }}</td><td>{{ r.kind }}{% if r.dry_run %} (dry run){% endif %}</td><td>{{ r.cert_name or '-' }}</td>
+<td><span class="pill {{ 'ok' if r.status in ('ok','dry-run') else ('bad' if r.status=='failed' else '') }}">{{ r.status }}</span> {{ (r.error or '')[:140] }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">Nothing yet.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

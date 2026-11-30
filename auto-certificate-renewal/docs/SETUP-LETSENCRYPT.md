@@ -1,0 +1,40 @@
+# Let's Encrypt with Route 53 DNS-01
+
+1. Make a public hosted zone for the names (for example `lab.example.com`; zone id set by `ACR_ROUTE53_ZONE_ID`).
+2. Create an IAM user (or role) used only for ACR, with this policy and nothing else:
+
+```json
+{"Version": "2012-10-17", "Statement": [
+  {"Effect": "Allow", "Action": ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets"],
+   "Resource": "arn:aws:route53:::hostedzone/ZONE_ID",
+   "Condition": {"ForAllValues:StringLike": {"route53:ChangeResourceRecordSetsNormalizedRecordNames": ["_acme-challenge.*"]}}},
+  {"Effect": "Allow", "Action": "route53:GetChange", "Resource": "arn:aws:route53:::change/*"}]}
+```
+
+   > **Common mistake: the zone ID is missing from the policy ARN.** Replace `ZONE_ID` in
+   > `arn:aws:route53:::hostedzone/ZONE_ID` with your real hosted zone ID, for example `arn:aws:route53:::hostedzone/Z0123456789EXAMPLE`.
+   > Use the bare ID: the ARN already contains `hostedzone/`, so do not paste `/hostedzone/Z...` after it.
+   > **Symptom:** `AccessDenied` ("no identity-based policy allows the route53:ChangeResourceRecordSets / ListResourceRecordSets action")
+   > while `GetChange` still works. ACME orders then fail before the TXT record is created.
+   > **Verify** with ACR's credentials (they must succeed without AccessDenied):
+   > ```sh
+   > aws route53 list-resource-record-sets --hosted-zone-id Z0123456789EXAMPLE --max-items 1
+   > acr check-issuer <issuer-name>
+   > ```
+   > Find the ID with `aws route53 list-hosted-zones-by-name --dns-name example.com` (as an admin; ACR's own policy does not need that call). It prints `/hostedzone/Z...`: keep only the `Z...` part.
+
+   The condition keeps ACR to `_acme-challenge` TXT records. Drop it only if you also use `acr dns-a`
+   to manage A records.
+3. Put the access key in the ACR vault, or in `.env` with mode 0600. Never put it in git.
+4. Start with the **staging** directory (`letsencrypt-staging`). Switch an issuer to `letsencrypt` only after
+   staging works. Production limits: 50 certificates per registered domain per week, and 5 duplicate
+   certificates per week.
+5. ACR removes every `_acme-challenge` record after each order, whether it succeeds or fails.
+
+```sh
+acr add-issuer le-staging acme --settings '{"directory":"letsencrypt-staging","email":"you@example.org","dns":"route53"}'
+acr add-cert pa440-le le-staging pa440.lab.example.org --key ec256
+acr issue pa440-le
+```
+
+ARI (RFC 9773) is used automatically. ACR renews inside the CA's suggested window.
