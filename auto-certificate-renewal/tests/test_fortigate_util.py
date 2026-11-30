@@ -17,7 +17,7 @@ def bundle(name):
     return certs.Bundle(name, c.public_bytes(serialization.Encoding.PEM), b"", certs.key_pem(k))
 
 
-def chained_bundle(name, basic_constraints=True):
+def chained_bundle(name, basic_constraints=True, bc_critical=True):
     """Leaf signed by a throwaway root; the chain holds the root (what lab-ca / a one-tier AD CS returns)."""
     now = dt.datetime.now(dt.timezone.utc)
     rk = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -30,6 +30,6 @@ def chained_bundle(name, basic_constraints=True):
         .public_key(k.public_key()).serial_number(x509.random_serial_number()) \
         .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=30))
     if basic_constraints:
-        b = b.add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        b = b.add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=bc_critical)
     c = b.sign(rk, hashes.SHA256())
     return certs.Bundle(name, c.public_bytes(serialization.Encoding.PEM), root.public_bytes(serialization.Encoding.PEM), certs.key_pem(k))

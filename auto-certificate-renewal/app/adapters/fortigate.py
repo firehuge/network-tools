@@ -36,7 +36,7 @@ class FortiGate(Adapter):
             "API users are bound to trusted hosts: add the ACR server's IP to the API user's trusthost list.",
             "Changes apply immediately (no commit). Rebinding admin-gui restarts the HTTPS admin service: the GUI drops for a few seconds.",
             "CA imports get automatic names (CA_Cert_N); ACR imports the chain root-first before the leaf and skips CAs already present.",
-            "FIPS-CC mode: FortiOS refuses a leaf whose root/intermediates are not present as CA certificates, and a leaf without Basic Constraints (AD CS templates often omit it). ACR checks this before changing anything; a root missing from the issued chain (ACME) can be given with the extra_ca_pem device setting.",
+            "FIPS-CC mode: FortiOS refuses a leaf whose root/intermediates are not present as CA certificates, and a leaf without Basic Constraints (the default AD CS policy module omits it on end-entity certs; use a policy module such as TameMyCerts to add CA:FALSE — see docs/ADCS.md). ACR checks this before changing anything; a root missing from the issued chain (ACME) can be given with the extra_ca_pem device setting. Non-critical CA:FALSE is accepted.",
             "API user profile (least privilege, docs/REQUIREMENTS.md): VPN read-write (certificates); Firewall custom 'Other' read-write for ssl-ssh-profile bindings; System custom 'Configuration' read-write only for the admin-gui binding; everything else none; trusted host = the ACR server /32.",
             "HA (FGCP): ACR changes only the primary (preflight refuses a secondary) and waits for the cluster configuration checksums to match after a change.",
             "Rebinding admin-gui also restarts the REST API (same HTTPS listener); ACR retries the read-back while it comes back.",
@@ -148,7 +148,8 @@ class FortiGate(Adapter):
                 bundle.cert.extensions.get_extension_for_class(x509.BasicConstraints)
             except x509.ExtensionNotFound:
                 raise AdapterError("FortiGate is in FIPS-CC mode, which refuses a certificate without the Basic Constraints "
-                                   "extension; have the issuer add Basic Constraints (CA:FALSE) - for AD CS, add it to the template")
+                                   "extension; have the issuer add Basic Constraints (CA:FALSE) - for AD CS, the default "
+                                   "policy module omits it, so use a policy module such as TameMyCerts (docs/ADCS.md)")
         if self.settings.get("import_chain", True) or fips:
             have = self._ca_fingerprints()
             for ca in self._trust_anchors(bundle):

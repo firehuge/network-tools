@@ -19,6 +19,9 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 ### Added
 - FortiGate: HA (FGCP) primary check and cluster checksum wait, `extra_ca_pem` trust anchors, FIPS-CC detection in
   preflight, inventory usage for admin-gui / sslvpn / ssl-ssh-profile. Least-privilege API profile in docs/REQUIREMENTS.md §4.11.
+- AD CS: the default Microsoft policy module omits Basic Constraints on end-entity certificates (template flags and
+  request-extension lists are not enough). The lab uses the TameMyCerts policy module to add CA:FALSE on ACRDevice so
+  FIPS-CC FortiGates can import those leaves. ACR still refuses a FIPS-CC deploy if the leaf lacks the extension. See docs/ADCS.md.
 
 ## [0.3.0-beta.1] - 2026-11-30
 

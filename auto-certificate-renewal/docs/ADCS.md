@@ -11,7 +11,7 @@ external services.
 | Forest / domain | `ad.example.com` (NetBIOS `EXAMPLE`), Windows Server 2025, first DC 192.0.2.190 |
 | CA | Enterprise Root CA **ACR Lab Root CA**, RSA-4096 in the Microsoft Software KSP, SHA-384, 10-year validity, ceiling of 1 year for issued certificates |
 | CDP / AIA | `http://pki.ad.example.com/` (IIS site `ACR-PKI`, maps to `C:\Windows\System32\CertSrv\CertEnroll`), plus LDAP |
-| Template | `ACRDevice`: schema v2, Server Authentication EKU only, subject supplied in the request, RSA ≥ 3072, 1 year, 6-week overlap |
+| Template | `ACRDevice`: schema v2, Server Authentication EKU only, subject supplied in the request, RSA ≥ 3072, 1 year, 6-week overlap. Key usage digitalSignature + keyEncipherment. The CA signs issued certs with SHA-384. |
 | Enroll right | only `EXAMPLE\svc-acr-cert` (plus the built-in Domain Admins / Enterprise Admins) |
 | Service account | `EXAMPLE\svc-acr-cert`: Domain Users + Remote Management Users. It is not an admin, the password never expires, and the account cannot change it. The password is kept only in the ACR vault and the operator's secret store. |
 | DNS | A records in `ad.example.com` for pa440, fgt, pano, pavm, f5, c8kv, ftd, pfsense, vyos, chr, iis, pki, web, acr. Forwarder is 192.0.2.1. |
@@ -43,6 +43,38 @@ WinRM access for a non-admin account works through two things:
 - The `BUILTIN\Remote Management Users` group.
 - The WinRM RootSDDL, which needs `(A;;GXGR;;;RM)`. `winrm quickconfig` on some builds leaves this out, so it
   was added in the lab.
+
+
+## FIPS-CC FortiGate (Basic Constraints)
+
+FortiOS in FIPS-CC mode refuses to import a leaf that lacks the Basic Constraints extension (CA:FALSE). The
+**Microsoft default policy module does not emit Basic Constraints on end-entity certificates**, even when:
+
+- `2.5.29.19` is added to the template's `pKICriticalExtensions`, or
+- `2.5.29.19` is added to `EnableRequestExtensionList` / `EnableEnrolleeRequestExtensionList` and the CSR
+  already contains Basic Constraints.
+
+Those approaches were tested against this lab CA and the issued leaves still had no Basic Constraints. The CA
+certificate itself is FIPS-acceptable (Basic Constraints CA:TRUE, critical; RSA-4096; SHA-384). The template
+already meets the other FIPS-CC expectations (RSA ≥ 3072, SHA-256+, Server Authentication, digitalSignature
+and keyEncipherment).
+
+The lab uses the open-source [TameMyCerts](https://github.com/Sleepw4lker/TameMyCerts) policy module (Apache 2.0)
+as a shim in front of the Windows default module. Templates **without** a policy file are unchanged. For
+`ACRDevice` the policy file (`C:\ProgramData\ACR\TameMyCerts\ACRDevice.xml`) does two things:
+
+1. Allows only `commonName` / `dNSName` values under the organisation's lab DNS suffix (required: TameMyCerts
+   denies any undefined subject or SAN field on an offline template).
+2. Adds Basic Constraints CA:FALSE (`OID 2.5.29.19`, DER `30 00`, Base64 `MAA=`). TameMyCerts does not mark
+   custom extensions critical. If a CSR asked for CA:TRUE, the issued certificate still got CA:FALSE.
+
+Prerequisites: .NET 10 runtime (`Microsoft.NETCore.App`), then the official `install.ps1 -PolicyDirectory
+<dir>` (it restarts CertSvc and copies the default policy-module registry into `TameMyCerts.Policy`). Uninstall
+with `install.ps1 -Uninstall` so those settings are copied back. ACR keeps requesting template `ACRDevice`
+(including through the `ACR.CertReq` JEA endpoint); no issuer setting change is required.
+
+ACR still refuses a FIPS-CC FortiGate deploy if the leaf has no Basic Constraints, before it changes the
+device. Existing certificates issued before the policy module was installed stay as they were until renewed.
 
 ## Security notes (AD CS attack paths)
 
