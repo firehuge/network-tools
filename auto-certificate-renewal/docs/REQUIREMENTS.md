@@ -425,9 +425,81 @@ form is the recommended minimum and is **not lab-tested** as written.
   SNI/IP binding add/update/remove, an inventory read, and removal of unbound `acr-*` certificates.
 - Transcripts are written to `C:\ProgramData\ACR\JEA\Transcripts`. The PFX passphrase is sent as a SecureString and does not appear in transcripts.
 
-### 4.11 Other adapters (inferred or untested)
+### 4.11 Fortinet FortiGate, tested on FortiGate 61E FortiOS 7.4.9 (FIPS-CC mode)
 
-FortiGate (docs-only; FortiGate HA was deliberately not touched), FortiManager, Cisco ASA, Juniper SRX, Aruba CX,
+ACR talks to the FortiOS REST API with an API user (`config system api-user`). Give it its own admin profile with only
+what ACR needs (tested; anything less returns HTTP 403):
+
+```
+config system accprofile
+    edit "acr-cert"
+        set scope global
+        set secfabgrp none
+        set ftviewgrp none
+        set authgrp none
+        set sysgrp custom
+        set netgrp none
+        set loggrp none
+        set fwgrp custom
+        set vpngrp read-write
+        set utmgrp none
+        set wanoptgrp none
+        set wifi none
+        config sysgrp-permission
+            set admin none
+            set upd none
+            set cfg read-write
+            set mnt none
+        end
+        config fwgrp-permission
+            set policy none
+            set address none
+            set service none
+            set schedule none
+            set others read-write
+        end
+    next
+end
+config system api-user
+    edit "acr-cert"
+        set accprofile "acr-cert"
+        set vdom "root"
+        config trusthost
+            edit 1
+                set ipv4-trusthost <ACR server IP> 255.255.255.255
+            next
+        end
+    next
+end
+execute api-user generate-key acr-cert
+```
+
+| Permission | Why |
+|---|---|
+| VPN read-write | Import and delete local certificates, import CA certificates, download certificates for read-back, SSL VPN `servercert` |
+| Firewall custom, "Other" read-write | `firewall/ssl-ssh-profile` (only for the `ssl-ssh-profile` binding) |
+| System custom, "Configuration" read-write | `system/global admin-server-cert` (only for the `admin-gui` binding); also reads HA state, FIPS-CC state and system status |
+| Everything else none; CLI get/show/execute/config/diagnose disabled | Not used |
+| Trusted host = the ACR server /32 | API keys are only accepted from trusted hosts |
+
+Drop the System or Firewall permission when you do not use that binding. Store the key only in the ACR vault
+(`acr add-device NAME fortigate HOST --creds-stdin` with `{"api_key": "..."}`).
+
+Notes from the lab run:
+- **FIPS-CC mode** (`config system fips-cc`): FortiOS refuses a leaf whose root and intermediates are not already CA
+  certificates on the device, and a leaf without the Basic Constraints extension. ACR imports the chain root-first before
+  the leaf and checks Basic Constraints before changing anything. For AD CS, add Basic Constraints (CA:FALSE) to the
+  template (§3.2) or use another issuer. ACME chains do not include the root: give it with the `extra_ca_pem` device setting.
+- **Rebinding `admin-gui` restarts the HTTPS admin service**, which is also the REST API (same port). The GUI drops for a few
+  seconds; ACR retries the read-back and the handshake. Test with `verify_port` set, and keep an SSH or console path.
+- **ssl-ssh-profile**: FortiOS uses `server-cert` only in replace mode (server protection) with deep inspection. ACR refuses
+  a profile in re-sign mode. With `"create": true` ACR clones `deep-inspection` (or `clone_from`) into an `acr-*` profile.
+- **HA (FGCP)**: point ACR at the primary (preflight refuses a secondary unless `allow_secondary`); after a change ACR waits
+  (`ha_sync_wait`, default 60 s) for the cluster checksums to match.
+
+### 4.12 Other adapters (inferred or untested)
+
+FortiManager, Cisco ASA, Juniper SRX, Aruba CX,
 NetScaler, Check Point, Strata Cloud Manager, vCenter, ESXi, NetApp ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat
 and UniFi are **not tested on real equipment**. Their permission notes come from vendor documentation (see each
 section of [ADAPTERS.md](ADAPTERS.md)). Run them in dry-run mode first, and expect to adjust the role.

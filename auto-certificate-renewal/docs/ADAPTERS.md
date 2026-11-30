@@ -72,7 +72,7 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## F5 BIG-IP (`f5`)
 
 - Status: **live-verified**
-- Bindings: `client-ssl`
+- Bindings: `client-ssl`, `cert-references`
 - Credentials: username, password
 - BIG-IP has no built-in ACME client for traffic certificates (only via iRules/scripts or BIG-IP Next). ACR covers that.
 - Uploaded files stay in /var/config/rest/downloads until removed; ACR removes them with util/bash (needs an Administrator role with tmsh/bash), or leaves them if bash is not allowed.
@@ -82,14 +82,17 @@ Every adapter follows the same contract: preflight → install → read-back →
 
 ## Fortinet FortiGate (`fortigate`)
 
-- Status: **docs-only**
+- Status: **live-verified**
 - Bindings: `admin-gui`, `sslvpn`, `ssl-ssh-profile`
 - Credentials: api_key
 - FortiOS has its own ACME client (config system acme / 'Use Let's Encrypt'), but only HTTP-01 on port 80 of an interface and only for the GUI/SSL VPN certificate; no DNS-01, no wildcards, no pushing to other devices. ACR replaces that with central DNS-01.
 - API users are bound to trusted hosts: add the ACR server's IP to the API user's trusthost list.
 - Changes apply immediately (no commit). Rebinding admin-gui restarts the HTTPS admin service: the GUI drops for a few seconds.
-- Intermediate CA imports get automatic names (CA_Cert_N); ACR skips ones already present.
-- Admin profile needs read-write on 'VPN' (certificates) and, for admin-gui binding, 'System'.
+- CA imports get automatic names (CA_Cert_N); ACR imports the chain root-first before the leaf and skips CAs already present.
+- FIPS-CC mode: FortiOS refuses a leaf whose root/intermediates are not present as CA certificates, and a leaf without Basic Constraints (AD CS templates often omit it). ACR checks this before changing anything; a root missing from the issued chain (ACME) can be given with the extra_ca_pem device setting.
+- API user profile (least privilege, docs/REQUIREMENTS.md): VPN read-write (certificates); Firewall custom 'Other' read-write for ssl-ssh-profile bindings; System custom 'Configuration' read-write only for the admin-gui binding; everything else none; trusted host = the ACR server /32.
+- HA (FGCP): ACR changes only the primary (preflight refuses a secondary) and waits for the cluster configuration checksums to match after a change.
+- Rebinding admin-gui also restarts the REST API (same HTTPS listener); ACR retries the read-back while it comes back.
 
 ## FortiManager (managed FortiGates) (inferred, untested) (`fortimanager`)
 
@@ -221,13 +224,16 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## Palo Alto PAN-OS / Panorama (`panos`)
 
 - Status: **live-verified**
-- Bindings: `ssl-tls-profile`
+- Bindings: `ssl-tls-profile`, `management`, `cert-references`
 - Credentials: api_key, username, password
 - Certificate object names: 63 characters max on PAN-OS; ACR uses acr-<label>-<YYYYMMDD>-v<n> (31).
 - Imported certificates and profile changes live in the candidate config: nothing is active until a commit (and on Panorama, a push).
 - ACR commits only its own admin's changes (partial commit). Give ACR its own admin and API key.
 - The admin role needs XML API: import, config, commit, op (and on Panorama: commit-all for pushes). Web UI is not needed.
-- Binding Management / GlobalProtect / Captive Portal to a profile is a one-time manual step; ACR then rotates the certificate inside that profile.
+- Binding 'ssl-tls-profile' rotates the certificate inside an existing profile (GlobalProtect / Captive Portal keep their references).
+- Binding 'management' also points the management web UI/API at the profile (Device > Setup > Management > SSL/TLS Service Profile, or Panorama > Setup > Management). Rollback restores the previous profile reference, or the default certificate if there was none.
+- Binding 'cert-references' finds every SSL/TLS service profile that uses the old certificate (binding.match_cert, then the object ACR last deployed) and moves all of them to the new one; profiles using other certificates are not touched. Management, GlobalProtect and Captive Portal follow their profiles.
+- Modes: firewall (default), panorama (template + push, also for firewall management via template), panorama-local (Panorama's own certificate store and management).
 - Panorama: the imported certificate lands in the template's Shared location; firewalls get it on the next template push.
 
 ## Netgate pfSense (`pfsense`)

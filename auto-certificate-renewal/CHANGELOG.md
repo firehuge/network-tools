@@ -4,6 +4,22 @@ All notable changes to Auto-Certificate-Renewal (ACR). The format follows [Keep 
 and versions follow [Semantic Versioning](https://semver.org/). Pre-releases (`-beta.N`) can change behaviour between betas.
 Database migrations are additive only: an upgrade never drops or rewrites data, and the previous version still opens a migrated DB.
 
+## [Unreleased]
+
+### Fixed
+- FortiGate: live-tested on a FortiGate 61E (FortiOS 7.4.9, FIPS-CC). The CA chain is now imported root-first before the
+  leaf (FIPS-CC refused the leaf otherwise), and a leaf without Basic Constraints is refused before any change.
+- FortiGate: the ACR test `ssl-ssh-profile` is created by cloning `deep-inspection` (a plain create fails FortiOS 7.4
+  validation but still saves the object), a half-made profile is deleted, and a profile in re-sign mode is refused
+  (FortiOS ignores `server-cert` there).
+- FortiGate: every binding is verified by API read-back, then by TLS handshake when `verify_port` is set; the admin HTTPS
+  restart during an `admin-gui` change no longer fails the deploy; rollback of an ACR-created profile deletes it so the
+  import can be removed; already-imported CAs are recognised (FortiOS 7.4 lists them without PEM).
+
+### Added
+- FortiGate: HA (FGCP) primary check and cluster checksum wait, `extra_ca_pem` trust anchors, FIPS-CC detection in
+  preflight, inventory usage for admin-gui / sslvpn / ssl-ssh-profile. Least-privilege API profile in docs/REQUIREMENTS.md §4.11.
+
 ## [0.3.0-beta.1] - 2026-11-30
 
 First public beta.
