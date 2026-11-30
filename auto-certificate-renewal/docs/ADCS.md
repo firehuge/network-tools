@@ -76,6 +76,49 @@ with `install.ps1 -Uninstall` so those settings are copied back. ACR keeps reque
 ACR still refuses a FIPS-CC FortiGate deploy if the leaf has no Basic Constraints, before it changes the
 device. Existing certificates issued before the policy module was installed stay as they were until renewed.
 
+Generic policy file (save as `<PolicyDirectory>\<TemplateName>.xml`, then replace the DNS suffix). Offline
+templates must allow every Subject and SAN field the enrollee will send, or TameMyCerts denies the request
+(`CERT_E_INVALID_NAME`). `MAA=` is DER `30 00` (Basic Constraints CA:FALSE). Custom extensions are not marked
+critical.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<CertificateRequestPolicy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Subject>
+    <SubjectRule>
+      <Field>commonName</Field>
+      <Mandatory>true</Mandatory>
+      <MaxOccurrences>1</MaxOccurrences>
+      <MaxLength>253</MaxLength>
+      <Patterns>
+        <Pattern>
+          <Expression>^[A-Za-z0-9][-A-Za-z0-9.]*\.example\.com$</Expression>
+        </Pattern>
+      </Patterns>
+    </SubjectRule>
+  </Subject>
+  <SubjectAlternativeName>
+    <SubjectRule>
+      <Field>dNSName</Field>
+      <Mandatory>true</Mandatory>
+      <MaxOccurrences>20</MaxOccurrences>
+      <MaxLength>253</MaxLength>
+      <Patterns>
+        <Pattern>
+          <Expression>^[A-Za-z0-9][-A-Za-z0-9.]*\.example\.com$</Expression>
+        </Pattern>
+      </Patterns>
+    </SubjectRule>
+  </SubjectAlternativeName>
+  <CustomCertificateExtensions>
+    <CustomCertificateExtension>
+      <Oid>2.5.29.19</Oid>
+      <Value>MAA=</Value>
+    </CustomCertificateExtension>
+  </CustomCertificateExtensions>
+</CertificateRequestPolicy>
+```
+
 ## Security notes (AD CS attack paths)
 
 - **ESC1** needs both a subject supplied in the request and an EKU that allows client authentication.

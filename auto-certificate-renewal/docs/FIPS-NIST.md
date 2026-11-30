@@ -75,3 +75,28 @@ does not put Basic Constraints on end-entity certificates; see [ADCS.md](ADCS.md
 setup that does. Let's Encrypt / ACME leaves already include Basic Constraints; their root may still need
 `extra_ca_pem` on the device.
 
+## Device FIPS-CC modes (PAN-OS)
+
+Not live-tested in ACR. Official Palo Alto documentation states that FIPS-CC mode is supported on all
+next-generation firewalls, including VM-Series, and lists no special license as a prerequisite to enable it.
+Enabling FIPS-CC is done from the Maintenance Recovery Tool and starts a factory reset: configuration,
+settings and locally applied license state are erased. After the reset, a VM-Series management address comes from DHCP; a hardware appliance uses the vendor factory-default management address. Default administrator credentials become `admin` / `paloalto`.
+
+Certificate rules in official FIPS-CC security functions:
+
+- Self-generated and imported certificates must use RSA 2048 bits or greater, or ECDSA 256 bits or greater,
+  and a digest of SHA-256 or greater. (When generating an RSA key on a FIPS-CC firewall, some PAN-OS
+  versions document only 2048 or 3072 bits.)
+- To import a leaf, first import the entire CA chain.
+- To import a certificate and its private key, the key must be PKCS#8 PEM encrypted with a FIPS-compliant
+  cipher.
+- Official PAN-OS FIPS-CC docs do not require Basic Constraints on the leaf (FortiOS FIPS-CC does).
+
+A Panorama that is not in FIPS-CC mode cannot manage a FIPS-CC firewall or Log Collector. If you put a
+Panorama-managed firewall into FIPS-CC, official docs require Panorama itself to be put into FIPS-CC as well
+(also a factory reset). A FIPS-CC Panorama can still manage a non-FIPS firewall. Panorama must be at least
+the firewall's PAN-OS version, FIPS-CC or not.
+
+See Palo Alto Networks, [Change the Operational Mode to FIPS-CC Mode](https://docs.paloaltonetworks.com/ngfw/administration/certifications/change-the-operational-mode-to-fips-cc-mode)
+and [FIPS-CC Security Functions](https://docs.paloaltonetworks.com/ngfw/administration/certifications/fips-cc-security-functions).
+

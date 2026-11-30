@@ -113,7 +113,7 @@ Let's Encrypt can change its CRL/AIA host names. Check the URLs in a current cer
 | ACR | MikroTik RouterOS | 22/tcp *(default, configurable)* | out | Required per device | SSH + SFTP upload, `/certificate import` | 8729 (api-ssl) only as a verify port if bound |
 | ACR | Windows IIS servers | 5986/tcp *(default, configurable)* | out | Required per server | WinRM HTTPS → JEA `ACR.IIS` | Listener certificate is SHA-256 pinned. 5985 is not used |
 | ACR | Linux targets (nginx/Apache/PEM files) | 22/tcp *(default, configurable)* | out | Required per host | SSH/SFTP + sudo reload | |
-| ACR | FortiGate (docs-only adapter) | 443/tcp *(default, configurable)* | out | Conditional | REST API | Not lab-tested. API user trusted-host list must include ACR |
+| ACR | FortiGate (live-verified, including FIPS-CC) | 443/tcp *(default, configurable)* | out | Required per device | REST API | API user trusted-host list must include ACR |
 | ACR | inferred adapters (vCenter, NetScaler, iDRAC, iLO, ONTAP, Check Point, Kubernetes 6443, ...) | 443/tcp, 22/tcp, 6443/tcp | out | Conditional | See ADAPTERS.md | Untested |
 
 ### 2.2 ACR → served endpoints (post-deploy verification)

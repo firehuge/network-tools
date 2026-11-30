@@ -216,8 +216,9 @@ Extended Protection only (ESC8).
 
 **FortiGate FIPS-CC:** the default AD CS policy module will not put Basic Constraints (CA:FALSE) on end-entity
 certificates, even if you enable the extension on the template or copy it from the CSR. FortiOS in FIPS-CC mode
-refuses such a leaf. The lab uses the TameMyCerts policy module as a shim to add CA:FALSE on `ACRDevice` (see
-[ADCS.md](ADCS.md)). Do not mark the template as a CA template (that would issue CA:TRUE).
+refuses such a leaf. Use a policy module such as [TameMyCerts](https://github.com/Sleepw4lker/TameMyCerts)
+(Apache 2.0) to add CA:FALSE on the device template. A generic policy file is in [ADCS.md](ADCS.md). Do not
+mark the template as a CA template (that would issue CA:TRUE).
 
 ### 3.3 Service accounts
 
