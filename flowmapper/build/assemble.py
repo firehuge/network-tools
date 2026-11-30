@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Splice style.css + core.js + render.js + decom.js + app.js + decom-ui.js (+ embedded synthetic demo config) into pan-flowmapper.html."""
 from pathlib import Path
-import json, re
+import json, os, re
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -45,6 +45,42 @@ def stamp_tool_meta(html, name, url, version=None, date=None):
     return html
 
 
+SENTINEL_DATE = "0000-00-00"
+_FOOTER_DATE = re.compile(r" · built (\d{4}-\d{2}-\d{2})</span>")
+
+
+def _explicit_build_date():
+    """BUILD_DATE=YYYY-MM-DD or SOURCE_DATE_EPOCH (reproducible builds) override everything."""
+    if os.environ.get("BUILD_DATE"):
+        return os.environ["BUILD_DATE"]
+    if os.environ.get("SOURCE_DATE_EPOCH"):
+        return datetime.fromtimestamp(int(os.environ["SOURCE_DATE_EPOCH"]), ZoneInfo("America/Chicago")).strftime("%Y-%m-%d")
+    return None
+
+
+def stamp_stable(html, out_path, *args, **kw):
+    """stamp_tool_meta with a deterministic build date.
+
+    An explicit BUILD_DATE / SOURCE_DATE_EPOCH wins. Otherwise, if the new output equals the existing file except for its
+    build date, the existing date is kept, so rebuilding unchanged sources is byte-identical and CI "up to date" checks
+    never fail by date alone. Any real change gets today's date. This does not depend on git history, so the private repo
+    and the public network-tools copy stamp the same date.
+    """
+    d = _explicit_build_date()
+    if d:
+        return stamp_tool_meta(html, *args, date=d, **kw)
+    if SENTINEL_DATE not in html:
+        probe = stamp_tool_meta(html, *args, date=SENTINEL_DATE, **kw)
+        try:
+            old = Path(out_path).read_text()
+        except FileNotFoundError:
+            old = ""
+        m = _FOOTER_DATE.search(old)
+        if m and probe.replace(SENTINEL_DATE, m.group(1)) == old:
+            return old
+    return stamp_tool_meta(html, *args, date=build_date(), **kw)
+
+
 ROOT = Path(__file__).resolve().parent.parent
 B = ROOT / "build"
 html = (B / "template.html").read_text()
@@ -70,6 +106,6 @@ engine = re.findall(r'version:\s*"([0-9][^"]*)"', core)
 engine_ver = engine[-1] if engine else None
 if engine_ver != ver:
     raise SystemExit(f"package.json version {ver} does not match FM.version {engine_ver} in build/core.js")
-html = stamp_tool_meta(html, "PAN-OS FlowMapper", "https://github.com/firehuge/network-tools/tree/main/flowmapper", ver)
+html = stamp_stable(html, ROOT / "pan-flowmapper.html", "PAN-OS FlowMapper", "https://github.com/firehuge/network-tools/tree/main/flowmapper", ver)
 (ROOT / "pan-flowmapper.html").write_text(html)
 print("assembled", ROOT / "pan-flowmapper.html", "bytes", len(html), "v"+ver)

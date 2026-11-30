@@ -6,6 +6,7 @@ import json
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import os
 import re
 
 def package_version():
@@ -46,6 +47,42 @@ def stamp_tool_meta(html, name, url, version=None, date=None):
     return html
 
 
+SENTINEL_DATE = "0000-00-00"
+_FOOTER_DATE = re.compile(r" · built (\d{4}-\d{2}-\d{2})</span>")
+
+
+def _explicit_build_date():
+    """BUILD_DATE=YYYY-MM-DD or SOURCE_DATE_EPOCH (reproducible builds) override everything."""
+    if os.environ.get("BUILD_DATE"):
+        return os.environ["BUILD_DATE"]
+    if os.environ.get("SOURCE_DATE_EPOCH"):
+        return datetime.fromtimestamp(int(os.environ["SOURCE_DATE_EPOCH"]), ZoneInfo("America/Chicago")).strftime("%Y-%m-%d")
+    return None
+
+
+def stamp_stable(html, out_path, *args, **kw):
+    """stamp_tool_meta with a deterministic build date.
+
+    An explicit BUILD_DATE / SOURCE_DATE_EPOCH wins. Otherwise, if the new output equals the existing file except for its
+    build date, the existing date is kept, so rebuilding unchanged sources is byte-identical and CI "up to date" checks
+    never fail by date alone. Any real change gets today's date. This does not depend on git history, so the private repo
+    and the public network-tools copy stamp the same date.
+    """
+    d = _explicit_build_date()
+    if d:
+        return stamp_tool_meta(html, *args, date=d, **kw)
+    if SENTINEL_DATE not in html:
+        probe = stamp_tool_meta(html, *args, date=SENTINEL_DATE, **kw)
+        try:
+            old = Path(out_path).read_text()
+        except FileNotFoundError:
+            old = ""
+        m = _FOOTER_DATE.search(old)
+        if m and probe.replace(SENTINEL_DATE, m.group(1)) == old:
+            return old
+    return stamp_tool_meta(html, *args, date=build_date(), **kw)
+
+
 ROOT = Path(__file__).resolve().parent.parent
 B = ROOT / "build"
 html = (B / "template.html").read_text()
@@ -64,7 +101,7 @@ if "</script" in js.replace("<\\/script", ""):
     raise SystemExit("a literal </script in the JS would break the page")
 html = html.replace("<style>\n</style>", "<style>\n" + css + "\n</style>", 1)
 html = html.replace("<script>\n</script>", "<script>\n" + js + "\n</script>", 1)
-html = stamp_tool_meta(html, "PAN Physical Upgrade Planner", "https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade")
+html = stamp_stable(html, ROOT / "pan-physical-upgrade.html", "PAN Physical Upgrade Planner", "https://github.com/firehuge/network-tools/tree/main/pan-physical-upgrade")
 out = ROOT / "pan-physical-upgrade.html"
 out.write_text(html)
 print("assembled", out, len(html), "bytes")
