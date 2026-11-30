@@ -199,3 +199,42 @@ def test_cli_check_only_offline(tmp_path, monkeypatch):
     assert cli.main(["update", "--check-only", "--kind", "deb", "--from", str(tmp_path / "rel")]) == 10
     (tmp_path / "rel" / "SHA256SUMS.sig").write_text(base64.b64encode(b"x" * 64).decode())
     assert cli.main(["update", "--check-only", "--kind", "deb", "--from", str(tmp_path / "rel")]) == 2
+
+
+def test_production_key_pinned_and_lab_key_revoked(tmp_path, monkeypatch):
+    from pathlib import Path
+    shipped = (Path(__file__).resolve().parents[1] / "packaging/keys/acr-release-ed25519.pub").read_text().strip()
+    assert shipped in U.PINNED_KEYS.values()                       # the documented public key is the one acr update trusts
+    lab = U.REVOKED_KEYS["acr-release-2026-lab"]
+    assert lab not in U.PINNED_KEYS.values()
+    f = tmp_path / "keys"; f.write_text(lab + "\n")                  # even an admin key file cannot bring a revoked key back
+    monkeypatch.setenv("ACR_UPDATE_PUBKEYS_FILE", str(f))
+    assert base64.b64decode(lab) not in U.trusted_keys().values()
+
+
+def test_rotation_overlap_two_signatures(tmp_path):
+    old, old_pub = _key(); new, new_pub = _key()
+    sums = b"c" * 64 + b"  z\n"
+    sig = base64.b64encode(new.sign(sums)) + b"\n" + base64.b64encode(old.sign(sums)) + b"\n"
+    assert U.verify_sums(sums, sig, {"old": old_pub}) == "old"     # installs that only know the old key
+    assert U.verify_sums(sums, sig, {"new": new_pub}) == "new"     # installs that already pinned the new key
+    with pytest.raises(U.UpdateError, match="does not verify"):
+        U.verify_sums(sums, sig, {"x": _key()[1]})
+    with pytest.raises(U.UpdateError, match="empty"):
+        U.verify_sums(sums, b"\n", {"old": old_pub})
+
+
+def test_sign_release_cli_passphrase_and_append(tmp_path):
+    import subprocess, sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    k, pub = _key()
+    (tmp_path / "pass").write_text("test-only-pass\n")
+    (tmp_path / "k.pem").write_bytes(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                       serialization.BestAvailableEncryption(b"test-only-pass")))
+    sums = tmp_path / "SHA256SUMS"; sums.write_bytes(b"d" * 64 + b"  w\n")
+    cli = [sys.executable, str(root / "packaging/sign_release.py"), "sign", "--key", str(tmp_path / "k.pem"), "--passfile", str(tmp_path / "pass")]
+    subprocess.run(cli + [str(sums)], check=True, capture_output=True)
+    subprocess.run(cli + ["--append", str(sums)], check=True, capture_output=True)
+    sig = (tmp_path / "SHA256SUMS.sig").read_bytes()
+    assert len(sig.split()) == 2 and U.verify_sums(sums.read_bytes(), sig, {"t": pub}) == "t"

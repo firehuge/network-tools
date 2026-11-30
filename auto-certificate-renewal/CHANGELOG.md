@@ -19,10 +19,16 @@ First public beta.
 - Network TLS discovery, CT monitoring, revocation and CRL/OCSP checks.
 - Encrypted backups, active/passive HA mode, and Prometheus metrics with alert rules.
 - JEA endpoints for IIS and AD CS (least privilege on Windows).
+- Production release signing keys (Ed25519 `acr-release-2026-1` pinned in `acr update`, GPG for packages and
+  `SHA256SUMS.asc`); fingerprints and manual verification in docs/UPDATING.md. Key rotation: `SHA256SUMS.sig` may carry
+  old + new signatures, and `REVOKED_KEYS` blocks retired keys.
 
 ### Changed
 - The package name is `auto-certificate-renewal` (Ubuntu ships an unrelated `acr`). The command is still `acr`.
 - The license is Apache-2.0, as part of network-tools.
+
+### Security
+- The pre-publication lab signing key is revoked; no public release is signed with it.
 
 ## [0.2.0] - 2026-11-30
 

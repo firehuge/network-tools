@@ -1,10 +1,10 @@
 # Packages: DEB, RPM, MSI
 
-| Package | Built by | Signed with (lab) | Verified by |
+| Package | Built by | Signed with | Verified by |
 |---|---|---|---|
-| `auto-certificate-renewal_<ver>-1_all.deb` + flat apt repo | `packaging/build-linux.sh` (nfpm) | GPG key `CF67CE74C905449CDDD86E1B0C547676E515587E` (signed `InRelease`/`Release.gpg`, plus nfpm debsign) | apt with `signed-by=` |
+| `auto-certificate-renewal_<ver>-1_all.deb` + flat apt repo | `packaging/build-linux.sh` (nfpm) | release GPG key `908131517756661703734935F9D0C14215677DFA` (signed `InRelease`/`Release.gpg`, plus nfpm debsign) | apt with `signed-by=` |
 | `auto-certificate-renewal-<ver>-1.noarch.rpm` | `packaging/build-linux.sh` (nfpm) | same GPG key (RPM header signature) | `rpm -K`, dnf `gpgcheck`/`localpkg_gpgcheck` |
-| `auto-certificate-renewal-<ver>-x64.msi` | `packaging/build-msi.sh` (msitools `wixl` + `osslsigncode`, runs on Linux) | self-signed Authenticode cert (`acr-codesign.crt`, attached to every release) | `osslsigncode verify`, Windows `Get-AuthenticodeSignature` |
+| `auto-certificate-renewal-<ver>-x64.msi` | `packaging/build-msi.sh` (msitools `wixl` + `osslsigncode`, runs on Linux) | self-signed release Authenticode cert (`acr-codesign.crt`, attached to every release; thumbprint in UPDATING.md) | `osslsigncode verify`, Windows `Get-AuthenticodeSignature` |
 
 The package name is `auto-certificate-renewal`, not `acr`: Ubuntu already ships an unrelated `acr` package
 (an autoconf replacement). The command is still `acr`.
@@ -22,25 +22,28 @@ creates a venv is left out on purpose.
 air-gapped sites, vendor the wheels into the package (`pip download -r requirements.txt -d wheels/`, then
 `pip install --no-index --find-links`). This is not done yet.
 
-## Lab build (what was run)
+## Release build (what is run)
 ```bash
 # keys live outside the repo (a mode-0700 secrets directory or CI secret store); only public parts are committed
 export GNUPGHOME=.../gnupg ACR_SIGN_KEY=.../private.asc ACR_SIGN_KEYID=<fpr> NFPM_PASSPHRASE=<from file>
 export GPG_PINENTRY="--pinentry-mode loopback --passphrase-file .../gpg.pass"
-packaging/build-linux.sh dist/pkg
-# in a Fedora container with msitools + osslsigncode:
-ACR_MSI_PFX=.../codesign-lab.pfx ACR_MSI_PFX_PASSFILE=.../msi.pass packaging/build-msi.sh dist/pkg
+export ACR_RELEASE_KEY=.../release-ed25519.pem ACR_RELEASE_KEY_PASSFILE=.../ed25519.pass
+export ACR_MSI_PFX=.../codesign-release.pfx ACR_MSI_PFX_PASSFILE=.../msi.pass   # needs msitools + osslsigncode
+packaging/release.sh            # DEB, RPM, MSI, source, release.json, SHA256SUMS(.sig/.asc) into dist/release/<ver>
 ```
-Client trust (lab):
+Client trust:
 ```bash
-# acr-signing.pub.asc is attached to every release (development checkouts: packaging/keys/acr-lab-signing.pub.asc)
+# acr-signing.pub.asc is attached to every release (also packaging/keys/acr-release-signing.pub.asc)
+# check: gpg --show-keys acr-signing.pub.asc  ->  908131517756661703734935F9D0C14215677DFA
 gpg --dearmor < acr-signing.pub.asc | sudo tee /usr/share/keyrings/acr.gpg >/dev/null
 echo "deb [signed-by=/usr/share/keyrings/acr.gpg] https://<repo-host>/apt ./" | sudo tee /etc/apt/sources.list.d/acr.list
 sudo rpm --import acr-signing.pub.asc        # RHEL/Rocky
 ```
 
-## Real (production) signing
-The lab keys are throwaway and say `LAB ONLY` in their names. Never ship packages signed with them.
+## Production signing
+Releases are signed with the production keys listed in [UPDATING.md](UPDATING.md#release-signing-keys) (fingerprints,
+manual verification and the rotation procedure). The earlier lab keys are retired and never sign a public release.
+Hardening still recommended (today the keys sit on one build host, encrypted backup kept separately):
 - **GPG (DEB/RPM):** generate the release key offline, ideally on a hardware token (YubiKey/OpenPGP card) or in a
   KMS/HSM-backed signer. Use a signing-only subkey in CI with an expiry (1-2 years), and keep the primary key offline with a
   revocation certificate printed and stored. Publish the public key at a stable HTTPS URL and in the README with its full

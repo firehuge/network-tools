@@ -11,6 +11,8 @@ Release layout (one GitHub release per version, tag `acr-v<semver>` in the publi
 
 Trust: the signature must verify against a key in PINNED_KEYS (compiled in), or in ACR_UPDATE_PUBKEYS_FILE
 (admin-controlled, one base64 key per line, for sites that build their own releases). Keys are never taken from a release.
+SHA256SUMS.sig may hold several signatures, one base64 line each (used while rotating keys: old + new). Any key in
+REVOKED_KEYS is refused everywhere, even if a pubkeys file lists it.
 """
 from __future__ import annotations
 
@@ -32,8 +34,13 @@ from pathlib import Path
 from . import version
 
 PACKAGE = "auto-certificate-renewal"
-# Pinned release-signing keys (Ed25519, raw public key, base64). Rotate by shipping the new key in a release signed by the old one.
+# Pinned release-signing keys (Ed25519, raw public key, base64). Rotation (docs/UPDATING.md): add the new key here in a
+# release signed by the old key (and, for overlap, by both), then drop the old key one release later.
 PINNED_KEYS = {
+    "acr-release-2026-1": "Uj27CC7nY8PXF0kLWoZ8dgoT+jPvUE6ljZG9wpWxMqc=",
+}
+# Keys that must never verify again (compromised or retired). The beta lab key signed only pre-publication lab builds.
+REVOKED_KEYS = {
     "acr-release-2026-lab": "py8X/LJ9ZqOncADKbRoMp3pUx9HoxWgbdV68s7hZ6sU=",
 }
 DEFAULT_REPO = "firehuge/network-tools"
@@ -77,7 +84,8 @@ def trusted_keys() -> dict[str, bytes]:
             line = line.split("#", 1)[0].strip()
             if line:
                 keys[f"file:{i + 1}"] = base64.b64decode(line)
-    return keys
+    revoked = {base64.b64decode(v) for v in REVOKED_KEYS.values()}
+    return {k: v for k, v in keys.items() if v not in revoked}
 
 
 def verify_sums(sums: bytes, sig: bytes, keys: dict[str, bytes] | None = None) -> str:
@@ -85,15 +93,18 @@ def verify_sums(sums: bytes, sig: bytes, keys: dict[str, bytes] | None = None) -
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     try:
-        raw = base64.b64decode(sig.strip(), validate=True)
+        sigs = [base64.b64decode(l, validate=True) for l in sig.decode("ascii").split() if l]
     except Exception as e:
         raise UpdateError("SHA256SUMS.sig is not base64") from e
+    if not sigs:
+        raise UpdateError("SHA256SUMS.sig is empty")
     for kid, pub in (keys if keys is not None else trusted_keys()).items():
-        try:
-            Ed25519PublicKey.from_public_bytes(pub).verify(raw, sums)
-            return kid
-        except InvalidSignature:
-            continue
+        for raw in sigs:
+            try:
+                Ed25519PublicKey.from_public_bytes(pub).verify(raw, sums)
+                return kid
+            except InvalidSignature:
+                continue
     raise UpdateError("SHA256SUMS signature does not verify against any pinned release key: refusing to update")
 
 

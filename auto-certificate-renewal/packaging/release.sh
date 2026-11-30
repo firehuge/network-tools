@@ -3,7 +3,8 @@
 #   DEB, RPM, MSI, source tarball, optional OCI image archive, release.json, SHA256SUMS,
 #   SHA256SUMS.sig (Ed25519, checked by `acr update` against the pinned key) and SHA256SUMS.asc (GPG, for humans).
 #
-#   ACR_RELEASE_KEY=release-ed25519.pem                      # Ed25519 private key (outside the repo / in a CI secret)
+#   ACR_RELEASE_KEY=release-ed25519.pem [ACR_RELEASE_KEY_PASSFILE=pass]   # Ed25519 private key (outside the repo / CI secret)
+#   [ACR_RELEASE_KEY_OLD=old.pem ACR_RELEASE_KEY_OLD_PASSFILE=pass]        # rotation overlap: also sign with the old key
 #   ACR_SIGN_KEY=private.asc ACR_SIGN_KEYID=<fpr> NFPM_PASSPHRASE=... GPG_PINENTRY=...   # package signing (build-linux.sh)
 #   ACR_MSI_PFX=codesign.pfx ACR_MSI_PFX_PASSFILE=pass [ACR_MSI_TSA=url]              # Authenticode (build-msi.sh)
 #   packaging/release.sh [--no-msi] [--image]
@@ -21,6 +22,8 @@ SHA=$(git rev-parse --short HEAD); DATE=$(git log -1 --format=%cs)
 
 packaging/build-linux.sh "$OUT/pkg"
 mv "$OUT"/pkg/*.deb "$OUT"/pkg/*.rpm "$OUT/"; rm -rf "$OUT/pkg"
+# GitHub rewrites "~" in asset names, which would break the SHA256SUMS name match: use "-" (package metadata keeps ~)
+for f in "$OUT"/*~*; do [ -e "$f" ] && mv "$f" "${f//\~/-}"; done
 if [ "$MSI" = 1 ]; then packaging/build-msi.sh "$OUT"; fi
 
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
@@ -36,8 +39,9 @@ if [ "$IMAGE" = 1 ]; then
     || "$ENG" save -o "$OUT/auto-certificate-renewal-image-$VERSION.oci.tar" "auto-certificate-renewal:$VERSION"
 fi
 
-[ -f packaging/keys/acr-lab-signing.pub.asc ] && cp packaging/keys/acr-lab-signing.pub.asc "$OUT/acr-signing.pub.asc"
-[ -f packaging/keys/acr-lab-codesign.crt ] && cp packaging/keys/acr-lab-codesign.crt "$OUT/acr-codesign.crt"
+# public keys for manual verification (production keys; the lab keys are never attached to a release)
+cp packaging/keys/acr-release-signing.pub.asc "$OUT/acr-signing.pub.asc"
+cp packaging/keys/acr-release-codesign.crt "$OUT/acr-codesign.crt"
 python3 - "$OUT/release.json" "$VERSION" "$SHA" "$DATE" <<'PY'
 import json, sys
 p, v, sha, d = sys.argv[1:]
@@ -46,6 +50,9 @@ json.dump({"name": "auto-certificate-renewal", "version": v, "git_sha": sha, "bu
 PY
 (cd "$OUT" && sha256sum $(ls | grep -v '^SHA256SUMS') > SHA256SUMS)
 python3 packaging/sign_release.py sign --key "$ACR_RELEASE_KEY" "$OUT/SHA256SUMS"
+if [ -n "${ACR_RELEASE_KEY_OLD:-}" ]; then
+  ACR_RELEASE_KEY_PASSFILE="${ACR_RELEASE_KEY_OLD_PASSFILE:-}" python3 packaging/sign_release.py sign --append --key "$ACR_RELEASE_KEY_OLD" "$OUT/SHA256SUMS"
+fi
 if [ -n "${ACR_SIGN_KEYID:-}" ]; then
   gpg --batch --yes ${GPG_PINENTRY:-} --local-user "$ACR_SIGN_KEYID" --armor --detach-sign -o "$OUT/SHA256SUMS.asc" "$OUT/SHA256SUMS"
 fi

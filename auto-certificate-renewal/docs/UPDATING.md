@@ -65,8 +65,14 @@ sudo apt-get install ./auto-certificate-renewal_<ver>-1_all.deb
 **dnf**: `sudo dnf upgrade auto-certificate-renewal` (repo), or `sudo dnf install ./auto-certificate-renewal-<ver>-1.noarch.rpm`.
 Keep `gpgcheck=1` / `localpkg_gpgcheck=1`.
 
-Verify a download by hand: `sha256sum -c SHA256SUMS` and `gpg --verify SHA256SUMS.asc SHA256SUMS`, or
-`python3 packaging/sign_release.py verify SHA256SUMS SHA256SUMS.sig` (the same check `acr update` runs).
+Verify a download by hand (keys and fingerprints: [Release signing keys](#release-signing-keys)):
+```sh
+sha256sum -c --ignore-missing SHA256SUMS                       # files match the list
+gpg --import acr-signing.pub.asc                               # check the fingerprint below first
+gpg --verify SHA256SUMS.asc SHA256SUMS                         # list signed by the release GPG key
+python3 packaging/sign_release.py verify SHA256SUMS SHA256SUMS.sig   # the Ed25519 check acr update runs (source checkout)
+rpm -K auto-certificate-renewal-<ver>-1.noarch.rpm             # RPM header signature (after rpm --import acr-signing.pub.asc)
+```
 
 Before a manual upgrade, run `acr backup`. After it, run `sudo systemctl restart acr` and check `curl -k https://127.0.0.1:8443/healthz`.
 To roll back, install the previous package (`apt-get install --allow-downgrades ./old.deb`, or `dnf downgrade`) and restore the backup.
@@ -113,11 +119,37 @@ The footer always shows the version, the build date and a **Get the latest versi
 
 ## Release signing keys
 
-The lab release key `acr-release-2026-lab` is a throwaway beta key. For production releases:
+Public releases (from `0.3.0-beta.1`) are signed with the production keys below. The public keys are in
+`packaging/keys/` and attached to every release; check the fingerprints against this page before trusting them.
 
-- Generate the Ed25519 key offline, or in a KMS/HSM that can sign Ed25519. Keep it only in the release job's protected secret
-  or environment, with required reviewers.
-- Ship the new public key in `PINNED_KEYS` in a release that is **still signed by the old key**. Installs then trust both keys,
-  and the old key can be retired one release later. A compromised key is handled the same way, plus a release note.
-- `packaging/release.sh` refuses to finish if the signing key is not one of the pinned keys.
-- The workflow template is `packaging/ci/release.yml.example`. Copy it to `.github/workflows/` yourself.
+| Key | Used for | Fingerprint / value |
+|---|---|---|
+| Ed25519 `acr-release-2026-1` | `SHA256SUMS.sig`, checked by `acr update` (pinned in `app/update.py`) | `Uj27CC7nY8PXF0kLWoZ8dgoT+jPvUE6ljZG9wpWxMqc=` (raw public key, base64; `packaging/keys/acr-release-ed25519.pub`) |
+| GPG ed25519, "Auto-Certificate-Renewal release signing" | `SHA256SUMS.asc`, DEB/RPM package signatures, apt `InRelease` | `9081 3151 7756 6617 0373 4935 F9D0 C142 1567 7DFA` (`acr-signing.pub.asc`, expires 2029-11) |
+| Authenticode, self-signed "Auto-Certificate-Renewal release signing" | the MSI | SHA-256 `89:85:00:BC:7C:D2:0D:F5:0B:D6:00:96:4A:21:78:3F:64:A3:1C:64:46:1A:F4:08:B5:A8:77:AC:1D:CC:B3:DF` (`acr-codesign.crt`) |
+
+The MSI certificate is self-signed, so Windows shows an unknown publisher: check the thumbprint, or verify the MSI's
+SHA-256 against the signed `SHA256SUMS`, before installing.
+
+**The lab key is retired.** `acr-release-2026-lab` signed only pre-publication lab builds. It is in `REVOKED_KEYS`, so
+nothing signed with it verifies, even if an admin key file lists it. Lab builds use their own key through
+`ACR_UPDATE_PUBKEYS_FILE`.
+
+**Where the private keys live.** Today: one build host, in a mode-0700 directory (files 0600), with the Ed25519 key
+passphrase-encrypted and an encrypted offline-able backup. **Recommended next step:** move the keys to offline or hardware
+storage. Keep the GPG primary key offline (or on an OpenPGP card / YubiKey) with only a signing subkey on the build host;
+keep the Ed25519 key in an HSM/KMS that can sign Ed25519 (or a hardware token); and give CI access only through a protected
+release environment with required reviewers (`packaging/ci/release.yml.example`).
+
+**Rotation (planned, or after a compromise):**
+1. Generate the new Ed25519 key (`acr-release-<year>-<n>`) and, if needed, a new GPG key cross-signed by the old one.
+2. Add the new public key to `PINNED_KEYS` and `packaging/keys/`, update this table and the CHANGELOG.
+3. Build that release signed by **both** keys: `ACR_RELEASE_KEY=new.pem ACR_RELEASE_KEY_OLD=old.pem packaging/release.sh`.
+   `SHA256SUMS.sig` then has two lines; installs that know only the old key accept it and learn the new key by upgrading.
+4. One or more releases later, remove the old key from `PINNED_KEYS` (planned rotation), or move it to `REVOKED_KEYS`
+   right away and say so in the release notes (compromise). Installs that skipped the overlap release need a manual
+   package upgrade (section 2), checked with the GPG key.
+5. `packaging/release.sh` refuses to finish if no signature verifies against the keys pinned in that build.
+
+Sites that build their own releases keep using `ACR_UPDATE_PUBKEYS_FILE` and `ACR_UPDATE_REPO`.
+The workflow template is `packaging/ci/release.yml.example`. Copy it to `.github/workflows/` yourself.

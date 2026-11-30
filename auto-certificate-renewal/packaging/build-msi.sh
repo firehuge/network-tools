@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and Authenticode-sign auto-certificate-renewal-<ver>-x64.msi on Linux (msitools wixl + osslsigncode).
 #   ACR_MSI_PFX=/path/codesign.pfx ACR_MSI_PFX_PASSFILE=/path/pass [ACR_MSI_TSA=http://timestamp.digicert.com] packaging/build-msi.sh [outdir]
-# Lab: the PFX is a self-signed code-signing cert outside the repo. Production: see docs/PACKAGING.md.
+# The PFX lives outside the repo (release cert: docs/UPDATING.md "Release signing keys"; hardening: docs/PACKAGING.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-dist/pkg}; mkdir -p "$OUT"

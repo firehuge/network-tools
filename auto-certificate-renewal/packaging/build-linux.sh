@@ -2,7 +2,7 @@
 # Build signed auto-certificate-renewal_<ver>_all.deb / -<ver>-1.noarch.rpm plus a signed flat apt repo
 # ("deb [signed-by=...] <url> ./"). Package name is not "acr": Ubuntu already has an unrelated "acr".
 #   ACR_SIGN_KEY=/path/private.asc  NFPM_PASSPHRASE=...  ACR_SIGN_KEYID=<fpr>  packaging/build-linux.sh [outdir]
-# Lab: the key is a throwaway GPG key that lives outside the repo. Production: see docs/PACKAGING.md.
+# Keys live outside the repo (release keys: docs/UPDATING.md "Release signing keys"; hardening: docs/PACKAGING.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-dist/pkg}; NFPM=${NFPM:-nfpm}
