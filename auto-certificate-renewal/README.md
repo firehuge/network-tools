@@ -13,8 +13,8 @@ ACR is built so nobody has to touch a certificate by hand.
 | | |
 |---|---|
 | **Certificate authorities** | Let's Encrypt and other ACME CAs (DNS-01 with AWS Route 53), Microsoft AD CS (private CA). More in [CA-PROVIDERS.md](docs/CA-PROVIDERS.md) |
-| **Live-verified devices** | Palo Alto PAN-OS (direct and through Panorama, including management certificates), F5 BIG-IP, Cisco IOS XE, Cisco FTD (FDM), pfSense, VyOS, MikroTik RouterOS, Microsoft IIS, nginx, Apache, PEM files over SSH |
-| **Inferred / untested** | FortiGate, FortiManager, Cisco ASA, Juniper SRX, Aruba CX, NetScaler, Check Point, Strata Cloud Manager, vCenter, ESXi, NetApp ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat, UniFi ([ADAPTERS.md](docs/ADAPTERS.md)) |
+| **Live-verified devices** | Palo Alto PAN-OS (direct and through Panorama, including management certificates), FortiGate (including FIPS-CC), F5 BIG-IP, Cisco IOS XE, Cisco FTD (FDM), pfSense, VyOS, MikroTik RouterOS, Microsoft IIS, nginx, Apache, PEM files over SSH |
+| **Inferred / untested** | FortiManager, Cisco ASA, Juniper SRX, Aruba CX, NetScaler, Check Point, Strata Cloud Manager, vCenter, ESXi, NetApp ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat, UniFi ([ADAPTERS.md](docs/ADAPTERS.md)) |
 | **Safety** | Safe mode by default, read-back and served-certificate TLS check after every deploy, automatic rollback, hash-chained audit log, RBAC and two-person approvals, encrypted vault (HSM/TPM options) |
 | **Runs on** | Ubuntu / Debian, RHEL / Rocky / Alma 8+, Docker / Podman, Windows (parse-checked) |
 
