@@ -65,3 +65,13 @@ which bundles its own OpenSSL), and set `ACR_FIPS_MODE=require`. Ubuntu Pro FIPS
 1. Run ACR on a platform with a CMVP-validated module in approved mode (see above). Keep the certificate number with the system documents.
 2. Use the FIPS or HSM key-storage mode so private keys and the KEK are protected inside that boundary.
 3. Get the ATO assessor to accept ACR as an application that relies on the OS module. ACR performs no cryptography of its own outside it.
+
+## Device FIPS-CC modes (FortiGate)
+
+A FortiGate in FIPS-CC mode is separate from `ACR_FIPS_MODE`. FortiOS refuses a leaf whose issuers are not
+already present as CA certificates, and a leaf without Basic Constraints (CA:FALSE). ACR imports the chain
+root-first and checks Basic Constraints before changing anything. The default Microsoft AD CS policy module
+does not put Basic Constraints on end-entity certificates; see [ADCS.md](ADCS.md) for the policy-module
+setup that does. Let's Encrypt / ACME leaves already include Basic Constraints; their root may still need
+`extra_ca_pem` on the device.
+

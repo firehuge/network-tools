@@ -214,6 +214,11 @@ Duplicate *Web Server* and set:
 Publish it with `certutil -SetCAtemplates +ACRDevice`. Turn off Web Enrollment (certsrv), or publish it over HTTPS with
 Extended Protection only (ESC8).
 
+**FortiGate FIPS-CC:** the default AD CS policy module will not put Basic Constraints (CA:FALSE) on end-entity
+certificates, even if you enable the extension on the template or copy it from the CSR. FortiOS in FIPS-CC mode
+refuses such a leaf. The lab uses the TameMyCerts policy module as a shim to add CA:FALSE on `ACRDevice` (see
+[ADCS.md](ADCS.md)). Do not mark the template as a CA template (that would issue CA:TRUE).
+
 ### 3.3 Service accounts
 
 | Account | Used for | Rights |
@@ -488,8 +493,9 @@ Drop the System or Firewall permission when you do not use that binding. Store t
 Notes from the lab run:
 - **FIPS-CC mode** (`config system fips-cc`): FortiOS refuses a leaf whose root and intermediates are not already CA
   certificates on the device, and a leaf without the Basic Constraints extension. ACR imports the chain root-first before
-  the leaf and checks Basic Constraints before changing anything. For AD CS, add Basic Constraints (CA:FALSE) to the
-  template (§3.2) or use another issuer. ACME chains do not include the root: give it with the `extra_ca_pem` device setting.
+  the leaf and checks Basic Constraints before changing anything. For AD CS, the default policy module omits Basic
+  Constraints on end-entity certificates: use a policy module such as TameMyCerts to add CA:FALSE (§3.2, [ADCS.md](ADCS.md))
+  or use another issuer. ACME chains do not include the root: give it with the `extra_ca_pem` device setting.
 - **Rebinding `admin-gui` restarts the HTTPS admin service**, which is also the REST API (same port). The GUI drops for a few
   seconds; ACR retries the read-back and the handshake. Test with `verify_port` set, and keep an SSH or console path.
 - **ssl-ssh-profile**: FortiOS uses `server-cert` only in replace mode (server protection) with deep inspection. ACR refuses
@@ -553,7 +559,7 @@ Signed DEB/RPM (GPG) and MSI (Authenticode) build tooling, and how to sign for p
 | 5 | Public Route 53 zone, registrar NS delegation verified, CAA records set | DNS owner | ☐ |
 | 6 | IAM: least-privilege policy (§2.2) attached to a role or a dedicated user. Key in the ACR vault, rotation date set, CloudTrail on | Cloud/IAM | ☐ |
 | 7 | ACME issuer on **staging**, one cert issued end to end and the TXT cleanup checked. Then production | ACR admin | ☐ |
-| 8 | AD CS: Enterprise CA, ACRDevice-style template (Server Auth only, supply in request, Read+Enroll for the enrollment account), Web Enrollment off | PKI/AD team | ☐ |
+| 8 | AD CS: Enterprise CA, ACRDevice-style template (Server Auth only, supply in request, Read+Enroll for the enrollment account), Web Enrollment off; if any FortiGate is in FIPS-CC, a policy module (e.g. TameMyCerts) so issued leaves include Basic Constraints CA:FALSE | PKI/AD team | ☐ |
 | 9 | CDP/AIA over HTTP, name resolvable from the ACR server and from clients, `certutil -crl` run | PKI/AD team | ☐ |
 | 10 | WinRM HTTPS listener (pin recorded), JEA endpoints installed, accounts de-admined after verification, break-glass account vaulted | Windows team | ☐ |
 | 11 | Root CA distributed to clients (GPO, Linux trust store, devices' trusted CA store) | Desktop/server teams | ☐ |

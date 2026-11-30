@@ -254,6 +254,17 @@ def test_fips_cc_refuses_leaf_without_basic_constraints_before_any_change(fgt):
     assert not [c for c in fgt.calls if c[0] == "POST"]
 
 
+def test_fips_cc_accepts_noncritical_basic_constraints_ca_false(fgt):
+    """AD CS with a policy module (TameMyCerts) emits CA:FALSE Basic Constraints as non-critical."""
+    from tests.test_fortigate_util import chained_bundle
+    fgt.fips = True
+    a = F.FortiGate("fgt.test", None, {"api_key": "k"}, {}, False, lambda m: None)
+    b = chained_bundle("acr-fgt-20261130-v1", bc_critical=False)
+    a.install(b)
+    assert a.installed_ok(b)
+    assert any(m == "POST" and p.endswith("/vpn-certificate/local/import") for m, p in fgt.calls)
+
+
 def test_fips_cc_missing_root_needs_extra_ca_pem(fgt):
     from tests.test_fortigate_util import chained_bundle
     from app import certs
