@@ -179,6 +179,64 @@ console.log("\n== monitor vs enforced ==");
   ok(await page.evaluate(() => window.__csfw.view.byName.get("effective").dict.includes("would-block")), "and switched back on");
 }
 
+console.log("\n== policy mode switch (Auto | Monitor | Enforce) ==");
+{
+  const mkv = (pm, extra) => E.buildView(ds, Object.assign(E.defaultSettings(ds.headers), { policyMode: pm }, extra || {}));
+  const cnt = (v, e) => E.evalAst(E.parseFilter(e, v), v, { tz: "utc" }).reduce((a, b) => a + b, 0);
+  const vM = mkv("monitor"), vE = mkv("enforce"), vMi = mkv("monitor", { inferBlock: "block|deny" });
+  const pm = () => page.evaluate(() => [...document.querySelectorAll("#polbar .seg button")].filter((b) => b.getAttribute("aria-checked") === "true").map((b) => b.dataset.pm).join());
+  const effDict = () => page.evaluate(() => { const v = window.__csfw.view, c = v.byName.get("effective"), o = {}; for (let i = 0; i < v.n; i++) { const k = c.dict[c.codes[i]]; o[k] = (o[k] || 0) + 1; } return o; });
+  ok(await page.isVisible("#polbar") && (await page.$$("#polbar .seg button")).length === 3, "the policy mode switch is visible with three choices");
+  ok((await pm()) === "auto" && !(await page.isVisible("#polban")) && !(await page.isVisible("#polinfer")), "starts on Auto: no banner, no pattern tick box");
+  ok(/monitor/.test(await page.textContent("#polinfo")), "Auto shows what the file says: " + (await page.textContent("#polinfo")));
+  await page.click('#polbar [data-pm=monitor]');
+  await page.waitForTimeout(250);
+  ok((await pm()) === "monitor" && await page.isVisible("#polban") && /Override: Monitor/.test(await page.textContent("#polban")), "Monitor: banner shows the override");
+  ok(await page.isVisible("#polinfer") && !(await page.isChecked("#pol-inf")), "Monitor: the block-name tick box appears, off by default");
+  const dM = await effDict();
+  ok(!dM["allowed"] && !dM["blocked"] && dM["would-allow"] === cnt(vM, "effective eq would-allow") && dM["would-block"] === cnt(vM, "effective eq would-block"), "Monitor: Effective has only would-allow / would-block " + JSON.stringify(dM));
+  ok(await page.evaluate(() => document.querySelectorAll("#rows .r.wb").length > 5 && document.querySelectorAll("#rows .r.block").length === 0), "Monitor: rows are amber, none red (row tint follows)");
+  ok(await page.evaluate(() => { const w = [...document.querySelectorAll("#sum .wg")].find((g) => /Monitor vs enforced/.test(g.textContent)); return w && w.querySelectorAll(".it:not(.empty)").length === 1 && /monitor/.test(w.textContent); }), "Monitor: the Monitor vs enforced widget shows only monitor");
+  ok(await page.evaluate(() => { const h = window.__csfw; return h.blockFlag && Array.from(h.blockFlag).includes(2) && !Array.from(h.blockFlag).includes(1); }), "Monitor: histogram flags are would-block only (no red)");
+  await setFilter("effective eq would-block");
+  ok((await nShown()) === cnt(vM, "effective eq would-block"), "Monitor: filters follow (" + (await countText()) + ")");
+  await page.click("#b-clear");
+  /* pattern tick box */
+  await page.check("#pol-inf"); await page.waitForTimeout(250);
+  const dMi = await effDict();
+  ok(dMi["would-block"] === cnt(vMi, "effective eq would-block") && dMi["would-block"] > dM["would-block"], "Monitor + tick box: block/deny-named allow rows become would-block (" + dMi["would-block"] + ")");
+  ok(JSON.parse(await page.evaluate(() => localStorage.getItem("csfw.map." + window.__csfw.sig))).inferBlock === "block|deny", "tick box is saved like the Field mapping pattern");
+  await page.uncheck("#pol-inf"); await page.waitForTimeout(250);
+  ok((await effDict())["would-block"] === dM["would-block"], "unticking restores the default");
+  /* persistence */
+  await page.reload();
+  ok(await page.evaluate(() => localStorage.getItem("csfw.policyMode")) === '"monitor"', "choice is saved in localStorage");
+  await page.setInputFiles("#fi", sample); await page.waitForSelector("#app:not([hidden])"); await page.waitForTimeout(300);
+  ok((await pm()) === "monitor" && await page.isVisible("#polban"), "Monitor is remembered after reload and reopening the file");
+  /* Enforce */
+  await page.click('#polbar [data-pm=enforce]'); await page.waitForTimeout(250);
+  ok((await pm()) === "enforce" && /Override: Enforce/.test(await page.textContent("#polban")) && !(await page.isVisible("#polinfer")), "Enforce: banner shows, tick box hidden");
+  const dE = await effDict();
+  ok(!dE["would-allow"] && !dE["would-block"] && dE["blocked"] === cnt(vE, "effective eq blocked") && dE["allowed"] === cnt(vE, "effective eq allowed"), "Enforce: Effective has only allowed / blocked " + JSON.stringify(dE));
+  ok(await page.evaluate(() => document.querySelectorAll("#rows .r.wb").length === 0 && document.querySelectorAll("#rows .r.block").length > 5), "Enforce: rows are red, none amber");
+  ok(await page.evaluate(() => { const w = [...document.querySelectorAll("#sum .wg")].find((g) => /Monitor vs enforced/.test(g.textContent)); return w && w.querySelectorAll(".it:not(.empty)").length === 1 && /enforced/.test(w.textContent); }), "Enforce: the Monitor vs enforced widget shows only enforced");
+  await setFilter("mode eq enforced and effective eq blocked");
+  ok((await nShown()) === cnt(vE, "effective eq blocked"), "Enforce: filters follow (" + (await countText()) + ")");
+  await page.click("#b-export");
+  const [dlE] = await Promise.all([page.waitForEvent("download"), page.click("#x-go")]);
+  const expE = path.join(os.tmpdir(), "csfw-export-pm-" + process.pid + ".csv");
+  await dlE.saveAs(expE);
+  const backE = E.parseCsvText(fs.readFileSync(expE, "utf8")); fs.unlinkSync(expE);
+  const iEff = backE.headers.indexOf("effective");
+  ok(backE.n === cnt(vE, "effective eq blocked") && iEff >= 0 && backE.cols[iEff].dict.length === 1 && backE.cols[iEff].dict[0] === "blocked", "CSV export follows Enforce (" + backE.n + " rows, effective = blocked)");
+  await page.click("#b-clear");
+  /* back to Auto */
+  await page.click("#pol-auto");
+  await page.waitForTimeout(250);
+  ok((await pm()) === "auto" && !(await page.isVisible("#polban")) && (await effDict())["would-allow"] === count("effective eq would-allow"), "Back to Auto button restores the file's behaviour");
+  ok(await page.evaluate(() => localStorage.getItem("csfw.policyMode")) === '"auto"', "Auto is saved too");
+}
+
 await page.selectOption("#addw", "Platform");
 ok((await page.textContent("#sum")).includes("Top Platform"), "a widget can be added for any column");
 

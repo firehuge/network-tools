@@ -49,6 +49,7 @@ an inference (**Low-Medium**), not documented.
   Because exports do not say what a monitor-mode rule was configured to do, `would-allow` can hide a would-be block (see the observation
   above). The optional **pattern** in Field mapping (for example `block|deny`) reclassifies monitor-mode allows from rules whose name or
   description matches as `would-block`. It is a heuristic and is off by default.
+- The **Policy mode** switch (Auto | Monitor | Enforce) overrides the flag for the whole view when you know which mode the policy was in: Monitor makes every row `would-allow` / `would-block`, Enforce makes every row `allowed` / `blocked`.
 - Everything is editable: which column is the flag, whether true or false means monitor, the values that count as true, or ignoring the flag.
 
 ## Open questions

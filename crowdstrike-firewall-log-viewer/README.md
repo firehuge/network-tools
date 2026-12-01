@@ -71,6 +71,22 @@ reported as "would be blocked"). The export has a `MonitorFlag` column, and the 
 `Effective` and **Monitor vs enforced** are in the default columns and summary widgets (amber means monitor-only, red means really blocked).
 ![Monitor vs enforced](docs/screenshots/09-monitor-vs-enforced-light.png)
 
+#### Policy mode switch: Auto | Monitor | Enforce
+
+If you know which mode the policy was in, say so with the **Policy mode** switch at the top of the page. It is one click and is remembered in your browser.
+
+| Choice | What it does |
+|---|---|
+| **Auto (from file)** | The default. Reads `MonitorFlag` row by row (shows how many rows say monitor and how many enforced). |
+| **Monitor** | Treats every row as monitor mode: traffic was allowed. An allow becomes `would-allow`, an explicit block becomes `would-block`. A tick box, **Treat block/deny-named rules as would-block**, also turns allows from rules whose name or description contains block or deny into `would-block`. It is off by default (same setting as the pattern in Field mapping) and is only a guess from rule names. |
+| **Enforce** | Treats every row as enforced: `allowed` and `blocked` straight from `RuleAction`. |
+
+While the choice is not Auto, a banner says the view is overridden and has a **Back to Auto** button. The override changes the `mode` and `effective` columns, so the pills, row tint, histogram, summary widgets, filters and CSV export all follow it. Rows without an action (rule-failure events) stay blank.
+
+![Policy mode switch set to Monitor](docs/screenshots/10-policy-mode-monitor-override-light.png)
+
+![Policy mode switch set to Enforce](docs/screenshots/11-policy-mode-enforce-override-light.png)
+
 Try `effective eq would-block`, `mode eq enforced and action eq block` or `MonitorFlag eq monitor`.
 
 **This is an interpretation.** CrowdStrike documents monitor mode, but not how it is encoded in each event; the flags are only described as

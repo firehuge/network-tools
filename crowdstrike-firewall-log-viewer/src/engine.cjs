@@ -286,6 +286,9 @@
   };
   /* Monitor vs enforced. Meaning of the flag is an interpretation, see README "Monitor mode vs enforced". */
   const DEFAULT_MONITOR = { monitor: "flag", monitorValues: "true,1,yes", inferBlock: "" };
+  /* Policy mode override (toolbar): "auto" reads the monitor flag from the file, "monitor" treats every row as monitor-mode, "enforce" as enforced. */
+  const POLICY_MODES = ["auto", "monitor", "enforce"];
+  const DEFAULT_INFER_PATTERN = "block|deny";
   const EFFECTIVE_VALUES = ["allowed", "blocked", "would-block", "would-allow"];
 
   function detectRoles(headers) {
@@ -432,14 +435,24 @@
     const monState = (s) => { const v = String(s).trim().toLowerCase(); if (v === "") return -1; const t = monSet.has(v); return monMode === "inverted" ? (t ? 0 : 1) : t ? 1 : 0; };
     let inferRe = null;
     if (st.inferBlock) { try { inferRe = new RegExp(st.inferBlock, "i"); } catch (e) { view_warn(ds, "The block-rule pattern is not a valid regular expression and was ignored."); } }
+    const pm = POLICY_MODES.indexOf(st.policyMode) > 0 ? st.policyMode : "auto";
+    const ovWord = pm === "monitor" ? "monitor" : "enforced";
     const haveMon = roleIdx.monitor >= 0 && monMode !== "ignore";
     const MC = haveMon ? rawCols[roleIdx.monitor] : null;
-    if (MC) addAlt(MC, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : s; });
-    if (MC) cols.push(mk("mode", remap(MC, n, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : ""; })));
+    const AC0 = roleIdx.action >= 0 ? rawCols[roleIdx.action] : null;
+    if (pm !== "auto") {
+      /* override: every row that carries an action (or every row when there is no action column) is monitor or enforced */
+      if (MC) addAlt(MC, (s) => (String(s).trim() === "" ? s : ovWord));
+      const hasAct = AC0 ? AC0.dict.map((s) => decAction(s) !== "") : null;
+      cols.push(mk("mode", fromStrings(n, (i) => (hasAct && !hasAct[AC0.codes[i]] ? "" : ovWord))));
+    } else {
+      if (MC) addAlt(MC, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : s; });
+      if (MC) cols.push(mk("mode", remap(MC, n, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : ""; })));
+    }
     if (roleIdx.action >= 0) {
       const AC = rawCols[roleIdx.action];
       const aFlag = AC.dict.map((s) => decAction(s));
-      const mFlag = MC ? MC.dict.map((s) => monState(s) === 1) : null;
+      const mFlag = pm !== "auto" ? null : MC ? MC.dict.map((s) => monState(s) === 1) : null;
       let ruleHit = null;
       if (inferRe) {
         const texts = [roleIdx.rule >= 0 ? rawCols[roleIdx.rule] : null, rawCols.find((c) => norm(c.name) === "ruledescription") || null].filter(Boolean);
@@ -449,7 +462,7 @@
       cols.push(mk("effective", fromStrings(n, (i) => {
         const a = aFlag[AC.codes[i]];
         if (a === "") return "";
-        const mon = mFlag ? mFlag[MC.codes[i]] : false;
+        const mon = pm === "monitor" ? true : mFlag ? mFlag[MC.codes[i]] : false;
         if (a === "allow") return mon ? (ruleHit && ruleHit(i) ? "would-block" : "would-allow") : "allowed";
         if (a === "block") return mon ? "would-block" : "blocked";
         return a;
@@ -894,7 +907,7 @@
     parseCsvText, createCsvParser, createDataset, parseRecords, detectDelimiter,
     parseIP, parseCIDR, parseTime, fmtTime, fmtIso,
     detectRoles, defaultSettings, buildView, parseLabels, canonAction, canonDir, basename, norm,
-    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DEFAULT_MONITOR, EFFECTIVE_VALUES, DERIVED, OPS_LIST, FIELD_ALIASES,
+    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DEFAULT_MONITOR, POLICY_MODES, DEFAULT_INFER_PATTERN, EFFECTIVE_VALUES, DERIVED, OPS_LIST, FIELD_ALIASES,
     tokenize, parseFilter, evalAst, quickMask, textMask, splitTerms, FilterError,
     sortOrder, cellText, topCounts, exportCsv, csvField, dictRank,
   };

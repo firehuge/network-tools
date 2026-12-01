@@ -211,6 +211,31 @@ for (const [expr, fn] of cases) {
   ok(modeOf(Object.assign({}, base, { monitor: "ignore" })) === null, "ignore removes the mode column");
   eq(eff(Object.assign({}, base, { monitorValues: "1" })).slice(0, 4), ["allowed", "blocked", "allowed", "blocked"], "values that mean true are editable");
   eq(eff(Object.assign({}, base, { inferBlock: "block|deny" })), ["allowed", "blocked", "would-allow", "would-block", "would-block", "invalid", "", "allowed"], "optional rule-name/description pattern turns monitor allows of block rules into would-block");
+  /* policy mode override (toolbar): Auto | Monitor | Enforce */
+  const pmEff = (pm, extra) => eff(Object.assign({}, base, { policyMode: pm }, extra || {}));
+  const pmMode = (pm, extra) => modeOf(Object.assign({}, base, { policyMode: pm }, extra || {}));
+  eq(pmEff("auto"), eff(base), "policy mode auto = file behaviour");
+  eq(pmEff("monitor"), ["would-allow", "would-block", "would-allow", "would-block", "would-allow", "invalid", "", "would-allow"], "Monitor override: allow -> would-allow, block -> would-block, every row");
+  eq(pmMode("monitor"), ["monitor", "monitor", "monitor", "monitor", "monitor", "monitor", "", "monitor"], "Monitor override: mode is monitor for every row that has an action");
+  eq(pmEff("monitor", { inferBlock: "block|deny" }), ["would-allow", "would-block", "would-allow", "would-block", "would-block", "invalid", "", "would-allow"], "Monitor + block-name pattern: allow rows of block/deny-named rules become would-block");
+  eq(pmEff("enforce"), ["allowed", "blocked", "allowed", "blocked", "allowed", "invalid", "", "allowed"], "Enforce override: allowed / blocked straight from RuleAction");
+  eq(pmMode("enforce"), ["enforced", "enforced", "enforced", "enforced", "enforced", "enforced", "", "enforced"], "Enforce override: mode is enforced for every row that has an action");
+  eq(pmEff("enforce", { inferBlock: "block|deny" }), pmEff("enforce"), "the block-name pattern has no effect when enforcing");
+  eq(pmEff("monitor", { monitor: "ignore" }), pmEff("monitor"), "override wins over the Field mapping monitor setting (ignore)");
+  eq(pmEff("bogus"), eff(base), "unknown policy mode falls back to auto");
+  { /* filters follow the override, including the raw flag's decoded words */
+    const vM = E.buildView(dsx, Object.assign({}, base, { policyMode: "monitor" })), vE = E.buildView(dsx, Object.assign({}, base, { policyMode: "enforce" }));
+    const cn = (v, e) => E.evalAst(E.parseFilter(e, v), v, { tz: "utc" }).reduce((a, b) => a + b, 0);
+    eq([cn(vM, "mode eq monitor"), cn(vM, "mode eq enforced"), cn(vM, "effective eq would-block"), cn(vM, "MonitorFlag eq monitor")], [7, 0, 2, 6], "filters follow the Monitor override");
+    eq([cn(vE, "mode eq enforced"), cn(vE, "effective eq blocked"), cn(vE, "effective eq would-block"), cn(vE, "MonitorFlag eq enforced")], [7, 2, 0, 6], "filters follow the Enforce override");
+    const exp = E.parseCsvText(E.exportCsv(vM, [0, 1, 2, 3], [vM.byName.get("effective"), vM.byName.get("mode")], { protect: false }).join(""));
+    eq([exp.headers.join(), exp.cols[0].dict.join("|"), exp.cols[1].dict.join("|")], ["effective,mode", "would-allow|would-block", "monitor"], "CSV export follows the override");
+  }
+  { /* no monitor column in the file: Monitor / Enforce still work */
+    const dn = E.parseCsvText("RuleAction,RuleName\n1,A\n2,B\n"), sn = E.defaultSettings(dn.headers);
+    const g = (pm) => { const v = E.buildView(dn, Object.assign({}, sn, { policyMode: pm })); const c = v.byName.get("effective"), m = v.byName.get("mode"); return [Array.from(c.codes, (x) => c.dict[x]).join("|"), m ? Array.from(m.codes, (x) => m.dict[x]).join("|") : "-"]; };
+    eq([g("auto"), g("monitor"), g("enforce")], [["allowed|blocked", "-"], ["would-allow|would-block", "monitor|monitor"], ["allowed|blocked", "enforced|enforced"]], "override works on files without a monitor flag column");
+  }
   const bad = E.parseCsvText(csv); E.buildView(bad, Object.assign({}, base, { inferBlock: "(" }));
   ok(bad.warnings.some((w) => /regular expression/.test(w)), "an invalid pattern is ignored with a warning");
   const old = { roles: Object.assign({}, base.roles), srcdst: "auto", labels: base.labels, naiveTz: "utc" }; delete old.roles.monitor;
