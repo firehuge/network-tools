@@ -37,6 +37,7 @@ What changed between versions: [CHANGELOG.md](CHANGELOG.md).
 | What is proven, and how | [TESTING-STATUS.md](docs/TESTING-STATUS.md) |
 | Architecture | [DESIGN.md](docs/DESIGN.md) |
 | Device adapters and vendor limits | [ADAPTERS.md](docs/ADAPTERS.md) |
+| New placement vs rotate in place (per vendor and binding) | [PLACEMENT.md](docs/PLACEMENT.md) |
 | Palo Alto / Panorama / FortiGate API account setup, FIPS-CC steps | [VENDOR-API-SETUP.md](docs/VENDOR-API-SETUP.md) |
 | Let's Encrypt + Route 53 | [SETUP-LETSENCRYPT.md](docs/SETUP-LETSENCRYPT.md) |
 | AD CS private CA, Windows least privilege (JEA) | [ADCS.md](docs/ADCS.md) · [JEA.md](docs/JEA.md) |

@@ -1,6 +1,6 @@
 # Device adapters
 
-Generated from the code by `scripts/gen_adapters_doc.py`. Do not edit by hand. Evidence for each status is in [TESTING-STATUS.md](TESTING-STATUS.md).
+Generated from the code by `scripts/gen_adapters_doc.py`. Do not edit by hand. Evidence for each status is in [TESTING-STATUS.md](TESTING-STATUS.md); new placement vs rotate in place per binding is in [PLACEMENT.md](PLACEMENT.md).
 
 Every adapter follows the same contract: preflight → install → read-back → bind → commit → verify (TLS leaf SHA-256 on the bound service) → management check. On any failure it rebinds the previous certificate. ACR keeps the last 2 ACR-made objects for rollback and never deletes objects it did not create (names start with `acr-`).
 
@@ -88,10 +88,11 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## F5 BIG-IP (`f5`)
 
 - Status: **live-verified**
-- Bindings: `client-ssl`, `cert-references`
+- Bindings: `client-ssl`, `server-ssl`, `cert-references`
 - Credentials: username, password
 - BIG-IP has no built-in ACME client for traffic certificates (only via iRules/scripts or BIG-IP Next). ACR covers that.
 - Uploaded files stay in /var/config/rest/downloads until removed; ACR removes them with util/bash (needs an Administrator role with tmsh/bash), or leaves them if bash is not allowed.
+- Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous certificate (chain: its '-chain' object or none) or deletes the ACR-created profile.
 - Changing a client-ssl profile affects new connections on every virtual server using it, immediately.
 - HA pairs: run ACR against the active unit and let config-sync carry the change (sync is not automated yet).
 - Management GUI certificate (httpd) is not rotated by this adapter.
@@ -99,12 +100,14 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## Fortinet FortiGate (`fortigate`)
 
 - Status: **live-verified**
-- Bindings: `admin-gui`, `sslvpn`, `ssl-ssh-profile`
+- Bindings: `admin-gui`, `sslvpn`, `ssl-ssh-profile`, `user-peer`
 - Credentials: api_key
 - FortiOS has its own ACME client (config system acme / 'Use Let's Encrypt'), but only HTTP-01 on port 80 of an interface and only for the GUI/SSL VPN certificate; no DNS-01, no wildcards, no pushing to other devices. ACR replaces that with central DNS-01.
 - API users are bound to trusted hosts: add the ACR server's IP to the API user's trusthost list.
 - Changes apply immediately (no commit). Rebinding admin-gui restarts the HTTPS admin service: the GUI drops for a few seconds.
 - CA imports get automatic names (CA_Cert_N); ACR imports the chain root-first before the leaf and skips CAs already present.
+- Binding 'user-peer' (PKI user / certificate auth): new placement creates an acr-* user peer trusting the issuing CA of the deployed certificate's chain (ca_level root for the top CA); rotation changes the CA of an existing peer; rollback restores the previous CA or deletes the ACR-created peer.
+- Bindings 'admin-gui' and 'sslvpn' are single slots: a new placement and a rotation are the same change (previous certificate restored on rollback).
 - FIPS-CC mode: FortiOS refuses a leaf whose root/intermediates are not present as CA certificates, and a leaf without Basic Constraints (the default AD CS policy module omits it on end-entity certs; use a policy module such as TameMyCerts to add CA:FALSE — see docs/ADCS.md). ACR checks this before changing anything; a root missing from the issued chain (ACME) can be given with the extra_ca_pem device setting. Non-critical CA:FALSE is accepted.
 - API user profile (least privilege, docs/REQUIREMENTS.md): VPN read-write (certificates); Firewall custom 'Other' read-write for ssl-ssh-profile bindings; System custom 'Configuration' read-write only for the admin-gui binding; everything else none; trusted host = the ACR server /32.
 - HA (FGCP): ACR changes only the primary (preflight refuses a secondary) and waits for the cluster configuration checksums to match after a change.
@@ -240,7 +243,7 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## Palo Alto PAN-OS / Panorama (`panos`)
 
 - Status: **live-verified**
-- Bindings: `ssl-tls-profile`, `management`, `cert-references`
+- Bindings: `ssl-tls-profile`, `management`, `gp-portal`, `gp-gateway`, `certificate-profile`, `cert-references`
 - Credentials: api_key, username, password
 - Certificate object names: 63 characters max on PAN-OS; ACR uses acr-<label>-<YYYYMMDD>-v<n> (31).
 - Imported certificates and profile changes live in the candidate config: nothing is active until a commit (and on Panorama, a push).
@@ -249,9 +252,11 @@ Every adapter follows the same contract: preflight → install → read-back →
 - Binding 'ssl-tls-profile' rotates the certificate inside an existing profile (GlobalProtect / Captive Portal keep their references).
 - Binding 'management' also points the management web UI/API at the profile (Device > Setup > Management > SSL/TLS Service Profile, or Panorama > Setup > Management). Rollback restores the previous profile reference, or the default certificate if there was none.
 - Binding 'cert-references' finds every SSL/TLS service profile that uses the old certificate (binding.match_cert, then the object ACR last deployed) and moves all of them to the new one; profiles using other certificates are not touched. Management, GlobalProtect and Captive Portal follow their profiles.
+- Binding 'gp-portal' / 'gp-gateway' (settings: portal or gateway name, name = SSL/TLS profile, create): points an existing GlobalProtect portal/gateway at an ACR-managed SSL/TLS service profile (new placement); later deploys rotate the certificate inside that profile. Rollback restores the previous profile reference and certificate. ACR never creates portals or gateways.
+- Binding 'certificate-profile' (client-certificate auth, e.g. GlobalProtect): puts the certificate's issuing CA chain into the profile's CA list. create=true makes a new profile; match_ca lists CA entries to replace (an expiring CA/intermediate), and acr-ca-* entries from earlier deploys are replaced too (replace_acr). Other CA entries and their OCSP settings are kept; rollback restores the exact previous list.
 - Modes: firewall (default), panorama (template + push, also for firewall management via template), panorama-local (Panorama's own certificate store and management).
 - Panorama: the imported certificate lands in the template's Shared location; firewalls get it on the next template push.
-- FIPS-CC mode (detected from show system info operational-mode, or settings.fips_cc): ACR checks RSA >= 2048 / ECDSA >= 256 and SHA-256+ signatures before any change, imports the CA chain root first, then the leaf as PEM with a PKCS#8 key encrypted with PBES2/AES-256. A root missing from the issued chain (ACME) can be given with settings.extra_ca_pem. settings.import_format pem|pkcs12 overrides the leaf format.
+- FIPS-CC mode (detected from show system info operational-mode, or settings.fips_cc): ACR checks RSA >= 2048 / ECDSA >= 256 and SHA-256+ signatures before any change, imports the CA chain root first, then the leaf as PEM with a PKCS#8 key encrypted with PBES2/AES-256. A root missing from the issued chain (ACME) can be given with settings.extra_ca_pem (ACR refuses before any change when it is missing). settings.import_format pem|pkcs12 overrides the leaf format; PAN-OS 11.1 FIPS-CC rejects pkcs12 outright.
 
 ## Netgate pfSense (`pfsense`)
 
