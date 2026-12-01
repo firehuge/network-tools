@@ -8,8 +8,8 @@
   else root.ITM = ITM; // the browser build loads vendors.js, panmgmt.js and cloud.js after this file; each installs itself on window.ITM
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  const VERSION = "0.5.5";
-  const BUILD_DATE = "2026-11-29"; // bump with VERSION when cutting a build
+  const VERSION = "0.5.6";
+  const BUILD_DATE = "2026-12-01"; // bump with VERSION when cutting a build
   // The one place the "Get the latest version" link lives (placeholder until the public mirror is approved).
   const LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/ipsec-tunnel-maker";
   const PSK_PLACEHOLDER = "<PSK>";

@@ -1,14 +1,14 @@
 {
   "name": "ipsec-tunnel-maker",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "private": true,
   "description": "Offline single-page generator for site-to-site IPsec tunnels (FortiGate, PAN-OS, Panorama, Cisco FTD, IOS XE, RouterOS, VyOS, pfSense, UniFi, EdgeRouter, F5 BIG-IP, cloud and SASE peers)",
   "license": "Apache-2.0",
   "scripts": {
     "build": "node tools/assemble.mjs",
-    "test": "node tools/assemble.mjs && node --test tests/*.test.mjs && node tests/ui.mjs",
+    "test": "node tools/assemble.mjs && node --test tests/*.test.mjs && node tests/ui.mjs && node tests/test_dragdrop.mjs",
     "test:core": "node --test tests/*.test.mjs",
-    "test:ui": "node tools/assemble.mjs && node tests/ui.mjs",
+    "test:ui": "node tools/assemble.mjs && node tests/ui.mjs && node tests/test_dragdrop.mjs",
     "golden:update": "UPDATE_GOLDEN=1 node --test tests/golden.test.mjs",
     "docs:testing": "node tools/testing-matrix.mjs",
     "docs:terms": "node tools/terms-table.mjs",
