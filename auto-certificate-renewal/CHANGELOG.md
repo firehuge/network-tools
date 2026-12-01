@@ -6,6 +6,34 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.7] - 2026-12-01
+
+### Added
+- Cisco ACI placements **live-tested** on the same APIC simulator 6.2(3g): `ca-trust` / `pki-tp` (import or
+  rotate a fabric `pkiTP` so LDAP-SSL, TACACS over TLS, and syslog TLS can trust that CA), `cert-auth-ca`
+  (point `commRsClientCertCA` at that CA; `clientCertAuthState` stays disabled unless
+  `binding.enable_client_cert` is true), and `user-cert` / `aaa-user-cert` (self-signed leaf on a local user
+  only — APIC does not accept CA-signed `aaaUserCert`).
+- Cisco ACI management HTTPS also live-tested with AD CS (RSA-4096) and Let's Encrypt staging (Route 53
+  DNS-01, RSA-4096) including deploy, renew and rollback.
+
+### Fixed
+- Cisco ACI: refuse an expired leaf, a wrong or incomplete issuing chain, or overwrite of a key ring ACR did
+  not create (including factory `default`) before changing HTTPS. Validate the issuance chain before importing
+  a trustpoint.
+- Cisco ACI: RSA-3072 is skipped at key-ring upload (APIC has no `mod3072`); HTTPS bind is refused if the ring
+  is missing, so the previous leaf keeps serving.
+- Cisco ACI: prune unused ACR-managed key rings and trustpoints when the fabric is at the 8-key-ring or
+  16-`pkiTP` cap (never `default`, the current HTTPS ring, or a trustpoint still referenced by a key ring or
+  client-cert CA).
+- Cisco ACI: retry `aaaLogin` on HTTP 404/500/502/503 and disconnects (the simulator returned 404 HTML after
+  bursts of object changes).
+- Cisco ACI: `commRsClientCertCA` is written at RN `rsclientCertCA` with `tDn` only (`tnPkiTPName` is not a
+  writable attribute).
+- Cisco ACI: `pkiTP` import requires a self-signed root. ACME chains that omit the trust anchor are completed
+  from the `extra_ca_pem` device setting, or refused with a clear error before HTTPS changes.
+- Cisco ACI: ECC P-256 key rings use `eccCurve=prime256v1` (APIC rejects cryptography's `secp256r1` name).
+
 ## [0.3.0-beta.6] - 2026-12-01
 
 ### Added

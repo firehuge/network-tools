@@ -775,29 +775,36 @@ class TomcatKeystore(HAProxy):
 
 # ---------------------------------------------------------------- Cisco ACI (APIC REST)
 class CiscoACI(_Rest):
-    """Cisco APIC (ACI fabric) management HTTPS certificate. Logs in with aaaLogin (APIC-cookie session), creates
-    a CA trustpoint pkiTP (uni/userext/pkiext/tp-<name>) with the issuing chain, creates a key ring pkiKeyRing
-    (uni/userext/pkiext/keyring-<name>) holding the leaf and its private key and pointing at that trustpoint,
-    then points the fabric HTTPS policy at it: commHttps (uni/fabric/comm-<policy>/https) child
-    commRsKeyRing tnPkiKeyRingName. Rollback points commRsKeyRing back at the previous key ring (often 'default')."""
-    cap = _cap("cisco-aci", "Cisco ACI (APIC)", ["https-keyring", "management"], ["username", "password"],
+    """Cisco APIC (ACI fabric) certificate placements. Logs in with aaaLogin (APIC-cookie session + APIC-challenge
+    on writes). https-keyring / management: CA trustpoint pkiTP, key ring pkiKeyRing, commRsKeyRing on the fabric
+    HTTPS policy. ca-trust / pki-tp: import or rotate a pkiTP so LDAP-SSL, TACACS over TLS, and syslog TLS can
+    trust that CA (providers pick a Certificate Authority from this store). cert-auth-ca: point commRsClientCertCA
+    (Client Certificate TP) at that CA for HTTPS client-certificate login; clientCertAuthState stays disabled
+    unless binding.enable_client_cert is true. user-cert / aaa-user-cert: attach the leaf as aaaUserCert on a
+    local user for signature-based API login. Rollback restores the previous key ring, trustpoint chain, client-cert
+    CA, or user cert."""
+    cap = _cap("cisco-aci", "Cisco ACI (APIC)",
+               ["https-keyring", "management", "ca-trust", "pki-tp", "cert-auth-ca", "user-cert", "aaa-user-cert"],
+               ["username", "password"],
                ["https://developer.cisco.com/docs/apic-rest-api-configuration-guide/configure-a-custom-certificate-for-cisco-aci-https-access/",
                 "https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/apic-rest-api-configuration-guide/cisco-apic-rest-api-configuration-guide.pdf (management communication policy changes)",
-                "https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing)"],
-               ["Changing the HTTPS key ring restarts NGINX on the APIC (and on fabric switches, if any). External management "
-                "access drops briefly; the fabric data plane is not affected. Cisco says to do it in a maintenance window.",
-                "Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and "
-                "fabric communication policy (comm-<policy>) objects. Domain 'all'.",
-                "settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, "
-                "TLS versions or ciphers on that policy.",
-                "Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> for the "
-                "trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').",
-                "The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key "
-                "import); keep verify_tls on with the APIC's current certificate pinned or trusted.",
-                "APIC key rings accept RSA 1024/2048/4096 or ECC; RSA-3072 is rejected with a clear error.",
-                "Live-tested on an APIC simulator (6.2(3g), single controller, no leaf switches, factory default self-signed key ring). "
-                "A simulator has no fabric switches, so only the APIC NGINX instance restarts; treat a hardware fabric as a "
-                "maintenance-window change."], status="live-verified")
+                "https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing / commRsClientCertCA)",
+                "https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/certificate_authority (pkiTP)",
+                "https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/6x/security-configuration/cisco-apic-security-configuration-guide-62x/https-access-62x/enabling-certificate-based-authenticaion-using-nxos-cli.html",
+                "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/aci/apic/sw/4-x/rest-api-config/Cisco-APIC-REST-API-Configuration-Guide-411/Cisco-APIC-REST-API-Configuration-Guide-411_chapter_010.html (aaaUserCert signature auth)"],
+               ["Changing the HTTPS key ring or the client-certificate CA restarts NGINX on the APIC (and on fabric switches, if any). External management access drops briefly; the fabric data plane is not affected. Cisco says to do it in a maintenance window.",
+                "Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and fabric communication policy (comm-<policy>) objects. Domain 'all'.",
+                "settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, TLS versions or ciphers on that policy.",
+                "Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> (or binding.name for ca-trust / cert-auth-ca) for the trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').",
+                "The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key import); keep verify_tls on with the APIC's current certificate pinned or trusted.",
+                "APIC key rings accept RSA 1024/2048/4096 or ECC (prime256v1 / secp384r1 / secp521r1; P-256 is sent as prime256v1, not secp256r1). RSA-3072 is rejected before any key ring or HTTPS policy change. An APIC holds at most 8 key rings and 16 certificate authorities (pkiTP). ACR deletes unused ACR-managed objects (never 'default', the current HTTPS ring, or a trustpoint still referenced by a key ring or client-cert CA) before installing a new one, and refuses if the fabric is still full.",
+                "APIC pkiTP import fails with 'Failed to split certificate chain' unless the PEM ends at a self-signed root. ACME chains often omit the trust anchor; give it with the extra_ca_pem device setting (Let's Encrypt staging: (STAGING) Pretend Pear X1; production: ISRG Root X1).",
+                "ACR refuses to install an expired leaf, a chain that does not issue the leaf, or to overwrite a key ring it did not create (including the factory 'default' key ring).",
+                "ca-trust imports the issuing chain as a fabric-wide pkiTP (Certificate Authority). LDAP-SSL, TACACS over TLS, and similar providers select a CA from this store; ACR does not create AAA providers.",
+                "cert-auth-ca points commRsClientCertCA at that pkiTP. clientCertAuthState is left disabled unless binding.enable_client_cert is true, because enabling it can require a client certificate and lock out password login.",
+                "user-cert attaches only the public leaf to a local user (binding.user, cert name binding.cert_name or the bundle name) for signature-based API auth (aaaUserCert). APIC accepts self-signed user certificates only; a CA-signed leaf is refused even when that CA is a pkiTP. The private key never leaves ACR. For CA-based HTTPS client-certificate login use cert-auth-ca.",
+                "Live-tested on an APIC simulator (6.2(3g), single controller, no leaf switches, factory default self-signed key ring). A simulator has no fabric switches, so only the APIC NGINX instance restarts; treat a hardware fabric as a maintenance-window change."],
+               status="live-verified")
 
     def _headers(self):
         return {"Content-Type": "application/json"}
@@ -815,8 +822,24 @@ class CiscoACI(_Rest):
     def _login(self):
         if getattr(self, "_logged_in", False):
             return
-        r = self._req("POST", "/api/aaaLogin.json", what="aaaLogin",
-                      json={"aaaUser": {"attributes": {"name": self.creds.get("username", ""), "pwd": self.creds.get("password", "")}}})
+        last = None
+        r = None
+        for attempt in range(4):
+            try:
+                r = self._req("POST", "/api/aaaLogin.json", what="aaaLogin",
+                              json={"aaaUser": {"attributes": {"name": self.creds.get("username", ""), "pwd": self.creds.get("password", "")}}})
+                last = None
+                break
+            except (httpx.HTTPError, OSError, AdapterError) as e:
+                # APIC NGINX sometimes answers 404 for /api/aaaLogin.json during a brief restart
+                if isinstance(e, AdapterError) and not any(c in str(e) for c in ("404", "500", "502", "503")):
+                    raise
+                last = e
+                self._reset_session()
+                import time as _t
+                _t.sleep(2 * (attempt + 1))
+        if last is not None and r is None:
+            raise AdapterError(f"cisco-aci: aaaLogin failed ({type(last).__name__}: {last})")
         token = ""
         try:
             im = (r.json() or {}).get("imdata") or []
@@ -863,11 +886,115 @@ class CiscoACI(_Rest):
                 return name
         return "default"
 
+    def _attrs(self, mo, cls):
+        for o in (mo or {}).get("imdata", []):
+            if cls in o:
+                return o[cls].get("attributes", {}) or {}
+        return {}
+
+    _MAX_KEYRINGS = 8
+    _MAX_TRUSTPOINTS = 16
+
+    def _all_trustpoints(self):
+        self._login()
+        j = self._req("GET", "/api/node/class/pkiTP.json", what="list trustpoints").json()
+        out = []
+        for o in j.get("imdata", []):
+            a = (o.get("pkiTP") or {}).get("attributes") or {}
+            if a.get("name"):
+                out.append(a)
+        return out
+
+    def _used_trustpoints(self, extra=()):
+        used = set(extra)
+        for a in self._all_keyrings():
+            if a.get("tp"):
+                used.add(a["tp"])
+        rel = self._client_cert_ca()
+        if rel.get("tDn"):
+            used.add((rel.get("tDn") or "").rsplit("/tp-", 1)[-1])
+        if rel.get("tnPkiTPName"):
+            used.add(rel["tnPkiTPName"])
+        return used
+
+    def _ensure_tp_slot(self, keep=()):
+        """APIC allows at most 16 certificate authorities (pkiTP). Drop unused ACR-managed trustpoints."""
+        rows = self._all_trustpoints()
+        if len(rows) < self._MAX_TRUSTPOINTS:
+            return
+        used = self._used_trustpoints(extra=keep)
+        for a in list(rows):
+            if len(self._all_trustpoints()) < self._MAX_TRUSTPOINTS:
+                return
+            n = a.get("name")
+            if not n or n in used or a.get("descr") not in ("ACR managed", "ACR issuing chain"):
+                continue
+            try:
+                self._mo(f"uni/userext/pkiext/tp-{n}", method="DELETE", ok=(200, 404))
+                self.log(f"cisco-aci: deleted unused trustpoint {n} (APIC limit {self._MAX_TRUSTPOINTS})")
+            except AdapterError as e:
+                self.log(f"cisco-aci: could not delete unused trustpoint {n}: {e}")
+        if len(self._all_trustpoints()) >= self._MAX_TRUSTPOINTS:
+            names = ", ".join(sorted(a.get("name") or "?" for a in self._all_trustpoints()))
+            raise AdapterError(f"cisco-aci: APIC allows at most {self._MAX_TRUSTPOINTS} trustpoints; "
+                               f"delete unused ones first (currently: {names})")
+
+
+    def _all_keyrings(self):
+        self._login()
+        j = self._req("GET", "/api/node/class/pkiKeyRing.json", what="list key rings").json()
+        out = []
+        for o in j.get("imdata", []):
+            a = (o.get("pkiKeyRing") or {}).get("attributes") or {}
+            if a.get("name"):
+                out.append(a)
+        return out
+
+    def _ensure_keyring_slot(self, keep):
+        """APIC allows at most 8 key rings. Drop unused ACR-managed rings, never default or a name in keep."""
+        rows = self._all_keyrings()
+        if len(rows) < self._MAX_KEYRINGS:
+            return
+        keep = set(keep) | {"default"}
+        for a in rows:
+            if len([r for r in self._all_keyrings()]) < self._MAX_KEYRINGS:
+                return
+            n = a.get("name")
+            if not n or n in keep or a.get("descr") != "ACR managed":
+                continue
+            try:
+                self.remove(n)
+                self.log(f"cisco-aci: deleted unused key ring {n} (APIC limit {self._MAX_KEYRINGS})")
+            except AdapterError as e:
+                self.log(f"cisco-aci: could not delete unused key ring {n}: {e}")
+        if len(self._all_keyrings()) >= self._MAX_KEYRINGS:
+            names = ", ".join(sorted(a.get("name") or "?" for a in self._all_keyrings()))
+            raise AdapterError(f"cisco-aci: APIC allows at most {self._MAX_KEYRINGS} key rings; "
+                               f"delete unused ones first (currently: {names})")
+
+    def _keyring_attrs(self, name):
+        r = self._mo(f"uni/userext/pkiext/keyring-{name}", method="GET", ok=(200, 404))
+        if r.status_code != 200:
+            return {}
+        return self._attrs(r.json(), "pkiKeyRing")
+
+    def _tp_attrs(self, name):
+        r = self._mo(f"uni/userext/pkiext/tp-{name}", method="GET", ok=(200, 404))
+        if r.status_code != 200:
+            return {}
+        return self._attrs(r.json(), "pkiTP")
+
     def _key_attrs(self, bundle):
         from cryptography.hazmat.primitives.asymmetric import ec, rsa
         k = bundle.cert.public_key()
         if isinstance(k, ec.EllipticCurvePublicKey):
-            curve = getattr(k.curve, "name", "") or "none"
+            raw = getattr(k.curve, "name", "") or ""
+            # cryptography uses secp256r1; APIC pkiKeyRing wants prime256v1 (P-384/P-521 names match)
+            curve = {"secp256r1": "prime256v1", "prime256v1": "prime256v1",
+                     "secp384r1": "secp384r1", "secp521r1": "secp521r1"}.get(raw)
+            if not curve:
+                raise AdapterError(
+                    f"cisco-aci: APIC key rings accept ECC prime256v1/secp384r1/secp521r1, not {raw or type(k.curve).__name__}")
             return {"keyType": "ECC", "modulus": "none", "eccCurve": curve}
         if not isinstance(k, rsa.RSAPublicKey):
             raise AdapterError(f"cisco-aci: APIC key rings support RSA or ECC, not {type(k).__name__}")
@@ -876,32 +1003,162 @@ class CiscoACI(_Rest):
             raise AdapterError(f"cisco-aci: APIC key rings accept RSA 1024/2048/4096 (or ECC), not RSA-{size}")
         return {"keyType": "RSA", "modulus": f"mod{size}", "eccCurve": "none"}
 
-    def install(self, bundle):
-        from cryptography.hazmat.primitives import hashes, serialization
+    @staticmethod
+    def _is_self_signed(cert) -> bool:
+        return cert.subject == cert.issuer
+
+    def _key_supported(self, bundle) -> bool:
+        try:
+            self._key_attrs(bundle)
+            return True
+        except AdapterError:
+            return False
+
+    @staticmethod
+    def _require_unexpired(cert, what="certificate"):
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        nva = getattr(cert, "not_valid_after_utc", None) or cert.not_valid_after.replace(tzinfo=timezone.utc)
+        nvb = getattr(cert, "not_valid_before_utc", None) or cert.not_valid_before.replace(tzinfo=timezone.utc)
+        if now > nva:
+            raise AdapterError(f"cisco-aci: refusing expired {what} (notAfter {nva.isoformat()})")
+        if now < nvb:
+            raise AdapterError(f"cisco-aci: refusing not-yet-valid {what} (notBefore {nvb.isoformat()})")
+
+    @staticmethod
+    def _issued_by(cert, issuer):
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+        pub = issuer.public_key()
+        algo = cert.signature_hash_algorithm
+        try:
+            if isinstance(pub, rsa.RSAPublicKey):
+                pub.verify(cert.signature, cert.tbs_certificate_bytes, padding.PKCS1v15(), algo)
+            elif isinstance(pub, ec.EllipticCurvePublicKey):
+                pub.verify(cert.signature, cert.tbs_certificate_bytes, ec.ECDSA(algo))
+            else:
+                raise AdapterError(f"cisco-aci: cannot verify a chain issued by {type(pub).__name__}")
+        except InvalidSignature as e:
+            raise AdapterError("cisco-aci: certificate is not issued by the supplied CA chain") from e
+
+    def _require_issuance_chain(self, bundle):
         chain = bundle.chain
-        tp = f"acr-ca-{(chain[0] if chain else bundle.cert).fingerprint(hashes.SHA256()).hex()[:12]}"
-        pem = b"".join(c.public_bytes(serialization.Encoding.PEM) for c in chain).decode()
+        if not chain:
+            raise AdapterError("cisco-aci: key ring requires the issuing CA chain (empty or incomplete chain)")
+        self._issued_by(bundle.cert, chain[0])
+        for i in range(len(chain) - 1):
+            self._issued_by(chain[i], chain[i + 1])
+        for i, ca in enumerate(chain):
+            self._require_unexpired(ca, what=f"chain certificate [{i}]")
+
+    def _tp_name(self, bundle, binding=None):
+        name = (binding or {}).get("name")
+        if name:
+            return name
+        from cryptography.hazmat.primitives import hashes
+        chain = bundle.chain
+        return f"acr-ca-{(chain[0] if chain else bundle.cert).fingerprint(hashes.SHA256()).hex()[:12]}"
+
+    def _chain_certs(self, bundle):
+        """Issuing chain plus any extra_ca_pem roots, ordered so a self-signed trust anchor is last.
+        APIC pkiTP import fails with 'Failed to split certificate chain' when the PEM does not
+        terminate at a self-signed root (typical of ACME chains that omit the trust anchor)."""
+        from cryptography import x509
+        from ..certs import split_pem_chain
+        certs = list(bundle.chain)
+        extra = []
+        pem = self.settings.get("extra_ca_pem") or ""
         if pem:
-            self._mo(f"uni/userext/pkiext/tp-{tp}", {"pkiTP": {"attributes": {
-                "dn": f"uni/userext/pkiext/tp-{tp}", "name": tp, "descr": "ACR issuing chain", "certChain": pem,
-                "status": "created,modified"}}})
+            for block in split_pem_chain(pem):
+                extra.append(x509.load_pem_x509_certificate(block if isinstance(block, bytes) else block.encode()))
+        # append extras that complete the path (may take more than one hop)
+        changed = True
+        while changed:
+            changed = False
+            last = certs[-1] if certs else bundle.cert
+            if self._is_self_signed(last):
+                break
+            for ca in extra:
+                if ca in certs:
+                    continue
+                try:
+                    self._issued_by(last, ca)
+                    certs.append(ca)
+                    changed = True
+                    break
+                except AdapterError:
+                    continue
+        if certs and not self._is_self_signed(certs[-1]):
+            raise AdapterError("cisco-aci: APIC certificate authorities must include a self-signed root; "
+                               "the issued chain does not terminate. Supply the root with the extra_ca_pem "
+                               "device setting (Let's Encrypt ACME chains often omit the trust anchor).")
+        return certs
+
+    def _chain_pem(self, bundle) -> str:
+        from cryptography.hazmat.primitives import serialization
+        return b"".join(c.public_bytes(serialization.Encoding.PEM) for c in self._chain_certs(bundle)).decode()
+
+    def _import_tp(self, bundle, name):
+        pem = self._chain_pem(bundle)
+        if not pem:
+            return name
+        for i, ca in enumerate(bundle.chain):
+            self._require_unexpired(ca, what=f"CA in trustpoint {name} [{i}]")
+        if not self._tp_attrs(name):
+            self._ensure_tp_slot(keep={name})
+        self._mo(f"uni/userext/pkiext/tp-{name}", {"pkiTP": {"attributes": {
+            "dn": f"uni/userext/pkiext/tp-{name}", "name": name, "descr": "ACR managed",
+            "certUsage": "WebSvcOrAuth", "certChain": pem, "status": "created,modified"}}})
+        self.log(f"cisco-aci: trustpoint {name}")
+        return name
+
+    def _tp_matches(self, bundle, binding=None) -> bool:
+        name = self._tp_name(bundle, binding)
+        a = self._tp_attrs(name)
+        if not a.get("certChain"):
+            return False
+        want = "".join(self._chain_pem(bundle).split())
+        have = "".join((a.get("certChain") or "").split())
+        return bool(want) and want == have
+
+    def install(self, bundle):
+        self._last_bundle = bundle
+        self._last_leaf_pem = bundle.cert_pem.decode()
+        self._require_unexpired(bundle.cert, what=f"leaf {bundle.name}")
+        supported = self._key_supported(bundle)
+        self_signed = self._is_self_signed(bundle.cert)
+        if supported and not self_signed:
+            self._require_issuance_chain(bundle)
+        tp = self._tp_name(bundle)
+        if bundle.chain:
+            self._import_tp(bundle, tp)
+        if not supported or (self_signed and not bundle.chain):
+            reason = "self-signed leaf with no CA chain" if self_signed and not bundle.chain else "APIC does not accept this key type"
+            self.log(f"cisco-aci: not creating key ring {bundle.name} ({reason}); CA trustpoint imported if a chain was present")
+            return
+        if bundle.name == "default":
+            raise AdapterError("cisco-aci: refusing to overwrite the 'default' key ring")
+        existing = self._keyring_attrs(bundle.name)
+        if existing and existing.get("descr") != "ACR managed":
+            raise AdapterError(f"cisco-aci: key ring {bundle.name} exists and is not ACR-managed; refusing to overwrite")
+        if not existing:
+            self._ensure_keyring_slot(keep={bundle.name, self._current_keyring()})
         attrs = {"dn": f"uni/userext/pkiext/keyring-{bundle.name}", "name": bundle.name, "descr": "ACR managed",
-                 "tp": tp if pem else "", "cert": bundle.cert_pem.decode(), "key": bundle.key_pem.decode(),
+                 "tp": tp if bundle.chain else "", "cert": bundle.cert_pem.decode(), "key": bundle.key_pem.decode(),
                  "regen": "no", "adminState": "started", "status": "created,modified"}
         attrs.update(self._key_attrs(bundle))
         self._mo(f"uni/userext/pkiext/keyring-{bundle.name}", {"pkiKeyRing": {"attributes": attrs}})
+        self._last_leaf_pem = bundle.cert_pem.decode()
         self.log(f"cisco-aci: key ring {bundle.name} (trustpoint {tp})")
 
     def installed_ok(self, bundle):
-        r = self._mo(f"uni/userext/pkiext/keyring-{bundle.name}", method="GET", ok=(200, 404))
-        if r.status_code != 200:
-            return False
-        for o in r.json().get("imdata", []):
-            a = (o.get("pkiKeyRing") or {}).get("attributes", {})
-            if a.get("cert"):
-                from ..certs import info
-                return info(a["cert"]).sha256 == bundle.sha256 and a.get("certValidUntil", "x") != ""
-        return False
+        if self._key_supported(bundle):
+            a = self._keyring_attrs(bundle.name)
+            if not a.get("cert"):
+                return False
+            from ..certs import info
+            return info(a["cert"]).sha256 == bundle.sha256 and a.get("certValidUntil", "x") != ""
+        return bool(bundle.chain) and self._tp_matches(bundle)
 
     def _wait_https(self, timeout=90):
         import time
@@ -923,12 +1180,29 @@ class CiscoACI(_Rest):
             time.sleep(3)
         return last
 
-    def bind(self, name, binding):
-        if binding.get("type", "https-keyring") not in ("https-keyring", "management"):
-            return super().bind(name, binding)
-        prev = self._current_keyring()
+    def _point_keyring(self, name):
         self._mo(self._https_dn, {"commHttps": {"attributes": {"dn": self._https_dn, "status": "modified"},
                                                 "children": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": name}}}]}})
+
+    def bind(self, name, binding):
+        t = binding.get("type", "https-keyring")
+        if t in ("https-keyring", "management"):
+            return self._bind_https(name, binding)
+        if t in ("ca-trust", "pki-tp"):
+            return self._bind_ca_trust(name, binding)
+        if t == "cert-auth-ca":
+            return self._bind_cert_auth_ca(name, binding)
+        if t in ("user-cert", "aaa-user-cert"):
+            return self._bind_user_cert(name, binding)
+        return super().bind(name, binding)
+
+    def _bind_https(self, name, binding):
+        existing = self._keyring_attrs(name)
+        if not existing:
+            raise AdapterError(f"cisco-aci: key ring {name} is not on the APIC; refusing to change the HTTPS policy "
+                               "(unsupported key types such as RSA-3072 are never uploaded)")
+        prev = self._current_keyring()
+        self._point_keyring(name)
         self.log(f"cisco-aci: HTTPS key ring {prev or '(none)'} -> {name}; APIC NGINX restarts")
         self._reset_session()
         wait = int(binding.get("verify_wait", 90))
@@ -936,8 +1210,7 @@ class CiscoACI(_Rest):
             self.log("cisco-aci: management HTTPS did not return; restoring the previous key ring")
             try:
                 self._reset_session()
-                self._mo(self._https_dn, {"commHttps": {"attributes": {"dn": self._https_dn, "status": "modified"},
-                                                        "children": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": prev or "default"}}}]}})
+                self._point_keyring(prev or "default")
                 self._reset_session()
                 self._wait_https(timeout=wait)
             except Exception as e:
@@ -945,15 +1218,180 @@ class CiscoACI(_Rest):
             raise AdapterError("management HTTPS did not return after the APIC key-ring change; previous key ring restored")
         return prev or "default"
 
+    def _bind_ca_trust(self, name, binding):
+        b = getattr(self, "_last_bundle", None)
+        tp = binding.get("name") or (self._tp_name(b) if b is not None else name)
+        prev_attrs = self._tp_attrs(tp)
+        prev = json.dumps({"existed": bool(prev_attrs), "name": tp, "certChain": prev_attrs.get("certChain") or ""})
+        if b is not None and b.chain:
+            self._import_tp(b, tp)
+        else:
+            src = self._tp_attrs(name) if name != tp else {}
+            pem = src.get("certChain") or ""
+            if not pem:
+                raise AdapterError(f"cisco-aci: no CA chain to import as trustpoint {tp} (issue a certificate with a chain first)")
+            self._mo(f"uni/userext/pkiext/tp-{tp}", {"pkiTP": {"attributes": {
+                "dn": f"uni/userext/pkiext/tp-{tp}", "name": tp, "descr": "ACR managed",
+                "certUsage": "WebSvcOrAuth", "certChain": pem, "status": "created,modified"}}})
+        self.log(f"cisco-aci: CA trustpoint {tp} {'rotated' if prev_attrs else 'created'}")
+        return prev
+
+    def _client_cert_ca(self):
+        r = self._mo(f"{self._https_dn}/rsclientCertCA", method="GET", ok=(200, 404))
+        if r.status_code != 200:
+            return {}
+        return self._attrs(r.json(), "commRsClientCertCA")
+
+    def _https_attrs(self):
+        r = self._mo(self._https_dn, method="GET", ok=(200, 404))
+        return self._attrs(r.json() if r.status_code == 200 else {}, "commHttps")
+
+    def _set_client_cert_ca(self, tp, enable=None):
+        attrs = {"dn": self._https_dn, "status": "modified"}
+        if enable is not None:
+            attrs["clientCertAuthState"] = "enabled" if enable else "disabled"
+        children = [{"commRsClientCertCA": {"attributes": {
+            "tDn": f"uni/userext/pkiext/tp-{tp}", "status": "created,modified"}}}] if tp else []
+        self._mo(self._https_dn, {"commHttps": {"attributes": attrs, "children": children}})
+
+    def _bind_cert_auth_ca(self, name, binding):
+        b = getattr(self, "_last_bundle", None)
+        tp = binding.get("name") or (self._tp_name(b) if b is not None else name)
+        if b is not None and b.chain and not self._tp_attrs(tp):
+            self._import_tp(b, tp)
+        if not self._tp_attrs(tp) and self._tp_attrs(name):
+            tp = name
+        if not self._tp_attrs(tp):
+            raise AdapterError(f"cisco-aci: trustpoint {tp} is not on the APIC; import the CA with ca-trust or install a chain first")
+        rel = self._client_cert_ca()
+        state = self._https_attrs().get("clientCertAuthState", "disabled")
+        prev = json.dumps({"existed": bool(rel), "tDn": rel.get("tDn") or "", "tnPkiTPName": rel.get("tnPkiTPName") or "",
+                           "clientCertAuthState": state})
+        enable = binding.get("enable_client_cert")
+        enable = None if enable is None else bool(enable)
+        self._set_client_cert_ca(tp, enable=enable)
+        self.log(f"cisco-aci: client-certificate CA -> {tp}"
+                 + (f", clientCertAuthState={'enabled' if enable else 'disabled'}" if enable is not None else "")
+                 + "; APIC NGINX may restart")
+        self._reset_session()
+        wait = int(binding.get("verify_wait", 90))
+        if not self._wait_https(timeout=wait):
+            self.log("cisco-aci: management HTTPS did not return after client-certificate CA change; restoring")
+            try:
+                self._reset_session()
+                self._rollback_cert_auth_ca(prev, binding)
+            except Exception as e:
+                self.log(f"cisco-aci: auto-rollback failed ({type(e).__name__}: {e})")
+            raise AdapterError("management HTTPS did not return after the client-certificate CA change; previous CA restored")
+        return prev
+
+    def _rollback_cert_auth_ca(self, prev, binding):
+        p = json.loads(prev) if prev else {"existed": False}
+        wait = int(binding.get("verify_wait", 90))
+        if p.get("existed") and (p.get("tnPkiTPName") or p.get("tDn")):
+            tp = p.get("tnPkiTPName") or (p.get("tDn") or "").rsplit("/tp-", 1)[-1]
+            enable = (p.get("clientCertAuthState") or "disabled") == "enabled"
+            self._set_client_cert_ca(tp, enable=enable)
+        else:
+            self._mo(f"{self._https_dn}/rsclientCertCA", method="DELETE", ok=(200, 404))
+            if p.get("clientCertAuthState"):
+                self._mo(self._https_dn, {"commHttps": {"attributes": {
+                    "dn": self._https_dn, "status": "modified",
+                    "clientCertAuthState": p.get("clientCertAuthState") or "disabled"}}})
+        self._reset_session()
+        self._wait_https(timeout=wait)
+
+    def _bind_user_cert(self, name, binding):
+        user = binding.get("user")
+        if not user:
+            raise AdapterError("cisco-aci: user-cert binding needs 'user' (a local APIC username)")
+        cert_name = binding.get("cert_name") or name
+        dn = f"uni/userext/user-{user}/usercert-{cert_name}"
+        cur = self._mo(dn, method="GET", ok=(200, 404))
+        existed = cur.status_code == 200
+        prev_data = self._attrs(cur.json() if existed else {}, "aaaUserCert").get("data") or ""
+        # The leaf PEM is already on the APIC only if install() created a key ring; read it from there, else require
+        # the caller to have just installed. We keep the last leaf PEM on the adapter after install().
+        b = getattr(self, "_last_bundle", None)
+        pem = (b.cert_pem.decode() if b is not None else "") or getattr(self, "_last_leaf_pem", "") or ""
+        if not pem:
+            kr = self._keyring_attrs(name)
+            pem = kr.get("cert") or ""
+        if not pem:
+            raise AdapterError(f"cisco-aci: no leaf certificate available to attach as aaaUserCert {cert_name}")
+        from cryptography import x509
+        cert = x509.load_pem_x509_certificate(pem.encode() if isinstance(pem, str) else pem)
+        if not self._is_self_signed(cert):
+            raise AdapterError("cisco-aci: aaaUserCert only accepts a self-signed certificate (APIC does not use "
+                               "pkiTP to validate the issuer of a user cert). For CA-based HTTPS client-certificate "
+                               "login use binding cert-auth-ca.")
+        self._mo(dn, {"aaaUserCert": {"attributes": {
+            "dn": dn, "name": cert_name, "data": pem, "status": "created,modified"}}})
+        self.log(f"cisco-aci: user-cert {user}/{cert_name} {'rotated' if existed else 'created'}")
+        return json.dumps({"existed": existed, "user": user, "name": cert_name, "data": prev_data})
+
     def rollback(self, prev, binding):
-        if binding.get("type", "https-keyring") not in ("https-keyring", "management"):
+        t = binding.get("type", "https-keyring")
+        if t in ("https-keyring", "management"):
+            if not prev:
+                raise AdapterError("cisco-aci: no previous key ring to restore")
+            self.bind(prev, binding)
             return
-        if not prev:
-            raise AdapterError("cisco-aci: no previous key ring to restore")
-        self.bind(prev, binding)
+        if t in ("ca-trust", "pki-tp"):
+            p = json.loads(prev) if prev else {"existed": False, "name": binding.get("name")}
+            tp = p.get("name") or binding.get("name")
+            if not tp:
+                raise AdapterError("cisco-aci: no trustpoint name to roll back")
+            if p.get("existed"):
+                self._mo(f"uni/userext/pkiext/tp-{tp}", {"pkiTP": {"attributes": {
+                    "dn": f"uni/userext/pkiext/tp-{tp}", "name": tp, "descr": "ACR managed",
+                    "certUsage": "WebSvcOrAuth", "certChain": p.get("certChain") or "", "status": "modified"}}})
+                self.log(f"cisco-aci: rollback trustpoint {tp} to previous chain")
+            else:
+                self._mo(f"uni/userext/pkiext/tp-{tp}", method="DELETE", ok=(200, 404))
+                self.log(f"cisco-aci: rollback deleted ACR-created trustpoint {tp}")
+            return
+        if t == "cert-auth-ca":
+            self._rollback_cert_auth_ca(prev, binding)
+            self.log("cisco-aci: rollback client-certificate CA")
+            return
+        if t in ("user-cert", "aaa-user-cert"):
+            p = json.loads(prev) if prev else {"existed": False}
+            user, cert_name = p.get("user") or binding.get("user"), p.get("name") or binding.get("cert_name")
+            if not user or not cert_name:
+                raise AdapterError("cisco-aci: no user-cert identity to roll back")
+            dn = f"uni/userext/user-{user}/usercert-{cert_name}"
+            if p.get("existed"):
+                self._mo(dn, {"aaaUserCert": {"attributes": {
+                    "dn": dn, "name": cert_name, "data": p.get("data") or "", "status": "modified"}}})
+                self.log(f"cisco-aci: rollback user-cert {user}/{cert_name} to previous certificate")
+            else:
+                self._mo(dn, method="DELETE", ok=(200, 404))
+                self.log(f"cisco-aci: rollback deleted ACR-created user-cert {user}/{cert_name}")
+            return
 
     def bound_ok(self, bundle, binding):
-        if binding.get("type", "https-keyring") in ("https-keyring", "management"):
+        t = binding.get("type", "https-keyring")
+        if t in ("ca-trust", "pki-tp"):
+            return self._tp_matches(bundle, binding) or self._tp_matches(bundle, {"name": binding.get("name") or self._tp_name(bundle)})
+        if t == "cert-auth-ca":
+            rel = self._client_cert_ca()
+            tp = binding.get("name") or self._tp_name(bundle)
+            want = f"uni/userext/pkiext/tp-{tp}"
+            return rel.get("tnPkiTPName") == tp or rel.get("tDn") == want
+        if t in ("user-cert", "aaa-user-cert"):
+            user = binding.get("user")
+            cert_name = binding.get("cert_name") or bundle.name
+            r = self._mo(f"uni/userext/user-{user}/usercert-{cert_name}", method="GET", ok=(200, 404))
+            if r.status_code != 200:
+                return False
+            data = self._attrs(r.json(), "aaaUserCert").get("data") or ""
+            from ..certs import info
+            try:
+                return info(data).sha256 == bundle.sha256
+            except Exception:
+                return False
+        if t in ("https-keyring", "management"):
             binding = {**binding, "verify_port": binding.get("verify_port") or binding.get("port") or self.port or 443}
         return super().bound_ok(bundle, binding)
 
@@ -961,6 +1399,7 @@ class CiscoACI(_Rest):
         if name == "default":
             raise AdapterError("cisco-aci: refusing to delete the 'default' key ring")
         self._mo(f"uni/userext/pkiext/keyring-{name}", method="DELETE", ok=(200, 404))
+
 
 
 INFERRED = (CiscoASA, CiscoACI, JunosSRX, ArubaCX, NetScaler, CheckPoint, StrataCloudManager, FortiManager, VCenter, ESXi,

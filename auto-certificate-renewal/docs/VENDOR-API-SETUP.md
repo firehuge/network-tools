@@ -125,7 +125,8 @@ objects and stage the management (httpd) certificate.
 ## Cisco ACI (APIC)
 
 Needs an APIC user with the `admin` role (or write on `pkiext` and the fabric communication policy) and domain `all`.
-Store the username and password in ACR. Bindings: `https-keyring` (alias `management`).
+Store the username and password in ACR. Bindings: `https-keyring` (alias `management`), `ca-trust` (alias `pki-tp`),
+`cert-auth-ca`, and `user-cert` (alias `aaa-user-cert`).
 
 1. Verify API access: `POST /api/aaaLogin.json` then `GET /api/node/class/firmwareCtrlrRunning.json`. Writes need the
    `APIC-challenge` header (the login token); ACR sets this automatically.
@@ -134,11 +135,26 @@ Store the username and password in ACR. Bindings: `https-keyring` (alias `manage
 3. ACR imports the issuing chain as `pkiTP` (`uni/userext/pkiext/tp-acr-ca-…`), creates a versioned `pkiKeyRing`
    with the leaf and key, and points `commHttps` `commRsKeyRing` at it. The key is sent as unencrypted PKCS#8 PEM
    (the APIC API has no encrypted-key import). Use `verify_tls` with the APIC certificate pinned or trusted.
-4. Key rings accept RSA 1024/2048/4096 or ECC. ACR's default crypto policy does not allow RSA-2048 without a
-   flagged exception; RSA-4096 and P-256/P-384 are the practical choices.
-5. Changing the key ring restarts NGINX on the APIC (and on every fabric switch, if any). Management HTTPS drops
-   briefly. Keep another path (SSH or a second APIC) before the first rotation. ACR waits for the new leaf and
-   restores the previous key ring if 443 does not return it.
+4. Key rings accept RSA 1024/2048/4096 or ECC (`prime256v1`, `secp384r1`, `secp521r1`). ACR's default crypto
+   policy does not allow RSA-2048 without a flagged exception; RSA-4096 and P-256/P-384 are the practical
+   choices. RSA-3072 is refused before any key-ring or HTTPS change. An APIC holds at most 8 key rings and
+   16 certificate authorities; ACR prunes unused ACR-managed objects (never `default`, the current HTTPS ring,
+   or a trustpoint still in use) and refuses if the fabric is still full.
+5. Certificate authorities (`pkiTP`) must include a self-signed root. Let's Encrypt ACME chains omit the trust
+   anchor: set it with `acr set-device-settings <device> --pem-file extra_ca_pem=<root.pem>` (staging:
+   `letsencrypt-stg-root-x1.pem` / `(STAGING) Pretend Pear X1`; production: `isrgrootx1.pem` / ISRG Root X1).
+   Without the root, APIC returns "Failed to split certificate chain" and ACR rolls back.
+6. Changing the key ring or the client-certificate CA restarts NGINX on the APIC (and on every fabric switch, if
+   any). Management HTTPS drops briefly. Keep another path (SSH or a second APIC) before the first rotation.
+   ACR waits for the new leaf and restores the previous key ring if 443 does not return it.
+7. `ca-trust` imports or rotates a named `pkiTP` so LDAP-SSL, TACACS over TLS, and syslog TLS can trust that CA
+   (providers pick a Certificate Authority from this store; ACR does not create the providers).
+8. `cert-auth-ca` points `commRsClientCertCA` at that CA for HTTPS client-certificate login. Leave
+   `clientCertAuthState` disabled unless you set `binding.enable_client_cert` — enabling it can require a client
+   certificate and lock out password login.
+9. `user-cert` attaches a **self-signed** leaf to a local user (`binding.user`) as `aaaUserCert` for
+   signature-based API auth. Third-party-signed user certificates are not supported by APIC; use `cert-auth-ca`
+   for CA-based client-certificate login. The private key never leaves ACR.
 
 A simulator has no leaf switches, so only the APIC NGINX instance restarts. On a hardware fabric treat this as a
 maintenance-window change.

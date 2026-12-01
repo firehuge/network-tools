@@ -42,7 +42,7 @@ Status: **Live** = exercised against real hardware/VMs in the lab (dates in [TES
 | MikroTik | `www-ssl`, `api-ssl` | service certificate | single slot, Live (www-ssl) | Live | Unit |
 | IIS | `iis-site` | HTTP.sys SNI/IP binding (`netsh http add/update sslcert`) | Live (add when the endpoint has no cert) | Live (3 renewals) | Live |
 | nginx / Apache / files | `files` | PEM files + reload | Live (new files) | Live (backup + overwrite) | Live |
-| Cisco ACI (APIC) | `https-keyring` (alias `management`) | APIC management HTTPS (`pkiTP` + `pkiKeyRing` + `commRsKeyRing`) | single slot, Live 2026-12-01 (APIC simulator 6.2(3g), lab CA, new key ring) | Live (renew-now created a new versioned key ring and rebound HTTPS) | Live (factory `default` self-signed key ring restored; 443 + API returned) |
+| Cisco ACI (APIC) | `https-keyring` (alias `management`), `ca-trust` / `pki-tp`, `cert-auth-ca`, `user-cert` / `aaa-user-cert` | APIC management HTTPS (`pkiTP` + `pkiKeyRing` + `commRsKeyRing`); fabric CA store; client-cert CA; self-signed user cert | single slot, Live 2026-12-01 (APIC simulator 6.2(3g); lab CA, AD CS, Let's Encrypt staging RSA-4096) | Live (lab CA, AD CS, LE staging RSA-4096; new versioned key ring) | Live (previous key ring restored; 443 + API returned). Failure-safety (expired / wrong or incomplete chain / foreign key ring / RSA-3072) refused or rolled back with the old leaf still serving. |
 | Inferred adapters (ASA, SRX, AOS-CX, NetScaler, Check Point, SCM, FortiManager, vCenter, ESXi, ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat) | see [ADAPTERS.md](ADAPTERS.md) | | Inferred | Inferred | Inferred |
 
 ## Choosing the CA for trust-list placements
@@ -162,7 +162,7 @@ reaping only Configuration-utility `httpd -DTrafficShield` PIDs if needed). SSH 
 | IIS | `iis-site` | No — HTTP.sys site bindings, not the Windows admin / WinRM / RDP certificate | Live for site bindings only. |
 | nginx / Apache / files | `files` | Only if you point the files at the host's admin vhost | Live for file placement, not a vendor GUI. |
 | FortiManager | `admin-gui` | Yes (inferred) | Inferred, not live-tested (no run in this pass). |
-| Cisco ACI (APIC) | `https-keyring` / `management` | Yes (comm policy key ring) | Live this pass on an APIC simulator 6.2(3g) (deploy / rollback / redeploy / renew; v73 left in place). Hardware fabrics with leaf switches were not tested. |
+| Cisco ACI (APIC) | `https-keyring` / `management`, also `ca-trust`, `cert-auth-ca`, `user-cert` | Yes (comm policy key ring) | Live on an APIC simulator 6.2(3g): lab CA, AD CS and Let's Encrypt staging RSA-4096 for management HTTPS; CA trust, client-cert CA, and self-signed user-cert placements. AD CS v76 left in place. Hardware fabrics with leaf switches were not tested. |
 | Junos SRX | `web-management` | Yes (inferred) | Inferred, not live-tested. |
 | VMware vCenter | machine SSL | Yes (inferred) | Inferred, not live-tested. |
 | ESXi | hostd / rhttpproxy cert | Yes (inferred) | Inferred, not live-tested. |
@@ -191,3 +191,76 @@ restart NGINX on every APIC and switch; treat that as a maintenance window. This
 build. The inferred API was close: `pkiTP` / `pkiKeyRing` / `commRsKeyRing` paths were correct. Fixes required
 for a real run were the `APIC-challenge` header on writes, waiting for the new leaf after NGINX restarts (and
 resetting the session), honoring `verify_port`, and rejecting RSA-3072.
+
+## Cisco ACI further placements (2026-12-01, 1:30–2:21 PM CST)
+
+Same APIC simulator 6.2(3g). ACR database backup taken first (`backup-20261201-133656-pre-aci2.db`). Starting leaf was lab-CA v73; a valid AD CS certificate was left serving at the end.
+
+### Failure-safety (`https-keyring`)
+
+| Case | Result |
+|---|---|
+| Expired leaf | PASS — refused before any change; 443 stayed on v73 |
+| Wrong or incomplete issuing chain | PASS — refused before importing a trustpoint (an earlier build imported the CA first; that was fixed) |
+| Key ring not created by ACR, including factory `default` | PASS — overwrite refused; 443 stayed on v73 |
+| RSA-3072 leaf | PASS — key ring not uploaded (APIC has no `mod3072`); HTTPS bind refused because the ring is missing; 443 stayed on v73 |
+
+SSH :22 stayed up in every case.
+
+### `ca-trust` / `pki-tp`
+
+| Step | Result |
+|---|---|
+| new / rotate / rollback of a named trustpoint (`acr-lab-trust`) | PASS; management HTTPS stayed on the then-current leaf |
+
+LDAP-SSL, TACACS over TLS, and syslog TLS pick a CA from this fabric-wide store. ACR does not create AAA providers. The named trustpoint was left in place (and later referenced as the Client Certificate TP, with client-cert auth left disabled).
+
+### `cert-auth-ca` (CA for X.509 / client-certificate admin login)
+
+`commRsClientCertCA` uses RN `rsclientCertCA` and is written with `tDn` only (not `tnPkiTPName`).
+
+| Step | Result |
+|---|---|
+| deploy / rotate / rollback | PASS; `clientCertAuthState` left disabled |
+| enable `clientCertAuthState`, then rollback | PASS — enable took effect; password login still worked on this simulator; rolled back to disabled. Management HTTPS stayed up. |
+
+### `user-cert` / `aaa-user-cert`
+
+Cisco documents `aaaUserCert` as supporting **self-signed** user certificates only ("Certificates signed by a third party are not supported"). A CA-signed leaf failed with "unable to get local issuer certificate" even when that CA was already a `pkiTP`. ACR now refuses CA-signed user certs and points operators at `cert-auth-ca`.
+
+| Step | Result |
+|---|---|
+| refuse a CA-signed leaf | PASS |
+| new / rotate / rollback of a self-signed user cert on a local user | PASS |
+| signature-based API login after attach | FAIL — HTTP 403 on the fingerprint/payload variants tried; the placement itself was not rolled back. Format of APIC signature auth was not verified. |
+
+### AD CS (`adcs-lab`) on management HTTPS
+
+RSA-4096, CN/SAN `apic1.ad.example.com`, template ACRDevice.
+
+| Step | Result |
+|---|---|
+| issue | PASS (v74, then renew v76) |
+| deploy / rollback / redeploy / renew-now | PASS after unused key rings and trustpoints were pruned (APIC caps: 8 key rings, 16 `pkiTP`). Adapter now prunes unused ACR-managed objects automatically. |
+| rollback after renew | PASS — returned to the previous AD CS version (v74), not the earlier lab-CA v73 (expected: rollback restores the last deployed version) |
+
+### Let's Encrypt staging (Route 53 DNS-01) on management HTTPS
+
+ACME chains from Let's Encrypt do not include the self-signed trust anchor. APIC `pkiTP` import then fails with "Failed to split certificate chain". The same error hit both the ECDSA P-256 chain and the RSA-4096 chain until the missing root was supplied with `extra_ca_pem` = `(STAGING) Pretend Pear X1`. Self-signed lab CAs (RSA or ECC) import without that setting. Production Let's Encrypt needs `extra_ca_pem` = ISRG Root X1.
+
+| Step | Result |
+|---|---|
+| issue ECDSA P-256 (`apic1.lab.example.com`) | PASS (v75) |
+| deploy ECDSA P-256, no root | FAIL — `pkiTP` "Failed to split certificate chain"; auto-rolled back; previous leaf kept serving |
+| deploy ECDSA P-256 with `extra_ca_pem` and `eccCurve=prime256v1` | PASS — first attempt failed (`secp256r1` rejected); after the mapping fix, key ring `acr-aci-le-20261201-v75` bound; TLS SHA-256 `471285988d1ccd…`, serial `2cff1beeaeed3626de68747923861bb405d1`. Management HTTPS then restored to AD CS v76. |
+| issue RSA-4096 | PASS (v77) |
+| deploy RSA-4096, no root | FAIL — same `pkiTP` split error; auto-rolled back; AD CS leaf kept serving |
+| deploy / rollback / redeploy RSA-4096 with `extra_ca_pem` | PASS; TLS SHA-256 `1270f46bf0951500…`, serial `2cc4abb418d544dc5ae7e45675de04ccc9ec` |
+| renew-now (v78) | PASS — issued and bound (SHA-256 `3d7498c57bb11354…`, serial `2c402be1892d262ed3201a419d46fc2226d6`); rollback then restored v77 |
+
+### Left in place
+
+AD CS v76, CN=`apic1.ad.example.com`, SHA-256 `287b4b5d23b97970…`, serial `300000002e06af00d8a44d436e00000000002e`, notAfter 2027-12-01 1:44:35 PM CST. Management HTTPS and SSH :22 answer. Factory `default` key ring kept on the APIC but not in use.
+
+**Further fixes** on this pass: validate the issuance chain before importing a trustpoint; refuse expired / incomplete / foreign key rings; prune unused ACR key rings and trustpoints at the fabric caps; retry `aaaLogin` on HTTP 404/500/502/503 and disconnects; `commRsClientCertCA` RN and attributes; self-signed-only `aaaUserCert`; require a self-signed root (`extra_ca_pem` for ACME); map P-256 to `prime256v1`.
+
