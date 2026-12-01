@@ -39,18 +39,26 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## Cisco ACI (APIC) (`cisco-aci`)
 
 - Status: **live-verified**
-- Bindings: `https-keyring`, `management`
+- Bindings: `https-keyring`, `management`, `ca-trust`, `pki-tp`, `cert-auth-ca`, `user-cert`, `aaa-user-cert`
 - Credentials: username, password
-- Changing the HTTPS key ring restarts NGINX on the APIC (and on fabric switches, if any). External management access drops briefly; the fabric data plane is not affected. Cisco says to do it in a maintenance window.
+- Changing the HTTPS key ring or the client-certificate CA restarts NGINX on the APIC (and on fabric switches, if any). External management access drops briefly; the fabric data plane is not affected. Cisco says to do it in a maintenance window.
 - Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and fabric communication policy (comm-<policy>) objects. Domain 'all'.
 - settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, TLS versions or ciphers on that policy.
-- Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> for the trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').
+- Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> (or binding.name for ca-trust / cert-auth-ca) for the trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').
 - The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key import); keep verify_tls on with the APIC's current certificate pinned or trusted.
-- APIC key rings accept RSA 1024/2048/4096 or ECC; RSA-3072 is rejected with a clear error.
+- APIC key rings accept RSA 1024/2048/4096 or ECC (prime256v1 / secp384r1 / secp521r1; P-256 is sent as prime256v1, not secp256r1). RSA-3072 is rejected before any key ring or HTTPS policy change. An APIC holds at most 8 key rings and 16 certificate authorities (pkiTP). ACR deletes unused ACR-managed objects (never 'default', the current HTTPS ring, or a trustpoint still referenced by a key ring or client-cert CA) before installing a new one, and refuses if the fabric is still full.
+- APIC pkiTP import fails with 'Failed to split certificate chain' unless the PEM ends at a self-signed root. ACME chains often omit the trust anchor; give it with the extra_ca_pem device setting (Let's Encrypt staging: (STAGING) Pretend Pear X1; production: ISRG Root X1).
+- ACR refuses to install an expired leaf, a chain that does not issue the leaf, or to overwrite a key ring it did not create (including the factory 'default' key ring).
+- ca-trust imports the issuing chain as a fabric-wide pkiTP (Certificate Authority). LDAP-SSL, TACACS over TLS, and similar providers select a CA from this store; ACR does not create AAA providers.
+- cert-auth-ca points commRsClientCertCA at that pkiTP. clientCertAuthState is left disabled unless binding.enable_client_cert is true, because enabling it can require a client certificate and lock out password login.
+- user-cert attaches only the public leaf to a local user (binding.user, cert name binding.cert_name or the bundle name) for signature-based API auth (aaaUserCert). APIC accepts self-signed user certificates only; a CA-signed leaf is refused even when that CA is a pkiTP. The private key never leaves ACR. For CA-based HTTPS client-certificate login use cert-auth-ca.
 - Live-tested on an APIC simulator (6.2(3g), single controller, no leaf switches, factory default self-signed key ring). A simulator has no fabric switches, so only the APIC NGINX instance restarts; treat a hardware fabric as a maintenance-window change.
 - Docs: https://developer.cisco.com/docs/apic-rest-api-configuration-guide/configure-a-custom-certificate-for-cisco-aci-https-access/
 - Docs: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/apic-rest-api-configuration-guide/cisco-apic-rest-api-configuration-guide.pdf (management communication policy changes)
-- Docs: https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing)
+- Docs: https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing / commRsClientCertCA)
+- Docs: https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/certificate_authority (pkiTP)
+- Docs: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/6x/security-configuration/cisco-apic-security-configuration-guide-62x/https-access-62x/enabling-certificate-based-authenticaion-using-nxos-cli.html
+- Docs: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/aci/apic/sw/4-x/rest-api-config/Cisco-APIC-REST-API-Configuration-Guide-411/Cisco-APIC-REST-API-Configuration-Guide-411_chapter_010.html (aaaUserCert signature auth)
 
 ## Cisco ASA (inferred, untested) (`cisco-asa`)
 

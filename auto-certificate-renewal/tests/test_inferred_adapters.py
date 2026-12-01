@@ -142,7 +142,7 @@ def test_cisco_aci_trustpoint_keyring_then_https_rebind_and_rollback(monkeypatch
     routes = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
               ("GET", "/rsKeyRing.json"): (200, {"imdata": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": "default"}}}]}),
               ("GET", "/https.json"): (200, {"imdata": [{"commHttps": {"attributes": {}}}]}),
-              ("GET", "/keyring-"): (200, {"imdata": [{"pkiKeyRing": {"attributes": {"cert": b.cert_pem.decode(), "certValidUntil": "2027"}}}]})}
+              ("GET", "/keyring-"): (200, {"imdata": [{"pkiKeyRing": {"attributes": {"cert": b.cert_pem.decode(), "certValidUntil": "2027", "descr": "ACR managed"}}}]})}
     ad, rec = mk("cisco-aci", routes)
     monkeypatch.setattr(ad, "_wait_https", lambda timeout=90: {"sha256": b.sha256, "serial": "1"})
     ad.install(b)
@@ -162,6 +162,301 @@ def test_cisco_aci_trustpoint_keyring_then_https_rebind_and_rollback(monkeypatch
     assert last["commHttps"]["children"][0]["commRsKeyRing"]["attributes"]["tnPkiKeyRingName"] == "default"
     with pytest.raises(Exception):
         ad.remove("default")
-    # RSA-3072 is not a valid APIC key-ring modulus
-    with pytest.raises(Exception, match="not RSA-3072"):
-        ad.install(_bundle("rsa3072"))
+    # RSA-3072 is not a valid APIC key-ring modulus: CA may be imported, but HTTPS is not changed
+    b3072 = _bundle("rsa3072")
+    ad2, rec2 = mk("cisco-aci", {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
+                                 ("GET", "/keyring-"): (404, {}),
+                                 ("GET", "/tp-"): (404, {})})
+    ad2.install(b3072)
+    with pytest.raises(Exception, match="not on the APIC"):
+        ad2.bind(b3072.name, {"type": "https-keyring"})
+    assert not any(p.endswith("/https.json") for m, p, *_ in rec2.calls if m == "POST")
+
+
+def test_cisco_aci_ec256_keyring_uses_prime256v1():
+    """APIC rejects eccCurve=secp256r1; the documented value is prime256v1."""
+    b = _bundle("ec256")
+    routes = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
+              ("GET", "/rsKeyRing.json"): (200, {"imdata": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": "default"}}}]}),
+              ("GET", "/keyring-"): (404, {}),
+              ("GET", "/tp-"): (404, {}),
+              ("GET", "/pkiKeyRing.json"): (200, {"imdata": []}),
+              ("GET", "/pkiTP.json"): (200, {"imdata": []})}
+    ad, rec = mk("cisco-aci", routes)
+    ad.install(b)
+    posts = [json.loads(body) for m, p, _, body in rec.calls if m == "POST" and "keyring-" in p]
+    assert posts, "expected a key-ring POST"
+    kr = posts[0]["pkiKeyRing"]["attributes"]
+    assert kr["keyType"] == "ECC" and kr["modulus"] == "none" and kr["eccCurve"] == "prime256v1"
+
+
+def _expired_bundle():
+    import datetime as dt
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+    iss = LocalCaIssuer("lab", {"days": 30}, {}, CFG, lambda s: None)
+    ca_key, ca = iss._ca()
+    key = certs.new_key("rsa2048")
+    now = dt.datetime.now(dt.timezone.utc)
+    c = (x509.CertificateBuilder()
+         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "expired.example.test")]))
+         .issuer_name(ca.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
+         .not_valid_before(now - dt.timedelta(days=40)).not_valid_after(now - dt.timedelta(days=1))
+         .add_extension(x509.SubjectAlternativeName([x509.DNSName("expired.example.test")]), critical=False)
+         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+         .sign(ca_key, hashes.SHA256()))
+    return certs.Bundle("acr-expired-v1", c.public_bytes(serialization.Encoding.PEM),
+                        ca.public_bytes(serialization.Encoding.PEM), certs.key_pem(key))
+
+
+
+
+def _selfsigned_bundle(name="acr-ss-v1"):
+    import datetime as dt
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import NameOID
+    key = certs.new_key("rsa2048")
+    now = dt.datetime.now(dt.timezone.utc)
+    subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "acr-certauth")])
+    c = (x509.CertificateBuilder().subject_name(subj).issuer_name(subj).public_key(key.public_key())
+         .serial_number(x509.random_serial_number())
+         .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=30))
+         .sign(key, hashes.SHA256()))
+    return certs.Bundle(name, c.public_bytes(serialization.Encoding.PEM), b"", certs.key_pem(key))
+
+def _aci_routes(extra=None):
+    b = _bundle("rsa2048")
+    routes = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
+              ("GET", "/rsKeyRing.json"): (200, {"imdata": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": "default"}}}]}),
+              ("GET", "/https.json"): (200, {"imdata": [{"commHttps": {"attributes": {"clientCertAuthState": "disabled"}}}]}),
+              ("GET", "/keyring-"): (200, {"imdata": [{"pkiKeyRing": {"attributes": {"cert": b.cert_pem.decode(), "certValidUntil": "2027", "descr": "ACR managed"}}}]}),
+              ("GET", "/tp-"): (200, {"imdata": [{"pkiTP": {"attributes": {"certChain": b.chain_pem.decode(), "descr": "ACR managed"}}}]}),
+              ("DELETE", "/rsclientCertCA.json"): (200, {}),
+              ("DELETE", "/usercert-"): (200, {}),
+              ("DELETE", "/tp-"): (200, {}),
+              ("GET", "/rsclientCertCA.json"): (200, {"imdata": []}),
+              ("GET", "/usercert-"): (404, {})}
+    if extra:
+        routes.update(extra)
+    return b, routes
+
+
+def test_cisco_aci_refuses_expired_wrong_chain_and_foreign_keyring():
+    login = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]})}
+    # expired leaf: no POST to keyring or https
+    ad, rec = mk("cisco-aci", login)
+    with pytest.raises(Exception, match="refusing expired"):
+        ad.install(_expired_bundle())
+    assert not any("keyring-" in p or p.endswith("/https.json") for m, p, *_ in rec.calls if m == "POST")
+
+    # wrong / incomplete chain
+    good = _bundle("rsa2048")
+    other = _bundle("rsa2048")  # different lab CA instance -> different issuer
+    bad = certs.Bundle(good.name, good.cert_pem, other.chain_pem, good.key_pem)
+    ad, rec = mk("cisco-aci", login)
+    with pytest.raises(Exception, match="not issued by the supplied CA chain"):
+        ad.install(bad)
+    assert not any("keyring-" in p or "/tp-" in p for m, p, *_ in rec.calls if m == "POST")
+
+    empty = certs.Bundle(good.name, good.cert_pem, b"", good.key_pem)
+    ad, rec = mk("cisco-aci", login)
+    with pytest.raises(Exception, match="empty or incomplete chain"):
+        ad.install(empty)
+    assert not any("keyring-" in p for m, p, *_ in rec.calls if m == "POST")
+
+    # foreign (non-ACR) key ring, including factory default
+    def foreign(req):
+        return 200, {"imdata": [{"pkiKeyRing": {"attributes": {"descr": "manual", "name": "manual-lab"}}}]}
+    ad, rec = mk("cisco-aci", {**login, ("GET", "/keyring-manual-lab"): foreign})
+    # GET matcher is substring "keyring-" — Rec matches first fragment in path
+    ad, rec = mk("cisco-aci", {**login,
+                               ("GET", "/keyring-"): (200, {"imdata": [{"pkiKeyRing": {"attributes": {"descr": "manual", "name": "manual-lab"}}}]})})
+    man = certs.Bundle("manual-lab", good.cert_pem, good.chain_pem, good.key_pem)
+    with pytest.raises(Exception, match="not ACR-managed"):
+        ad.install(man)
+    assert not any(m == "POST" and "keyring-" in p for m, p, *_ in rec.calls)
+
+    ad, rec = mk("cisco-aci", login)
+    with pytest.raises(Exception, match="default"):
+        ad.install(certs.Bundle("default", good.cert_pem, good.chain_pem, good.key_pem))
+
+
+def test_cisco_aci_ca_trust_new_rotate_rollback_and_cert_auth_and_user_cert(monkeypatch):
+    b = _bundle("rsa2048")
+    b2 = _bundle("rsa2048")
+    state = {"tp": {}, "rel": None, "user": None, "https": "disabled"}
+
+    def _tp_name_from(req):
+        path = req.url.path
+        i = path.rfind("/tp-")
+        return path[i+4:].removesuffix(".json") if i >= 0 else ""
+
+    def tp_get(req):
+        n = _tp_name_from(req)
+        if n not in state["tp"]:
+            return 404, {}
+        return 200, {"imdata": [{"pkiTP": {"attributes": {"name": n, "certChain": state["tp"][n], "descr": "ACR managed"}}}]}
+
+    def tp_post(req):
+        body = json.loads(req.content.decode() or "{}")
+        n = body["pkiTP"]["attributes"]["name"]
+        state["tp"][n] = body["pkiTP"]["attributes"]["certChain"]
+        return 200, {}
+
+    def rel_get(req):
+        if not state["rel"]:
+            return 200, {"imdata": []}
+        return 200, {"imdata": [{"commRsClientCertCA": {"attributes": state["rel"]}}]}
+
+    def user_get(req):
+        if not state["user"]:
+            return 404, {}
+        return 200, {"imdata": [{"aaaUserCert": {"attributes": {"data": state["user"]}}}]}
+
+    def https_post(req):
+        body = json.loads(req.content.decode() or "{}")
+        https = body.get("commHttps") or {}
+        if "clientCertAuthState" in (https.get("attributes") or {}):
+            state["https"] = https["attributes"]["clientCertAuthState"]
+        for ch in https.get("children") or []:
+            if "commRsClientCertCA" in ch:
+                state["rel"] = ch["commRsClientCertCA"]["attributes"]
+        return 200, {}
+
+    def user_post(req):
+        body = json.loads(req.content.decode() or "{}")
+        state["user"] = body["aaaUserCert"]["attributes"]["data"]
+        return 200, {}
+
+    routes = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
+              ("GET", "/rsKeyRing.json"): (200, {"imdata": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": "default"}}}]}),
+              ("GET", "/https.json"): (lambda req: (200, {"imdata": [{"commHttps": {"attributes": {"clientCertAuthState": state["https"]}}}]} )),
+              ("POST", "/https.json"): https_post,
+              ("GET", "/tp-"): tp_get,
+              ("POST", "/tp-"): tp_post,
+              ("DELETE", "/tp-"): (lambda req: (200, state["tp"].pop(_tp_name_from(req), None) or {})),
+              ("GET", "/rsclientCertCA.json"): rel_get,
+              ("DELETE", "/rsclientCertCA.json"): (lambda req: (200, state.__setitem__("rel", None) or {})),
+              ("GET", "/usercert-"): user_get,
+              ("POST", "/usercert-"): user_post,
+              ("DELETE", "/usercert-"): (lambda req: (200, state.__setitem__("user", None) or {})),
+              ("GET", "/keyring-"): (200, {"imdata": [{"pkiKeyRing": {"attributes": {"cert": b.cert_pem.decode(), "certValidUntil": "2027", "descr": "ACR managed"}}}]})}
+    ad, rec = mk("cisco-aci", routes)
+    monkeypatch.setattr(ad, "_wait_https", lambda timeout=90: {"sha256": "x", "serial": "1"})
+
+    ad.install(b)
+    prev = ad.bind(b.name, {"type": "ca-trust", "name": "acr-lab-trust"})
+    assert json.loads(prev)["existed"] is False
+    assert ad.bound_ok(b, {"type": "ca-trust", "name": "acr-lab-trust"})
+    # rotate: new chain on the same named TP
+    ad.install(b2)
+    prev2 = ad.bind(b2.name, {"type": "ca-trust", "name": "acr-lab-trust"})
+    assert json.loads(prev2)["existed"] is True and json.loads(prev2)["certChain"]
+    assert ad.bound_ok(b2, {"type": "ca-trust", "name": "acr-lab-trust"})
+    ad.rollback(prev2, {"type": "ca-trust", "name": "acr-lab-trust"})
+    assert ad.bound_ok(b, {"type": "ca-trust", "name": "acr-lab-trust"})
+    ad.rollback(prev, {"type": "ca-trust", "name": "acr-lab-trust"})
+    assert not ad.bound_ok(b, {"type": "ca-trust", "name": "acr-lab-trust"})
+
+    ad.install(b)
+    caprev = ad.bind(b.name, {"type": "cert-auth-ca", "name": "acr-lab-trust"})
+    assert ad.bound_ok(b, {"type": "cert-auth-ca", "name": "acr-lab-trust"})
+    ad.rollback(caprev, {"type": "cert-auth-ca", "name": "acr-lab-trust"})
+    assert not ad.bound_ok(b, {"type": "cert-auth-ca", "name": "acr-lab-trust"})
+
+    with pytest.raises(Exception, match="self-signed"):
+        ad.bind(b.name, {"type": "user-cert", "user": "acr-certauth", "cert_name": "acr-admin-cert"})
+    ss = _selfsigned_bundle()
+    ad.install(ss)
+    urev = ad.bind(ss.name, {"type": "user-cert", "user": "acr-certauth", "cert_name": "acr-admin-cert"})
+    assert ad.bound_ok(ss, {"type": "user-cert", "user": "acr-certauth", "cert_name": "acr-admin-cert"})
+    ad.rollback(urev, {"type": "user-cert", "user": "acr-certauth", "cert_name": "acr-admin-cert"})
+    assert not ad.bound_ok(ss, {"type": "user-cert", "user": "acr-certauth", "cert_name": "acr-admin-cert"})
+
+
+def test_cisco_aci_prunes_unused_keyrings_at_the_eight_ring_limit(monkeypatch):
+    b = _bundle("rsa2048")
+    rings = [{"name": "default", "descr": "factory"},
+             {"name": "acr-old-1", "descr": "ACR managed"},
+             {"name": "acr-old-2", "descr": "ACR managed"},
+             {"name": "acr-old-3", "descr": "ACR managed"},
+             {"name": "acr-old-4", "descr": "ACR managed"},
+             {"name": "acr-old-5", "descr": "ACR managed"},
+             {"name": "manual", "descr": "manual"},
+             {"name": "current", "descr": "ACR managed"}]
+    deleted = []
+
+    def all_kr(_self=None):
+        return list(rings)
+
+    routes = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
+              ("GET", "/rsKeyRing.json"): (200, {"imdata": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": "current"}}}]}),
+              ("GET", "/keyring-"): (404, {}),
+              ("GET", "/tp-"): (404, {}),
+              ("DELETE", "/keyring-"): (lambda req: (200, deleted.append(req.url.path) or {})),
+              ("GET", "/pkiKeyRing.json"): (lambda req: (200, {"imdata": [{"pkiKeyRing": {"attributes": r}} for r in rings]}))}
+    ad, rec = mk("cisco-aci", routes)
+    # intercept list + delete so the in-memory list shrinks
+    def _all(self=None):
+        return list(rings)
+    ad._all_keyrings = _all
+    def _remove(name):
+        rings[:] = [r for r in rings if r["name"] != name]
+        deleted.append(name)
+    ad.remove = _remove
+    ad.install(b)
+    assert "acr-old-1" in deleted
+    assert all(n not in deleted for n in ("default", "manual", "current"))
+    assert any("keyring-"+b.name in p for m, p, *_ in rec.calls if m == "POST")
+
+
+def test_cisco_aci_requires_self_signed_root_and_accepts_extra_ca_pem():
+    """APIC pkiTP rejects a chain that does not end at a self-signed root."""
+    import datetime as dt
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import NameOID
+    now = dt.datetime.now(dt.timezone.utc)
+    def ca(cn, issuer_key=None, issuer_cert=None, key=None):
+        key = key or certs.new_key("rsa2048")
+        subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+        iss_name = issuer_cert.subject if issuer_cert is not None else subj
+        iss_key = issuer_key or key
+        c = (x509.CertificateBuilder().subject_name(subj).issuer_name(iss_name).public_key(key.public_key())
+             .serial_number(x509.random_serial_number())
+             .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=30))
+             .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+             .sign(iss_key, hashes.SHA256()))
+        return key, c
+    root_key, root = ca("root.example.test")
+    int_key, inter = ca("int.example.test", issuer_key=root_key, issuer_cert=root)
+    leaf_key = certs.new_key("rsa2048")
+    leaf = (x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "leaf.example.test")]))
+            .issuer_name(inter.subject).public_key(leaf_key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=30))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .sign(int_key, hashes.SHA256()))
+    incomplete = certs.Bundle("acr-le-like", leaf.public_bytes(serialization.Encoding.PEM),
+                              inter.public_bytes(serialization.Encoding.PEM), certs.key_pem(leaf_key))
+    routes = {("POST", "/api/aaaLogin.json"): (200, {"imdata": [{"aaaLogin": {"attributes": {"token": "t"}}}]}),
+              ("GET", "/rsKeyRing.json"): (200, {"imdata": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": "default"}}}]}),
+              ("GET", "/keyring-"): (404, {}),
+              ("GET", "/tp-"): (404, {}),
+              ("GET", "/pkiKeyRing.json"): (200, {"imdata": []}),
+              ("GET", "/pkiTP.json"): (200, {"imdata": []})}
+    ad, rec = mk("cisco-aci", routes)
+    with pytest.raises(Exception, match="self-signed root"):
+        ad.install(incomplete)
+    assert not any("/tp-" in p for m, p, *_ in rec.calls if m == "POST")
+    root_pem = root.public_bytes(serialization.Encoding.PEM).decode()
+    ad2, rec2 = mk("cisco-aci", routes, settings={"extra_ca_pem": root_pem})
+    ad2.install(incomplete)
+    posts = [json.loads(body) for m, p, _, body in rec2.calls if m == "POST" and "/tp-" in p]
+    assert posts and "BEGIN" in posts[0]["pkiTP"]["attributes"]["certChain"]
+    # both intermediate and root must be in the trustpoint
+    chain = posts[0]["pkiTP"]["attributes"]["certChain"]
+    assert chain.count("BEGIN CERTIFICATE") == 2
