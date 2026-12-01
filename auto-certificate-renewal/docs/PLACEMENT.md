@@ -26,9 +26,9 @@ Status: **Live** = exercised against real hardware/VMs in the lab (dates in [TES
 | PAN-OS | `gp-gateway` | GlobalProtect gateway server cert | Unit | Live 2026-12-01 (FIPS PA-VM .156, PA-440): cert swapped inside the gateway's existing profile, renew-now | Live (previous cert back in the profile) |
 | PAN-OS | `certificate-profile` | CA chain in a client-cert-auth certificate profile (GP, captive portal, ...) | Live 2026-12-01 (FIPS PA-VM .156, PA-440) | Live 2026-12-01 (`match_ca` names the expiring CA; earlier `acr-ca-*` replaced; other CAs + OCSP kept) | Live (exact previous CA list / ACR profile deleted) |
 | PAN-OS | `cert-references` | every SSL/TLS profile on the old cert | n/a (moves existing refs) | Live (3 profiles, direct + template) | Live |
-| PAN-OS via Panorama | all of the above | template objects, pushed to the firewall | Live for ssl-tls-profile/management; GP bindings Unit (the lab template has no GP/network config) | same | same |
+| PAN-OS via Panorama | all of the above | template objects, pushed to the firewall (template stack) | Live (ssl-tls-profile, management; 2026-12-01: certificate-profile, gp-portal) | Live (2026-12-01: certificate-profile CA rotate, gp-portal renew, gp-gateway rotate) | Live |
 | FortiGate | `admin-gui` | `system global admin-server-cert` | single slot, Live (FIPS 61E) | single slot, Live | Live |
-| FortiGate | `sslvpn` | `vpn ssl settings servercert` | single slot, Unit (production listener in the lab) | single slot, Unit | Unit |
+| FortiGate | `sslvpn` | `vpn ssl settings servercert` | single slot, Live 2026-12-01 (FIPS 61E, lab SSL VPN, listener disabled) | single slot, Live (renew-now) | Live |
 | FortiGate | `ssl-ssh-profile` | server cert of a replace-mode (inbound inspection) profile | Live (clone of deep-inspection → acr-test-profile) | Live (renew-now, AD CS + LE) | Live |
 | FortiGate | `user-peer` | CA of a PKI user (`config user peer`) for certificate auth | Live 2026-12-01 (FIPS 61E) | Live 2026-12-01 | Live (previous CA / ACR peer deleted) |
 | F5 BIG-IP | `client-ssl` | certKeyChain of a client-ssl profile | Live (acr-test-clientssl) | Live (v2 → v3) | Live |
@@ -74,8 +74,16 @@ and on the PA-VM the profile also picked up the device's `extra_ca_pem` root (IS
 have trusted every Let's Encrypt client certificate (fixed: trust-list placements use only the signature-checked
 issuance path of the certificate; re-verified with renew-now on both .156 targets).
 
-Panorama: GP bindings resolve to the template path (`template/.../vsys/...`) and are unit-tested; the lab template has
-no GlobalProtect or network configuration, so no Panorama GP push was run.
+Panorama 11.1.13-h17 → managed PA-VM 11.1.6 (template TPL-LAB-DEVICE in stack TS-LAB-EDGE), 2026-12-01 01:44-02:10 CST.
+The same lab objects were added to the template (the template had no vsys node yet, so `vsys1` is created first)
+and pushed; every ACR step below is a Panorama commit plus a template-stack push and a read-back:
+
+| Binding | Test | Result |
+|---|---|---|
+| `certificate-profile` new (`acr-gp-certprof`) | deploy → rollback (deleted) | OK, commit/push 372-375 |
+| `certificate-profile` rotate in `lab-gp-certprof` (an older ACR-imported CA named in `match_ca`) | deploy → rollback → deploy | OK, 380-385 |
+| `gp-portal` new ACR profile (LE staging) | deploy → renew-now → rollback | OK, 386-391 (rollback restored the pre-renew certificate) |
+| `gp-gateway` rotate inside `lab-gp-gw-prof` | deploy → rollback | OK, 392-395 |
 
 ## FortiGate user-peer and F5 server-ssl live run (2026-12-01)
 
@@ -89,3 +97,7 @@ FortiGate 61E, FortiOS 7.4.9, FIPS-CC mode, API user with the least-privilege pr
 
 F5 `server-ssl` (new and rotate): the lab BIG-IP VM was powered off during this run (no route to host), so it is
 unit-tested only (tests/test_placement.py). The admin GUI certificate and other FortiGate settings were not changed.
+
+FortiGate `sslvpn` (2026-12-01 01:44 CST, lab-only SSL VPN with the listener disabled, owner-approved): deploy (previous
+server certificate → AD CS v52), rollback (previous certificate back), deploy, renew-now (v63), rollback (v52). API
+read-back each time; no TLS handshake because the listener is off. Admin GUI certificate unchanged.
