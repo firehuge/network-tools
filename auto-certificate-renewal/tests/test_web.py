@@ -37,3 +37,17 @@ def test_login_pages_api(cfg, tmp_path):
     assert api.get("/api/version").json()["version"]
     # CSRF: form posts without the token are refused
     assert c.post(f"/certs/{cid}/issue", data={"csrf": "bad"}).status_code == 400
+
+
+def test_fips_badge_and_guidance_on_device_pages(cfg, tmp_path):
+    app = create_app(cfg, start_scheduler=False)
+    c = TestClient(app)
+    pw = (tmp_path / "initial_admin_password").read_text().strip()
+    c.post("/login", data={"username": "admin", "password": pw}, follow_redirects=False)
+    svc = app.state.svc
+    did = svc.add_device("fw-fips", "simulated", "sim2", settings={"fips_cc": True})
+    plain = svc.add_device("fw-plain", "simulated", "sim3")
+    assert "FIPS-CC" in c.get("/devices").text
+    page = c.get(f"/devices/{did}").text
+    assert "FIPS-CC mode" in page and "extra_ca_pem" in page and "factory reset" in page
+    assert "FIPS-CC mode</h2>" not in c.get(f"/devices/{plain}").text

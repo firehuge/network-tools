@@ -3,11 +3,14 @@
 <p><a href="/devices">← Devices</a></p>
 <h1>{{ d.name }} <span class="muted small">{{ d.cap.label }} · {{ d.host }}</span></h1>
 <div class="cols"><div class="card"><dl>
-<dt>Identity</dt><dd>{{ d.identity.hostname or '-' }} {{ d.identity.model or '' }} {{ d.identity.version or '' }}{% if d.identity.serial %} · SN {{ d.identity.serial }}{% endif %}</dd>
+<dt>Identity</dt><dd>{{ d.identity.hostname or '-' }} {{ d.identity.model or '' }} {{ d.identity.version or '' }}{% if d.identity.serial %} · SN {{ d.identity.serial }}{% endif %}{% if d.fips %} <span class="pill warn">FIPS-CC</span>{% endif %}</dd>
 <dt>Adapter</dt><dd>{{ d.cap.label }} · <span class="pill {{ 'ok' if d.cap.status == 'live-verified' else 'warn' }}">{{ d.cap.status }}</span></dd>
 <dt>Last read</dt><dd>{% if d.inv %}{{ d.inv.ts[:16]|replace('T',' ') }} UTC{% else %}never{% endif %}{% if d.inv and d.inv.error %} · <span class="bad">{{ d.inv.error }}</span>{% endif %}</dd>
 </dl><form method="post" action="/devices/{{ d.id }}/inventory"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Read certificates from device</button></form></div>
 <div class="card"><h2>Managed by ACR here</h2><ul>{% for t in d.targets %}<li><a href="/certs/{{ t.cert_id }}">{{ t.cert_name }}</a> {{ status(t.last_status) }} <span class="mono small">{{ t.deployed_object or '' }}</span></li>{% else %}<li class="muted">Nothing yet.</li>{% endfor %}</ul></div></div>
+{% if d.fips %}<div class="card"><h2>FIPS-CC mode</h2><p class="small">This device runs in FIPS-CC mode. ACR adjusts the import automatically; these are the steps and limits that stay with you.
+{% if d.settings_d.extra_ca_pem %}<br><span class="pill ok">extra_ca_pem set</span>{% else %}<br><span class="pill warn">no extra_ca_pem</span> needed for Let's Encrypt / any chain whose root is not issued{% endif %}</p>
+<ul class="small">{% for n in d.fips_notes %}<li>{{ n }}</li>{% endfor %}</ul><p class="muted small">Details: docs/FIPS-NIST.md and docs/VENDOR-API-SETUP.md.</p></div>{% endif %}
 <h2>Every certificate on this device</h2>
 <table><thead><tr><th>Object</th><th>Subject</th><th>Issuer</th><th>Expires</th><th>Used by</th><th>Key / signature</th><th>Policy</th><th>Source</th></tr></thead><tbody>
 {% for r in rows %}<tr class="{{ 'ca' if r.ca else '' }}">

@@ -13,8 +13,8 @@ ACR is built so nobody has to touch a certificate by hand.
 | | |
 |---|---|
 | **Certificate authorities** | Let's Encrypt and other ACME CAs (DNS-01 with AWS Route 53), Microsoft AD CS (private CA). More in [CA-PROVIDERS.md](docs/CA-PROVIDERS.md) |
-| **Live-verified devices** | Palo Alto PAN-OS (direct and through Panorama, including management certificates), FortiGate (including FIPS-CC), F5 BIG-IP, Cisco IOS XE, Cisco FTD (FDM), pfSense, VyOS, MikroTik RouterOS, Microsoft IIS, nginx, Apache, PEM files over SSH |
-| **Inferred / untested** | FortiManager, Cisco ASA, Juniper SRX, Aruba CX, NetScaler, Check Point, Strata Cloud Manager, vCenter, ESXi, NetApp ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat, UniFi ([ADAPTERS.md](docs/ADAPTERS.md)) |
+| **Live-verified devices** | Palo Alto PAN-OS (direct and through Panorama, including management certificates; **FIPS-CC tested on PAN-OS 11.1.6-h7**), FortiGate (**FIPS-CC tested on FortiOS 7.4.9**), F5 BIG-IP, Cisco IOS XE, Cisco FTD (FDM), pfSense, VyOS, MikroTik RouterOS, Microsoft IIS, nginx, Apache, PEM files over SSH |
+| **Inferred / untested** | FortiManager, Cisco ASA, Cisco ACI (APIC), Juniper SRX, Aruba CX, NetScaler, Check Point, Strata Cloud Manager, vCenter, ESXi, NetApp ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat, UniFi ([ADAPTERS.md](docs/ADAPTERS.md)) |
 | **Safety** | Safe mode by default, read-back and served-certificate TLS check after every deploy, automatic rollback, hash-chained audit log, RBAC and two-person approvals, encrypted vault (HSM/TPM options) |
 | **Runs on** | Ubuntu / Debian, RHEL / Rocky / Alma 8+, Docker / Podman, Windows (parse-checked) |
 
@@ -37,6 +37,7 @@ What changed between versions: [CHANGELOG.md](CHANGELOG.md).
 | What is proven, and how | [TESTING-STATUS.md](docs/TESTING-STATUS.md) |
 | Architecture | [DESIGN.md](docs/DESIGN.md) |
 | Device adapters and vendor limits | [ADAPTERS.md](docs/ADAPTERS.md) |
+| Palo Alto / Panorama / FortiGate API account setup, FIPS-CC steps | [VENDOR-API-SETUP.md](docs/VENDOR-API-SETUP.md) |
 | Let's Encrypt + Route 53 | [SETUP-LETSENCRYPT.md](docs/SETUP-LETSENCRYPT.md) |
 | AD CS private CA, Windows least privilege (JEA) | [ADCS.md](docs/ADCS.md) · [JEA.md](docs/JEA.md) |
 | Scheduling, maintenance windows, groups | [SCHEDULING.md](docs/SCHEDULING.md) |

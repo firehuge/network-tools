@@ -153,6 +153,8 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
                 "ejbca": "EJBCA (untested)", "keyfactor": "Keyfactor Command (untested)", "digicert": "DigiCert CertCentral (untested)",
                 "sectigo": "Sectigo SCM (untested)", "venafi-tpp": "Venafi TPP (untested)"}.get(c["issuer_kind"], c["issuer_kind"])
 
+    from .fips_guidance import guidance as fips_guidance, is_fips
+
     def device_rows():
         out = []
         for d in db.q("SELECT * FROM devices ORDER BY name"):
@@ -163,6 +165,8 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
             out.append({**d, "inv": inv, "ncerts": len(rows), "nleaf": len(leafs), "soon": len(soon),
                         "identity": json.loads(inv["identity"]) if inv and inv["identity"] else {},
                         "cap": REGISTRY[d["kind"]].cap, "settings_d": json.loads(d["settings"]),
+                        "fips": is_fips(json.loads(inv["identity"]) if inv and inv["identity"] else {}, json.loads(d["settings"])),
+                        "fips_notes": fips_guidance(d["kind"]),
                         "targets": db.q("SELECT t.*, c.name cert_name FROM targets t JOIN certificates c ON c.id=t.cert_id WHERE t.device_id=?", (d["id"],))})
         return out
 

@@ -40,6 +40,7 @@ class PanOS(Adapter):
             "Binding 'cert-references' finds every SSL/TLS service profile that uses the old certificate (binding.match_cert, then the object ACR last deployed) and moves all of them to the new one; profiles using other certificates are not touched. Management, GlobalProtect and Captive Portal follow their profiles.",
             "Modes: firewall (default), panorama (template + push, also for firewall management via template), panorama-local (Panorama's own certificate store and management).",
             "Panorama: the imported certificate lands in the template's Shared location; firewalls get it on the next template push.",
+            "FIPS-CC mode (detected from show system info operational-mode, or settings.fips_cc): ACR checks RSA >= 2048 / ECDSA >= 256 and SHA-256+ signatures before any change, imports the CA chain root first, then the leaf as PEM with a PKCS#8 key encrypted with PBES2/AES-256. A root missing from the issued chain (ACME) can be given with settings.extra_ca_pem (ACR refuses before any change when it is missing). settings.import_format pem|pkcs12 overrides the leaf format; PAN-OS 11.1 FIPS-CC rejects pkcs12 outright.",
         ])
 
     # --- XML API plumbing -----------------------------------------------------------------------
@@ -110,6 +111,9 @@ class PanOS(Adapter):
         self.log(f"panos: {out['hostname']} {out['model']} {out['version']}")
         ha = self.ha_state()
         out["ha"] = ha
+        out["fips_cc"] = self._fips_cc()
+        if out["fips_cc"]:
+            self.log("panos: FIPS-CC mode: CA chain is imported before the leaf; leaf key goes as encrypted PKCS#8 PEM")
         if ha["enabled"]:
             self.log(f"panos: HA {ha['mode']} local={ha['local']} peer={ha['peer']} running-sync={ha['running_sync']}")
             if ha["local"] in PASSIVE_STATES and not self.settings.get("allow_passive"):
@@ -172,23 +176,131 @@ class PanOS(Adapter):
         root = self._api({"type": "config", "action": "get", "xpath": f"{self.base}/certificate/entry[@name={quoteattr(name)}]"})
         return root.find(".//entry")
 
+    # --- FIPS-CC ---------------------------------------------------------------------------------------
+    def _fips_cc(self) -> bool:
+        """settings.fips_cc true/false overrides; otherwise `show system info` operational-mode == fips-cc."""
+        ov = self.settings.get("fips_cc")
+        if isinstance(ov, bool):
+            return ov
+        if isinstance(ov, str) and ov.lower() in ("true", "false", "yes", "no"):
+            return ov.lower() in ("true", "yes")
+        if not hasattr(self, "_fips"):
+            try:
+                root = self._op("<show><system><info></info></system></show>")
+                self._fips = (root.findtext(".//system/operational-mode") or "").strip().lower() in ("fips-cc", "fips", "cc")
+            except AdapterError:
+                self._fips = False
+        return self._fips
+
+    def _trust_anchors(self, bundle):
+        """CA certificates from the issued chain (+ settings.extra_ca_pem), root first, de-duplicated."""
+        cas = list(bundle.chain)
+        extra = self.settings.get("extra_ca_pem") or ""
+        if extra.strip():
+            cas += x509.load_pem_x509_certificates(extra.encode())
+        seen, out = set(), []
+        for ca in reversed(cas):
+            fp = ca.fingerprint(hashes.SHA256()).hex()
+            if fp not in seen:
+                seen.add(fp)
+                out.append(ca)
+        return out
+
+    @staticmethod
+    def fips_problems(bundle) -> list[str]:
+        """What PAN-OS FIPS-CC would refuse: key RSA < 2048 / ECDSA < 256, or a signature digest weaker than SHA-256
+        on the leaf or any CA certificate. Checked before anything is changed on the device."""
+        from cryptography.hazmat.primitives.asymmetric import ec, rsa
+        bad = []
+        k = bundle.cert.public_key()
+        if isinstance(k, rsa.RSAPublicKey):
+            if k.key_size < 2048:
+                bad.append(f"RSA key {k.key_size} bits (FIPS-CC needs 2048 or more)")
+        elif isinstance(k, ec.EllipticCurvePublicKey):
+            if k.curve.key_size < 256:
+                bad.append(f"ECDSA key {k.curve.key_size} bits (FIPS-CC needs 256 or more)")
+        else:
+            bad.append(f"key type {type(k).__name__} (FIPS-CC accepts RSA or ECDSA)")
+        for c in [bundle.cert, *bundle.chain]:
+            h = c.signature_hash_algorithm
+            if h is None or h.name not in ("sha256", "sha384", "sha512"):
+                cn = c.subject.rfc4514_string()
+                bad.append(f"{cn} signed with {h.name if h else 'no digest'} (FIPS-CC needs SHA-256 or stronger)")
+        return bad
+
+    def _missing_root(self, top) -> str:
+        """'' when the top of the chain is self-signed or its issuer is already a CA on the device; else the issuer CN."""
+        if top.issuer == top.subject:
+            return ""
+        from cryptography.x509.oid import NameOID
+        cn = lambda n: (n.get_attributes_for_oid(NameOID.COMMON_NAME) or [None])[0]  # noqa: E731
+        want = cn(top.issuer)
+        want = want.value if want is not None else top.issuer.rfc4514_string()
+        try:
+            r = self._api({"type": "config", "action": "get", "xpath": f"{self.base}/certificate"}, check=False)
+        except AdapterError:
+            return ""   # cannot tell; let the device decide
+        for e in r.iter("entry"):
+            if (e.findtext("common-name") or "").strip() == want and (e.findtext("ca") or "") == "yes":
+                return ""
+        return want
+
+    def _import_ca(self, ca):
+        from cryptography.hazmat.primitives import serialization
+        ca_name = f"acr-ca-{ca.fingerprint(hashes.SHA256()).hex()[:12]}"
+        if self._cert_entry(ca_name) is not None:
+            return False
+        p = {"type": "import", "category": "certificate", "certificate-name": ca_name, "format": "pem"}
+        if self.panorama:
+            p["target-tpl"] = self.settings["template"]
+        self._api(p, files={"file": (f"{ca_name}.pem", ca.public_bytes(serialization.Encoding.PEM), "application/x-pem-file")})
+        self.log(f"panos: imported CA {ca_name} ({ca.subject.rfc4514_string()})")
+        return True
+
     def install(self, bundle):
+        fips = self._fips_cc()
+        fmt = (self.settings.get("import_format") or "auto").lower()
+        pem_import = fmt == "pem" or (fmt == "auto" and fips)
+        if fips:
+            bad = self.fips_problems(bundle)
+            if bad:
+                raise AdapterError("PAN-OS is in FIPS-CC mode and would refuse this certificate: " + "; ".join(bad))
+            self.log("panos: FIPS-CC mode: CA chain first (root first), then the leaf with an encrypted PKCS#8 key")
+            anchors = self._trust_anchors(bundle)
+            missing = self._missing_root(anchors[0] if anchors else bundle.cert)
+            if missing:
+                raise AdapterError(f"PAN-OS is in FIPS-CC mode and validates the whole chain on import, but the root '{missing}' is "
+                                   "neither in the issued chain nor on the device (ACME chains usually end in a cross-signed "
+                                   "certificate). Add that self-signed root with the extra_ca_pem device setting; nothing was changed")
+            for ca in anchors:
+                self._import_ca(ca)
         pw = new_passphrase()
-        params = {"type": "import", "category": "keypair", "certificate-name": bundle.name, "format": "pkcs12", "passphrase": pw}
+        params = {"type": "import", "category": "keypair", "certificate-name": bundle.name, "passphrase": pw}
         if self.panorama:
             params["target-tpl"] = self.settings["template"]
-        self._api(params, files={"file": (f"{bundle.name}.p12", bundle.pkcs12(pw), "application/octet-stream")})
-        self.log(f"panos: imported keypair {bundle.name}")
-        for i, ca in enumerate(bundle.chain):
-            ca_name = f"acr-ca-{ca.fingerprint(hashes.SHA256()).hex()[:12]}"
-            if self._cert_entry(ca_name) is not None:
-                continue
-            from cryptography.hazmat.primitives import serialization
-            p = {"type": "import", "category": "certificate", "certificate-name": ca_name, "format": "pem"}
-            if self.panorama:
-                p["target-tpl"] = self.settings["template"]
-            self._api(p, files={"file": (f"{ca_name}.pem", ca.public_bytes(serialization.Encoding.PEM), "application/x-pem-file")})
-            self.log(f"panos: imported intermediate {ca_name}")
+        if pem_import:
+            # leaf PEM + PKCS#8 PEM encrypted with PBES2 (PBKDF2-HMAC-SHA256, AES-256-CBC) in one file
+            body = bundle.cert_pem.strip() + b"\n" + bundle.key_pem_encrypted(pw)
+            params["format"] = "pem"
+            files = {"file": (f"{bundle.name}.pem", body, "application/x-pem-file")}
+        else:
+            params["format"] = "pkcs12"
+            files = {"file": (f"{bundle.name}.p12", bundle.pkcs12(pw), "application/octet-stream")}
+        try:
+            self._api(params, files=files)
+        except AdapterError as e:
+            msg = str(e).lower()
+            if fips and "pkcs12" in msg:
+                raise AdapterError(f"{e} (FIPS-CC mode has no PKCS#12 import: remove the import_format setting so ACR sends "
+                                   "PEM with an encrypted PKCS#8 key)") from e
+            if fips and ("chain" in msg or "ca" in msg.split()):
+                raise AdapterError(f"{e} (FIPS-CC mode: the issuing root and all intermediates must be importable first; "
+                                   "supply a root missing from the issued chain with the extra_ca_pem device setting)") from e
+            raise
+        self.log(f"panos: imported keypair {bundle.name} ({params['format']})")
+        if not fips:
+            for ca in self._trust_anchors(bundle) if self.settings.get("extra_ca_pem") else bundle.chain:
+                self._import_ca(ca)
 
     # --- device-side key generation -------------------------------------------------------------------
     def device_csr(self, name, cn, names, key_type) -> bytes:

@@ -36,6 +36,22 @@ Every adapter follows the same contract: preflight → install → read-back →
 - Docs: https://sc1.checkpoint.com/documents/latest/APIs/#web/publish
 - Docs: https://sc1.checkpoint.com/documents/latest/APIs/#web/install-policy
 
+## Cisco ACI (APIC) (inferred, untested) (`cisco-aci`)
+
+- Status: **inferred**
+- Bindings: `https-keyring`
+- Credentials: username, password
+- UNTESTED: inferred from vendor documentation only; never run against a real device. Validate in a lab first.
+- Changing the HTTPS key ring restarts NGINX on every APIC and switch (external management access drops briefly; the fabric data plane is not affected). Cisco says to do it in a maintenance window.
+- Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and fabric communication policy (comm-<policy>) objects. Domain 'all'.
+- settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, TLS versions or ciphers on that policy.
+- Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> for the trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').
+- The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key import); keep verify_tls on with the APIC's current certificate pinned or trusted.
+- No simulator was available: request shapes are unit-tested against a mock only.
+- Docs: https://developer.cisco.com/docs/apic-rest-api-configuration-guide/configure-a-custom-certificate-for-cisco-aci-https-access/
+- Docs: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/apic-rest-api-configuration-guide/cisco-apic-rest-api-configuration-guide.pdf (management communication policy changes)
+- Docs: https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing)
+
 ## Cisco ASA (inferred, untested) (`cisco-asa`)
 
 - Status: **inferred**
@@ -235,6 +251,7 @@ Every adapter follows the same contract: preflight → install → read-back →
 - Binding 'cert-references' finds every SSL/TLS service profile that uses the old certificate (binding.match_cert, then the object ACR last deployed) and moves all of them to the new one; profiles using other certificates are not touched. Management, GlobalProtect and Captive Portal follow their profiles.
 - Modes: firewall (default), panorama (template + push, also for firewall management via template), panorama-local (Panorama's own certificate store and management).
 - Panorama: the imported certificate lands in the template's Shared location; firewalls get it on the next template push.
+- FIPS-CC mode (detected from show system info operational-mode, or settings.fips_cc): ACR checks RSA >= 2048 / ECDSA >= 256 and SHA-256+ signatures before any change, imports the CA chain root first, then the leaf as PEM with a PKCS#8 key encrypted with PBES2/AES-256. A root missing from the issued chain (ACME) can be given with settings.extra_ca_pem. settings.import_format pem|pkcs12 overrides the leaf format.
 
 ## Netgate pfSense (`pfsense`)
 
