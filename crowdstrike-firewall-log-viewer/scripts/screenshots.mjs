@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+// Takes README/demo screenshots of the page with the SYNTHETIC sample only. Usage: node scripts/screenshots.mjs <output-dir>
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const out = path.resolve(process.argv[2] || path.join(root, "docs", "screenshots"));
+fs.mkdirSync(out, { recursive: true });
+const url = "file://" + path.join(root, "crowdstrike-firewall-log-viewer.html");
+const sample = path.join(root, "samples", "falcon-firewall-sample-synthetic.csv");
+const chrome = process.env.CHROME_PATH || ["/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((p) => fs.existsSync(p));
+const browser = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] });
+const ctx = await browser.newContext({ viewport: { width: 1600, height: 940 }, timezoneId: "America/Chicago", deviceScaleFactor: 1 });
+const page = await ctx.newPage();
+const shot = (n) => page.screenshot({ path: path.join(out, n) });
+const load = async (dark) => {
+  await page.goto(url);
+  await page.evaluate((d) => { localStorage.clear(); if (d) localStorage.setItem("csfw.theme", '"dark"'); else localStorage.setItem("csfw.theme", '"light"'); }, dark);
+  await page.reload();
+};
+await load(false);
+await shot("01-start-light.png");
+await page.setInputFiles("#fi", sample);
+await page.waitForSelector("#app:not([hidden])"); await page.waitForTimeout(400);
+await shot("02-overview-light.png");
+await page.fill("#f", "dir eq inbound and dst_port in (22,445,3389) and src_ip eq 203.0.113.0/24");
+await page.press("#f", "Enter"); await page.waitForTimeout(300);
+await page.click("#rows .r:nth-child(2) .tl b[data-act=detail]"); await page.waitForTimeout(300);
+await shot("03-filter-and-details-light.png");
+await page.click("#btn-dark"); await page.waitForTimeout(300);
+await shot("04-filter-and-details-dark.png");
+await page.click('#drawer button[data-d="x"]');
+await page.click("#b-clear");
+await page.fill("#f", "action eq block and (dst_port eq 445 or rule contains ");
+await page.press("#f", "Control+ "); await page.waitForTimeout(300);
+await shot("05-autocomplete-and-error-dark.png");
+await page.press("#f", "Escape");
+await page.click("#b-clear");
+await page.click("#btn-dark");
+await page.selectOption("#t-preset", "custom"); await page.selectOption("#tz", "utc");
+await page.fill("#t-from", "2026-10-07T00:00:00"); await page.fill("#t-to", "2026-10-07T23:59:59"); await page.dispatchEvent("#t-to", "change");
+await page.click("#b-cols"); await page.waitForTimeout(200);
+await shot("06-time-range-and-columns-light.png");
+await page.keyboard.press("Escape");
+await page.click("#btn-map"); await page.waitForTimeout(200);
+await shot("07-field-mapping-light.png");
+await page.click("#m-cancel");
+await page.click("#btn-help"); await page.waitForTimeout(200);
+await shot("08-help-light.png");
+await browser.close();
+console.log("screenshots written to", out);

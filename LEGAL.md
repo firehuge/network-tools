@@ -109,6 +109,7 @@ and also belong to their owners.
 - **Google LLC:** Google Cloud (GCP), Google Cloud CLI (gcloud), Google Trust Services, Google Chrome.
 - **Oracle Corporation:** Oracle Cloud, Oracle Cloud Infrastructure (OCI), Java.
 - **International Business Machines Corporation:** IBM, IBM Cloud.
+- **CrowdStrike Holdings, Inc.:** CrowdStrike, Falcon, Falcon Firewall Management (log export format; CrowdStrike Firewall Log Viewer).
 - **Zscaler, Inc.:** Zscaler, Zscaler Internet Access (ZIA).
 - **HashiCorp, Inc.:** HashiCorp, Terraform, Vault.
 - **VMware, Inc.:** VMware, ESXi, vCenter Server, vSphere.
@@ -269,6 +270,7 @@ Note: `certifi` is MPL-2.0 (file-level copyleft; installed unmodified from PyPI 
 | TSF Reader | playwright-core | 1.65.0 | Apache-2.0 | https://github.com/microsoft/playwright |
 | FlowMapper | playwright-core | 1.65.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | GP Log Viewer | *(none; tests run in Node's built-in `vm`)* | | | |
+| CrowdStrike Firewall Log Viewer | playwright-core | 1.65.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | PAN Physical Upgrade Planner | playwright-core | 1.65.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | PAN Physical Upgrade Planner | @xmldom/xmldom | 0.9.12 | MIT | https://github.com/xmldom/xmldom |
 

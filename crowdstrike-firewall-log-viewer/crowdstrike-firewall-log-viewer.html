@@ -1,0 +1,1753 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>CrowdStrike Firewall Log Viewer</title>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--tx:#1b2430;--mu:#5c6b7a;--bd:#d8dee4;--g:#1f9d55;--y:#b07d00;--r:#d64545;--b:#2f6fd6;--gb:#e7f6ee;--yb:#fff6dc;--rb:#fdeaea;--bb:#e8f0fd;--hov:#eef3f9;--sel:#dbe8fb}
+body.dark{--bg:#12161c;--card:#1b222b;--tx:#e6edf3;--mu:#97a4b1;--bd:#2c3642;--gb:#15301f;--yb:#332a0d;--rb:#3a1a1a;--bb:#16253b;--g:#43c27f;--y:#f0b429;--r:#ff6b6b;--b:#6ea1ff;--hov:#222c37;--sel:#1f3556}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:16px/1.45 system-ui,Segoe UI,Arial;background:var(--bg);color:var(--tx);display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:14px 24px;background:var(--card);border-bottom:1px solid var(--bd);flex:none}
+header h1{font-size:22px;margin:0;flex:1}
+button,select,input{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);cursor:pointer}
+input[type=text],input:not([type]),input[type=search],input[type=datetime-local]{cursor:text}
+button:hover{background:var(--hov)}button.pri{background:var(--b);border-color:var(--b);color:#fff}button.pri:hover{filter:brightness(1.08)}
+button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--b);outline-offset:1px}
+.tip{color:var(--mu)}.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:18px;margin-bottom:18px}
+main{max-width:1300px;width:100%;margin:auto;padding:20px;flex:1}
+#drop{border:3px dashed var(--b);text-align:center;padding:48px 20px;font-size:20px;cursor:pointer}#drop.over,body.dragging #drop{background:var(--gb)}
+#drop small{display:block;font-size:14px;color:var(--mu);margin-top:8px}
+#help details{margin:6px 0;border:1px solid var(--bd);border-radius:8px;padding:6px 10px}#help summary{cursor:pointer}#help li{margin:3px 0}
+#help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}#help table{border-collapse:collapse;margin:8px 0;font-size:14px}#help td,#help th{border:1px solid var(--bd);padding:4px 8px;text-align:left;vertical-align:top}
+code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padding:1px 5px;border-radius:5px}
+#help{margin:12px 24px 0;max-height:70vh;overflow:auto}
+/* app */
+#app{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 16px 0;gap:8px}
+.frow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.frow button,.frow select,.frow input{padding:6px 10px;font-size:14px}
+.fwrap{position:relative;flex:1;min-width:280px}.fwrap input{width:100%;font:14px/1.4 Consolas,Menlo,monospace;padding:7px 10px}
+.fwrap input.bad{border-color:var(--r);background:var(--rb)}.fwrap input.good{border-color:var(--g)}
+#ferr{font-size:13px;color:var(--r);margin:-2px 0 0 0;white-space:pre-wrap;min-height:0}#ferr pre{margin:2px 0 0;font:13px/1.2 Consolas,monospace;color:var(--r)}
+.ac{position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--card);border:1px solid var(--bd);border-radius:8px;margin-top:2px;max-height:280px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.ac div{padding:5px 10px;cursor:pointer;display:flex;gap:10px;font:13px/1.3 Consolas,Menlo,monospace}.ac div.on,.ac div:hover{background:var(--sel)}.ac .d{color:var(--mu);margin-left:auto;font-family:system-ui,sans-serif;font-size:12px}.ac .k{color:var(--b);width:44px;flex:none;font-family:system-ui,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding-top:1px}
+#q{flex:1;min-width:220px}
+#t-label{font-size:12px}
+#hist{position:relative;height:54px;background:var(--card);border:1px solid var(--bd);border-radius:8px;user-select:none;cursor:crosshair;overflow:hidden}
+#hist canvas{position:absolute;inset:0;width:100%;height:100%}
+#hist .selbox{position:absolute;top:0;bottom:0;background:rgba(47,111,214,.25);border-left:2px solid var(--b);border-right:2px solid var(--b);pointer-events:none}
+#hist .ax{position:absolute;bottom:1px;font-size:10px;color:var(--mu);pointer-events:none;padding:0 4px;background:var(--card);opacity:.85}
+.tbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tbar .sp{flex:1}.tbar button{padding:5px 10px;font-size:14px}
+#count b{font-weight:600}
+.work{flex:1;min-height:260px;display:flex;gap:10px;position:relative}
+#sum{width:290px;flex:none;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px}
+.wg{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:8px 10px}
+.wg h3{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:6px;text-transform:uppercase;letter-spacing:.04em;color:var(--mu)}.wg h3 span{flex:1}.wg h3 button{padding:0 6px;border:0;background:none;color:var(--mu);font-size:15px}
+.wg .it{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:2px 4px;border-radius:5px;cursor:pointer;font-size:13px;position:relative}.wg .it:hover{background:var(--hov)}
+.wg .it .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Consolas,Menlo,monospace}.wg .it .c{color:var(--mu);font-variant-numeric:tabular-nums}
+.wg .it .bar{grid-column:1/3;height:3px;border-radius:2px;background:var(--b);opacity:.55;margin-top:1px}
+.wg .it.allow .bar{background:var(--g)}.wg .it.block .bar{background:var(--r)}.wg .it.empty .n{color:var(--mu);font-style:italic}
+#addw{width:100%;font-size:13px;padding:5px 8px}
+#grid{flex:1;min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:10px;display:flex;flex-direction:column;overflow:hidden}
+#scroller{flex:1;overflow:auto;position:relative;outline:none}
+#thead{position:sticky;top:0;z-index:3;display:flex;height:30px;background:var(--bg);border-bottom:1px solid var(--bd);font-size:12px;font-weight:600}
+#thead .h{position:relative;padding:0 8px;display:flex;align-items:center;gap:4px;border-right:1px solid var(--bd);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;user-select:none}
+#thead .h:hover{background:var(--hov)}#thead .h.over{box-shadow:inset 3px 0 var(--b)}#thead .h .ar{color:var(--b)}
+#thead .rz{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}#thead .rz:hover{background:var(--b);opacity:.5}
+#thead .tl,.r .tl{width:58px;position:sticky;left:0;z-index:2;flex:none}
+#thead .tl{background:var(--bg);padding:0 8px;display:flex;align-items:center;border-right:1px solid var(--bd)}
+#vp{position:relative}
+#rows{position:absolute;left:0;top:0}
+.r{display:flex;height:24px;line-height:23px;font-size:13px;border-bottom:1px solid var(--bd);background:var(--card)}
+.r:hover{background:var(--hov)}.r.sel{background:var(--sel)}
+.r.block{background:var(--rb)}.r.block:hover{background:var(--rb);filter:brightness(.96)}.r.err{background:var(--yb)}
+.r.sel,.r.block.sel{background:var(--sel)}
+.r .c{padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none;border-right:1px solid transparent;cursor:cell}
+.r .c:hover{background:rgba(47,111,214,.14);box-shadow:inset 0 0 0 1px var(--b)}
+.r .c.m{font:12.5px/23px Consolas,Menlo,monospace}.r .c.nm{text-align:right}.r .c.em{color:var(--mu)}
+.r .tl{display:flex;gap:4px;align-items:center;padding:0 6px;background:inherit;border-right:1px solid var(--bd);cursor:default}
+.r .tl b{cursor:pointer;color:var(--mu);font-weight:400;width:22px;text-align:center;border-radius:4px;font-size:14px}.r .tl b:hover{background:var(--sel);color:var(--tx)}
+.pill{display:inline-block;padding:0 8px;border-radius:9px;font-size:12px;line-height:17px;font-weight:600}
+.pill.allow{background:var(--gb);color:var(--g)}.pill.block{background:var(--rb);color:var(--r)}.pill.other{background:var(--yb);color:var(--y)}
+.empty-msg{padding:40px;text-align:center;color:var(--mu)}
+#drawer{width:440px;flex:none;background:var(--card);border:1px solid var(--bd);border-radius:10px;display:flex;flex-direction:column;overflow:hidden}
+#drawer .dh{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--bd);background:var(--bg)}#drawer .dh b{flex:1}
+#drawer .dh button{padding:3px 9px;font-size:13px}
+#drawer .db{overflow:auto;padding:8px 10px;font-size:13px;flex:1}
+#drawer h4{margin:10px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mu)}
+#drawer .kv{display:grid;grid-template-columns:140px 1fr auto;gap:0 8px;padding:3px 0;border-bottom:1px solid var(--bd);align-items:start}
+#drawer .k{color:var(--mu);word-break:break-word;font-size:12px;padding-top:2px}#drawer .v{font:12.5px/1.4 Consolas,Menlo,monospace;word-break:break-all;white-space:pre-wrap}
+#drawer .v i{color:var(--mu);font-style:normal;font-family:system-ui,sans-serif;font-size:12px}#drawer .v.e{color:var(--mu)}
+#drawer .ops{display:flex;gap:2px;opacity:0}#drawer .kv:hover .ops,#drawer .kv:focus-within .ops{opacity:1}
+#drawer .ops button{padding:0 6px;font-size:13px;border-radius:5px}
+#drawer .tg{display:inline-block;font-size:10px;padding:0 5px;border-radius:6px;background:var(--bb);color:var(--b);margin-left:4px;vertical-align:1px}
+#status{flex:none;padding:5px 2px 6px;font-size:12px;color:var(--mu);display:flex;gap:14px;flex-wrap:wrap}#status .w{color:var(--y)}
+.pop{position:fixed;z-index:50;background:var(--card);border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px;max-height:70vh;overflow:auto;font-size:14px;min-width:240px}
+.pop .ci{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:5px;cursor:grab}.pop .ci:hover{background:var(--hov)}.pop .ci.over{box-shadow:inset 0 2px var(--b)}.pop .ci label{flex:1;cursor:pointer;display:flex;gap:6px;align-items:center}
+.pop .ci button{padding:0 6px;font-size:12px}.pop .ci .tg{font-size:10px;color:var(--b);background:var(--bb);border-radius:6px;padding:0 5px}
+.pop h4{margin:0 0 6px;font-size:13px}.pop .row{display:flex;gap:6px;margin:6px 0}.pop .row input[type=text]{flex:1}
+.pop .sf{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:5px}.pop .sf:hover{background:var(--hov)}.pop .sf a{flex:1;cursor:pointer;display:block;min-width:0}.pop .sf a small{display:block;color:var(--mu);font:12px Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop .sf button{padding:0 7px}
+#modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto}
+#modal .box{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:18px;width:min(720px,100%)}
+#modal h2{margin:0 0 4px}#modal .g{display:grid;grid-template-columns:230px 1fr;gap:6px 10px;align-items:center;margin:10px 0}#modal .g select,#modal .g input{width:100%;padding:5px 8px;font-size:14px}
+#modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+#toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:8px 16px;border-radius:8px;font-size:14px;z-index:90;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:.95}
+#loading{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:80;display:flex;align-items:center;justify-content:center}#loading div{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:20px 28px;font-size:18px;min-width:280px;text-align:center}
+#loading .pb{height:6px;background:var(--bg);border-radius:3px;margin-top:10px;overflow:hidden}#loading .pb i{display:block;height:100%;background:var(--b);width:0}
+.tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:8px 24px 12px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center;flex:none}
+.tool-meta a{color:inherit;text-decoration:underline}.tool-meta a:hover{color:var(--tx)}
+[hidden]{display:none!important}
+@media (max-width:900px){#sum{display:none}#drawer{position:absolute;right:0;top:0;bottom:0;width:min(440px,100%);z-index:20}}
+@media print{header button,#drop,.frow,.tbar,#help,.tool-meta,#hist,#sum,#drawer{display:none!important}body{background:#fff}}
+</style></head>
+<body>
+<header><h1>🛡️ CrowdStrike Firewall Log Viewer</h1><span class="tip">Files stay on this computer. Nothing is uploaded.</span>
+<button id="btn-open" type="button" title="Choose one or more CSV files">Open CSV…</button><button id="btn-map" type="button" hidden title="Which column means what">Field mapping</button><button id="btn-help" type="button" title="How to use this tool: plain-language and technical guide">Help</button><button id="btn-dark" type="button" title="Toggle dark mode">Dark</button></header>
+<section id="help" class="card" hidden>
+<div class="ctl"><h2 style="margin:0">How to use the CrowdStrike Firewall Log Viewer</h2><button type="button" id="help-close">Close help</button></div>
+<p class="tip">Everything runs in this browser. The page makes no network requests and keeps no copy of your file; only your settings (theme, saved filters, column layout) are stored in this browser.</p>
+<details open><summary><b>1. Start here: open a firewall log in four steps</b></summary><ol>
+<li><b>Export the events.</b> In the Falcon console open <i>Activity &gt; Firewall events</i> and download the CSV (see the README for the larger API export and its limits).</li>
+<li><b>Drop the CSV here.</b> Drag it onto the dashed box or use <i>Open CSV…</i>. Several files with the same columns are merged. Files of tens of MB load in a second or two.</li>
+<li><b>Narrow it down.</b> Type a filter such as <code>src_ip eq 10.1.1.1 and dst_port eq 443 and action eq block</code> and press <i>Enter</i>, or just type words into <i>Quick search</i>.</li>
+<li><b>Read the result.</b> Click any cell to filter on it (hold <i>Shift</i> or <i>Alt</i> to exclude it). Click the <b>ⓘ</b> at the start of a row to see every field.</li></ol></details>
+<details><summary><b>2. Filter syntax</b></summary>
+<p>A filter is a list of conditions joined with <code>and</code>, <code>or</code> and <code>not</code>, with parentheses to group. <code>field operator value</code>. Field names and keywords are not case sensitive. Quote values that contain spaces, brackets or commas: <code>rule eq "Allow mDNS"</code>.</p>
+<table><tr><th>Operator</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><code>eq</code> <code>neq</code></td><td>equals, not equals. For IP fields a value with <code>/</code> is a CIDR match. Numbers compare as numbers. <code>""</code> means empty.</td><td><code>dst_ip eq 10.0.0.0/8</code></td></tr>
+<tr><td><code>contains</code>, <code>not contains</code></td><td>case-insensitive substring</td><td><code>process contains svchost</code></td></tr>
+<tr><td><code>startswith</code> <code>endswith</code></td><td>prefix, suffix</td><td><code>host startswith LAB-</code></td></tr>
+<tr><td><code>in</code>, <code>not in</code></td><td>any of a list (also CIDRs)</td><td><code>dst_port in (22,3389,445)</code></td></tr>
+<tr><td><code>gt</code> <code>lt</code> <code>geq</code> <code>leq</code></td><td>greater/less than (numbers, IPs, times)</td><td><code>dst_port gt 1023</code></td></tr>
+<tr><td><code>matches</code></td><td>regular expression (case-insensitive)</td><td><code>rule matches "ssh|rdp"</code></td></tr></table>
+<ul><li><b>Free text</b> in a filter matches any column: <code>mdns and action eq block</code>. The Quick search box does the same with spaces meaning AND and <code>-word</code> meaning "without word".</li>
+<li><b>Symbols</b> also work: <code>= == != &gt; &lt; &gt;= &lt;= &amp;&amp; || !</code></li>
+<li><b>Time</b>: <code>time geq "2026-10-12 08:00"</code>. A date without a zone uses the zone selected in the time bar (Local or UTC). Add <code>Z</code> to force UTC, e.g. <code>time lt 2026-10-13T00:00:00Z</code>. <code>time eq 2026-10-12</code> means that whole day.</li>
+<li><b>Field names</b>: the friendly names <code>time src_ip src_port dst_ip dst_port action dir proto process</code> plus every column of your file, e.g. <code>RuleName</code>. Palo Alto style names (<code>addr.src</code>, <code>port.dst</code>, <code>app</code>) are accepted too. Press <i>Ctrl+Space</i> in the filter box for suggestions.</li>
+<li><b>Decoded values</b>: <code>action</code>, <code>dir</code> and <code>proto</code> show words, and both forms match: <code>action eq allow</code> and <code>RuleAction eq 1</code> are the same filter. <code>deny</code>, <code>blocked</code> and <code>drop</code> mean <code>block</code>.</li></ul></details>
+<details><summary><b>3. Table, summary and details</b></summary><ul>
+<li><b>Click a cell</b> to add <code>field eq value</code> to the filter. <b>Shift+click or Alt+click</b> adds <code>field neq value</code>. Click a header to sort, drag its right edge to resize, drag it to reorder. <i>Columns</i> shows or hides any column.</li>
+<li><b>Summary</b> (left) shows the top values for the filtered rows. Click a value to filter on it, Shift/Alt+click to exclude it. Add or remove widgets for any column.</li>
+<li><b>Time bar</b>: pick a preset or <i>Custom</i>. Presets count back from the newest log entry (or from now, your choice). Drag across the bar chart to zoom in; double-click it to reset. Times are shown in your local zone or UTC; hover a time for both.</li>
+<li><b>Details</b>: click <b>ⓘ</b> on a row, or select a row with the arrow keys and press Enter. <b>⧉</b> copies the row's visible columns as tab-separated text.</li>
+<li><b>Save filter</b> keeps the current filter in this browser. <b>Export CSV</b> writes the filtered, sorted rows.</li></ul></details>
+<details><summary><b>4. Other CrowdStrike export variants: Field mapping</b></summary>
+<p>The page recognises columns by name (Timestamp, HostName, RuleAction, LocalAddress, RemotePort and similar). If your export names them differently, open <i>Field mapping</i>, choose which column is the time, host, addresses, ports and so on, and edit the value labels (for example <code>1=allow, 2=deny</code>). The mapping is remembered for files with the same columns.</p>
+<p><b>Source and destination</b>: Falcon logs a local and a remote address. By default the page derives source and destination from the connection direction (inbound: remote is the source). You can instead fix local as source, remote as source, or map explicit source and destination columns. The raw LocalAddress/RemoteAddress columns are always available.</p></details>
+<details><summary><b>5. Limits and good to know</b></summary><ul>
+<li>The page keeps the whole file in memory. Around 500,000 rows is comfortable on a normal laptop; several million may be slow or run out of memory.</li>
+<li>Falcon marks events from rules in monitor or watch mode. Check the <code>MonitorFlag</code> column before assuming traffic was really blocked.</li>
+<li>A time range hides rows whose time cannot be read. If the page cannot read your time format, set it in <i>Field mapping</i>.</li>
+<li>CSV export is plain text. By default values starting with <code>= + - @</code> get a leading apostrophe so spreadsheets do not run them as formulas.</li></ul></details>
+<details><summary><b>6. Get the latest version</b></summary>
+<p>This page is a single HTML file that is often passed around, so your copy may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/crowdstrike-firewall-log-viewer">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; this page never contacts the network.</p></details>
+</section>
+<main id="start"><div id="drop" class="card" tabindex="0" role="button" aria-label="Choose a CSV file or drop one here">Drop a CrowdStrike Falcon firewall CSV here, or click to choose one<small>Nothing is uploaded. The file is read in this browser only. Several files with the same columns can be dropped together.</small></div></main>
+<div id="app" hidden>
+<div class="frow">
+<button id="b-saved" type="button" title="Saved and example filters">★ Filters ▾</button>
+<div class="fwrap"><input id="f" type="text" spellcheck="false" autocomplete="off" placeholder="( src_ip eq 10.1.1.1 ) and ( dst_port eq 443 ) and ( action eq block )   Enter = apply, Ctrl+Space = suggest" aria-label="Filter"><div id="ac" class="ac" hidden></div></div>
+<button id="b-apply" class="pri" type="button">Apply</button><button id="b-clear" type="button">Clear</button><button id="b-save" type="button">Save filter</button>
+</div>
+<div id="ferr" role="alert"></div>
+<div class="frow">
+<input id="q" type="search" placeholder="Quick search all columns… (space = AND, -word = without)" aria-label="Quick search" autocomplete="off">
+<select id="t-preset" aria-label="Time range"><option value="all">All time</option><option value="15m">Last 15 minutes</option><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="custom">Custom…</option></select>
+<span id="t-custom" hidden>from <input id="t-from" type="datetime-local" step="1" aria-label="From"> to <input id="t-to" type="datetime-local" step="1" aria-label="To"></span>
+<select id="t-anchor" aria-label="Count back from" title="Presets count back from…"><option value="latest">back from newest entry</option><option value="now">back from now</option></select>
+<select id="tz" aria-label="Time zone for display"><option value="local">Local time</option><option value="utc">UTC</option></select>
+<span id="t-label" class="tip"></span>
+</div>
+<div id="hist" title="Drag to zoom into a time range, double-click to reset"><canvas></canvas><div class="selbox" hidden></div><span class="ax" style="left:0"></span><span class="ax" style="right:0"></span></div>
+<div class="tbar"><span id="count"></span><span class="sp"></span><button id="b-sum" type="button" aria-pressed="true">Summary</button><button id="b-cols" type="button">Columns ▾</button><button id="b-export" type="button">Export CSV ▾</button></div>
+<div class="work"><aside id="sum"></aside>
+<div id="grid"><div id="scroller" tabindex="0" aria-label="Log table. Use arrow keys to move, Enter for details."><div id="thead"></div><div id="vp"><div id="rows"></div></div></div></div>
+<aside id="drawer" hidden></aside></div>
+<div id="status"></div>
+</div>
+<input id="fi" type="file" multiple accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
+<div id="toast" role="status"></div>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>CrowdStrike Firewall Log Viewer v0.1.0 · built 2026-12-01</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/crowdstrike-firewall-log-viewer">Get the latest version</a></footer>
+<!-- /tool-meta -->
+<script>
+/* SPDX-License-Identifier: Apache-2.0 */
+/* CrowdStrike Firewall Log Viewer: engine (CSV parser, columns, filter language, search). No DOM, no network. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.CSFW = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  /* ------------------------------------------------------------------ CSV (streaming) */
+  function detectDelimiter(s) {
+    const cnt = { ",": 0, "\t": 0, ";": 0, "|": 0 };
+    let q = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"') q = !q;
+      else if (!q) { if (c === "\n" || c === "\r") break; if (c in cnt) cnt[c]++; }
+    }
+    let best = ",";
+    for (const d of ["\t", ";", "|"]) if (cnt[d] > cnt[best]) best = d;
+    return best;
+  }
+
+  /* Parses complete records from s and returns how many chars were consumed. A record that may continue past the end of s is left
+     for the next call unless eof is true. Handles quoted fields, "" escapes, delimiters and CR/LF/CRLF inside quotes. */
+  function parseRecords(s, eof, D, emit) {
+    const n = s.length;
+    let i = 0;
+    while (i < n) {
+      const recStart = i;
+      const rec = [];
+      for (;;) {
+        let val;
+        if (i < n && s.charCodeAt(i) === 34) {
+          let j = i + 1, seg = j;
+          val = "";
+          for (;;) {
+            const k = s.indexOf('"', j);
+            if (k < 0) { if (!eof) return recStart; val += s.slice(seg); i = n; break; }
+            if (k + 1 >= n) { if (!eof) return recStart; val += s.slice(seg, k); i = n; break; }
+            if (s.charCodeAt(k + 1) === 34) { val += s.slice(seg, k + 1); j = k + 2; seg = j; continue; }
+            val += s.slice(seg, k); i = k + 1;
+            const c = s.charCodeAt(i);
+            if (c !== D && c !== 10 && c !== 13) { /* stray text after the closing quote: keep it */
+              let m = i;
+              while (m < n) { const d = s.charCodeAt(m); if (d === D || d === 10 || d === 13) break; m++; }
+              if (m >= n && !eof) return recStart;
+              val += s.slice(i, m); i = m;
+            }
+            break;
+          }
+        } else {
+          let j = i;
+          while (j < n) { const c = s.charCodeAt(j); if (c === D || c === 10 || c === 13) break; j++; }
+          if (j >= n && !eof) return recStart;
+          val = s.slice(i, j); i = j;
+        }
+        rec.push(val);
+        if (i >= n) break;
+        const c = s.charCodeAt(i);
+        if (c === D) { i++; if (i >= n) { if (!eof) return recStart; rec.push(""); break; } continue; }
+        if (c === 13) { if (i + 1 >= n && !eof) return recStart; i += s.charCodeAt(i + 1) === 10 ? 2 : 1; }
+        else i++;
+        break;
+      }
+      if (rec.length === 1 && rec[0] === "") continue; /* blank line */
+      emit(rec);
+    }
+    return n;
+  }
+
+  function createCsvParser(onRecord, opts) {
+    opts = opts || {};
+    let carry = "", first = true, D = opts.delimiter ? opts.delimiter.charCodeAt(0) : 0;
+    return {
+      push(text) {
+        let s = carry + text;
+        if (first && s.length) { if (s.charCodeAt(0) === 0xfeff) s = s.slice(1); first = false; }
+        if (!D) {
+          if (s.indexOf("\n") < 0 && s.length < 65536) { carry = s; return; }
+          D = detectDelimiter(s).charCodeAt(0);
+        }
+        carry = s.slice(parseRecords(s, false, D, onRecord));
+      },
+      end() {
+        const s = carry; carry = "";
+        if (!s) return;
+        if (!D) D = detectDelimiter(s).charCodeAt(0);
+        parseRecords(s, true, D, onRecord);
+      },
+      get delimiter() { return D ? String.fromCharCode(D) : ","; },
+    };
+  }
+
+  /* ------------------------------------------------------------------ dataset builder (dictionary-encoded columns) */
+  function createDataset() {
+    let cols = null, n = 0, ragged = 0, header = null;
+    const ds = {
+      headers: null, warnings: [],
+      addRecord(rec) {
+        if (!cols) {
+          const seen = new Map();
+          header = rec.map((h, i) => {
+            h = String(h).trim() || "col_" + (i + 1);
+            const k = h.toLowerCase();
+            const c = (seen.get(k) || 0) + 1; seen.set(k, c);
+            return c > 1 ? h + "_" + c : h;
+          });
+          ds.headers = header;
+          cols = header.map(() => ({ map: new Map(), dict: [], codes: new Uint32Array(1024) }));
+          return true;
+        }
+        if (rec.length !== cols.length) { ragged++; }
+        if (n >= cols[0].codes.length) for (const c of cols) { const t = new Uint32Array(c.codes.length * 2); t.set(c.codes); c.codes = t; }
+        for (let k = 0; k < cols.length; k++) {
+          const v = k < rec.length ? rec[k] : "";
+          const c = cols[k];
+          let code = c.map.get(v);
+          if (code === undefined) { code = c.dict.length; c.dict.push(v); c.map.set(v, code); }
+          c.codes[n] = code;
+        }
+        n++;
+        return true;
+      },
+      get rows() { return n; },
+      finish() {
+        if (ragged) ds.warnings.push(ragged + " row(s) had a different number of fields than the header; they were padded or truncated.");
+        return {
+          n, headers: header || [], warnings: ds.warnings,
+          cols: (cols || []).map((c, i) => ({ name: header[i], dict: c.dict, codes: c.codes.slice(0, n) })),
+        };
+      },
+    };
+    return ds;
+  }
+
+  function parseCsvText(text, opts) {
+    const ds = createDataset();
+    const p = createCsvParser((r) => ds.addRecord(r), opts);
+    p.push(text); p.end();
+    const out = ds.finish(); out.delimiter = p.delimiter;
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ IP helpers */
+  function parseIP(str) {
+    if (str == null) return null;
+    let s = String(str).trim();
+    if (!s) return null;
+    s = s.replace(/^\[|\]$/g, "");
+    const pct = s.indexOf("%"); if (pct > 0) s = s.slice(0, pct);
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) {
+      const p = s.split(".").map(Number);
+      if (p.some((x) => x > 255)) return null;
+      return { f: 4, v: (BigInt(p[0]) << 24n) | (BigInt(p[1]) << 16n) | (BigInt(p[2]) << 8n) | BigInt(p[3]) };
+    }
+    if (s.indexOf(":") < 0 || !/^[0-9a-fA-F:.]+$/.test(s)) return null;
+    let tail = null;
+    const m = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (m) {
+      const v4 = parseIP(m[2]); if (!v4) return null;
+      const hi = Number(v4.v >> 16n).toString(16), lo = Number(v4.v & 0xffffn).toString(16);
+      s = m[1] + hi + ":" + lo; tail = true;
+    }
+    const dbl = s.split("::");
+    if (dbl.length > 2) return null;
+    const head = dbl[0] ? dbl[0].split(":") : [];
+    const rest = dbl.length === 2 && dbl[1] ? dbl[1].split(":") : [];
+    let groups;
+    if (dbl.length === 2) {
+      if (head.length + rest.length > 7) return null;
+      groups = head.concat(new Array(8 - head.length - rest.length).fill("0"), rest);
+    } else { groups = head; if (groups.length !== 8) return null; }
+    let v = 0n;
+    for (const g of groups) {
+      if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+      v = (v << 16n) | BigInt(parseInt(g, 16));
+    }
+    void tail;
+    return { f: 6, v };
+  }
+  function parseCIDR(str) {
+    const s = String(str).trim();
+    const i = s.indexOf("/");
+    const ip = parseIP(i < 0 ? s : s.slice(0, i));
+    if (!ip) return null;
+    const bits = ip.f === 4 ? 32 : 128;
+    let len = bits;
+    if (i >= 0) {
+      const t = s.slice(i + 1);
+      if (!/^\d{1,3}$/.test(t)) return null;
+      len = parseInt(t, 10);
+      if (len > bits) return null;
+    }
+    const host = BigInt(bits - len);
+    const lo = (ip.v >> host) << host;
+    const hi = lo | ((1n << host) - 1n);
+    return { f: ip.f, lo, hi, len, cidr: i >= 0 };
+  }
+
+  /* ------------------------------------------------------------------ time helpers */
+  const pad2 = (x) => (x < 10 ? "0" : "") + x;
+  function parseTime(s, naive) {
+    if (s == null) return NaN;
+    s = String(s).trim();
+    if (!s) return NaN;
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?)?\s*(Z|UTC|[+-]\d{2}:?\d{2})?$/i);
+    if (m) {
+      const y = +m[1], mo = +m[2] - 1, d = +m[3], h = +(m[4] || 0), mi = +(m[5] || 0), se = +(m[6] || 0);
+      const ms = m[7] ? Math.round(parseFloat("0." + m[7]) * 1000) : 0;
+      const tz = m[8];
+      if (tz) {
+        let off = 0;
+        if (!/^(Z|UTC)$/i.test(tz)) { const sg = tz[0] === "-" ? -1 : 1; const t = tz.replace(/[^\d]/g, ""); off = sg * (+t.slice(0, 2) * 60 + +t.slice(2, 4)); }
+        return Date.UTC(y, mo, d, h, mi, se, ms) - off * 60000;
+      }
+      return naive === "local" ? new Date(y, mo, d, h, mi, se, ms).getTime() : Date.UTC(y, mo, d, h, mi, se, ms);
+    }
+    if (/^\d{9,10}(\.\d+)?$/.test(s)) return Math.round(parseFloat(s) * 1000);
+    if (/^\d{12,13}$/.test(s)) return parseInt(s, 10);
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (m) { const mo = +m[1] - 1, d = +m[2], y = +m[3], h = +(m[4] || 0), mi = +(m[5] || 0), se = +(m[6] || 0); return naive === "local" ? new Date(y, mo, d, h, mi, se).getTime() : Date.UTC(y, mo, d, h, mi, se); }
+    const t = Date.parse(s);
+    return isNaN(t) ? NaN : t;
+  }
+  function fmtTime(ms, tz) {
+    if (ms == null || isNaN(ms)) return "";
+    const d = new Date(ms);
+    if (tz === "utc") return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate()) + " " + pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes()) + ":" + pad2(d.getUTCSeconds());
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+  const fmtIso = (ms) => (isNaN(ms) ? "" : new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z"));
+
+  /* ------------------------------------------------------------------ roles, labels and aliases */
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  const ROLE_ALIASES = {
+    time: ["timestamp", "time", "eventtime", "eventtimestamp", "timegenerated", "generatedtime", "receivetime", "utctimestamp", "datetime", "date"],
+    host: ["hostname", "computername", "devicename", "host", "endpoint", "machine", "device", "computer"],
+    action: ["ruleaction", "action", "firewallaction", "disposition", "verdict"],
+    direction: ["connectiondirection", "direction", "dir", "trafficdirection"],
+    protocol: ["protocol", "proto", "ipprotocol", "protocolname"],
+    localAddr: ["localaddress", "localip", "localipaddress", "localaddr"],
+    remoteAddr: ["remoteaddress", "remoteip", "remoteipaddress", "remoteaddr", "remoteaddressstring"],
+    localPort: ["localport", "lport"],
+    remotePort: ["remoteport", "rport"],
+    srcAddr: ["srcip", "sourceip", "sourceaddress", "srcaddress", "srcaddr", "sourceipaddress", "clientip", "src", "source"],
+    dstAddr: ["dstip", "destinationip", "destip", "destinationaddress", "dstaddress", "dstaddr", "destinationipaddress", "serverip", "dst", "destination"],
+    srcPort: ["srcport", "sourceport", "sport"],
+    dstPort: ["dstport", "destinationport", "destport", "dport"],
+    rule: ["rulename", "rule", "firewallrulename"],
+    ruleGroup: ["rulegroupname", "rulegroup"],
+    policy: ["policyname", "policy"],
+    process: ["imagefilename", "processname", "process", "image", "imagepath", "exe", "application", "app", "filename"],
+    cmdline: ["commandline", "cmdline", "command"],
+    event: ["eventtype", "eventsimplename", "eventname", "event"],
+    platform: ["platform", "platformname", "ostype", "os"],
+    user: ["username", "user", "account", "accountname"],
+  };
+  const ROLE_LABELS = {
+    time: "Time", host: "Host", action: "Action (raw)", direction: "Direction (raw)", protocol: "Protocol (raw)",
+    localAddr: "Local address", remoteAddr: "Remote address", localPort: "Local port", remotePort: "Remote port",
+    srcAddr: "Source address (explicit)", dstAddr: "Destination address (explicit)", srcPort: "Source port (explicit)", dstPort: "Destination port (explicit)",
+    rule: "Rule name", ruleGroup: "Rule group", policy: "Policy", process: "Process / image path", cmdline: "Command line", event: "Event type", platform: "Platform", user: "User",
+  };
+  const DEFAULT_LABELS = {
+    action: "1=allow, 2=deny, 0=invalid",
+    direction: "0=outbound, 1=inbound, 2=neither, 3=both",
+    profile: "0=invalid, 1=domain, 2=public, 4=private, 255=any",
+    protocol: "1=icmp, 2=igmp, 6=tcp, 17=udp, 41=ipv6, 47=gre, 50=esp, 51=ah, 58=icmpv6, 89=ospf, 132=sctp, 0=hopopt",
+  };
+  const FIELD_ALIASES = {
+    srcip: "src_ip", src: "src_ip", source: "src_ip", addrsrc: "src_ip", sourceip: "src_ip", sip: "src_ip", srcaddr: "src_ip", srcaddress: "src_ip", sourceaddress: "src_ip",
+    dstip: "dst_ip", dst: "dst_ip", destination: "dst_ip", addrdst: "dst_ip", destip: "dst_ip", destinationip: "dst_ip", dip: "dst_ip", dstaddr: "dst_ip", dstaddress: "dst_ip", destinationaddress: "dst_ip",
+    sport: "src_port", portsrc: "src_port", srcport: "src_port", sourceport: "src_port",
+    dport: "dst_port", portdst: "dst_port", dstport: "dst_port", destport: "dst_port", destinationport: "dst_port",
+    direction: "dir", app: "process", application: "process", image: "process", exe: "process",
+    receivetime: "time", generatedtime: "time", eventtime: "time", datetime: "time", timestamp: "time",
+    protocol: "proto", ruleaction: "action", connectiondirection: "dir",
+    hostname: "@host", host: "@host", rule: "@rule", rulename: "@rule", policy: "@policy", policyname: "@policy", event: "@event", eventtype: "@event",
+    platform: "@platform", os: "@platform", user: "@user", username: "@user", cmdline: "@cmdline", commandline: "@cmdline", rulegroup: "@ruleGroup", rulegroupname: "@ruleGroup",
+  };
+  const DERIVED = {
+    time: "Time", src_ip: "Source IP", src_port: "Source port", dst_ip: "Destination IP", dst_port: "Destination port",
+    action: "Action", dir: "Direction", proto: "Protocol", process: "Process",
+  };
+
+  function detectRoles(headers) {
+    const nh = headers.map(norm), roles = {}, used = new Set();
+    for (const role of Object.keys(ROLE_ALIASES)) {
+      roles[role] = "";
+      for (const a of ROLE_ALIASES[role]) {
+        const i = nh.findIndex((x, k) => x === a && !used.has(k));
+        if (i >= 0) { roles[role] = headers[i]; used.add(i); break; }
+      }
+    }
+    return roles;
+  }
+  function defaultSettings(headers) {
+    return { roles: detectRoles(headers), srcdst: "auto", labels: Object.assign({}, DEFAULT_LABELS), naiveTz: "utc" };
+  }
+  function parseLabels(text) {
+    const m = Object.create(null);
+    String(text || "").split(/[,;\n]/).forEach((p) => { const i = p.indexOf("="); if (i > 0) m[p.slice(0, i).trim().toLowerCase()] = p.slice(i + 1).trim(); });
+    return m;
+  }
+  const SYN_ALLOW = new Set(["allow", "allowed", "permit", "permitted", "accept", "accepted", "pass", "passed"]);
+  const SYN_BLOCK = new Set(["block", "blocked", "deny", "denied", "drop", "dropped", "reject", "rejected", "reset", "would be blocked"]);
+  function canonAction(s) {
+    const l = String(s).trim().toLowerCase();
+    return SYN_ALLOW.has(l) ? "allow" : SYN_BLOCK.has(l) ? "block" : l;
+  }
+  function canonDir(s) {
+    const l = String(s).trim().toLowerCase();
+    return l === "in" || l === "ingress" || l === "inbound" ? "inbound" : l === "out" || l === "egress" || l === "outbound" ? "outbound" : l;
+  }
+  const basename = (s) => { const m = String(s).match(/[^\\/]*$/); return m ? m[0] : s; };
+
+  /* ------------------------------------------------------------------ view: raw + derived columns */
+  function analyzeDict(dict) {
+    let ne = 0, ip = 0, num = 0;
+    const lim = Math.min(dict.length, 4000), step = dict.length > lim ? dict.length / lim : 1;
+    for (let k = 0; k < lim; k++) {
+      const s = dict[Math.floor(k * step)];
+      if (!s) continue;
+      ne++;
+      if (/^-?\d+(\.\d+)?$/.test(s)) num++;
+      else if (parseIP(s)) ip++;
+    }
+    return { ip: ne > 0 && ip / ne >= 0.8, num: ne > 0 && num / ne >= 0.95 };
+  }
+  function remap(col, n, fn) {
+    const m = new Map(), dict = [], alt = [], map = new Uint32Array(col.dict.length);
+    for (let k = 0; k < col.dict.length; k++) {
+      const s = fn(col.dict[k]);
+      let c = m.get(s);
+      if (c === undefined) { c = dict.length; dict.push(s); alt.push([]); m.set(s, c); }
+      alt[c].push(col.dict[k]);
+      map[k] = c;
+    }
+    const codes = new Uint32Array(n);
+    for (let i = 0; i < n; i++) codes[i] = map[col.codes[i]];
+    return { dict, codes, alt };
+  }
+  function fromStrings(n, get) {
+    const m = new Map(), dict = [], codes = new Uint32Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = get(i);
+      let c = m.get(s);
+      if (c === undefined) { c = dict.length; dict.push(s); m.set(s, c); }
+      codes[i] = c;
+    }
+    return { dict, codes, alt: null };
+  }
+
+  function buildView(ds, settings) {
+    const n = ds.n, st = settings || defaultSettings(ds.headers);
+    const hIdx = new Map(ds.headers.map((h, i) => [h.toLowerCase(), i]));
+    const roleIdx = {};
+    for (const r of Object.keys(ROLE_ALIASES)) { const h = st.roles[r]; roleIdx[r] = h && hIdx.has(h.toLowerCase()) ? hIdx.get(h.toLowerCase()) : -1; }
+    const L = {
+      action: parseLabels(st.labels.action), direction: parseLabels(st.labels.direction),
+      protocol: parseLabels(st.labels.protocol), profile: parseLabels(st.labels.profile),
+    };
+    const cols = [];
+    const rawCols = ds.cols.map((c, i) => {
+      const a = analyzeDict(c.dict);
+      const col = { id: "r" + i, name: c.name, label: c.name, kind: "dict", dict: c.dict, codes: c.codes, alt: null, derived: false, ip: a.ip, num: a.num, raw: i };
+      return col;
+    });
+    const addAlt = (col, fn) => { col.alt = col.dict.map((s) => { const d = fn(s); return d !== s && d !== "" ? [d] : []; }); };
+    const decodeWith = (map, canon) => (s) => { const v = map[String(s).trim().toLowerCase()]; return canon(v !== undefined ? v : s); };
+    const idLabel = (map) => (s) => { const v = map[String(s).trim().toLowerCase()]; return v !== undefined ? v : s; };
+    const decAction = decodeWith(L.action, canonAction);
+    const decDir = decodeWith(L.direction, canonDir);
+    const decProto = decodeWith(L.protocol, (x) => String(x).toLowerCase());
+    const prof = rawCols.findIndex((c) => norm(c.name) === "networkprofile");
+    if (prof >= 0) addAlt(rawCols[prof], idLabel(L.profile));
+    if (roleIdx.action >= 0) addAlt(rawCols[roleIdx.action], decAction);
+    if (roleIdx.direction >= 0) addAlt(rawCols[roleIdx.direction], decDir);
+    if (roleIdx.protocol >= 0) addAlt(rawCols[roleIdx.protocol], decProto);
+
+    /* derived columns (listed first so they win name lookups) */
+    const mk = (name, r) => Object.assign({ id: "d_" + name, name, label: DERIVED[name], kind: "dict", derived: true, ip: false, num: false, raw: -1 }, r);
+    let timeCol = null;
+    if (roleIdx.time >= 0) {
+      const rc = rawCols[roleIdx.time];
+      const tsd = new Float64Array(rc.dict.length);
+      for (let k = 0; k < tsd.length; k++) tsd[k] = parseTime(rc.dict[k], st.naiveTz);
+      const ts = new Float64Array(n);
+      for (let i = 0; i < n; i++) ts[i] = tsd[rc.codes[i]];
+      timeCol = mk("time", { kind: "time", ts, dict: null, codes: null, alt: null, sourceCol: roleIdx.time });
+      cols.push(timeCol);
+    }
+    const haveLR = roleIdx.localAddr >= 0 && roleIdx.remoteAddr >= 0;
+    const haveSD = roleIdx.srcAddr >= 0 && roleIdx.dstAddr >= 0;
+    let srcdst = st.srcdst;
+    if (srcdst === "auto") srcdst = haveSD ? "explicit" : haveLR ? (roleIdx.direction >= 0 ? "direction" : "local") : "none";
+    if (srcdst === "explicit" && !haveSD) srcdst = haveLR ? "local" : "none";
+    if (srcdst !== "explicit" && srcdst !== "none" && !haveLR) srcdst = haveSD ? "explicit" : "none";
+    const srcInfo = { mode: srcdst };
+    if (srcdst === "explicit") {
+      const share = (name, idx, ip) => { if (idx >= 0) { const c = rawCols[idx]; cols.push(mk(name, { dict: c.dict, codes: c.codes, alt: c.alt, ip: ip || c.ip, num: !ip && c.num, searchSkip: true })); } };
+      share("src_ip", roleIdx.srcAddr, true); share("src_port", roleIdx.srcPort, false); share("dst_ip", roleIdx.dstAddr, true); share("dst_port", roleIdx.dstPort, false);
+    } else if (srcdst !== "none") {
+      const LA = rawCols[roleIdx.localAddr], RA = rawCols[roleIdx.remoteAddr];
+      const LP = roleIdx.localPort >= 0 ? rawCols[roleIdx.localPort] : null, RP = roleIdx.remotePort >= 0 ? rawCols[roleIdx.remotePort] : null;
+      let inb;
+      if (srcdst === "direction" && roleIdx.direction >= 0) {
+        const dc = rawCols[roleIdx.direction];
+        const flag = new Uint8Array(dc.dict.length);
+        for (let k = 0; k < flag.length; k++) flag[k] = decDir(dc.dict[k]) === "inbound" ? 1 : 0;
+        inb = (i) => flag[dc.codes[i]] === 1;
+      } else if (srcdst === "remote") inb = () => true;
+      else inb = () => false;
+      const g = (c, i) => (c ? c.dict[c.codes[i]] : "");
+      const add = (name, flags, get) => cols.push(mk(name, Object.assign(fromStrings(n, get), flags, { searchSkip: true })));
+      add("src_ip", { ip: true }, (i) => (inb(i) ? g(RA, i) : g(LA, i)));
+      add("src_port", { num: true }, (i) => (inb(i) ? g(RP, i) : g(LP, i)));
+      add("dst_ip", { ip: true }, (i) => (inb(i) ? g(LA, i) : g(RA, i)));
+      add("dst_port", { num: true }, (i) => (inb(i) ? g(LP, i) : g(RP, i)));
+    }
+    if (roleIdx.action >= 0) cols.push(mk("action", remap(rawCols[roleIdx.action], n, decAction)));
+    if (roleIdx.direction >= 0) cols.push(mk("dir", remap(rawCols[roleIdx.direction], n, decDir)));
+    if (roleIdx.protocol >= 0) cols.push(mk("proto", remap(rawCols[roleIdx.protocol], n, decProto)));
+    if (roleIdx.process >= 0) cols.push(mk("process", remap(rawCols[roleIdx.process], n, basename)));
+    for (const c of cols) if (c.name === "process") c.searchSkip = true; /* the full path column is searched */
+    for (const c of rawCols) cols.push(c);
+    cols.forEach((c, i) => { c.index = i; });
+
+    const byName = new Map(), byNorm = new Map();
+    for (const c of cols) { const k = c.name.toLowerCase(); if (!byName.has(k)) byName.set(k, c); const nk = norm(c.name); if (!byNorm.has(nk)) byNorm.set(nk, c); }
+    const roleCols = {};
+    for (const r of Object.keys(roleIdx)) roleCols[r] = roleIdx[r] >= 0 ? rawCols[roleIdx[r]] : null;
+    const view = {
+      n, cols, byName, byNorm, roleCols, settings: st, srcInfo, timeCol, rawCols,
+      headers: ds.headers, warnings: ds.warnings, delimiter: ds.delimiter,
+      findCol(name) {
+        const l = String(name).toLowerCase();
+        let c = byName.get(l);
+        if (c) return c;
+        const nk = norm(l), a = FIELD_ALIASES[nk];
+        if (a) {
+          if (a[0] === "@") { const rc = roleCols[a.slice(1)]; if (rc) return rc; }
+          else if (byName.has(a)) return byName.get(a);
+        }
+        return byNorm.get(nk) || null;
+      },
+      fieldNames() {
+        const out = new Set();
+        for (const c of cols) out.add(c.name);
+        for (const k of Object.keys(DERIVED)) if (byName.has(k)) out.add(k);
+        return Array.from(out);
+      },
+    };
+    return view;
+  }
+
+  /* ------------------------------------------------------------------ filter language */
+  class FilterError extends Error {
+    constructor(message, pos, end) { super(message); this.pos = pos == null ? 0 : pos; this.end = end == null ? this.pos + 1 : end; }
+  }
+  const OP_WORDS = {
+    eq: "eq", neq: "neq", ne: "neq", contains: "contains", ncontains: "!contains", notcontains: "!contains", startswith: "startswith", endswith: "endswith",
+    in: "in", nin: "notin", notin: "notin", gt: "gt", lt: "lt", geq: "geq", leq: "leq", gte: "geq", lte: "leq", ge: "geq", le: "leq",
+    matches: "matches", regex: "matches", re: "matches", like: "contains",
+  };
+  const OP_SYMS = { "=": "eq", "==": "eq", "!=": "neq", "<>": "neq", ">": "gt", "<": "lt", ">=": "geq", "<=": "leq" };
+  const OPS_LIST = ["eq", "neq", "contains", "!contains", "startswith", "endswith", "in", "notin", "gt", "lt", "geq", "leq", "matches"];
+
+  function tokenize(src) {
+    const toks = [];
+    let i = 0;
+    const n = src.length;
+    while (i < n) {
+      const c = src[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === "(" || c === ")" || c === ",") { toks.push({ t: c, v: c, pos: i, end: i + 1 }); i++; continue; }
+      if (c === '"' || c === "'") {
+        let j = i + 1, v = "";
+        for (;;) {
+          if (j >= n) throw new FilterError("Missing closing " + c + " quote", i, n);
+          if (src[j] === c) { if (src[j + 1] === c) { v += c; j += 2; continue; } break; }
+          v += src[j++];
+        }
+        toks.push({ t: "str", v, pos: i, end: j + 1 }); i = j + 1; continue;
+      }
+      const two = src.substr(i, 2);
+      if (two === "&&") { toks.push({ t: "word", v: "and", kw: true, pos: i, end: i + 2 }); i += 2; continue; }
+      if (two === "||") { toks.push({ t: "word", v: "or", kw: true, pos: i, end: i + 2 }); i += 2; continue; }
+      if (OP_SYMS[two]) { toks.push({ t: "op", v: OP_SYMS[two], pos: i, end: i + 2 }); i += 2; continue; }
+      if (OP_SYMS[c]) { toks.push({ t: "op", v: OP_SYMS[c], pos: i, end: i + 1 }); i++; continue; }
+      if (c === "!") { toks.push({ t: "word", v: "not", kw: true, pos: i, end: i + 1, bang: true }); i++; continue; }
+      let j = i;
+      while (j < n && !/[\s(),"'=<>!]/.test(src[j])) j++;
+      if (j === i) j = i + 1;
+      toks.push({ t: "word", v: src.slice(i, j), pos: i, end: j }); i = j;
+    }
+    return toks;
+  }
+
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, i) => i);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[n];
+  }
+  function didYouMean(view, name) {
+    const l = name.toLowerCase();
+    let best = null, bd = 99;
+    const fields = view.fieldNames(), cands = fields.concat(Object.keys(FIELD_ALIASES));
+    for (const c of cands) { const d = levenshtein(l, c.toLowerCase()); if (d < bd) { bd = d; best = c; } }
+    if (bd > Math.max(1, Math.floor(l.length / 3))) return null;
+    if (!fields.includes(best) && FIELD_ALIASES[best]) { const a = FIELD_ALIASES[best]; const c = a[0] === "@" ? view.roleCols[a.slice(1)] : view.byName.get(a); return c ? c.name : best; }
+    return best;
+  }
+
+  /* grammar: or := and ("or" and)*; and := not (("and")? not)*; not := ("not"|"!") not | primary; primary := "(" or ")" | cond | text */
+  function parseFilter(src, view) {
+    const toks = tokenize(src);
+    let p = 0;
+    const peek = (k) => toks[p + (k || 0)];
+    const isKw = (t, w) => t && t.t === "word" && !t.quoted && t.v.toLowerCase() === w;
+    const isOpTok = (t) => t && (t.t === "op" || (t.t === "word" && OP_WORDS[t.v.toLowerCase()] !== undefined));
+    function parseOr() {
+      let l = parseAnd();
+      while (isKw(peek(), "or")) { p++; const r = parseAnd(); l = { type: "or", a: l, b: r }; }
+      return l;
+    }
+    function startsOperand(t) { return t && !(t.t === ")" || t.t === "," || isKw(t, "or")); }
+    function parseAnd() {
+      let l = parseNot();
+      for (;;) {
+        const t = peek();
+        if (isKw(t, "and")) { p++; const r = parseNot(); l = { type: "and", a: l, b: r }; }
+        else if (startsOperand(t) && t.t !== "op") { const r = parseNot(); l = { type: "and", a: l, b: r }; } /* implicit AND */
+        else break;
+      }
+      return l;
+    }
+    function parseNot() {
+      const t = peek();
+      if (isKw(t, "not")) {
+        p++;
+        if (!peek()) throw new FilterError("Expected something after not", t.pos, t.end);
+        return { type: "not", a: parseNot() };
+      }
+      return parsePrimary();
+    }
+    function parsePrimary() {
+      const t = peek();
+      if (!t) throw new FilterError("Unexpected end of filter", src.length, src.length + 1);
+      if (t.t === "(") {
+        p++;
+        const e = parseOr();
+        const c = peek();
+        if (!c || c.t !== ")") throw new FilterError("Missing closing parenthesis for the one opened here", t.pos, t.end);
+        p++;
+        return e;
+      }
+      if (t.t === ")") throw new FilterError("Unexpected )", t.pos, t.end);
+      if (t.t === "," ) throw new FilterError("Unexpected comma", t.pos, t.end);
+      if (t.t === "op") throw new FilterError("Operator with no field in front of it", t.pos, t.end);
+      /* condition if next token is an operator (or "not"/"!" + operator word) */
+      if ((t.t === "word" && !t.kw) || t.t === "str") {
+        let n1 = peek(1), neg = false, opTok = null, skip = 1;
+        if (n1 && isKw(n1, "not") && isOpTok(peek(2)) && peek(2).t === "word") { neg = true; opTok = peek(2); skip = 2; }
+        else if (n1 && n1.t === "word" && n1.bang === undefined && isOpTok(n1)) opTok = n1;
+        else if (n1 && n1.t === "op") opTok = n1;
+        else if (n1 && n1.kw && n1.bang && isOpTok(peek(2)) && peek(2).t === "word") { neg = true; opTok = peek(2); skip = 2; }
+        if (opTok) {
+          const col = view.findCol(t.v);
+          if (!col) {
+            const dm = didYouMean(view, t.v);
+            throw new FilterError("Unknown field '" + t.v + "'" + (dm ? ". Did you mean '" + dm + "'?" : ". Press Ctrl+Space or start typing for the field list."), t.pos, t.end);
+          }
+          let op = opTok.t === "op" ? opTok.v : OP_WORDS[opTok.v.toLowerCase()];
+          p += skip + 1;
+          if (neg) op = op === "eq" ? "neq" : op === "in" ? "notin" : op === "contains" ? "!contains" : op === "neq" ? "eq" : op === "notin" ? "in" : op === "!contains" ? "contains" : null;
+          if (!op) throw new FilterError("'not' cannot be combined with this operator", opTok.pos, opTok.end);
+          const vals = [];
+          const isList = op === "in" || op === "notin";
+          const getVal = () => {
+            const v = peek();
+            if (!v || v.t === ")" || v.t === "," || v.t === "op") throw new FilterError("Expected a value after '" + (opTok.v) + "'", v ? v.pos : src.length, v ? v.end : src.length + 1);
+            p++;
+            return { v: v.v, pos: v.pos, end: v.end, quoted: v.t === "str" };
+          };
+          if (isList) {
+            if (peek() && peek().t === "(") {
+              const lp = peek(); p++;
+              for (;;) {
+                const c = peek();
+                if (!c) throw new FilterError("Missing closing parenthesis for the value list", lp.pos, lp.end);
+                if (c.t === ")") { p++; break; }
+                if (c.t === ",") { p++; continue; }
+                vals.push(getVal());
+              }
+              if (!vals.length) throw new FilterError("Empty value list", lp.pos, lp.end + 1);
+            } else {
+              vals.push(getVal());
+              while (peek() && peek().t === ",") { p++; vals.push(getVal()); }
+            }
+          } else {
+            vals.push(getVal());
+            if (op === "contains" || op === "!contains" || op === "eq" || op === "neq") {
+              /* allow "eq a,b" as shorthand for "in a,b" */
+              if (peek() && peek().t === ",") {
+                while (peek() && peek().t === ",") { p++; vals.push(getVal()); }
+                op = op === "eq" ? "in" : op === "neq" ? "notin" : op;
+              }
+            }
+          }
+          const node = { type: "cond", field: col.name, col, op, vals, pos: t.pos, end: vals[vals.length - 1].end };
+          validateCond(node);
+          return node;
+        }
+      }
+      if (t.t === "word" && (t.v.toLowerCase() === "and" || t.v.toLowerCase() === "or")) throw new FilterError("'" + t.v + "' needs a condition on both sides", t.pos, t.end);
+      p++;
+      return { type: "text", v: t.v, pos: t.pos, end: t.end };
+    }
+    if (!toks.length) return null;
+    const ast = parseOr();
+    if (p < toks.length) {
+      const t = toks[p];
+      throw new FilterError(t.t === ")" ? "Unexpected closing parenthesis" : "Unexpected '" + t.v + "'", t.pos, t.end);
+    }
+    return ast;
+  }
+
+  /* value helpers per column type */
+  function timeValue(v, naive) {
+    const s = v.v.trim();
+    const t = parseTime(s, naive);
+    if (isNaN(t)) throw new FilterError("'" + s + "' is not a date/time. Use YYYY-MM-DD, YYYY-MM-DD HH:MM[:SS], or an ISO time with Z.", v.pos, v.end);
+    let span = 1000;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) span = 86400000;
+    else if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(s)) span = 60000;
+    return { t, span };
+  }
+  function validateCond(node) {
+    if (node.op === "matches") for (const v of node.vals) { try { new RegExp(v.v, "i"); } catch (e) { throw new FilterError("Invalid regular expression: " + e.message, v.pos, v.end); } }
+    if (node.col.kind === "time" && !["contains", "!contains", "matches", "startswith", "endswith"].includes(node.op)) for (const v of node.vals) timeValue(v, "utc");
+    if (["gt", "lt", "geq", "leq"].includes(node.op) && node.vals.length !== 1) throw new FilterError("This operator takes one value", node.pos, node.end);
+  }
+
+  function ipMatcher(v) {
+    const c = parseCIDR(v);
+    if (!c) return null;
+    return (s) => { const ip = parseIP(s); return !!ip && ip.f === c.f && ip.v >= c.lo && ip.v <= c.hi; };
+  }
+  function eqMatcher(col, v, field) {
+    const raw = v.v;
+    if (raw === "") return (s) => s === "";
+    if (col.ip) { const m = ipMatcher(raw); if (m) return m; }
+    if (col.num && /^-?\d+(\.\d+)?$/.test(raw)) { const x = Number(raw); return (s) => s !== "" && Number(s) === x; }
+    if (field === "action") { const x = canonAction(raw); return (s) => canonAction(s) === x; }
+    if (field === "dir") { const x = canonDir(raw); return (s) => canonDir(s) === x; }
+    const l = raw.toLowerCase();
+    return (s) => s.toLowerCase() === l;
+  }
+  function cmpMatcher(col, v, op) {
+    const raw = v.v;
+    let fn;
+    if (col.ip && parseIP(raw)) {
+      const t = parseIP(raw);
+      fn = (s) => { const ip = parseIP(s); if (!ip || ip.f !== t.f) return null; return ip.v < t.v ? -1 : ip.v > t.v ? 1 : 0; };
+    } else if ((col.num || /^-?\d+(\.\d+)?$/.test(raw)) && /^-?\d+(\.\d+)?$/.test(raw)) {
+      const x = Number(raw);
+      fn = (s) => (s === "" || isNaN(Number(s)) ? null : Number(s) - x);
+    } else { const l = raw.toLowerCase(); fn = (s) => { const q = s.toLowerCase(); return q < l ? -1 : q > l ? 1 : 0; }; }
+    return (s) => { const c = fn(s); if (c === null) return false; return op === "gt" ? c > 0 : op === "lt" ? c < 0 : op === "geq" ? c >= 0 : c <= 0; };
+  }
+  function makeDictTest(node) {
+    const { col, op, vals } = node;
+    const field = col.name;
+    let t;
+    if (op === "eq" || op === "neq" || op === "in" || op === "notin") {
+      const ms = vals.map((v) => eqMatcher(col, v, field));
+      t = (s) => { for (const m of ms) if (m(s)) return true; return false; };
+      if (op === "neq" || op === "notin") { const pos = t; t = (s) => !pos(s); /* negated below with alt handling */ return { fn: pos, negate: true }; }
+    } else if (op === "contains" || op === "!contains") {
+      const ls = vals.map((v) => v.v.toLowerCase());
+      t = (s) => { const l = s.toLowerCase(); for (const x of ls) if (l.indexOf(x) >= 0) return true; return false; };
+      if (op === "!contains") return { fn: t, negate: true };
+    } else if (op === "startswith") {
+      const ls = vals.map((v) => v.v.toLowerCase());
+      t = (s) => { const l = s.toLowerCase(); for (const x of ls) if (l.startsWith(x)) return true; return false; };
+    } else if (op === "endswith") {
+      const ls = vals.map((v) => v.v.toLowerCase());
+      t = (s) => { const l = s.toLowerCase(); for (const x of ls) if (l.endsWith(x)) return true; return false; };
+    } else if (op === "matches") {
+      const rs = vals.map((v) => new RegExp(v.v, "i"));
+      t = (s) => { for (const r of rs) if (r.test(s)) return true; return false; };
+    } else if (op === "gt" || op === "lt" || op === "geq" || op === "leq") t = cmpMatcher(col, vals[0], op);
+    else throw new FilterError("Unknown operator " + op, node.pos, node.end);
+    return { fn: t, negate: false };
+  }
+  function condMask(node, view, ctx) {
+    const col = node.col, n = view.n, out = new Uint8Array(n);
+    if (col.kind === "time") {
+      const naive = ctx.tz;
+      const ts = col.ts, op = node.op;
+      if (op === "contains" || op === "!contains" || op === "startswith" || op === "endswith" || op === "matches") {
+        const f = makeDictTest(node);
+        for (let i = 0; i < n; i++) { const s = fmtTime(ts[i], ctx.tz); const r = f.fn(s); out[i] = (f.negate ? !r : r) ? 1 : 0; }
+        return out;
+      }
+      const tv = node.vals.map((v) => timeValue(v, naive));
+      const inRange = (x) => { for (const v of tv) if (x >= v.t && x < v.t + v.span) return true; return false; };
+      for (let i = 0; i < n; i++) {
+        const x = ts[i];
+        if (x !== x) { out[i] = op === "neq" || op === "notin" ? 1 : 0; continue; }
+        let r;
+        if (op === "eq" || op === "in") r = inRange(x);
+        else if (op === "neq" || op === "notin") r = !inRange(x);
+        else if (op === "gt") r = x >= tv[0].t + tv[0].span;
+        else if (op === "lt") r = x < tv[0].t;
+        else if (op === "geq") r = x >= tv[0].t;
+        else r = x < tv[0].t + tv[0].span;
+        out[i] = r ? 1 : 0;
+      }
+      return out;
+    }
+    const f = makeDictTest(node);
+    const tt = new Uint8Array(col.dict.length);
+    for (let k = 0; k < tt.length; k++) {
+      let r = f.fn(col.dict[k]);
+      if (!r && col.alt && col.alt[k]) for (const a of col.alt[k]) if (f.fn(a)) { r = true; break; }
+      tt[k] = (f.negate ? !r : r) ? 1 : 0;
+    }
+    const codes = col.codes;
+    for (let i = 0; i < n; i++) out[i] = tt[codes[i]];
+    return out;
+  }
+
+  /* free-text search over all (non-derived-duplicate) columns, case-insensitive substring */
+  function lowerDict(col) {
+    if (!col._lower) { col._lower = col.dict.map((s) => s.toLowerCase()); if (col.alt) col._altLower = col.alt.map((a) => (a || []).map((x) => x.toLowerCase())); }
+    return col._lower;
+  }
+  function textMask(view, term) {
+    const t = term.toLowerCase(), n = view.n, out = new Uint8Array(n);
+    for (const col of view.cols) {
+      if (col.kind !== "dict" || col.searchSkip) continue;
+      const low = lowerDict(col);
+      const tt = new Uint8Array(low.length);
+      let any = false;
+      for (let k = 0; k < low.length; k++) {
+        let hit = low[k].indexOf(t) >= 0;
+        if (!hit && col._altLower && col._altLower[k]) for (const a of col._altLower[k]) if (a.indexOf(t) >= 0) { hit = true; break; }
+        if (hit) { tt[k] = 1; any = true; }
+      }
+      if (!any) continue;
+      const codes = col.codes;
+      for (let i = 0; i < n; i++) if (tt[codes[i]]) out[i] = 1;
+    }
+    return out;
+  }
+  function splitTerms(q) {
+    const out = [], re = /"([^"]*)"|(\S+)/g;
+    let m;
+    while ((m = re.exec(q || ""))) { const v = m[1] !== undefined ? m[1] : m[2]; if (v) out.push(v); }
+    return out;
+  }
+  function quickMask(view, q) {
+    const terms = splitTerms(q);
+    if (!terms.length) return null;
+    let acc = null;
+    for (const t of terms) {
+      const neg = t.length > 1 && t[0] === "-" ;
+      const m = textMask(view, neg ? t.slice(1) : t);
+      if (neg) for (let i = 0; i < m.length; i++) m[i] = m[i] ? 0 : 1;
+      if (!acc) acc = m; else for (let i = 0; i < acc.length; i++) acc[i] &= m[i];
+    }
+    return acc;
+  }
+  function evalAst(node, view, ctx) {
+    ctx = ctx || { tz: "utc" };
+    switch (node.type) {
+      case "cond": return condMask(node, view, ctx);
+      case "text": return textMask(view, node.v);
+      case "not": { const m = evalAst(node.a, view, ctx); for (let i = 0; i < m.length; i++) m[i] = m[i] ? 0 : 1; return m; }
+      case "and": { const a = evalAst(node.a, view, ctx), b = evalAst(node.b, view, ctx); for (let i = 0; i < a.length; i++) a[i] &= b[i]; return a; }
+      case "or": { const a = evalAst(node.a, view, ctx), b = evalAst(node.b, view, ctx); for (let i = 0; i < a.length; i++) a[i] |= b[i]; return a; }
+    }
+    throw new Error("bad node");
+  }
+
+  /* ------------------------------------------------------------------ sorting, counting, export */
+  function dictRank(col) {
+    if (col._rank) return col._rank;
+    const d = col.dict, idx = Array.from({ length: d.length }, (_, i) => i);
+    let keyf;
+    if (col.ip) { const keys = d.map((s) => parseIP(s)); keyf = (a, b) => { const x = keys[a], y = keys[b]; if (!x || !y) return x ? -1 : y ? 1 : d[a] < d[b] ? -1 : d[a] > d[b] ? 1 : 0; if (x.f !== y.f) return x.f - y.f; return x.v < y.v ? -1 : x.v > y.v ? 1 : 0; }; }
+    else if (col.num) { const keys = d.map((s) => (s === "" || isNaN(Number(s)) ? Infinity : Number(s))); keyf = (a, b) => (keys[a] === keys[b] ? (d[a] < d[b] ? -1 : d[a] > d[b] ? 1 : 0) : keys[a] < keys[b] ? -1 : 1); }
+    else { const lo = d.map((s) => s.toLowerCase()); keyf = (a, b) => (lo[a] < lo[b] ? -1 : lo[a] > lo[b] ? 1 : 0); }
+    idx.sort(keyf);
+    const rank = new Uint32Array(d.length);
+    let r = 0;
+    for (let k = 0; k < idx.length; k++) { if (k > 0 && keyf(idx[k - 1], idx[k]) !== 0) r = k; rank[idx[k]] = r; }
+    col._rank = rank;
+    return rank;
+  }
+  function sortOrder(view, col, dir) {
+    const n = view.n, order = new Uint32Array(n);
+    for (let i = 0; i < n; i++) order[i] = i;
+    if (!col) return order;
+    const sgn = dir === "desc" ? -1 : 1;
+    if (col.kind === "time") {
+      const ts = col.ts;
+      order.sort((a, b) => { const x = ts[a], y = ts[b]; if (x !== x) return y !== y ? a - b : 1; if (y !== y) return -1; return x === y ? a - b : sgn * (x < y ? -1 : 1); });
+    } else {
+      const rank = dictRank(col), codes = col.codes;
+      order.sort((a, b) => { const x = rank[codes[a]], y = rank[codes[b]]; return x === y ? a - b : sgn * (x < y ? -1 : 1); });
+    }
+    return order;
+  }
+  function cellText(view, col, i, tz) {
+    if (col.kind === "time") return fmtTime(col.ts[i], tz);
+    return col.dict[col.codes[i]];
+  }
+  function topCounts(view, col, idx, k) {
+    if (col.kind !== "dict") return [];
+    const counts = new Uint32Array(col.dict.length), codes = col.codes;
+    for (let j = 0; j < idx.length; j++) counts[codes[idx[j]]]++;
+    const arr = [];
+    for (let c = 0; c < counts.length; c++) if (counts[c]) arr.push([c, counts[c]]);
+    arr.sort((a, b) => b[1] - a[1] || (col.dict[a[0]] < col.dict[b[0]] ? -1 : 1));
+    return arr.slice(0, k).map(([c, v]) => ({ value: col.dict[c], count: v }));
+  }
+  function csvField(s, protect) {
+    s = String(s);
+    if (protect && /^[=+@\t\r]/.test(s)) s = "'" + s;
+    else if (protect && /^-/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+    return /[",\r\n]|^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  /* Returns an array of string chunks (so large exports never build one huge string). */
+  function exportCsv(view, idx, colList, opts) {
+    opts = opts || {};
+    const chunks = [], protect = !!opts.protect;
+    chunks.push(colList.map((c) => csvField(c.kind === "time" ? "time_utc" : c.name, false)).join(",") + "\r\n");
+    let buf = [];
+    for (let j = 0; j < idx.length; j++) {
+      const i = idx[j];
+      buf.push(colList.map((c) => csvField(c.kind === "time" ? fmtIso(c.ts[i]) : c.dict[c.codes[i]], protect)).join(",") + "\r\n");
+      if (buf.length >= 5000) { chunks.push(buf.join("")); buf = []; }
+    }
+    if (buf.length) chunks.push(buf.join(""));
+    return chunks;
+  }
+
+  return {
+    parseCsvText, createCsvParser, createDataset, parseRecords, detectDelimiter,
+    parseIP, parseCIDR, parseTime, fmtTime, fmtIso,
+    detectRoles, defaultSettings, buildView, parseLabels, canonAction, canonDir, basename, norm,
+    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DERIVED, OPS_LIST, FIELD_ALIASES,
+    tokenize, parseFilter, evalAst, quickMask, textMask, splitTerms, FilterError,
+    sortOrder, cellText, topCounts, exportCsv, csvField, dictRank,
+  };
+});
+</script>
+<script>
+/* SPDX-License-Identifier: Apache-2.0 */
+(function () {
+  "use strict";
+  const E = CSFW;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("csfw." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("csfw." + k, JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } },
+    del(k) { try { localStorage.removeItem("csfw." + k); } catch (e) { /* ignore */ } },
+  };
+  const RH = 24, TOOLW = 58;
+  const S = {
+    ds: null, view: null, files: [], sig: "", order: null, filtered: null, sort: { name: "time", dir: "desc" },
+    ast: null, filterText: "", quick: "", vis: [], widths: {}, sel: -1, tz: store.get("tz", "local"),
+    range: { preset: "all", from: null, to: null, anchor: "latest" }, tmin: NaN, tmax: NaN,
+    widgets: [], showSum: store.get("showSum", true), hideEmpty: true, queryMs: 0, loadMs: 0, blockFlag: null,
+  };
+  window.__csfw = S; /* read-only handle for tests and debugging */
+
+  /* ---------------------------------------------------------------- theme, help, toast */
+  const body = document.body;
+  if ((store.get("theme", window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark") body.classList.add("dark");
+  function themeBtn() { $("#btn-dark").textContent = body.classList.contains("dark") ? "Light" : "Dark"; }
+  themeBtn();
+  $("#btn-dark").onclick = () => { body.classList.toggle("dark"); store.set("theme", body.classList.contains("dark") ? "dark" : "light"); themeBtn(); drawHist(); };
+  $("#btn-help").onclick = () => { $("#help").hidden = !$("#help").hidden; };
+  $("#help-close").onclick = () => { $("#help").hidden = true; };
+  let toastT;
+  function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1800); }
+  function copyText(text, msg) {
+    const done = () => toast(msg || "Copied");
+    const fallback = () => { const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;left:-999px;top:0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Copy failed"); } ta.remove(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  }
+
+  /* ---------------------------------------------------------------- loading files */
+  const dropEl = $("#drop"), fi = $("#fi");
+  dropEl.onclick = () => fi.click();
+  dropEl.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); } };
+  $("#btn-open").onclick = () => fi.click();
+  fi.onchange = () => { if (fi.files.length) loadFiles(Array.from(fi.files)); fi.value = ""; };
+  let dragN = 0;
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragN++; body.classList.add("dragging"); });
+  window.addEventListener("dragleave", () => { if (--dragN <= 0) { dragN = 0; body.classList.remove("dragging"); } });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => { e.preventDefault(); dragN = 0; body.classList.remove("dragging"); const fl = Array.from((e.dataTransfer && e.dataTransfer.files) || []); if (fl.length) loadFiles(fl); });
+
+  function showLoading(msg, pct) {
+    let l = $("#loading");
+    if (!l) { l = document.createElement("div"); l.id = "loading"; l.innerHTML = '<div><span class="m"></span><div class="pb"><i></i></div></div>'; document.body.appendChild(l); }
+    $(".m", l).textContent = msg; $(".pb i", l).style.width = Math.round((pct || 0) * 100) + "%";
+  }
+  const hideLoading = () => { const l = $("#loading"); if (l) l.remove(); };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  async function readFileInto(file, parser, totalBytes, doneBytes) {
+    const dec = new TextDecoder("utf-8");
+    let pend = "", last = performance.now();
+    const flush = async (force) => {
+      if (pend.length >= 1 << 20 || (force && pend)) { parser.push(pend); pend = ""; }
+      if (performance.now() - last > 60) { showLoading("Reading " + file.name + "…", (doneBytes.v) / Math.max(1, totalBytes)); last = performance.now(); await tick(); }
+    };
+    if (file.stream) {
+      const rd = file.stream().getReader();
+      for (;;) {
+        const { value, done } = await rd.read();
+        if (done) break;
+        doneBytes.v += value.length;
+        pend += dec.decode(value, { stream: true });
+        await flush(false);
+      }
+      pend += dec.decode();
+    } else { pend = await file.text(); doneBytes.v += file.size; }
+    await flush(true);
+  }
+
+  async function loadFiles(files) {
+    const t0 = performance.now();
+    try {
+      showLoading("Reading " + files[0].name + "…", 0);
+      await tick();
+      const ds = E.createDataset();
+      const total = files.reduce((a, f) => a + f.size, 0), done = { v: 0 };
+      let delimiter = ",", skipped = 0;
+      for (let fi_ = 0; fi_ < files.length; fi_++) {
+        let first = true, mismatch = false;
+        const parser = E.createCsvParser((rec) => {
+          if (first) {
+            first = false;
+            if (fi_ > 0) {
+              const same = ds.headers.length === rec.length && ds.headers.every((h, k) => h.toLowerCase() === String(rec[k]).trim().toLowerCase());
+              if (!same) mismatch = true;
+              return;
+            }
+          }
+          if (!mismatch) ds.addRecord(rec);
+        });
+        await readFileInto(files[fi_], parser, total, done);
+        parser.end();
+        if (fi_ === 0) delimiter = parser.delimiter;
+        if (mismatch) { skipped++; ds.warnings.push("Skipped " + files[fi_].name + ": its columns differ from the first file."); }
+      }
+      void skipped;
+      const data = ds.finish();
+      if (!data.headers.length || !data.n) { hideLoading(); toast(data.headers.length ? "No data rows found in that file" : "That file looks empty"); return; }
+      data.delimiter = delimiter;
+      showLoading("Indexing " + data.n.toLocaleString() + " rows…", 1);
+      await tick();
+      S.files = files.map((f) => f.name);
+      useDataset(data);
+      S.loadMs = performance.now() - t0;
+      hideLoading();
+      renderAll();
+      statusLine();
+    } catch (e) {
+      hideLoading();
+      console.error(e);
+      toast("Could not read the file: " + e.message);
+    }
+  }
+
+  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+  function useDataset(data) {
+    S.ds = data;
+    S.sig = hash(data.headers.map(E.norm).join("|"));
+    const settings = store.get("map." + S.sig, null) || E.defaultSettings(data.headers);
+    settings.labels = Object.assign({}, E.DEFAULT_LABELS, settings.labels || {});
+    rebuildView(settings, true);
+    $("#start").hidden = true; $("#app").hidden = false; $("#btn-map").hidden = false;
+  }
+
+  function defaultCols(v) {
+    const rc = v.roleCols, names = ["time", rc.host && rc.host.name, "action", "dir", "proto", "src_ip", "src_port", "dst_ip", "dst_port", rc.rule && rc.rule.name, rc.policy && rc.policy.name, "process"];
+    let out = names.filter(Boolean).map((n) => v.byName.get(n.toLowerCase())).filter(Boolean);
+    out = out.filter((c, i) => out.indexOf(c) === i);
+    if (out.length < 4) out = v.cols.filter((c) => !c.derived).slice(0, 10);
+    return out;
+  }
+  function rebuildView(settings, fresh) {
+    S.view = E.buildView(S.ds, settings);
+    const v = S.view, saved = store.get("layout." + S.sig, null);
+    let vis = saved && saved.vis ? saved.vis.map((n) => v.byName.get(String(n).toLowerCase())).filter(Boolean) : [];
+    vis = vis.filter((c, i) => vis.indexOf(c) === i);
+    S.vis = vis.length ? vis : defaultCols(v);
+    S.widths = (saved && saved.widths) || {};
+    S.widgets = (saved && saved.widgets) || null;
+    if (!S.widgets) { const rc = v.roleCols; S.widgets = ["action", "src_ip", "dst_ip", "dst_port", rc.rule && rc.rule.name, rc.host && rc.host.name, "process", "dir"].filter((n) => n && v.byName.has(n.toLowerCase())); }
+    S.widgets = S.widgets.filter((n) => v.byName.has(String(n).toLowerCase()));
+    const t = v.timeCol;
+    S.tmin = NaN; S.tmax = NaN;
+    if (t) { let mn = Infinity, mx = -Infinity; for (let i = 0; i < t.ts.length; i++) { const x = t.ts[i]; if (x === x) { if (x < mn) mn = x; if (x > mx) mx = x; } } if (mn <= mx) { S.tmin = mn; S.tmax = mx; } }
+    const ac = v.byName.get("action");
+    S.blockFlag = null;
+    if (ac && ac.kind === "dict") { S.blockFlag = new Uint8Array(ac.dict.length); for (let k = 0; k < ac.dict.length; k++) S.blockFlag[k] = ac.dict[k] === "block" ? 1 : 0; }
+    if (!v.byName.has(S.sort.name)) S.sort = { name: t ? "time" : S.vis[0].name, dir: t ? "desc" : "asc" };
+    S.order = null; S.sel = -1; closeDrawer(true);
+    if (fresh) { S.ast = null; S.filterText = ""; S.quick = ""; S.range = { preset: "all", from: null, to: null, anchor: S.range.anchor || "latest" }; $("#f").value = ""; $("#q").value = ""; }
+    else if (S.filterText) { try { S.ast = E.parseFilter(S.filterText, v); } catch (e) { S.ast = null; S.filterText = ""; $("#f").value = ""; } }
+    $("#t-preset").value = S.range.preset; $("#t-anchor").value = S.range.anchor; $("#tz").value = S.tz;
+    $("#t-preset").disabled = !t; $("#t-anchor").disabled = !t;
+  }
+  function saveLayout() { store.set("layout." + S.sig, { vis: S.vis.map((c) => c.name), widths: S.widths, widgets: S.widgets }); }
+
+  /* ---------------------------------------------------------------- query pipeline */
+  function timeBounds() {
+    const r = S.range;
+    if (r.preset === "all" || !S.view.timeCol) return null;
+    if (r.preset === "custom") return { from: r.from == null ? -Infinity : r.from, to: r.to == null ? Infinity : r.to };
+    const dur = { "15m": 15 * 60e3, "1h": 3600e3, "6h": 6 * 3600e3, "24h": 86400e3, "7d": 7 * 86400e3, "30d": 30 * 86400e3 }[r.preset];
+    const end = r.anchor === "now" ? Date.now() : S.tmax;
+    return { from: end - dur, to: end };
+  }
+  function ctxOpts() { return { tz: S.tz }; }
+  function runQuery() {
+    const t0 = performance.now(), v = S.view, n = v.n;
+    if (!S.order) S.order = E.sortOrder(v, v.byName.get(S.sort.name.toLowerCase()), S.sort.dir);
+    let m0 = null;
+    if (S.ast) m0 = E.evalAst(S.ast, v, ctxOpts());
+    const qm = E.quickMask(v, S.quick);
+    if (qm) { if (m0) for (let i = 0; i < n; i++) m0[i] &= qm[i]; else m0 = qm; }
+    S.maskNoTime = m0;
+    const tb = timeBounds();
+    let m1 = m0;
+    if (tb) {
+      const ts = v.timeCol.ts;
+      m1 = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { const x = ts[i]; m1[i] = (m0 ? m0[i] : 1) && x >= tb.from && x <= tb.to ? 1 : 0; }
+    }
+    if (!m1) S.filtered = S.order;
+    else { let c = 0; for (let i = 0; i < n; i++) c += m1[i]; const out = new Uint32Array(c); let k = 0; const o = S.order; for (let j = 0; j < n; j++) if (m1[o[j]]) out[k++] = o[j]; S.filtered = out; }
+    S.queryMs = performance.now() - t0;
+  }
+
+  /* ---------------------------------------------------------------- rendering: everything */
+  function renderAll() { runQuery(); renderHead(); updateScrollSize(); renderRows(); renderSummary(); drawHist(); renderCount(); renderTimeLabel(); if (S.sel >= 0) { if (S.sel >= S.filtered.length) closeDrawer(); else renderDrawer(); } }
+  function afterQuery() { runQuery(); S.sel = -1; closeDrawer(true); updateScrollSize(); $("#scroller").scrollTop = 0; renderRows(); renderSummary(); drawHist(); renderCount(); renderTimeLabel(); statusLine(); }
+  function renderCount() {
+    const n = S.filtered.length, tot = S.view.n;
+    $("#count").innerHTML = "<b>" + n.toLocaleString() + "</b> of " + tot.toLocaleString() + " log entries" + (n < tot ? " (filtered)" : "");
+  }
+  function statusLine() {
+    const v = S.view;
+    const el = $("#status");
+    el.innerHTML = "<span>" + esc(S.files.join(", ")) + ": " + v.n.toLocaleString() + " rows, " + v.headers.length + " columns, delimiter " + (v.delimiter === "\t" ? "tab" : "“" + esc(v.delimiter) + "”") + "</span><span>Loaded in " + Math.round(S.loadMs) + " ms</span><span>Last query " + S.queryMs.toFixed(1) + " ms</span>" +
+      "<span>Source/destination: " + ({ direction: "from connection direction", local: "local = source", remote: "remote = source", explicit: "explicit columns", none: "not available" }[v.srcInfo.mode]) + "</span>" +
+      (S.range.preset !== "all" && S.view.timeCol ? "" : "") + v.warnings.map((w) => '<span class="w">⚠ ' + esc(w) + "</span>").join("") + (!v.timeCol ? '<span class="w">⚠ No time column recognised. Set one in Field mapping.</span>' : "");
+  }
+
+  /* ---------------------------------------------------------------- table */
+  const COLW = { time: 168, src_ip: 140, dst_ip: 140, src_port: 100, dst_port: 118, action: 74, dir: 86, proto: 76, process: 150 };
+  function colWidth(c) {
+    if (S.widths[c.name]) return S.widths[c.name];
+    if (COLW[c.name]) return COLW[c.name];
+    const rc = S.view.roleCols;
+    if (rc.rule === c) return 200; if (rc.policy === c) return 170; if (rc.host === c) return 140;
+    const l = c.name.toLowerCase();
+    if (l === "commandline" || l === "cmdline") return 320; if (l === "id") return 280; if (c.kind === "dict" && c.dict.length && c.dict[0].length > 30) return 200;
+    return 130;
+  }
+  const totalW = () => TOOLW + S.vis.reduce((a, c) => a + colWidth(c), 0);
+  function renderHead() {
+    const th = $("#thead");
+    th.style.width = totalW() + "px"; $("#vp").style.width = totalW() + "px";
+    let h = '<div class="tl" title="Details and copy">&nbsp;</div>';
+    S.vis.forEach((c, i) => {
+      const arrow = S.sort.name === c.name ? '<span class="ar">' + (S.sort.dir === "asc" ? "▲" : "▼") + "</span>" : "";
+      h += '<div class="h" draggable="true" data-i="' + i + '" style="width:' + colWidth(c) + 'px" title="' + esc(c.name + (c.derived ? " (derived)" : "")) + '">' + esc(c.derived ? c.label : c.name) + arrow + '<i class="rz" data-rz="' + i + '"></i></div>';
+    });
+    th.innerHTML = h;
+  }
+  function updateScrollSize() { $("#vp").style.height = S.filtered.length * RH + "px"; }
+  let rafP = 0;
+  function schedRender() { if (!rafP) rafP = requestAnimationFrame(() => { rafP = 0; renderRows(); }); }
+  function cellHtml(c, i) {
+    const w = colWidth(c);
+    if (c.kind === "time") { const ms = c.ts[i]; const t = E.fmtTime(ms, S.tz); return '<div class="c m" data-c="' + c.index + '" style="width:' + w + 'px" title="' + esc(t ? E.fmtTime(ms, "local") + " local · " + E.fmtTime(ms, "utc") + " UTC" : "") + '">' + esc(t) + "</div>"; }
+    const s = c.dict[c.codes[i]];
+    const mono = c.ip || c.num || c.name === "src_port" ? " m" : "";
+    let inner = esc(s), cls = c.num ? " nm" : "";
+    if (c.name === "action" && s) inner = '<span class="pill ' + (s === "allow" ? "allow" : s === "block" ? "block" : "other") + '">' + inner + "</span>";
+    if (s === "") cls += " em";
+    return '<div class="c' + mono + cls + '" data-c="' + c.index + '" style="width:' + w + 'px" title="' + esc(s) + '">' + inner + "</div>";
+  }
+  function renderRows() {
+    if (!S.filtered) return;
+    const sc = $("#scroller"), n = S.filtered.length, rowsEl = $("#rows"), v = S.view;
+    if (!n) { rowsEl.innerHTML = ""; $("#vp").style.height = "120px"; rowsEl.innerHTML = '<div class="empty-msg" style="position:sticky;left:0;width:min(100%,600px)">No log entries match this filter.</div>'; return; }
+    const first = Math.max(0, Math.floor(sc.scrollTop / RH) - 6), cnt = Math.ceil(sc.clientHeight / RH) + 14, last = Math.min(n, first + cnt);
+    const ac = v.byName.get("action"), ev = v.roleCols.event;
+    let h = "";
+    for (let j = first; j < last; j++) {
+      const i = S.filtered[j];
+      let cls = "r";
+      if (ac && ac.kind === "dict") { const s = ac.dict[ac.codes[i]]; if (s === "block") cls += " block"; }
+      if (ev && /fail|error/i.test(ev.dict[ev.codes[i]])) cls += " err";
+      if (j === S.sel) cls += " sel";
+      h += '<div class="' + cls + '" data-j="' + j + '" style="width:' + totalW() + 'px"><div class="tl"><b data-act="detail" title="Show all fields">ⓘ</b><b data-act="copy" title="Copy visible columns of this row">⧉</b></div>';
+      for (const c of S.vis) h += cellHtml(c, i);
+      h += "</div>";
+    }
+    rowsEl.style.top = first * RH + "px";
+    rowsEl.innerHTML = h;
+  }
+  $("#scroller").addEventListener("scroll", schedRender, { passive: true });
+  window.addEventListener("resize", () => { schedRender(); drawHist(); });
+  if (window.ResizeObserver) new ResizeObserver(() => schedRender()).observe($("#scroller"));
+
+  function sortBy(name) {
+    S.sort = S.sort.name === name ? { name, dir: S.sort.dir === "asc" ? "desc" : "asc" } : { name, dir: "asc" };
+    S.order = null; S.sel = -1; closeDrawer(true);
+    runQuery(); renderHead(); updateScrollSize(); $("#scroller").scrollTop = 0; renderRows(); statusLine();
+  }
+  /* header interactions: sort, resize, reorder */
+  let resizing = null, dragFrom = -1;
+  $("#thead").addEventListener("mousedown", (e) => {
+    const rz = e.target.closest(".rz");
+    if (rz) { e.preventDefault(); e.stopPropagation(); const i = +rz.dataset.rz, c = S.vis[i]; resizing = { c, x: e.clientX, w: colWidth(c) }; document.body.style.cursor = "col-resize"; }
+  });
+  window.addEventListener("mousemove", (e) => { if (resizing) { S.widths[resizing.c.name] = Math.max(40, Math.round(resizing.w + e.clientX - resizing.x)); renderHead(); schedRender(); } });
+  window.addEventListener("mouseup", () => { if (resizing) { resizing = null; document.body.style.cursor = ""; saveLayout(); renderHead(); renderRows(); } });
+  $("#thead").addEventListener("click", (e) => { if (e.target.closest(".rz")) return; const h = e.target.closest(".h"); if (h) sortBy(S.vis[+h.dataset.i].name); });
+  $("#thead").addEventListener("dragstart", (e) => { const h = e.target.closest(".h"); if (!h || resizing) { e.preventDefault(); return; } dragFrom = +h.dataset.i; e.dataTransfer.setData("text/plain", "col"); e.dataTransfer.effectAllowed = "move"; });
+  $("#thead").addEventListener("dragover", (e) => { const h = e.target.closest(".h"); if (h && dragFrom >= 0) { e.preventDefault(); document.querySelectorAll("#thead .over").forEach((x) => x.classList.remove("over")); h.classList.add("over"); } });
+  $("#thead").addEventListener("drop", (e) => {
+    const h = e.target.closest(".h"); e.preventDefault(); e.stopPropagation();
+    if (h && dragFrom >= 0) { const to = +h.dataset.i; const [c] = S.vis.splice(dragFrom, 1); S.vis.splice(to, 0, c); saveLayout(); renderHead(); renderRows(); }
+    dragFrom = -1;
+  });
+  $("#thead").addEventListener("dragend", () => { dragFrom = -1; document.querySelectorAll("#thead .over").forEach((x) => x.classList.remove("over")); });
+
+  /* cell click = filter; shift/alt = exclude */
+  const KEYWORDS = new Set(["and", "or", "not", "in", "eq", "neq", "contains", "ncontains", "notcontains", "startswith", "endswith", "nin", "notin", "gt", "lt", "geq", "leq", "gte", "lte", "ge", "le", "matches", "regex", "re", "like", "ne"]);
+  function quoteVal(s) {
+    if (s !== "" && /^[^\s(),"'=<>!]+$/.test(s) && !KEYWORDS.has(s.toLowerCase())) return s;
+    if (s.indexOf('"') < 0) return '"' + s + '"';
+    if (s.indexOf("'") < 0) return "'" + s + "'";
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  const quoteField = (n) => (/^[A-Za-z_][\w.\-]*$/.test(n) && !KEYWORDS.has(n.toLowerCase()) ? n : quoteVal(n));
+  function condFor(c, i, exclude) {
+    if (c.kind === "time") return quoteField(c.name) + (exclude ? " neq " : " eq ") + quoteVal(E.fmtIso(c.ts[i]));
+    return quoteField(c.name) + (exclude ? " neq " : " eq ") + quoteVal(c.dict[c.codes[i]]);
+  }
+  function addFilterText(cond) {
+    const cur = $("#f").value.trim();
+    if (cur.indexOf(cond) >= 0) { toast("Already in the filter"); return; }
+    const next = !cur ? cond : (/\bor\b|\|\|/i.test(cur) ? "(" + cur + ")" : cur) + " and " + cond;
+    $("#f").value = next;
+    applyFilter();
+  }
+  $("#vp").addEventListener("click", (e) => {
+    const row = e.target.closest(".r");
+    if (!row) return;
+    const j = +row.dataset.j, act = e.target.closest("[data-act]");
+    if (act) { if (act.dataset.act === "detail") openDrawer(j); else copyRow(j); return; }
+    const cell = e.target.closest(".c[data-c]");
+    if (!cell) return;
+    const c = S.view.cols[+cell.dataset.c];
+    addFilterText(condFor(c, S.filtered[j], e.shiftKey || e.altKey));
+  });
+  function rowTSV(i) { return S.vis.map((c) => E.cellText(S.view, c, i, S.tz)).join("\t"); }
+  function copyRow(j) { copyText(rowTSV(S.filtered[j]), "Row copied (tab-separated)"); }
+  /* keyboard */
+  $("#scroller").addEventListener("keydown", (e) => {
+    const n = S.filtered.length; if (!n) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); S.sel = Math.max(0, Math.min(n - 1, (S.sel < 0 ? (e.key === "ArrowDown" ? -1 : n) : S.sel) + (e.key === "ArrowDown" ? 1 : -1)));
+      ensureVisible(S.sel); renderRows(); if (!$("#drawer").hidden) renderDrawer();
+    } else if (e.key === "Enter" && S.sel >= 0) { e.preventDefault(); openDrawer(S.sel); }
+    else if (e.key === "Escape") closeDrawer();
+  });
+  function ensureVisible(j) { const sc = $("#scroller"), top = j * RH + 30, bot = top + RH; if (top - 30 < sc.scrollTop) sc.scrollTop = j * RH; else if (bot > sc.scrollTop + sc.clientHeight) sc.scrollTop = bot - sc.clientHeight; }
+
+  /* ---------------------------------------------------------------- detail drawer */
+  function openDrawer(j) { S.sel = j; $("#drawer").hidden = false; renderRows(); renderDrawer(); }
+  function closeDrawer(silent) { $("#drawer").hidden = true; if (!silent) { S.sel = -1; renderRows(); } }
+  function rowObject(i) { const o = {}; S.view.cols.forEach((c) => { if (!c.derived) o[c.name] = c.dict[c.codes[i]]; }); return o; }
+  function renderDrawer() {
+    const j = S.sel, i = S.filtered[j], v = S.view, d = $("#drawer");
+    if (i === undefined) { d.hidden = true; return; }
+    const kv = (c) => {
+      const s = c.kind === "time" ? E.fmtIso(c.ts[i]) : c.dict[c.codes[i]];
+      let dec = "";
+      if (!c.derived && c.alt && c.alt[c.codes[i]] && c.alt[c.codes[i]].length) dec = ' <i>= ' + esc(c.alt[c.codes[i]].join(", ")) + "</i>";
+      if (c.derived && c.alt && c.alt[c.codes[i]] && c.alt[c.codes[i]].length && c.alt[c.codes[i]][0] !== s) dec = ' <i>(raw ' + esc(c.alt[c.codes[i]].join(", ")) + ")</i>";
+      const empty = s === "" || s === undefined;
+      return '<div class="kv"><div class="k">' + esc(c.derived ? c.label : c.name) + (c.derived ? '<span class="tg">derived</span>' : "") + '</div><div class="v' + (empty ? " e" : "") + '">' + (empty ? "(empty)" : esc(s)) + dec + '</div><div class="ops"><button data-df="' + c.index + '" data-ex="0" title="Add to filter">+</button><button data-df="' + c.index + '" data-ex="1" title="Exclude from filter">−</button><button data-dc="' + c.index + '" title="Copy value">⧉</button></div></div>';
+    };
+    let h = '<div class="dh"><b>Entry ' + (j + 1).toLocaleString() + " of " + S.filtered.length.toLocaleString() + '</b><button data-d="prev" title="Previous (↑)">◀</button><button data-d="next" title="Next (↓)">▶</button><button data-d="json" title="Copy all raw fields as JSON">JSON</button><button data-d="text" title="Copy as name: value lines">Text</button><button data-d="x" title="Close (Esc)">✕</button></div><div class="db">';
+    const tc = v.timeCol;
+    if (tc) h += '<h4>Time</h4><div class="kv"><div class="k">Local</div><div class="v">' + esc(E.fmtTime(tc.ts[i], "local")) + '</div><div></div></div><div class="kv"><div class="k">UTC</div><div class="v">' + esc(E.fmtTime(tc.ts[i], "utc")) + "</div><div></div></div>";
+    h += "<h4>Derived</h4>" + v.cols.filter((c) => c.derived && c.kind !== "time").map(kv).join("");
+    h += '<h4>Raw fields <label style="text-transform:none;letter-spacing:0;font-weight:400"><input type="checkbox" id="d-hide" style="padding:0" ' + (S.hideEmpty ? "checked" : "") + "> hide empty</label></h4>";
+    h += v.cols.filter((c) => !c.derived).filter((c) => !S.hideEmpty || c.dict[c.codes[i]] !== "").map(kv).join("");
+    h += "</div>";
+    d.innerHTML = h;
+  }
+  $("#drawer").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const i = S.filtered[S.sel];
+    if (b.dataset.d === "x") closeDrawer();
+    else if (b.dataset.d === "prev" && S.sel > 0) { S.sel--; ensureVisible(S.sel); renderRows(); renderDrawer(); }
+    else if (b.dataset.d === "next" && S.sel < S.filtered.length - 1) { S.sel++; ensureVisible(S.sel); renderRows(); renderDrawer(); }
+    else if (b.dataset.d === "json") copyText(JSON.stringify(rowObject(i), null, 2), "Row copied as JSON");
+    else if (b.dataset.d === "text") copyText(S.view.cols.filter((c) => !c.derived && c.dict[c.codes[i]] !== "").map((c) => c.name + ": " + c.dict[c.codes[i]]).join("\n"), "Row copied as text");
+    else if (b.dataset.df !== undefined) addFilterText(condFor(S.view.cols[+b.dataset.df], i, b.dataset.ex === "1"));
+    else if (b.dataset.dc !== undefined) { const c = S.view.cols[+b.dataset.dc]; copyText(E.cellText(S.view, c, i, "utc"), "Value copied"); }
+  });
+  $("#drawer").addEventListener("change", (e) => { if (e.target.id === "d-hide") { S.hideEmpty = e.target.checked; renderDrawer(); } });
+
+  /* ---------------------------------------------------------------- filter bar, validation, autocomplete */
+  const fEl = $("#f");
+  function showErr(err, text) {
+    const el = $("#ferr");
+    if (!err) { el.textContent = ""; fEl.classList.remove("bad"); fEl.classList.toggle("good", !!text.trim()); return; }
+    fEl.classList.add("bad"); fEl.classList.remove("good");
+    const pos = Math.max(0, Math.min(err.pos, text.length)), len = Math.max(1, Math.min(err.end - err.pos, text.length - pos || 1));
+    el.innerHTML = "Filter error at character " + (pos + 1) + ": " + esc(err.message) + "<pre>" + esc(text) + "\n" + " ".repeat(pos) + "^".repeat(len) + "</pre>";
+  }
+  function validate() {
+    const text = fEl.value;
+    if (!S.view) return null;
+    if (!text.trim()) { showErr(null, ""); return { ast: null }; }
+    try { const ast = E.parseFilter(text, S.view); showErr(null, text); return { ast }; }
+    catch (e) { if (e instanceof E.FilterError) { showErr(e, text); return null; } throw e; }
+  }
+  function applyFilter() {
+    const r = validate();
+    if (!r) { return; }
+    S.ast = r.ast; S.filterText = fEl.value.trim();
+    hideAc(); afterQuery();
+  }
+  $("#b-apply").onclick = applyFilter;
+  $("#b-clear").onclick = () => { fEl.value = ""; $("#q").value = ""; S.quick = ""; S.range.preset = "all"; $("#t-preset").value = "all"; $("#t-custom").hidden = true; S.ast = null; S.filterText = ""; showErr(null, ""); hideAc(); afterQuery(); };
+  let vT;
+  fEl.addEventListener("input", () => { clearTimeout(vT); vT = setTimeout(() => { validate(); updateAc(false); }, 120); });
+  let acItems = [], acSel = -1, acRange = [0, 0];
+  const hideAc = () => { $("#ac").hidden = true; acItems = []; acSel = -1; };
+  function colCounts(c) { if (!c._cnt) { const k = new Uint32Array(c.dict.length); for (let i = 0; i < c.codes.length; i++) k[c.codes[i]]++; c._cnt = k; } return c._cnt; }
+  function suggest(force) {
+    const text = fEl.value, caret = fEl.selectionStart == null ? text.length : fEl.selectionStart, v = S.view;
+    let toks;
+    try { toks = E.tokenize(text.slice(0, caret)); } catch (e) { return []; }
+    let part = "", start = caret;
+    const lt = toks[toks.length - 1];
+    if (lt && lt.end === caret && (lt.t === "word" || lt.t === "str") && !/\s$/.test(text.slice(0, caret))) { part = lt.t === "str" ? text.slice(lt.pos + 1, caret) : lt.v; start = lt.pos; toks.pop(); }
+    const p1 = toks[toks.length - 1], p2 = toks[toks.length - 2], p3 = toks[toks.length - 3];
+    const isKw = (t, w) => t && t.t === "word" && t.v.toLowerCase() === w;
+    const opWord = (t) => t && (t.t === "op" || (t.t === "word" && E.OPS_LIST.concat(["ne", "nin", "ncontains", "notcontains", "like", "regex", "re", "gte", "lte", "ge", "le"]).includes(t.v.toLowerCase())));
+    const lp = part.toLowerCase();
+    acRange = [start, caret];
+    let out = [];
+    const valuesFor = (fieldTok) => {
+      const c = fieldTok && v.findCol(fieldTok.v);
+      if (!c || c.kind !== "dict") return [];
+      const cnt = colCounts(c), hits = [];
+      for (let k = 0; k < c.dict.length; k++) { const s = c.dict[k]; if (!s) continue; const l = s.toLowerCase(); const ix = lp ? l.indexOf(lp) : 0; if (ix >= 0) hits.push([k, ix === 0 ? 0 : 1, cnt[k]]); }
+      hits.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
+      return hits.slice(0, 14).map(([k, , n]) => ({ k: "value", label: c.dict[k], insert: quoteVal(c.dict[k]), d: n.toLocaleString() }));
+    };
+    let valueCtx = null;
+    if (opWord(p1)) valueCtx = isKw(p2, "not") ? p3 : p2;
+    else if (p1 && (p1.t === "(" || p1.t === ",")) {
+      for (let q = toks.length - 1; q >= 1; q--) { if (opWord(toks[q]) && /^(in|nin|notin)$/i.test(toks[q].v || "")) { valueCtx = isKw(toks[q - 1], "not") ? toks[q - 2] : toks[q - 1]; break; } if (toks[q].t === ")") break; }
+    }
+    if (valueCtx) out = valuesFor(valueCtx);
+    else if (p1 && (p1.t === "word" || p1.t === "str") && !(p1.kw) && v.findCol(p1.v) && (!p2 || p2.t === "(" || isKw(p2, "and") || isKw(p2, "or") || isKw(p2, "not"))) {
+      const ops = { eq: "equals", neq: "not equal", contains: "substring", "not contains": "", startswith: "", endswith: "", in: "any of a list", "not in": "", gt: "greater than", lt: "less than", geq: "", leq: "", matches: "regex" };
+      out = Object.keys(ops).filter((o) => !lp || o.startsWith(lp)).map((o) => ({ k: "op", label: o, insert: o, d: ops[o] }));
+    } else if (isKw(p1, "not") && p2 && v.findCol(p2.v || "")) {
+      out = ["in", "contains"].filter((o) => !lp || o.startsWith(lp)).map((o) => ({ k: "op", label: o, insert: o, d: "" }));
+    } else {
+      const fields = v.fieldNames().filter((n) => !lp || n.toLowerCase().includes(lp));
+      fields.sort((a, b) => (b.toLowerCase().startsWith(lp) ? 1 : 0) - (a.toLowerCase().startsWith(lp) ? 1 : 0) || (v.byName.get(a.toLowerCase()).derived ? 0 : 1) - (v.byName.get(b.toLowerCase()).derived ? 0 : 1));
+      out = fields.slice(0, 40).map((n) => { const c = v.byName.get(n.toLowerCase()); return { k: "field", label: n, insert: quoteField(n), d: c && c.derived ? c.label : "" }; });
+      if (!lp) { out.unshift({ k: "kw", label: "not", insert: "not", d: "negate" }, { k: "kw", label: "(", insert: "(", d: "group" }); }
+    }
+    if (!force && !part && !valueCtx && out.length > 0 && p1 && !opWord(p1)) { /* after a complete value: offer and/or */
+      if (p1.t === "word" || p1.t === "str" || p1.t === ")") { const isFieldPos = p1.t !== ")" && v.findCol(p1.v) && (!p2 || p2.t === "(" || isKw(p2, "and") || isKw(p2, "or") || isKw(p2, "not")); if (!isFieldPos) out = [{ k: "kw", label: "and", insert: "and", d: "" }, { k: "kw", label: "or", insert: "or", d: "" }]; }
+    }
+    return out.slice(0, 40);
+  }
+  function renderAc() {
+    const box = $("#ac");
+    if (!acItems.length) { box.hidden = true; return; }
+    box.innerHTML = acItems.map((it, i) => '<div data-i="' + i + '" class="' + (i === acSel ? "on" : "") + '"><span class="k">' + it.k + "</span><span>" + esc(it.label) + '</span><span class="d">' + esc(it.d || "") + "</span></div>").join("");
+    box.hidden = false;
+    const on = box.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+  }
+  function updateAc(force) { if (document.activeElement !== fEl) return; acItems = suggest(force); acSel = -1; renderAc(); }
+  function acceptAc(i) {
+    const it = acItems[i]; if (!it) return;
+    const t = fEl.value, ins = it.insert + (it.insert === "(" ? "" : " ");
+    fEl.value = t.slice(0, acRange[0]) + ins + t.slice(acRange[1]);
+    const p = acRange[0] + ins.length; fEl.setSelectionRange(p, p);
+    hideAc(); validate(); setTimeout(() => updateAc(false), 0);
+  }
+  fEl.addEventListener("keydown", (e) => {
+    const open = !$("#ac").hidden && acItems.length;
+    if (e.key === " " && e.ctrlKey) { e.preventDefault(); updateAc(true); return; }
+    if (open && e.key === "ArrowDown") { e.preventDefault(); acSel = (acSel + 1) % acItems.length; renderAc(); return; }
+    if (open && e.key === "ArrowUp") { e.preventDefault(); acSel = (acSel <= 0 ? acItems.length : acSel) - 1; renderAc(); return; }
+    if (open && (e.key === "Tab" || (e.key === "Enter" && acSel >= 0))) { e.preventDefault(); acceptAc(acSel >= 0 ? acSel : 0); return; }
+    if (e.key === "Escape") { hideAc(); return; }
+    if (e.key === "Enter") { e.preventDefault(); applyFilter(); }
+  });
+  fEl.addEventListener("blur", () => setTimeout(hideAc, 150));
+  fEl.addEventListener("focus", () => setTimeout(() => updateAc(false), 0));
+  $("#ac").addEventListener("mousedown", (e) => { const d = e.target.closest("[data-i]"); if (d) { e.preventDefault(); acceptAc(+d.dataset.i); } });
+
+  /* quick search (live) */
+  let qT;
+  $("#q").addEventListener("input", () => { clearTimeout(qT); qT = setTimeout(() => { S.quick = $("#q").value.trim(); afterQuery(); }, 200); });
+
+  /* ---------------------------------------------------------------- time range */
+  const tzAbbr = (ms) => { try { return new Date(ms).toLocaleTimeString("en-US", { timeZoneName: "short" }).split(" ").pop(); } catch (e) { return "local"; } };
+  function toInput(ms) { const t = E.fmtTime(ms, S.tz); return t ? t.replace(" ", "T") : ""; }
+  function renderTimeLabel() {
+    const el = $("#t-label"), tb = timeBounds(), tc = S.view.timeCol;
+    if (!tc) { el.textContent = "No time column"; return; }
+    if (isNaN(S.tmin)) { el.textContent = "No readable times"; return; }
+    const f = (ms) => E.fmtTime(ms, "local") + " " + tzAbbr(ms) + " (" + E.fmtTime(ms, "utc") + " UTC)";
+    if (!tb) { el.textContent = "Data: " + f(S.tmin) + " → " + f(S.tmax); el.title = ""; return; }
+    el.textContent = (isFinite(tb.from) ? f(tb.from) : "start") + " → " + (isFinite(tb.to) ? f(tb.to) : "end");
+  }
+  $("#t-preset").onchange = () => {
+    const p = $("#t-preset").value; S.range.preset = p;
+    $("#t-custom").hidden = p !== "custom";
+    if (p === "custom") { const tb = S.range.from == null ? { from: S.tmin, to: S.tmax } : { from: S.range.from, to: S.range.to }; S.range.from = tb.from; S.range.to = tb.to; $("#t-from").value = toInput(tb.from); $("#t-to").value = toInput(tb.to); }
+    afterQuery();
+  };
+  $("#t-anchor").onchange = () => { S.range.anchor = $("#t-anchor").value; afterQuery(); };
+  function customChanged() {
+    const f = $("#t-from").value, t = $("#t-to").value;
+    S.range.preset = "custom";
+    S.range.from = f ? E.parseTime(f.replace("T", " "), S.tz) : null;
+    S.range.to = t ? E.parseTime(t.replace("T", " ") + (t.length === 16 ? ":59" : ""), S.tz) : null;
+    afterQuery();
+  }
+  $("#t-from").onchange = customChanged; $("#t-to").onchange = customChanged;
+  $("#tz").onchange = () => {
+    S.tz = $("#tz").value; store.set("tz", S.tz);
+    if (S.range.preset === "custom") { $("#t-from").value = toInput(S.range.from); $("#t-to").value = toInput(S.range.to); }
+    renderRows(); renderTimeLabel(); drawHist();
+    if (!$("#drawer").hidden) renderDrawer();
+  };
+  /* histogram with drag-to-zoom */
+  const BUCKETS = 120;
+  function drawHist() {
+    const box = $("#hist"), cv = $("canvas", box);
+    if (!S.view || !S.view.timeCol || isNaN(S.tmin)) { box.style.display = "none"; return; }
+    box.style.display = "";
+    const w = box.clientWidth, h = box.clientHeight, dpr = window.devicePixelRatio || 1;
+    cv.width = Math.max(1, w * dpr); cv.height = Math.max(1, h * dpr);
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const ts = S.view.timeCol.ts, m = S.maskNoTime, n = S.view.n, span = Math.max(1, S.tmax - S.tmin);
+    const a = new Uint32Array(BUCKETS), b = new Uint32Array(BUCKETS), ac = S.view.byName.get("action");
+    for (let i = 0; i < n; i++) {
+      if (m && !m[i]) continue; const x = ts[i]; if (x !== x) continue;
+      const k = Math.min(BUCKETS - 1, Math.floor(((x - S.tmin) / span) * BUCKETS));
+      if (S.blockFlag && S.blockFlag[ac.codes[i]]) b[k]++; else a[k]++;
+    }
+    let mx = 1; for (let k = 0; k < BUCKETS; k++) mx = Math.max(mx, a[k] + b[k]);
+    const cs = getComputedStyle(document.body), bw = w / BUCKETS;
+    const col = (v) => cs.getPropertyValue(v).trim();
+    for (let k = 0; k < BUCKETS; k++) {
+      const ha = (a[k] / mx) * (h - 14), hb = (b[k] / mx) * (h - 14);
+      g.fillStyle = col("--b"); g.globalAlpha = 0.75; g.fillRect(k * bw + 0.5, h - ha - hb - 12, Math.max(1, bw - 1), ha);
+      g.fillStyle = col("--r"); g.globalAlpha = 0.9; g.fillRect(k * bw + 0.5, h - hb - 12, Math.max(1, bw - 1), hb);
+    }
+    g.globalAlpha = 1;
+    const tb = timeBounds(), sb = $(".selbox", box);
+    if (tb && (isFinite(tb.from) || isFinite(tb.to))) {
+      const x0 = Math.max(0, ((isFinite(tb.from) ? tb.from : S.tmin) - S.tmin) / span) * w, x1 = Math.min(1, ((isFinite(tb.to) ? tb.to : S.tmax) - S.tmin) / span) * w;
+      sb.hidden = false; sb.style.left = x0 + "px"; sb.style.width = Math.max(2, x1 - x0) + "px";
+    } else sb.hidden = true;
+    const ax = box.querySelectorAll(".ax"); ax[0].textContent = E.fmtTime(S.tmin, S.tz); ax[1].textContent = E.fmtTime(S.tmax, S.tz) + (S.tz === "utc" ? " UTC" : "");
+  }
+  (function histDrag() {
+    const box = $("#hist"); let x0 = null;
+    const tOf = (clientX) => { const r = box.getBoundingClientRect(); const f = Math.max(0, Math.min(1, (clientX - r.left) / r.width)); return S.tmin + f * (S.tmax - S.tmin); };
+    box.addEventListener("mousedown", (e) => { if (isNaN(S.tmin)) return; x0 = e.clientX; e.preventDefault(); });
+    window.addEventListener("mousemove", (e) => { if (x0 === null) return; const sb = $(".selbox", box), r = box.getBoundingClientRect(); const a = Math.min(x0, e.clientX) - r.left, b = Math.max(x0, e.clientX) - r.left; sb.hidden = false; sb.style.left = Math.max(0, a) + "px"; sb.style.width = Math.max(1, Math.min(r.width, b) - Math.max(0, a)) + "px"; });
+    window.addEventListener("mouseup", (e) => {
+      if (x0 === null) return;
+      const moved = Math.abs(e.clientX - x0) > 4, a = tOf(Math.min(x0, e.clientX)), b = tOf(Math.max(x0, e.clientX)); x0 = null;
+      if (!moved) { drawHist(); return; }
+      S.range.preset = "custom"; S.range.from = Math.floor(a / 1000) * 1000; S.range.to = Math.ceil(b / 1000) * 1000;
+      $("#t-preset").value = "custom"; $("#t-custom").hidden = false; $("#t-from").value = toInput(S.range.from); $("#t-to").value = toInput(S.range.to);
+      afterQuery();
+    });
+    box.addEventListener("dblclick", () => { S.range.preset = "all"; $("#t-preset").value = "all"; $("#t-custom").hidden = true; afterQuery(); });
+  })();
+
+  /* ---------------------------------------------------------------- summary widgets */
+  const TITLES = { action: "Action", dir: "Direction", src_ip: "Top sources", dst_ip: "Top destinations", dst_port: "Top destination ports", src_port: "Top source ports", process: "Top processes", proto: "Protocols" };
+  function wTitle(c) { const rc = S.view.roleCols; if (TITLES[c.name]) return TITLES[c.name]; if (rc.rule === c) return "Top rules"; if (rc.host === c) return "Top hosts"; if (rc.policy === c) return "Top policies"; return "Top " + c.name; }
+  function renderSummary() {
+    const side = $("#sum");
+    $("#b-sum").setAttribute("aria-pressed", S.showSum ? "true" : "false");
+    side.hidden = !S.showSum; if (!S.showSum) return;
+    const v = S.view; let h = "";
+    S.widgets.forEach((name, wi) => {
+      const c = v.byName.get(name.toLowerCase()); if (!c) return;
+      const top = E.topCounts(v, c, S.filtered, 8), mx = top.length ? top[0].count : 1, tot = S.filtered.length || 1;
+      h += '<div class="wg" data-w="' + wi + '"><h3><span>' + esc(wTitle(c)) + '</span><button data-rm="' + wi + '" title="Remove widget">×</button></h3>';
+      h += top.length ? top.map((t) => '<div class="it ' + (c.name === "action" ? t.value : "") + (t.value === "" ? " empty" : "") + '" data-f="' + c.index + '" data-v="' + esc(t.value) + '" title="' + esc(t.value) + " — " + t.count.toLocaleString() + " (" + ((t.count / tot) * 100).toFixed(1) + '%). Click to filter, Shift/Alt+click to exclude"><span class="n">' + (t.value === "" ? "(empty)" : esc(t.value)) + '</span><span class="c">' + t.count.toLocaleString() + '</span><span class="bar" style="width:' + Math.max(2, (t.count / mx) * 100) + '%"></span></div>').join("") : '<div class="tip">No entries</div>';
+      h += "</div>";
+    });
+    h += '<select id="addw"><option value="">+ Add summary widget…</option>' + v.cols.filter((c) => c.kind === "dict").map((c) => '<option value="' + esc(c.name) + '">' + esc(c.derived ? c.label + " (" + c.name + ")" : c.name) + "</option>").join("") + "</select>";
+    side.innerHTML = h;
+  }
+  $("#sum").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-rm]");
+    if (rm) { S.widgets.splice(+rm.dataset.rm, 1); saveLayout(); renderSummary(); return; }
+    const it = e.target.closest(".it");
+    if (it) { const c = S.view.cols[+it.dataset.f]; const cond = quoteField(c.name) + (e.shiftKey || e.altKey ? " neq " : " eq ") + quoteVal(it.dataset.v); addFilterText(cond); }
+  });
+  $("#sum").addEventListener("change", (e) => { if (e.target.id === "addw" && e.target.value) { S.widgets.push(e.target.value); saveLayout(); renderSummary(); } });
+  $("#b-sum").onclick = () => { S.showSum = !S.showSum; store.set("showSum", S.showSum); renderSummary(); schedRender(); };
+
+  /* ---------------------------------------------------------------- popovers: columns, filters, export */
+  let popEl = null;
+  function closePop() { if (popEl) { popEl.remove(); popEl = null; } }
+  function openPop(anchor, html, wire) {
+    closePop();
+    const p = document.createElement("div"); p.className = "pop"; p.innerHTML = html; document.body.appendChild(p); popEl = p;
+    const r = anchor.getBoundingClientRect();
+    p.style.top = r.bottom + 4 + "px"; p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - p.offsetWidth - 8)) + "px";
+    if (wire) wire(p);
+    return p;
+  }
+  document.addEventListener("mousedown", (e) => { if (popEl && !popEl.contains(e.target) && !e.target.closest("#b-cols,#b-saved,#b-save,#b-export")) closePop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePop(); closeModal(); } });
+
+  $("#b-cols").onclick = (e) => {
+    if (popEl && popEl.dataset.k === "cols") return closePop();
+    const build = () => {
+      const v = S.view, shown = S.vis.slice(), rest = v.cols.filter((c) => !shown.includes(c));
+      return '<h4>Columns <button data-a="reset" style="padding:1px 8px;font-size:12px">Reset</button> <button data-a="all" style="padding:1px 8px;font-size:12px">Show all</button></h4><div class="tip" style="font-size:12px;margin-bottom:4px">Check to show. Drag or use ▲▼ to reorder.</div>' +
+        shown.concat(rest).map((c) => '<div class="ci" draggable="true" data-n="' + esc(c.name) + '"><label><input type="checkbox" ' + (S.vis.includes(c) ? "checked" : "") + ' data-n="' + esc(c.name) + '" style="padding:0"> ' + esc(c.derived ? c.label : c.name) + (c.derived ? ' <span class="tg">derived</span>' : "") + '</label><button data-up="' + esc(c.name) + '">▲</button><button data-dn="' + esc(c.name) + '">▼</button></div>').join("");
+    };
+    const p = openPop(e.currentTarget, build(), (p) => {
+      p.dataset.k = "cols"; p.style.maxHeight = "70vh";
+      const refresh = () => { const st = p.scrollTop; p.innerHTML = build(); p.scrollTop = st; saveLayout(); renderHead(); updateScrollSize(); renderRows(); };
+      const move = (name, d) => { const c = S.view.byName.get(name.toLowerCase()); let i = S.vis.indexOf(c); if (i < 0) return; const j = i + d; if (j < 0 || j >= S.vis.length) return; S.vis.splice(i, 1); S.vis.splice(j, 0, c); refresh(); };
+      p.addEventListener("change", (ev) => { const n = ev.target.dataset.n; if (n === undefined) return; const c = S.view.byName.get(n.toLowerCase()); if (ev.target.checked) { if (!S.vis.includes(c)) S.vis.push(c); } else { if (S.vis.length > 1) S.vis = S.vis.filter((x) => x !== c); else ev.target.checked = true; } refresh(); });
+      p.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button"); if (!b) return;
+        if (b.dataset.up) move(b.dataset.up, -1); else if (b.dataset.dn) move(b.dataset.dn, 1);
+        else if (b.dataset.a === "reset") { S.vis = defaultCols(S.view); S.widths = {}; refresh(); }
+        else if (b.dataset.a === "all") { S.vis = S.view.cols.slice(); refresh(); }
+      });
+      let from = null;
+      p.addEventListener("dragstart", (ev) => { const ci = ev.target.closest(".ci"); if (ci) { from = ci.dataset.n; ev.dataTransfer.setData("text/plain", from); } });
+      p.addEventListener("dragover", (ev) => { const ci = ev.target.closest(".ci"); if (ci && from) { ev.preventDefault(); p.querySelectorAll(".over").forEach((x) => x.classList.remove("over")); ci.classList.add("over"); } });
+      p.addEventListener("drop", (ev) => {
+        const ci = ev.target.closest(".ci"); ev.preventDefault();
+        if (ci && from && ci.dataset.n !== from) { const c = S.view.byName.get(from.toLowerCase()), t = S.view.byName.get(ci.dataset.n.toLowerCase()); if (S.vis.includes(c) && S.vis.includes(t)) { S.vis.splice(S.vis.indexOf(c), 1); S.vis.splice(S.vis.indexOf(t), 0, c); refresh(); } }
+        from = null;
+      });
+    });
+    void p;
+  };
+
+  function savedList() { return store.get("savedFilters", []); }
+  function builtIns() {
+    const v = S.view, out = [
+      { name: "Blocked traffic", expr: "action eq block" },
+      { name: "Inbound to common admin ports", expr: "dir eq inbound and dst_port in (22,23,445,3389,5985,5986)" },
+      { name: "Outbound web", expr: "dir eq outbound and dst_port in (80,443)" },
+      { name: "Traffic from private addresses to public", expr: "src_ip in (10.0.0.0/8,172.16.0.0/12,192.168.0.0/16) and not dst_ip in (10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,224.0.0.0/4,127.0.0.0/8)" },
+      { name: "Rules that failed to apply", expr: "EventType contains Failed" },
+    ];
+    return out.filter((b) => { try { E.parseFilter(b.expr, v); return true; } catch (e) { return false; } });
+  }
+  $("#b-saved").onclick = (e) => {
+    if (popEl && popEl.dataset.k === "saved") return closePop();
+    const sv = savedList(), bi = builtIns();
+    const row = (f, i, user) => '<div class="sf"><a data-e="' + esc(f.expr) + '" title="' + esc(f.expr) + '">' + esc(f.name) + "<small>" + esc(f.expr) + "</small></a>" + (user ? '<button data-del="' + i + '" title="Delete">✕</button>' : "") + "</div>";
+    const html = '<h4>Saved filters</h4>' + (sv.length ? sv.map((f, i) => row(f, i, true)).join("") : '<div class="tip">None yet. Type a filter and use <b>Save filter</b>.</div>') + '<h4 style="margin-top:10px">Examples</h4>' + bi.map((f) => row(f, 0, false)).join("");
+    openPop(e.currentTarget, html, (p) => {
+      p.dataset.k = "saved"; p.style.minWidth = "360px";
+      p.addEventListener("click", (ev) => {
+        const d = ev.target.closest("[data-del]");
+        if (d) { const l = savedList(); l.splice(+d.dataset.del, 1); store.set("savedFilters", l); closePop(); $("#b-saved").click(); return; }
+        const a = ev.target.closest("a[data-e]"); if (a) { fEl.value = a.dataset.e; closePop(); applyFilter(); }
+      });
+    });
+  };
+  $("#b-save").onclick = (e) => {
+    if (!validate() || !fEl.value.trim()) { toast("Type a valid filter first"); return; }
+    openPop(e.currentTarget, '<h4>Save this filter</h4><div class="mono" style="max-width:420px;word-break:break-all;color:var(--mu)">' + esc(fEl.value.trim()) + '</div><div class="row"><input type="text" id="sf-name" placeholder="Name" maxlength="80"><button class="pri" id="sf-ok">Save</button></div>', (p) => {
+      const inp = $("#sf-name", p); inp.focus();
+      const go = () => { const name = inp.value.trim(); if (!name) { inp.focus(); return; } const l = savedList().filter((f) => f.name !== name); l.push({ name, expr: fEl.value.trim() }); store.set("savedFilters", l); closePop(); toast("Filter saved"); };
+      $("#sf-ok", p).onclick = go; inp.onkeydown = (ev) => { if (ev.key === "Enter") go(); };
+    });
+  };
+
+  $("#b-export").onclick = (e) => {
+    if (popEl && popEl.dataset.k === "exp") return closePop();
+    const n = S.filtered.length;
+    openPop(e.currentTarget, '<h4>Export ' + n.toLocaleString() + ' filtered rows to CSV</h4><label style="display:block"><input type="radio" name="xc" value="vis" checked style="padding:0"> Visible columns, in this order</label><label style="display:block"><input type="radio" name="xc" value="raw" style="padding:0"> All original columns</label><label style="display:block;margin-top:6px"><input type="checkbox" id="x-prot" checked style="padding:0"> Prefix <code>= + - @</code> values with an apostrophe (spreadsheet safety)</label><div class="tip" style="font-size:12px;margin:6px 0">Times are written as UTC ISO 8601.</div><div class="row"><button class="pri" id="x-go">Download CSV</button></div>', (p) => {
+      p.dataset.k = "exp";
+      $("#x-go", p).onclick = () => {
+        const mode = p.querySelector("input[name=xc]:checked").value, prot = $("#x-prot", p).checked;
+        const cols = mode === "vis" ? S.vis : S.view.cols.filter((c) => !c.derived);
+        const chunks = E.exportCsv(S.view, S.filtered, cols, { protect: prot });
+        const blob = new Blob(chunks, { type: "text/csv" });
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+        a.download = "falcon-firewall-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "") + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        closePop(); toast("Exported " + n.toLocaleString() + " rows");
+      };
+    });
+  };
+
+  /* ---------------------------------------------------------------- field mapping modal */
+  function closeModal() { const m = $("#modal"); if (m) m.remove(); }
+  $("#btn-map").onclick = () => {
+    if (!S.view) return;
+    closeModal();
+    const st = JSON.parse(JSON.stringify(S.view.settings)), hs = S.ds.headers;
+    const opt = (cur) => '<option value="">(none)</option>' + hs.map((h) => '<option value="' + esc(h) + '"' + (cur === h ? " selected" : "") + ">" + esc(h) + "</option>").join("");
+    let g = "";
+    for (const r of Object.keys(E.ROLE_LABELS)) g += "<label for=\"m-" + r + '">' + esc(E.ROLE_LABELS[r]) + '</label><select id="m-' + r + '" data-role="' + r + '">' + opt(st.roles[r]) + "</select>";
+    const m = document.createElement("div"); m.id = "modal";
+    m.innerHTML = '<div class="box" role="dialog" aria-label="Field mapping"><h2>Field mapping</h2><div class="tip">Tell the viewer which column is which. It guesses from the header names; change anything it got wrong. Saved for files with these same columns.</div><div class="g">' + g +
+      '<label for="m-srcdst">Source / destination</label><select id="m-srcdst"><option value="auto">Automatic</option><option value="direction">From connection direction (inbound: remote is source)</option><option value="local">Local is always the source</option><option value="remote">Remote is always the source</option><option value="explicit">Use explicit source/destination columns</option></select>' +
+      '<label for="m-naive">Times without a zone are</label><select id="m-naive"><option value="utc">UTC</option><option value="local">Local time of this computer</option></select>' +
+      '<label for="m-la">Action labels (raw=label)</label><input id="m-la" type="text"><label for="m-ld">Direction labels</label><input id="m-ld" type="text"><label for="m-lp">Protocol labels</label><input id="m-lp" type="text"><label for="m-lf">Network profile labels</label><input id="m-lf" type="text"></div>' +
+      '<div class="tip">Labels: comma-separated <code>raw=label</code>. Action labels may use allow or block/deny. Direction labels use inbound or outbound.</div><div class="btns"><button id="m-reset" type="button">Reset to auto-detect</button><button id="m-cancel" type="button">Cancel</button><button id="m-ok" class="pri" type="button">Apply</button></div></div>';
+    document.body.appendChild(m);
+    $("#m-srcdst").value = st.srcdst; $("#m-naive").value = st.naiveTz;
+    $("#m-la").value = st.labels.action; $("#m-ld").value = st.labels.direction; $("#m-lp").value = st.labels.protocol; $("#m-lf").value = st.labels.profile;
+    m.addEventListener("mousedown", (e) => { if (e.target === m) closeModal(); });
+    $("#m-cancel").onclick = closeModal;
+    $("#m-reset").onclick = () => { store.del("map." + S.sig); store.del("layout." + S.sig); closeModal(); rebuildView(E.defaultSettings(S.ds.headers), false); renderAll(); statusLine(); };
+    $("#m-ok").onclick = () => {
+      const ns = { roles: {}, srcdst: $("#m-srcdst").value, naiveTz: $("#m-naive").value, labels: { action: $("#m-la").value, direction: $("#m-ld").value, protocol: $("#m-lp").value, profile: $("#m-lf").value } };
+      for (const r of Object.keys(E.ROLE_LABELS)) ns.roles[r] = $("#m-" + r).value;
+      store.set("map." + S.sig, ns); closeModal(); rebuildView(ns, false); renderAll(); statusLine(); toast("Mapping applied");
+    };
+  };
+
+  /* test and automation hook: load from a File list programmatically */
+  window.__csfwLoad = loadFiles;
+})();
+</script>
+</body></html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>CrowdStrike Firewall Log Viewer</title>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/*@@STYLE@@*/
+</style></head>
+<body>
+<header><h1>🛡️ CrowdStrike Firewall Log Viewer</h1><span class="tip">Files stay on this computer. Nothing is uploaded.</span>
+<button id="btn-open" type="button" title="Choose one or more CSV files">Open CSV…</button><button id="btn-map" type="button" hidden title="Which column means what">Field mapping</button><button id="btn-help" type="button" title="How to use this tool: plain-language and technical guide">Help</button><button id="btn-dark" type="button" title="Toggle dark mode">Dark</button></header>
+<section id="help" class="card" hidden>
+<div class="ctl"><h2 style="margin:0">How to use the CrowdStrike Firewall Log Viewer</h2><button type="button" id="help-close">Close help</button></div>
+<p class="tip">Everything runs in this browser. The page makes no network requests and keeps no copy of your file; only your settings (theme, saved filters, column layout) are stored in this browser.</p>
+<details open><summary><b>1. Start here: open a firewall log in four steps</b></summary><ol>
+<li><b>Export the events.</b> In the Falcon console open <i>Activity &gt; Firewall events</i> and download the CSV (see the README for the larger API export and its limits).</li>
+<li><b>Drop the CSV here.</b> Drag it onto the dashed box or use <i>Open CSV…</i>. Several files with the same columns are merged. Files of tens of MB load in a second or two.</li>
+<li><b>Narrow it down.</b> Type a filter such as <code>src_ip eq 10.1.1.1 and dst_port eq 443 and action eq block</code> and press <i>Enter</i>, or just type words into <i>Quick search</i>.</li>
+<li><b>Read the result.</b> Click any cell to filter on it (hold <i>Shift</i> or <i>Alt</i> to exclude it). Click the <b>ⓘ</b> at the start of a row to see every field.</li></ol></details>
+<details><summary><b>2. Filter syntax</b></summary>
+<p>A filter is a list of conditions joined with <code>and</code>, <code>or</code> and <code>not</code>, with parentheses to group. <code>field operator value</code>. Field names and keywords are not case sensitive. Quote values that contain spaces, brackets or commas: <code>rule eq "Allow mDNS"</code>.</p>
+<table><tr><th>Operator</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><code>eq</code> <code>neq</code></td><td>equals, not equals. For IP fields a value with <code>/</code> is a CIDR match. Numbers compare as numbers. <code>""</code> means empty.</td><td><code>dst_ip eq 10.0.0.0/8</code></td></tr>
+<tr><td><code>contains</code>, <code>not contains</code></td><td>case-insensitive substring</td><td><code>process contains svchost</code></td></tr>
+<tr><td><code>startswith</code> <code>endswith</code></td><td>prefix, suffix</td><td><code>host startswith LAB-</code></td></tr>
+<tr><td><code>in</code>, <code>not in</code></td><td>any of a list (also CIDRs)</td><td><code>dst_port in (22,3389,445)</code></td></tr>
+<tr><td><code>gt</code> <code>lt</code> <code>geq</code> <code>leq</code></td><td>greater/less than (numbers, IPs, times)</td><td><code>dst_port gt 1023</code></td></tr>
+<tr><td><code>matches</code></td><td>regular expression (case-insensitive)</td><td><code>rule matches "ssh|rdp"</code></td></tr></table>
+<ul><li><b>Free text</b> in a filter matches any column: <code>mdns and action eq block</code>. The Quick search box does the same with spaces meaning AND and <code>-word</code> meaning "without word".</li>
+<li><b>Symbols</b> also work: <code>= == != &gt; &lt; &gt;= &lt;= &amp;&amp; || !</code></li>
+<li><b>Time</b>: <code>time geq "2026-10-12 08:00"</code>. A date without a zone uses the zone selected in the time bar (Local or UTC). Add <code>Z</code> to force UTC, e.g. <code>time lt 2026-10-13T00:00:00Z</code>. <code>time eq 2026-10-12</code> means that whole day.</li>
+<li><b>Field names</b>: the friendly names <code>time src_ip src_port dst_ip dst_port action dir proto process</code> plus every column of your file, e.g. <code>RuleName</code>. Palo Alto style names (<code>addr.src</code>, <code>port.dst</code>, <code>app</code>) are accepted too. Press <i>Ctrl+Space</i> in the filter box for suggestions.</li>
+<li><b>Decoded values</b>: <code>action</code>, <code>dir</code> and <code>proto</code> show words, and both forms match: <code>action eq allow</code> and <code>RuleAction eq 1</code> are the same filter. <code>deny</code>, <code>blocked</code> and <code>drop</code> mean <code>block</code>.</li></ul></details>
+<details><summary><b>3. Table, summary and details</b></summary><ul>
+<li><b>Click a cell</b> to add <code>field eq value</code> to the filter. <b>Shift+click or Alt+click</b> adds <code>field neq value</code>. Click a header to sort, drag its right edge to resize, drag it to reorder. <i>Columns</i> shows or hides any column.</li>
+<li><b>Summary</b> (left) shows the top values for the filtered rows. Click a value to filter on it, Shift/Alt+click to exclude it. Add or remove widgets for any column.</li>
+<li><b>Time bar</b>: pick a preset or <i>Custom</i>. Presets count back from the newest log entry (or from now, your choice). Drag across the bar chart to zoom in; double-click it to reset. Times are shown in your local zone or UTC; hover a time for both.</li>
+<li><b>Details</b>: click <b>ⓘ</b> on a row, or select a row with the arrow keys and press Enter. <b>⧉</b> copies the row's visible columns as tab-separated text.</li>
+<li><b>Save filter</b> keeps the current filter in this browser. <b>Export CSV</b> writes the filtered, sorted rows.</li></ul></details>
+<details><summary><b>4. Other CrowdStrike export variants: Field mapping</b></summary>
+<p>The page recognises columns by name (Timestamp, HostName, RuleAction, LocalAddress, RemotePort and similar). If your export names them differently, open <i>Field mapping</i>, choose which column is the time, host, addresses, ports and so on, and edit the value labels (for example <code>1=allow, 2=deny</code>). The mapping is remembered for files with the same columns.</p>
+<p><b>Source and destination</b>: Falcon logs a local and a remote address. By default the page derives source and destination from the connection direction (inbound: remote is the source). You can instead fix local as source, remote as source, or map explicit source and destination columns. The raw LocalAddress/RemoteAddress columns are always available.</p></details>
+<details><summary><b>5. Limits and good to know</b></summary><ul>
+<li>The page keeps the whole file in memory. Around 500,000 rows is comfortable on a normal laptop; several million may be slow or run out of memory.</li>
+<li>Falcon marks events from rules in monitor or watch mode. Check the <code>MonitorFlag</code> column before assuming traffic was really blocked.</li>
+<li>A time range hides rows whose time cannot be read. If the page cannot read your time format, set it in <i>Field mapping</i>.</li>
+<li>CSV export is plain text. By default values starting with <code>= + - @</code> get a leading apostrophe so spreadsheets do not run them as formulas.</li></ul></details>
+<details><summary><b>6. Get the latest version</b></summary>
+<p>This page is a single HTML file that is often passed around, so your copy may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/crowdstrike-firewall-log-viewer">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; this page never contacts the network.</p></details>
+</section>
+<main id="start"><div id="drop" class="card" tabindex="0" role="button" aria-label="Choose a CSV file or drop one here">Drop a CrowdStrike Falcon firewall CSV here, or click to choose one<small>Nothing is uploaded. The file is read in this browser only. Several files with the same columns can be dropped together.</small></div></main>
+<div id="app" hidden>
+<div class="frow">
+<button id="b-saved" type="button" title="Saved and example filters">★ Filters ▾</button>
+<div class="fwrap"><input id="f" type="text" spellcheck="false" autocomplete="off" placeholder="( src_ip eq 10.1.1.1 ) and ( dst_port eq 443 ) and ( action eq block )   Enter = apply, Ctrl+Space = suggest" aria-label="Filter"><div id="ac" class="ac" hidden></div></div>
+<button id="b-apply" class="pri" type="button">Apply</button><button id="b-clear" type="button">Clear</button><button id="b-save" type="button">Save filter</button>
+</div>
+<div id="ferr" role="alert"></div>
+<div class="frow">
+<input id="q" type="search" placeholder="Quick search all columns… (space = AND, -word = without)" aria-label="Quick search" autocomplete="off">
+<select id="t-preset" aria-label="Time range"><option value="all">All time</option><option value="15m">Last 15 minutes</option><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="custom">Custom…</option></select>
+<span id="t-custom" hidden>from <input id="t-from" type="datetime-local" step="1" aria-label="From"> to <input id="t-to" type="datetime-local" step="1" aria-label="To"></span>
+<select id="t-anchor" aria-label="Count back from" title="Presets count back from…"><option value="latest">back from newest entry</option><option value="now">back from now</option></select>
+<select id="tz" aria-label="Time zone for display"><option value="local">Local time</option><option value="utc">UTC</option></select>
+<span id="t-label" class="tip"></span>
+</div>
+<div id="hist" title="Drag to zoom into a time range, double-click to reset"><canvas></canvas><div class="selbox" hidden></div><span class="ax" style="left:0"></span><span class="ax" style="right:0"></span></div>
+<div class="tbar"><span id="count"></span><span class="sp"></span><button id="b-sum" type="button" aria-pressed="true">Summary</button><button id="b-cols" type="button">Columns ▾</button><button id="b-export" type="button">Export CSV ▾</button></div>
+<div class="work"><aside id="sum"></aside>
+<div id="grid"><div id="scroller" tabindex="0" aria-label="Log table. Use arrow keys to move, Enter for details."><div id="thead"></div><div id="vp"><div id="rows"></div></div></div></div>
+<aside id="drawer" hidden></aside></div>
+<div id="status"></div>
+</div>
+<input id="fi" type="file" multiple accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
+<div id="toast" role="status"></div>
+<!-- tool-meta -->
+<footer class="tool-meta" id="tool-meta"><span>CrowdStrike Firewall Log Viewer v@@TOOL_VERSION@@ · built @@BUILD_DATE@@</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/crowdstrike-firewall-log-viewer">Get the latest version</a></footer>
+<!-- /tool-meta -->
+<script>
+/*@@ENGINE@@*/
+</script>
+<script>
+/*@@APP@@*/
+</script>
+</body></html>

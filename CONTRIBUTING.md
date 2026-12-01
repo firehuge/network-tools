@@ -22,6 +22,7 @@ git config core.hooksPath .githooks     # enables the pre-commit guard
 # FlowMapper:      cd flowmapper && npm ci && npm test     (needs Google Chrome or Chromium; set CHROME_PATH if needed)
 # TSF Reader:      cd tsf-reader && npm ci && npm test
 # GP Log Viewer:   cd gp-log-viewer && node tests/test_viewer.mjs
+# CrowdStrike Firewall Log Viewer: cd crowdstrike-firewall-log-viewer && npm ci && npm test   (needs Google Chrome or Chromium; set CHROME_PATH if needed)
 # Physical Upgrade Planner: cd pan-physical-upgrade && npm ci && npm test
 ```
 

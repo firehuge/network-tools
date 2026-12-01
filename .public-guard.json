@@ -7,7 +7,8 @@
     "pan-physical-upgrade/",
     "ipsec-tunnel-maker/",
     "firewall-conversion-tool/",
-    "auto-certificate-renewal/"
+    "auto-certificate-renewal/",
+    "crowdstrike-firewall-log-viewer/"
   ],
   "allow_192_168_paths": [
     "paat/tests/test_fallback_placement.py"
@@ -74,6 +75,11 @@
     "auto-certificate-renewal/deploy/linux/acr.service",
     "auto-certificate-renewal/docs/INSTALL.md",
     "auto-certificate-renewal/packaging/build-msi.sh",
-    "auto-certificate-renewal/packaging/linux/nfpm.yaml"
+    "auto-certificate-renewal/packaging/linux/nfpm.yaml",
+    "crowdstrike-firewall-log-viewer/README.md",
+    "crowdstrike-firewall-log-viewer/crowdstrike-firewall-log-viewer.html",
+    "crowdstrike-firewall-log-viewer/src/template.html",
+    "crowdstrike-firewall-log-viewer/tests/test_latest_version.mjs",
+    "crowdstrike-firewall-log-viewer/tests/test_ui.mjs"
   ]
 }
