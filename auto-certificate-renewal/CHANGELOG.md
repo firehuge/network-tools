@@ -15,6 +15,8 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
   inside its existing profile; rollback restores the previous reference and certificate) and `certificate-profile`
   (CA chain for client-certificate auth: create a new profile, or replace an expiring CA named in `match_ca` and earlier
   `acr-ca-*` entries while keeping other CAs and their OCSP settings; rollback restores the exact CA list).
+- GlobalProtect bindings also **tested live through Panorama** (11.1.13-h17, template-stack push to the PA-VM).
+- FortiGate `sslvpn` binding **tested live** (FIPS-CC 61E, lab SSL VPN): deploy, renew, rollback.
 - FortiGate `user-peer` binding: CA of a PKI user (`config user peer`) for certificate authentication; new acr-* peer or
   rotate the CA of an existing peer; rollback. Needs User & Device read-write on the API profile.
 - F5 `server-ssl` binding: create a server-ssl profile from /Common/serverssl or swap cert/key/chain in place; rollback.
