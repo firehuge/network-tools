@@ -101,6 +101,16 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
 [hidden]{display:none!important}
 @media (max-width:900px){#sum{display:none}#drawer{position:absolute;right:0;top:0;bottom:0;width:min(440px,100%);z-index:20}}
 @media print{header button,#drop,.frow,.tbar,#help,.tool-meta,#hist,#sum,#drawer{display:none!important}body{background:#fff}}
+
+.polbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--card);color:var(--tx);padding:5px 14px;font-size:14px;cursor:pointer;border-right:1px solid var(--bd)}.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--hov)}.seg button[aria-checked=true]{background:var(--b);color:#fff;font-weight:600}
+.seg.ov-monitor button[aria-checked=true]{background:var(--o);color:#fff}
+#polinfer{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.polban{margin-bottom:8px;padding:6px 12px;border-radius:7px;font-size:14px;background:var(--ob);color:var(--tx);border:1px solid var(--o)}
+.polban.enf{background:var(--bb);border-color:var(--b)}.polban button{margin-left:8px;padding:2px 10px;font-size:13px}
+@media print{.polbar,.polban{display:none!important}}
 </style></head>
 <body>
 <header><h1>🛡️ CrowdStrike Firewall Log Viewer</h1><span class="tip">Files stay on this computer. Nothing is uploaded.</span>
@@ -127,6 +137,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
 <li><b>Time</b>: <code>time geq "2026-10-12 08:00"</code>. A date without a zone uses the zone selected in the time bar (Local or UTC). Add <code>Z</code> to force UTC, e.g. <code>time lt 2026-10-13T00:00:00Z</code>. <code>time eq 2026-10-12</code> means that whole day.</li>
 <li><b>Field names</b>: the friendly names <code>time src_ip src_port dst_ip dst_port effective mode action dir proto process</code> plus every column of your file, e.g. <code>RuleName</code>. Palo Alto style names (<code>addr.src</code>, <code>port.dst</code>, <code>app</code>) are accepted too. Press <i>Ctrl+Space</i> in the filter box for suggestions.</li>
 <li><b>Decoded values</b>: <code>action</code>, <code>dir</code> and <code>proto</code> show words, and both forms match: <code>action eq allow</code> and <code>RuleAction eq 1</code> are the same filter. <code>deny</code>, <code>blocked</code> and <code>drop</code> mean <code>block</code>. The RuleAction mapping (1 = allow, 2 = block) is unverified; change it in Field mapping if your data differs.</li>
+<li><b>Policy mode switch</b> (top of the page): <i>Auto (from file)</i> reads <code>MonitorFlag</code> row by row. <i>Monitor</i> treats every row as monitor mode (traffic was allowed; blocks are would-be blocks) and <i>Enforce</i> treats every row as enforced (allowed and blocked straight from <code>RuleAction</code>). Use it when you know which mode the policy was in. While it is not Auto a banner says so, and Mode, Effective, the colours, summary, filters and export all follow it. Your choice is remembered in this browser. In Monitor, the tick box <i>Treat block/deny-named rules as would-block</i> is the same optional rule-name pattern as in Field mapping (off by default).</li>
 <li><b>Monitor vs enforced</b>: <code>effective</code> combines the action with <code>MonitorFlag</code>: <code>allowed</code> and <code>blocked</code> are enforced, <code>would-block</code> and <code>would-allow</code> came from monitor mode (traffic was allowed). <code>mode</code> is <code>monitor</code> or <code>enforced</code>. Example: <code>effective eq would-block</code>. This reading of MonitorFlag is an interpretation, not confirmed by CrowdStrike; flip or turn it off in Field mapping.</li></ul></details>
 <details><summary><b>3. Table, summary and details</b></summary><ul>
 <li><b>Click a cell</b> to add <code>field eq value</code> to the filter. <b>Shift+click or Alt+click</b> adds <code>field neq value</code>. Click a header to sort, drag its right edge to resize, drag it to reorder. <i>Columns</i> shows or hides any column.</li>
@@ -147,6 +158,11 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
 </section>
 <main id="start"><div id="drop" class="card" tabindex="0" role="button" aria-label="Choose a CSV file or drop one here">Drop a CrowdStrike Falcon firewall CSV here, or click to choose one<small>Nothing is uploaded. The file is read in this browser only. Several files with the same columns can be dropped together.</small></div></main>
 <div id="app" hidden>
+<div class="polbar" id="polbar"><b>Policy mode:</b>
+<div class="seg" role="radiogroup" aria-label="Policy mode: Monitor or Enforce"><button type="button" role="radio" data-pm="auto" aria-checked="true" title="Use the monitor flag in the file">Auto (from file)</button><button type="button" role="radio" data-pm="monitor" aria-checked="false" title="Treat every row as monitor mode: traffic was allowed, blocks are would-be blocks">Monitor</button><button type="button" role="radio" data-pm="enforce" aria-checked="false" title="Treat every row as enforced: allowed and blocked straight from RuleAction">Enforce</button></div>
+<label id="polinfer" hidden title="Same as the pattern in Field mapping. Off by default; a guess based on rule names."><input type="checkbox" id="pol-inf"> Treat block/deny-named rules as would-block</label>
+<span id="polinfo" class="tip"></span></div>
+<div id="polban" class="polban" hidden></div>
 <div class="frow">
 <button id="b-saved" type="button" title="Saved and example filters">★ Filters ▾</button>
 <div class="fwrap"><input id="f" type="text" spellcheck="false" autocomplete="off" placeholder="( src_ip eq 10.1.1.1 ) and ( dst_port eq 443 ) and ( action eq block )   Enter = apply, Ctrl+Space = suggest" aria-label="Filter"><div id="ac" class="ac" hidden></div></div>
@@ -171,7 +187,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
 <input id="fi" type="file" multiple accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
 <div id="toast" role="status"></div>
 <!-- tool-meta -->
-<footer class="tool-meta" id="tool-meta"><span>CrowdStrike Firewall Log Viewer v0.1.2 · built 2026-12-01</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/crowdstrike-firewall-log-viewer">Get the latest version</a></footer>
+<footer class="tool-meta" id="tool-meta"><span>CrowdStrike Firewall Log Viewer v0.1.3 · built 2026-12-01</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/crowdstrike-firewall-log-viewer">Get the latest version</a></footer>
 <!-- /tool-meta -->
 <script>
 /* SPDX-License-Identifier: Apache-2.0 */
@@ -462,6 +478,9 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
   };
   /* Monitor vs enforced. Meaning of the flag is an interpretation, see README "Monitor mode vs enforced". */
   const DEFAULT_MONITOR = { monitor: "flag", monitorValues: "true,1,yes", inferBlock: "" };
+  /* Policy mode override (toolbar): "auto" reads the monitor flag from the file, "monitor" treats every row as monitor-mode, "enforce" as enforced. */
+  const POLICY_MODES = ["auto", "monitor", "enforce"];
+  const DEFAULT_INFER_PATTERN = "block|deny";
   const EFFECTIVE_VALUES = ["allowed", "blocked", "would-block", "would-allow"];
 
   function detectRoles(headers) {
@@ -608,14 +627,24 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
     const monState = (s) => { const v = String(s).trim().toLowerCase(); if (v === "") return -1; const t = monSet.has(v); return monMode === "inverted" ? (t ? 0 : 1) : t ? 1 : 0; };
     let inferRe = null;
     if (st.inferBlock) { try { inferRe = new RegExp(st.inferBlock, "i"); } catch (e) { view_warn(ds, "The block-rule pattern is not a valid regular expression and was ignored."); } }
+    const pm = POLICY_MODES.indexOf(st.policyMode) > 0 ? st.policyMode : "auto";
+    const ovWord = pm === "monitor" ? "monitor" : "enforced";
     const haveMon = roleIdx.monitor >= 0 && monMode !== "ignore";
     const MC = haveMon ? rawCols[roleIdx.monitor] : null;
-    if (MC) addAlt(MC, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : s; });
-    if (MC) cols.push(mk("mode", remap(MC, n, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : ""; })));
+    const AC0 = roleIdx.action >= 0 ? rawCols[roleIdx.action] : null;
+    if (pm !== "auto") {
+      /* override: every row that carries an action (or every row when there is no action column) is monitor or enforced */
+      if (MC) addAlt(MC, (s) => (String(s).trim() === "" ? s : ovWord));
+      const hasAct = AC0 ? AC0.dict.map((s) => decAction(s) !== "") : null;
+      cols.push(mk("mode", fromStrings(n, (i) => (hasAct && !hasAct[AC0.codes[i]] ? "" : ovWord))));
+    } else {
+      if (MC) addAlt(MC, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : s; });
+      if (MC) cols.push(mk("mode", remap(MC, n, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : ""; })));
+    }
     if (roleIdx.action >= 0) {
       const AC = rawCols[roleIdx.action];
       const aFlag = AC.dict.map((s) => decAction(s));
-      const mFlag = MC ? MC.dict.map((s) => monState(s) === 1) : null;
+      const mFlag = pm !== "auto" ? null : MC ? MC.dict.map((s) => monState(s) === 1) : null;
       let ruleHit = null;
       if (inferRe) {
         const texts = [roleIdx.rule >= 0 ? rawCols[roleIdx.rule] : null, rawCols.find((c) => norm(c.name) === "ruledescription") || null].filter(Boolean);
@@ -625,7 +654,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
       cols.push(mk("effective", fromStrings(n, (i) => {
         const a = aFlag[AC.codes[i]];
         if (a === "") return "";
-        const mon = mFlag ? mFlag[MC.codes[i]] : false;
+        const mon = pm === "monitor" ? true : mFlag ? mFlag[MC.codes[i]] : false;
         if (a === "allow") return mon ? (ruleHit && ruleHit(i) ? "would-block" : "would-allow") : "allowed";
         if (a === "block") return mon ? "would-block" : "blocked";
         return a;
@@ -1070,7 +1099,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
     parseCsvText, createCsvParser, createDataset, parseRecords, detectDelimiter,
     parseIP, parseCIDR, parseTime, fmtTime, fmtIso,
     detectRoles, defaultSettings, buildView, parseLabels, canonAction, canonDir, basename, norm,
-    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DEFAULT_MONITOR, EFFECTIVE_VALUES, DERIVED, OPS_LIST, FIELD_ALIASES,
+    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DEFAULT_MONITOR, POLICY_MODES, DEFAULT_INFER_PATTERN, EFFECTIVE_VALUES, DERIVED, OPS_LIST, FIELD_ALIASES,
     tokenize, parseFilter, evalAst, quickMask, textMask, splitTerms, FilterError,
     sortOrder, cellText, topCounts, exportCsv, csvField, dictRank,
   };
@@ -1093,7 +1122,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
     ds: null, view: null, files: [], sig: "", order: null, filtered: null, sort: { name: "time", dir: "desc" },
     ast: null, filterText: "", quick: "", vis: [], widths: {}, sel: -1, tz: store.get("tz", "local"),
     range: { preset: "all", from: null, to: null, anchor: "latest" }, tmin: NaN, tmax: NaN,
-    widgets: [], showSum: store.get("showSum", true), hideEmpty: true, queryMs: 0, loadMs: 0, blockFlag: null,
+    policyMode: ["auto", "monitor", "enforce"].includes(store.get("policyMode", "auto")) ? store.get("policyMode", "auto") : "auto", lastPattern: "", widgets: [], showSum: store.get("showSum", true), hideEmpty: true, queryMs: 0, loadMs: 0, blockFlag: null,
   };
   window.__csfw = S; /* read-only handle for tests and debugging */
 
@@ -1206,7 +1235,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
     const settings = store.get("map." + S.sig, null) || E.defaultSettings(data.headers);
     settings.labels = Object.assign({}, E.DEFAULT_LABELS, settings.labels || {});
     rebuildView(settings, true);
-    $("#start").hidden = true; $("#app").hidden = false; $("#btn-map").hidden = false;
+    $("#start").hidden = true; $("#app").hidden = false; $("#btn-map").hidden = false; renderPolicyBar();
   }
 
   function defaultCols(v) {
@@ -1217,6 +1246,7 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
     return out;
   }
   function rebuildView(settings, fresh) {
+    settings = Object.assign({}, settings, { policyMode: S.policyMode });
     S.view = E.buildView(S.ds, settings);
     const v = S.view, saved = store.get("layout." + S.sig, null);
     let vis = saved && saved.vis ? saved.vis.map((n) => v.byName.get(String(n).toLowerCase())).filter(Boolean) : [];
@@ -1276,6 +1306,40 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
   /* ---------------------------------------------------------------- rendering: everything */
   function renderAll() { runQuery(); renderHead(); updateScrollSize(); renderRows(); renderSummary(); drawHist(); renderCount(); renderTimeLabel(); if (S.sel >= 0) { if (S.sel >= S.filtered.length) closeDrawer(); else renderDrawer(); } }
   function afterQuery() { runQuery(); S.sel = -1; closeDrawer(true); updateScrollSize(); $("#scroller").scrollTop = 0; renderRows(); renderSummary(); drawHist(); renderCount(); renderTimeLabel(); statusLine(); }
+  /* policy mode: Auto | Monitor | Enforce override of the monitor flag */
+  function baseSettings() { const st = JSON.parse(JSON.stringify(S.view.settings)); delete st.policyMode; return st; }
+  function applyPolicy() { rebuildView(baseSettings(), false); renderAll(); statusLine(); renderPolicyBar(); }
+  function renderPolicyBar() {
+    const pm = S.policyMode, v = S.view;
+    document.querySelectorAll("#polbar .seg button").forEach((b) => b.setAttribute("aria-checked", b.dataset.pm === pm ? "true" : "false"));
+    $("#polbar .seg").className = "seg" + (pm === "monitor" ? " ov-monitor" : "");
+    const inf = $("#polinfer"); inf.hidden = pm !== "monitor";
+    $("#pol-inf").checked = !!(v && v.settings.inferBlock);
+    inf.title = v && v.settings.inferBlock ? "Pattern: " + v.settings.inferBlock + " (edit in Field mapping)" : "Same as the pattern in Field mapping. Off by default; a guess based on rule names.";
+    const ban = $("#polban");
+    ban.hidden = pm === "auto";
+    ban.className = "polban" + (pm === "enforce" ? " enf" : "");
+    if (pm !== "auto") {
+      ban.innerHTML = (pm === "monitor"
+        ? "<b>Override: Monitor.</b> Every row is treated as monitor mode (traffic was allowed; blocks are would-be blocks), whatever the file says."
+        : "<b>Override: Enforce.</b> Every row is treated as enforced: allowed and blocked straight from RuleAction, whatever the file says.") + ' <button type="button" id="pol-auto">Back to Auto</button>';
+    }
+    let info = "";
+    if (pm === "auto") {
+      const mc = v.byName.get("mode");
+      if (mc) { const n = [0, 0]; for (let i = 0; i < v.n; i++) { const w = mc.dict[mc.codes[i]]; if (w === "monitor") n[0]++; else if (w === "enforced") n[1]++; } info = "From the file: " + n[0].toLocaleString() + " monitor · " + n[1].toLocaleString() + " enforced rows"; }
+      else info = "No monitor flag column found: rows count as enforced. Pick Monitor if the policy was in monitor mode.";
+    }
+    $("#polinfo").textContent = info;
+  }
+  function setPolicy(pm) { if (pm === S.policyMode) return; S.policyMode = pm; store.set("policyMode", pm); applyPolicy(); }
+  document.querySelectorAll("#polbar .seg button").forEach((b) => { b.onclick = () => setPolicy(b.dataset.pm); });
+  $("#polban").addEventListener("click", (e) => { if (e.target.id === "pol-auto") setPolicy("auto"); });
+  $("#pol-inf").onchange = (e) => {
+    const st = baseSettings();
+    if (e.target.checked) st.inferBlock = S.lastPattern || E.DEFAULT_INFER_PATTERN; else { if (st.inferBlock) S.lastPattern = st.inferBlock; st.inferBlock = ""; }
+    store.set("map." + S.sig, st); rebuildView(st, false); renderAll(); statusLine(); renderPolicyBar();
+  };
   function renderCount() {
     const n = S.filtered.length, tot = S.view.n;
     $("#count").innerHTML = "<b>" + n.toLocaleString() + "</b> of " + tot.toLocaleString() + " log entries" + (n < tot ? " (filtered)" : "");
@@ -1786,11 +1850,11 @@ code,.mono{font:13px/1.4 Consolas,Menlo,monospace}code{background:var(--bg);padd
     $("#m-la").value = st.labels.action; $("#m-ld").value = st.labels.direction; $("#m-lp").value = st.labels.protocol; $("#m-lf").value = st.labels.profile;
     m.addEventListener("mousedown", (e) => { if (e.target === m) closeModal(); });
     $("#m-cancel").onclick = closeModal;
-    $("#m-reset").onclick = () => { store.del("map." + S.sig); store.del("layout." + S.sig); closeModal(); rebuildView(E.defaultSettings(S.ds.headers), false); renderAll(); statusLine(); };
+    $("#m-reset").onclick = () => { store.del("map." + S.sig); store.del("layout." + S.sig); closeModal(); rebuildView(E.defaultSettings(S.ds.headers), false); renderAll(); statusLine(); renderPolicyBar(); };
     $("#m-ok").onclick = () => {
       const ns = { roles: {}, monitor: $("#m-mon").value, monitorValues: $("#m-monv").value, inferBlock: $("#m-inf").value.trim(), srcdst: $("#m-srcdst").value, naiveTz: $("#m-naive").value, labels: { action: $("#m-la").value, direction: $("#m-ld").value, protocol: $("#m-lp").value, profile: $("#m-lf").value } };
       for (const r of Object.keys(E.ROLE_LABELS)) ns.roles[r] = $("#m-" + r).value;
-      store.set("map." + S.sig, ns); closeModal(); rebuildView(ns, false); renderAll(); statusLine(); toast("Mapping applied");
+      store.set("map." + S.sig, ns); closeModal(); rebuildView(ns, false); renderAll(); statusLine(); renderPolicyBar(); toast("Mapping applied");
     };
   };
 

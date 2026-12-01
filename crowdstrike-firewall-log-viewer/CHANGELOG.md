@@ -2,6 +2,14 @@
 
 All notable changes to the CrowdStrike Firewall Log Viewer. Versions follow `package.json`; the page footer shows the version and build date.
 
+## 0.1.3 - 2026-12-01
+
+- **Policy mode switch** at the top of the page: Auto (from file) | Monitor | Enforce. Monitor treats every row as monitor mode (allow -> would-allow, block -> would-block), Enforce treats every row as enforced (allowed / blocked from RuleAction), Auto keeps the MonitorFlag behaviour. A banner with a "Back to Auto" button shows while it is overridden; the choice is saved in localStorage.
+- In Monitor, a tick box "Treat block/deny-named rules as would-block" mirrors the Field mapping pattern (off by default).
+- Mode, Effective, pills, row tint, histogram, summary widgets, filters (including `MonitorFlag eq monitor`) and CSV export all follow the override.
+- Auto shows how many rows in the file say monitor and how many say enforced.
+- Help and README describe the switch (new screenshots); 171 engine checks including a truth table for each override, plus UI tests for the toggle, banner, persistence, tick box and export.
+
 ## 0.1.2 - 2026-12-01
 
 - New derived **Effective** column (`allowed`, `blocked`, `would-block`, `would-allow`) and **Mode** (`monitor` / `enforced`) from `RuleAction` and `MonitorFlag`, with pills, amber row tint for monitor-only would-blocks, a three-colour histogram, a **Monitor vs enforced** summary widget and `effective` / `mode` filter fields. `MonitorFlag eq monitor` works too.

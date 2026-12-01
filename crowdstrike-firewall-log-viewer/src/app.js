@@ -14,7 +14,7 @@
     ds: null, view: null, files: [], sig: "", order: null, filtered: null, sort: { name: "time", dir: "desc" },
     ast: null, filterText: "", quick: "", vis: [], widths: {}, sel: -1, tz: store.get("tz", "local"),
     range: { preset: "all", from: null, to: null, anchor: "latest" }, tmin: NaN, tmax: NaN,
-    widgets: [], showSum: store.get("showSum", true), hideEmpty: true, queryMs: 0, loadMs: 0, blockFlag: null,
+    policyMode: ["auto", "monitor", "enforce"].includes(store.get("policyMode", "auto")) ? store.get("policyMode", "auto") : "auto", lastPattern: "", widgets: [], showSum: store.get("showSum", true), hideEmpty: true, queryMs: 0, loadMs: 0, blockFlag: null,
   };
   window.__csfw = S; /* read-only handle for tests and debugging */
 
@@ -127,7 +127,7 @@
     const settings = store.get("map." + S.sig, null) || E.defaultSettings(data.headers);
     settings.labels = Object.assign({}, E.DEFAULT_LABELS, settings.labels || {});
     rebuildView(settings, true);
-    $("#start").hidden = true; $("#app").hidden = false; $("#btn-map").hidden = false;
+    $("#start").hidden = true; $("#app").hidden = false; $("#btn-map").hidden = false; renderPolicyBar();
   }
 
   function defaultCols(v) {
@@ -138,6 +138,7 @@
     return out;
   }
   function rebuildView(settings, fresh) {
+    settings = Object.assign({}, settings, { policyMode: S.policyMode });
     S.view = E.buildView(S.ds, settings);
     const v = S.view, saved = store.get("layout." + S.sig, null);
     let vis = saved && saved.vis ? saved.vis.map((n) => v.byName.get(String(n).toLowerCase())).filter(Boolean) : [];
@@ -197,6 +198,40 @@
   /* ---------------------------------------------------------------- rendering: everything */
   function renderAll() { runQuery(); renderHead(); updateScrollSize(); renderRows(); renderSummary(); drawHist(); renderCount(); renderTimeLabel(); if (S.sel >= 0) { if (S.sel >= S.filtered.length) closeDrawer(); else renderDrawer(); } }
   function afterQuery() { runQuery(); S.sel = -1; closeDrawer(true); updateScrollSize(); $("#scroller").scrollTop = 0; renderRows(); renderSummary(); drawHist(); renderCount(); renderTimeLabel(); statusLine(); }
+  /* policy mode: Auto | Monitor | Enforce override of the monitor flag */
+  function baseSettings() { const st = JSON.parse(JSON.stringify(S.view.settings)); delete st.policyMode; return st; }
+  function applyPolicy() { rebuildView(baseSettings(), false); renderAll(); statusLine(); renderPolicyBar(); }
+  function renderPolicyBar() {
+    const pm = S.policyMode, v = S.view;
+    document.querySelectorAll("#polbar .seg button").forEach((b) => b.setAttribute("aria-checked", b.dataset.pm === pm ? "true" : "false"));
+    $("#polbar .seg").className = "seg" + (pm === "monitor" ? " ov-monitor" : "");
+    const inf = $("#polinfer"); inf.hidden = pm !== "monitor";
+    $("#pol-inf").checked = !!(v && v.settings.inferBlock);
+    inf.title = v && v.settings.inferBlock ? "Pattern: " + v.settings.inferBlock + " (edit in Field mapping)" : "Same as the pattern in Field mapping. Off by default; a guess based on rule names.";
+    const ban = $("#polban");
+    ban.hidden = pm === "auto";
+    ban.className = "polban" + (pm === "enforce" ? " enf" : "");
+    if (pm !== "auto") {
+      ban.innerHTML = (pm === "monitor"
+        ? "<b>Override: Monitor.</b> Every row is treated as monitor mode (traffic was allowed; blocks are would-be blocks), whatever the file says."
+        : "<b>Override: Enforce.</b> Every row is treated as enforced: allowed and blocked straight from RuleAction, whatever the file says.") + ' <button type="button" id="pol-auto">Back to Auto</button>';
+    }
+    let info = "";
+    if (pm === "auto") {
+      const mc = v.byName.get("mode");
+      if (mc) { const n = [0, 0]; for (let i = 0; i < v.n; i++) { const w = mc.dict[mc.codes[i]]; if (w === "monitor") n[0]++; else if (w === "enforced") n[1]++; } info = "From the file: " + n[0].toLocaleString() + " monitor · " + n[1].toLocaleString() + " enforced rows"; }
+      else info = "No monitor flag column found: rows count as enforced. Pick Monitor if the policy was in monitor mode.";
+    }
+    $("#polinfo").textContent = info;
+  }
+  function setPolicy(pm) { if (pm === S.policyMode) return; S.policyMode = pm; store.set("policyMode", pm); applyPolicy(); }
+  document.querySelectorAll("#polbar .seg button").forEach((b) => { b.onclick = () => setPolicy(b.dataset.pm); });
+  $("#polban").addEventListener("click", (e) => { if (e.target.id === "pol-auto") setPolicy("auto"); });
+  $("#pol-inf").onchange = (e) => {
+    const st = baseSettings();
+    if (e.target.checked) st.inferBlock = S.lastPattern || E.DEFAULT_INFER_PATTERN; else { if (st.inferBlock) S.lastPattern = st.inferBlock; st.inferBlock = ""; }
+    store.set("map." + S.sig, st); rebuildView(st, false); renderAll(); statusLine(); renderPolicyBar();
+  };
   function renderCount() {
     const n = S.filtered.length, tot = S.view.n;
     $("#count").innerHTML = "<b>" + n.toLocaleString() + "</b> of " + tot.toLocaleString() + " log entries" + (n < tot ? " (filtered)" : "");
@@ -707,11 +742,11 @@
     $("#m-la").value = st.labels.action; $("#m-ld").value = st.labels.direction; $("#m-lp").value = st.labels.protocol; $("#m-lf").value = st.labels.profile;
     m.addEventListener("mousedown", (e) => { if (e.target === m) closeModal(); });
     $("#m-cancel").onclick = closeModal;
-    $("#m-reset").onclick = () => { store.del("map." + S.sig); store.del("layout." + S.sig); closeModal(); rebuildView(E.defaultSettings(S.ds.headers), false); renderAll(); statusLine(); };
+    $("#m-reset").onclick = () => { store.del("map." + S.sig); store.del("layout." + S.sig); closeModal(); rebuildView(E.defaultSettings(S.ds.headers), false); renderAll(); statusLine(); renderPolicyBar(); };
     $("#m-ok").onclick = () => {
       const ns = { roles: {}, monitor: $("#m-mon").value, monitorValues: $("#m-monv").value, inferBlock: $("#m-inf").value.trim(), srcdst: $("#m-srcdst").value, naiveTz: $("#m-naive").value, labels: { action: $("#m-la").value, direction: $("#m-ld").value, protocol: $("#m-lp").value, profile: $("#m-lf").value } };
       for (const r of Object.keys(E.ROLE_LABELS)) ns.roles[r] = $("#m-" + r).value;
-      store.set("map." + S.sig, ns); closeModal(); rebuildView(ns, false); renderAll(); statusLine(); toast("Mapping applied");
+      store.set("map." + S.sig, ns); closeModal(); rebuildView(ns, false); renderAll(); statusLine(); renderPolicyBar(); toast("Mapping applied");
     };
   };
 
