@@ -9,6 +9,8 @@
  */
 import { chromium, firefox } from "playwright-core";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,7 +80,18 @@ const reset = async (page) => {
 for (const bname of wanted) {
   console.log(`\n===== ${CFG.name} :: ${bname} =====`);
   let browser;
-  try { browser = await launchers[bname].launch(bname === "chromium" ? { args: ["--no-sandbox"], executablePath: sysChrome } : {}); }
+  const launch = () => launchers[bname].launch(bname === "chromium" ? { args: ["--no-sandbox"], executablePath: sysChrome } : {});
+  try {
+    try { browser = await launch(); }
+    catch (first) {
+      // Browser not installed yet (fresh CI runner or box): install Playwright's build once, then retry.
+      if (bname === "chromium" && sysChrome) throw first;
+      const cli = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "cli.js");
+      console.log(`  ${bname} not installed; running: playwright-core install ${bname}`);
+      spawnSync(process.execPath, [cli, "install", bname], { stdio: "inherit" });
+      browser = await launch();
+    }
+  }
   catch (e) {
     if (process.env.ALLOW_MISSING_BROWSER === "1") { console.log("  skip:", bname, "not installed"); continue; }
     ok(false, bname + " could not launch: " + String(e.message).split("\n")[0]); continue;
