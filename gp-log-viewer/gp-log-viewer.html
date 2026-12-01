@@ -53,7 +53,7 @@ main{max-width:1300px;margin:auto;padding:20px}.card{background:var(--card);bord
 <p>This page is a single HTML file that is often passed around, so the copy you have may be out of date. The footer shows this copy's name, version and build date. <a href="https://github.com/firehuge/network-tools/tree/main/gp-log-viewer">Get the latest version</a> from the public repository (no account needed). The link does not check for updates on its own; it only opens when you click it.</p>
 </details>
 </section>
-<div id="drop" class="card">📂 Drop the GlobalProtect log file here (.zip, .tgz, .tar.gz, .tar, .gz, .log, .txt)<br><small>or click to browse</small><input id="fi" type="file" multiple hidden></div>
+<div id="drop" class="card" tabindex="0" role="button" aria-label="Choose or drop a GlobalProtect log file"><span id="dropmsg">📂 Drop the GlobalProtect log file here (.zip, .tgz, .tar.gz, .tar, .gz, .log, .txt)<br><small>or click to browse</small></span><input id="fi" type="file" multiple hidden></div>
 <div id="out" hidden>
 <div class="card"><div id="stat" class="status"></div><div class="grid" id="sum"></div><p class="tip" id="files"></p></div>
 <div class="card"><h2 style="margin-top:0">Problems found</h2><div id="issues"></div></div>
@@ -62,7 +62,7 @@ main{max-width:1300px;margin:auto;padding:20px}.card{background:var(--card);bord
 <input id="q" placeholder="Search logs…"></div><div id="cn" class="tip"></div><div id="log"></div></div></div>
 </main>
 <!-- tool-meta -->
-<footer class="tool-meta" id="tool-meta"><span>GlobalProtect Log Viewer v1.0.1 · built 2026-11-29</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/gp-log-viewer">Get the latest version</a> <span aria-hidden="true">·</span> <span>Provided AS IS, without warranty. Use at your own risk.</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a></footer>
+<footer class="tool-meta" id="tool-meta"><span>GlobalProtect Log Viewer v1.0.2 · built 2026-12-01</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/gp-log-viewer">Get the latest version</a> <span aria-hidden="true">·</span> <span>Provided AS IS, without warranty. Use at your own risk.</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a></footer>
 <!-- /tool-meta -->
 <script>
 const $=s=>document.querySelector(s);const dec=new TextDecoder('utf-8');
@@ -148,7 +148,20 @@ const fr=document.createDocumentFragment();v.slice(0,5000).forEach(l=>{const r=d
 function jump(ids){HIT=new Set(ids);$('#ff').value='';$('#sf').value='';$('#q').value='';render();$('#logcard').scrollIntoView({behavior:'smooth'})}
 ['#ff','#sf'].forEach(s=>$(s).onchange=render);$('#q').oninput=render;
 $('#btn-dark').onclick=()=>document.body.classList.toggle('dark');$('#btn-print').onclick=()=>window.print();$('#btn-help').onclick=()=>{const h=$('#help');h.hidden=!h.hidden;if(!h.hidden)h.scrollIntoView({behavior:'smooth',block:'start'})};$('#help-close').onclick=()=>{$('#help').hidden=true};
-const dr=$('#drop');dr.onclick=()=>$('#fi').click();$('#fi').onchange=e=>run(e.target.files);
-dr.ondragover=e=>{e.preventDefault();dr.classList.add('over')};dr.ondragleave=()=>dr.classList.remove('over');dr.ondrop=e=>{e.preventDefault();dr.classList.remove('over');run(e.dataTransfer.files)};
-async function run(fs){try{dr.textContent='⏳ Reading…';await load([...fs]);dr.innerHTML='📂 Loaded: '+[...fs].map(f=>f.name).join(', ')+' — drop another file to replace'}catch(e){dr.textContent='❌ Could not read this file: '+e.message}}
+// File intake: drag-and-drop anywhere on the page, click/keyboard to browse. The file input is never re-created or removed.
+const dr=$('#drop'),fi=$('#fi'),dm=$('#dropmsg');
+const filesOf=dt=>{let f=Array.from((dt&&dt.files)||[]);if(!f.length&&dt&&dt.items)f=Array.from(dt.items).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);return f};
+const hasFiles=e=>{const t=e.dataTransfer&&e.dataTransfer.types;return !!t&&Array.prototype.indexOf.call(t,'Files')>=0};
+let dragDepth=0;
+const dragEnd=()=>{dragDepth=0;dr.classList.remove('over')};
+['dragenter','dragover'].forEach(n=>document.addEventListener(n,e=>{if(!hasFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';if(n==='dragenter')dragDepth++;dr.classList.add('over')},true));
+document.addEventListener('dragleave',e=>{if(hasFiles(e)&&--dragDepth<=0)dragEnd()},true);
+document.addEventListener('dragend',dragEnd,true);
+document.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();dragEnd();const f=filesOf(e.dataTransfer);if(f.length)run(f)},true);
+dr.onclick=e=>{if(e.target!==fi)fi.click()};fi.onclick=e=>e.stopPropagation();
+dr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+fi.onchange=()=>{const f=Array.from(fi.files);fi.value='';if(f.length)run(f)};
+let runQueue=Promise.resolve();
+function run(fs){fs=Array.from(fs);runQueue=runQueue.then(()=>runOne(fs));return runQueue}
+async function runOne(fs){const names=fs.map(f=>f.name).join(', ');try{dm.textContent='⏳ Reading…';await load(fs);dm.textContent='📂 Loaded: '+names+' — drop another file to replace (or click to browse)'}catch(e){dm.textContent='❌ Could not read this file: '+e.message+' — drop or choose another file to try again'}}
 </script></body></html>

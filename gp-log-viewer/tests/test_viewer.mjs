@@ -29,6 +29,7 @@ class El {
 const root = new El("root");
 const document = {
   querySelector: (s) => root.querySelector(s),
+  addEventListener() {},
   createElement: () => new El("el"),
   createDocumentFragment: () => new El("frag"),
 };
