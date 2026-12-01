@@ -1,9 +1,9 @@
 {
   "name": "pan-tsf-triage",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Playwright test runner for the local PAN TSF triage HTML tool",
   "scripts": {
-    "test": "node tests/test_latest_version.mjs && node tests/test_tool.mjs"
+    "test": "node tests/test_latest_version.mjs && node tests/test_tool.mjs && node tests/test_dragdrop.mjs"
   },
   "author": "PAAT maintainers",
   "license": "Apache-2.0",

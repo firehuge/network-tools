@@ -43,6 +43,6 @@ The link is a plain address. The page does not check for updates by itself.
 ## Development
 ```
 node tests/test_viewer.mjs          # parser tests, Node 18+, no dependencies
-npm ci && npm test                  # parser tests plus a headless-Chrome check (CSP, Help, sample files)
+npm ci && npx playwright-core install firefox && npm test   # parser tests, a headless-Chrome check (CSP, Help, sample files) and a drag-and-drop regression test in Firefox and Chrome
 python3 scripts/make_samples.py     # regenerate the synthetic samples
 ```

@@ -32,6 +32,6 @@ The link is a plain address. The page does not check for updates by itself.
 ```
 python3 scripts/generate_samples.py   # rebuild synthetic samples
 npm install                            # test dependency (playwright-core)
-npm test                               # headless tests, needs Chrome (set CHROME_PATH if not on PATH)
+npm test                               # headless tests (Chrome; set CHROME_PATH if not on PATH) plus a drag-and-drop regression test that also needs Firefox: npx playwright-core install firefox
 python3 build/assemble.py              # rebuild pan-tsf-triage.html from build/*
 ```

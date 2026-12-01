@@ -2803,8 +2803,22 @@ function afterParse(parsed, fileNames, ms){
   };
 }
 
-async function runFiles(fileList, opts){
-  const files = [...fileList];
+// Loads are queued so a second drop/pick during a load can never interleave with the first.
+let runQueue = Promise.resolve();
+function runFiles(fileList, opts){
+  const files = Array.from(fileList); // copy now: the FileList / dataTransfer is emptied once the event handler returns
+  const p = runQueue.then(() => runFilesNow(files, opts));
+  runQueue = p.catch(() => {});
+  return p;
+}
+
+function setDropMsg(html, small){
+  const drop = $("#drop");
+  if (small) drop.classList.add("small");
+  $("#dropmsg").innerHTML = html;
+}
+
+async function runFilesNow(files, opts){
   if (!files.length) return;
   const t0 = performance.now();
   $("#out").hidden = true;
@@ -2836,35 +2850,57 @@ async function runFiles(fileList, opts){
     await new Promise(r => setTimeout(r, 0));
     const ms = performance.now() - t0;
     afterParse(parsed, files.map(f=>f.name), ms);
-    const drop = $("#drop");
-    drop.classList.add("small");
-    drop.innerHTML = "📂 Loaded: " + files.map(f=>f.name).join(", ") + " — drop another file to replace<input id=\"fi\" type=\"file\" multiple hidden accept=\".tgz,.tar,.gz,.tar.gz,.zip,.txt,.xml,.log\">";
+    setDropMsg("📂 Loaded: " + escapeHtml(files.map(f=>f.name).join(", ")) + " — drop another file to replace (or click to browse)", true);
     hideProgress();
-    wireDrop();
   } catch (e){
     hideProgress();
     if (e && (e.cancelled || loadCancelled)){
-      const drop = $("#drop");
-      drop.classList.add("small");
-      drop.innerHTML = "⏹️ Cancelled. Drop a file to try again<input id=\"fi\" type=\"file\" multiple hidden accept=\".tgz,.tar,.gz,.tar.gz,.zip,.txt,.xml,.log\">";
-      wireDrop();
+      setDropMsg("⏹️ Cancelled. Drop a file to try again", true);
       return;
     }
     console.error(e);
-    $("#drop").innerHTML = "❌ Could not read this file: " + (e && e.message ? e.message : e) + "<br><small>Try a .tgz / .tar.gz tech-support file. Missing pieces will say “Not found in this bundle.”</small><input id=\"fi\" type=\"file\" multiple hidden accept=\".tgz,.tar,.gz,.tar.gz,.zip,.txt,.xml,.log\">";
-    wireDrop();
+    setDropMsg("❌ Could not read this file: " + escapeHtml(String(e && e.message ? e.message : e)) + "<br><small>Try a .tgz / .tar.gz tech-support file. Missing pieces will say “Not found in this bundle.”</small>");
   }
 }
 
+// File intake. Drag-and-drop works anywhere on the page (otherwise Firefox opens the dropped file in the tab), and click or
+// keyboard opens the picker. The file input is never re-created, and is cleared after each pick so the same file can be
+// chosen again.
+let dropWired = false;
 function wireDrop(){
+  if (dropWired) return;
   const dr = $("#drop");
   const fi = $("#fi");
   if (!dr || !fi) return;
-  dr.onclick = (e) => { if (e.target.closest && e.target.closest("button")) return; fi.click(); };
-  fi.onchange = e => runFiles(e.target.files);
-  dr.ondragover = e => { e.preventDefault(); dr.classList.add("over"); };
-  dr.ondragleave = () => dr.classList.remove("over");
-  dr.ondrop = e => { e.preventDefault(); dr.classList.remove("over"); runFiles(e.dataTransfer.files); };
+  dropWired = true;
+  const filesOf = dt => {
+    let f = Array.from((dt && dt.files) || []);
+    if (!f.length && dt && dt.items) f = Array.from(dt.items).filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean);
+    return f;
+  };
+  const hasFiles = e => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, "Files") >= 0; };
+  let depth = 0;
+  const dragEnd = () => { depth = 0; dr.classList.remove("over"); };
+  ["dragenter", "dragover"].forEach(n => document.addEventListener(n, e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (n === "dragenter") depth++;
+    dr.classList.add("over");
+  }, true));
+  document.addEventListener("dragleave", e => { if (hasFiles(e) && --depth <= 0) dragEnd(); }, true);
+  document.addEventListener("dragend", dragEnd, true);
+  document.addEventListener("drop", e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragEnd();
+    const f = filesOf(e.dataTransfer);
+    if (f.length) runFiles(f);
+  }, true);
+  dr.onclick = (e) => { if (e.target === fi || (e.target.closest && e.target.closest("button"))) return; fi.click(); };
+  fi.onclick = e => e.stopPropagation();
+  dr.onkeydown = e => { if (e.target === dr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); fi.click(); } };
+  fi.onchange = () => { const f = Array.from(fi.files); fi.value = ""; if (f.length) runFiles(f); };
 }
 
 function wireUi(){
@@ -2883,7 +2919,7 @@ function wireUi(){
   $("#btn-csv").onclick = () => { if(STATE) exportCSV(STATE, currentRedactor()); };
   $("#btn-html").onclick = () => { if(STATE) exportHTML(STATE, currentRedactor()); };
   $("#showsens").onchange = () => refreshRedaction();
-  const f2 = $("#fi2"); if (f2) f2.onchange = e => { if (e.target.files[0]) loadCompareFile(e.target.files[0]); e.target.value = ""; };
+  const f2 = $("#fi2"); if (f2) f2.onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadCompareFile(f); };
 }
 
 document.addEventListener("DOMContentLoaded", wireUi);
