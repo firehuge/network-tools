@@ -167,6 +167,15 @@ const cases = [
   ["dport=443 and src_ip!=10.20.1.11", (i) => cell("dst_port", i) === "443" && cell("src_ip", i) !== "10.20.1.11"],
   ["host eq 'LAB-WIN-01' or host eq \"LAB-MAC-02\"", (i) => ["LAB-WIN-01", "LAB-MAC-02"].includes(cell("hostname", i))],
   ["process contains svchost", (i) => /svchost/i.test(cell("process", i))],
+  /* variants seen in real exports: ICMPv6 / protocol 0 rows, blank ports, paths with parentheses, a built-in "block" rule that reports RuleAction 1 */
+  ["proto eq icmpv6", (i) => cell("protocol", i) === "58"],
+  ["proto eq 58 and ICMPType eq 135", (i) => cell("protocol", i) === "58" && cell("icmptype", i) === "135"],
+  ["proto eq hopopt", (i) => cell("protocol", i) === "0"],
+  ['dst_port eq ""', (i) => cell("dst_port", i) === ""],
+  ['dst_port neq ""', (i) => cell("dst_port", i) !== ""],
+  ['process contains "(x86)"', (i) => /\(x86\)/i.test(cell("imagefilename", i))],
+  ['RuleName eq "Default block inbound" and action eq allow', (i) => cell("rulename", i) === "Default block inbound" && cell("ruleaction", i) === "1"],
+  ['RuleGroupName eq "Default Rules" and RuleAction eq 1', (i) => cell("rulegroupname", i) === "Default Rules" && cell("ruleaction", i) === "1"],
 ];
 for (const [expr, fn] of cases) {
   let want = 0; for (let i = 0; i < rows; i++) if (fn(i)) want++;
@@ -174,6 +183,15 @@ for (const [expr, fn] of cases) {
   try { got = E.evalAst(E.parseFilter(expr, view), view, { tz: "utc" }).reduce((a, b) => a + b, 0); } catch (e) { console.error("   threw", expr, e.message); }
   ok(got === want && want >= 0, `${expr}  =>  ${got} (brute force ${want})`);
   if (want === 0 || want === rows) console.log("   note: filter matches", want, "rows (weak check):", expr);
+}
+{ /* line endings: real exports use LF; the same file with CRLF, and without a final newline, must parse identically */
+  const txt = fs.readFileSync(path.join(root, "samples", "falcon-firewall-sample-synthetic.csv"), "utf8");
+  ok(!txt.includes("\r"), "sample file uses LF line endings, like real exports");
+  const a = JSON.stringify(rowsOf(E.parseCsvText(txt)));
+  ok(a === JSON.stringify(rowsOf(E.parseCsvText(txt.replace(/\n/g, "\r\n")))), "CRLF version parses to the same rows");
+  ok(a === JSON.stringify(rowsOf(E.parseCsvText(txt.replace(/\n$/, "")))), "missing final newline parses to the same rows");
+  const blanks = [...Array(rows).keys()].filter((i) => cell("protocol", i) !== "" && cell("dst_port", i) === "").length;
+  ok(blanks > 0 && blanks === [...Array(rows).keys()].filter((i) => ["58", "0"].includes(cell("protocol", i))).length, "ICMPv6/protocol-0 rows have blank ports and still load");
 }
 { /* local-time interpretation of zone-less filter times */
   const a = E.evalAst(E.parseFilter("time geq 2026-10-07", view), view, { tz: "local" }).reduce((x, y) => x + y, 0);

@@ -13,7 +13,7 @@
 <div class="ctl"><h2 style="margin:0">How to use the CrowdStrike Firewall Log Viewer</h2><button type="button" id="help-close">Close help</button></div>
 <p class="tip">Everything runs in this browser. The page makes no network requests and keeps no copy of your file; only your settings (theme, saved filters, column layout) are stored in this browser.</p>
 <details open><summary><b>1. Start here: open a firewall log in four steps</b></summary><ol>
-<li><b>Export the events.</b> In the Falcon console open <i>Activity &gt; Firewall events</i> and download the CSV (see the README for the larger API export and its limits).</li>
+<li><b>Export the logs.</b> Export the firewall logs from the Falcon console as a CSV file and open it here.</li>
 <li><b>Drop the CSV here.</b> Drag it onto the dashed box or use <i>Open CSV…</i>. Several files with the same columns are merged. Files of tens of MB load in a second or two.</li>
 <li><b>Narrow it down.</b> Type a filter such as <code>src_ip eq 10.1.1.1 and dst_port eq 443 and action eq block</code> and press <i>Enter</i>, or just type words into <i>Quick search</i>.</li>
 <li><b>Read the result.</b> Click any cell to filter on it (hold <i>Shift</i> or <i>Alt</i> to exclude it). Click the <b>ⓘ</b> at the start of a row to see every field.</li></ol></details>
@@ -30,7 +30,7 @@
 <li><b>Symbols</b> also work: <code>= == != &gt; &lt; &gt;= &lt;= &amp;&amp; || !</code></li>
 <li><b>Time</b>: <code>time geq "2026-10-12 08:00"</code>. A date without a zone uses the zone selected in the time bar (Local or UTC). Add <code>Z</code> to force UTC, e.g. <code>time lt 2026-10-13T00:00:00Z</code>. <code>time eq 2026-10-12</code> means that whole day.</li>
 <li><b>Field names</b>: the friendly names <code>time src_ip src_port dst_ip dst_port action dir proto process</code> plus every column of your file, e.g. <code>RuleName</code>. Palo Alto style names (<code>addr.src</code>, <code>port.dst</code>, <code>app</code>) are accepted too. Press <i>Ctrl+Space</i> in the filter box for suggestions.</li>
-<li><b>Decoded values</b>: <code>action</code>, <code>dir</code> and <code>proto</code> show words, and both forms match: <code>action eq allow</code> and <code>RuleAction eq 1</code> are the same filter. <code>deny</code>, <code>blocked</code> and <code>drop</code> mean <code>block</code>.</li></ul></details>
+<li><b>Decoded values</b>: <code>action</code>, <code>dir</code> and <code>proto</code> show words, and both forms match: <code>action eq allow</code> and <code>RuleAction eq 1</code> are the same filter. <code>deny</code>, <code>blocked</code> and <code>drop</code> mean <code>block</code>. The RuleAction mapping (1 = allow, 2 = block) is unverified; change it in Field mapping if your data differs.</li></ul></details>
 <details><summary><b>3. Table, summary and details</b></summary><ul>
 <li><b>Click a cell</b> to add <code>field eq value</code> to the filter. <b>Shift+click or Alt+click</b> adds <code>field neq value</code>. Click a header to sort, drag its right edge to resize, drag it to reorder. <i>Columns</i> shows or hides any column.</li>
 <li><b>Summary</b> (left) shows the top values for the filtered rows. Click a value to filter on it, Shift/Alt+click to exclude it. Add or remove widgets for any column.</li>

@@ -2,6 +2,14 @@
 
 All notable changes to the CrowdStrike Firewall Log Viewer. Versions follow `package.json`; the page footer shows the version and build date.
 
+## 0.1.1 - 2026-12-01
+
+- README and in-page help describe the input simply as the Falcon console firewall log export (CSV); removed the export-size and API notes that could not be verified.
+- README and Help now label the `RuleAction` mapping (1 = allow, 2 = block) as unverified, and note that monitor-mode rows from "block" rules can still carry `RuleAction` 1.
+- Tested against a second, larger real export (about 28,000 rows, 14.5 MB, same 35 columns, LF line endings): row count and every cell match an independent parser, loads in about half a second.
+- Synthetic sample now matches real exports more closely: LF line endings (`make-sample.mjs ... crlf` writes CRLF), ICMPv6 and protocol-0 rows with blank ports and ICMP type/code, a Windows path with parentheses, and a built-in "block" rule that reports `RuleAction` 1.
+- New tests for those variants (blank-port filters, ICMPv6, CRLF/LF/no-final-newline parity).
+
 ## 0.1.0 - 2026-12-01
 
 First release.

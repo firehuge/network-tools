@@ -1,6 +1,6 @@
 {
   "name": "crowdstrike-firewall-log-viewer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Offline, single-file viewer and search tool for CrowdStrike Falcon firewall event CSV exports",
   "license": "Apache-2.0",
   "private": true,

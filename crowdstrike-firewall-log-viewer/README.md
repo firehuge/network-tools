@@ -21,23 +21,12 @@ a time range with a histogram, a column chooser, summary widgets and a detail pa
 
 A small synthetic file to try it with is in [`samples/`](samples/falcon-firewall-sample-synthetic.csv). It has the same columns as a real export and only fake hosts and documentation addresses.
 
-## Exporting the logs from Falcon
+## Getting the logs
 
-The viewer reads the CSV that Falcon's firewall event export produces (the columns are listed [below](#what-the-csv-looks-like)).
-Firewall events only exist when the firewall policy is in **Monitor mode** or the individual rules have **Watch mode** turned on, so
-if a search comes back empty, check that first.
+The viewer reads the **firewall log export from the Falcon console** (a CSV file). The columns are listed [below](#what-the-csv-looks-like).
 
-1. In the Falcon console go to **Activity > Firewall events**.
-2. Set the time range and any filters you want, then use the **Download CSV** (export) button.
-3. The console download may be limited to the most recent events (community reports mention 100). For more rows use the Firewall
-   Management API, for example with PSFalcon:
-   `Get-FalconFirewallEvent -All | Export-Csv .\firewall_events.csv -NoTypeInformation`
-   (the API caps a query at about 10,000 events; export in time slices for more), or query the `FirewallRuleIP4Matched` /
-   `FirewallRuleIP6Matched` events in your SIEM or Falcon LogScale and export those as CSV.
-4. Open the CSV in the viewer. Column names are matched case-insensitively, and anything that is named differently can be
-   fixed in **Field mapping**.
-
-Menu names change between Falcon releases and were not re-checked against every console version. If yours differ, look for *Firewall events* under *Activity*.
+1. Export the firewall logs from the Falcon console as a CSV file.
+2. Open the CSV in the viewer. Column names are matched case-insensitively, and anything that is named differently can be fixed in **Field mapping**.
 
 ## What the CSV looks like
 
@@ -55,14 +44,14 @@ A typical export has one row per rule match and these columns:
 
 | Column | Raw value | Shown as |
 |---|---|---|
-| `RuleAction` | 1 / 2 / 0 | allow / block (deny) / invalid |
+| `RuleAction` | 1 / 2 / 0 | allow / block (deny) / invalid (**unverified**, see below) |
 | `ConnectionDirection` | 0 / 1 / 2 / 3 | outbound / inbound / neither / both |
 | `Protocol` | 6, 17, 1, 58 ... | tcp, udp, icmp, icmpv6 ... (standard IP protocol numbers) |
 | `NetworkProfile` | 1 / 2 / 4 / 255 | domain / public / private / any |
 
-These follow CrowdStrike's published event field definitions. If your environment differs, edit them in **Field mapping**.
+These follow CrowdStrike's published event field definitions. **The `RuleAction` mapping (1 = allow, 2 = block) is unverified against a live console**, so treat the Action column with care. If it is wrong for your data, edit the labels in **Field mapping**.
 `MonitorFlag` is true for events from rules in monitor or watch mode; in that case the action is what the rule is configured to do,
-so check `MonitorFlag` before assuming the traffic was really blocked.
+so check `MonitorFlag` before assuming the traffic was really blocked. In the exports this tool was tested with, every row had `MonitorFlag` true, and rows from rules whose name says "block" still carried `RuleAction` 1 (shown as allow), which fits monitor mode not enforcing the rule.
 
 **Source and destination.** Falcon reports local and remote addresses. By default the viewer derives *Source IP / Source port /
 Destination IP / Destination port* from the connection direction: for an **inbound** connection the remote side is the source,
