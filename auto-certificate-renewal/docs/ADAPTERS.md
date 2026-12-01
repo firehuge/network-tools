@@ -92,7 +92,7 @@ Every adapter follows the same contract: preflight → install → read-back →
 - Credentials: username, password
 - BIG-IP has no built-in ACME client for traffic certificates (only via iRules/scripts or BIG-IP Next). ACR covers that.
 - Uploaded files stay in /var/config/rest/downloads until removed; ACR removes them with util/bash (needs an Administrator role with tmsh/bash), or leaves them if bash is not allowed.
-- Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous certificate (chain: its '-chain' object or none) or deletes the ACR-created profile.
+- Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous cert, key and chain exactly (including a built-in pair such as default.crt + default.key) or deletes the ACR-created profile.
 - Changing a client-ssl profile affects new connections on every virtual server using it, immediately.
 - HA pairs: run ACR against the active unit and let config-sync carry the change (sync is not automated yet).
 - Management GUI certificate (httpd) is not rotated by this adapter.

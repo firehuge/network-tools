@@ -79,29 +79,63 @@ def test_user_peer_guards(fgt):
 
 
 class FakeF5:
-    def __init__(self):
-        self.ss = {"pool-mtls": {"cert": "/Common/old-client", "key": "/Common/old-client", "chain": "none"}}
+    """iControl stand-in. Built-in default.crt is paired with default.key (not default.crt as a key),
+    which is what live BIG-IP returns with HTTP 400 'File object ... is missing' if you get it wrong."""
+    def __init__(self, profile=None, keys=None, certs=None):
+        self.ss = profile or {"pool-mtls": {"cert": "/Common/default.crt", "key": "/Common/default.key", "chain": "none"}}
+        self.keys = set(keys or ("/Common/default.key",))
+        self.certs = set(certs or ("/Common/default.crt",))
         self.calls = []
 
     def __call__(self, req):
         m, path = req.method, req.url.path
         self.calls.append((m, path))
         body = json.loads(req.content) if req.content else {}
-        if path.endswith("-chain") and "/sys/crypto/cert/" in path:
-            return httpx.Response(200, json={})
+        ck = re.match(r"^/mgmt/tm/sys/crypto/(cert|key)/~Common~(.+)$", path)
+        if ck:
+            typ, name = ck.group(1), ck.group(2)
+            store = self.certs if typ == "cert" else self.keys
+            exists = f"/Common/{name}" in store or name in store
+            return httpx.Response(200 if exists else 404, json={})
         if path == "/mgmt/tm/ltm/profile/server-ssl" and m == "POST":
-            self.ss[body["name"]] = body; return httpx.Response(200, json=body)
+            miss = self._missing(body)
+            if miss:
+                return httpx.Response(400, json={"message": f"0107134a:3: File object by name ({miss}) is missing."})
+            self.ss[body["name"]] = body
+            self._remember(body)
+            return httpx.Response(200, json=body)
         mm = re.match(r"^/mgmt/tm/ltm/profile/server-ssl/~Common~(.+)$", path)
         if mm:
             n = mm.group(1)
             if n not in self.ss:
                 return httpx.Response(404, json={})
             if m == "PATCH":
+                miss = self._missing(body)
+                if miss:
+                    return httpx.Response(400, json={"message": f"0107134a:3: File object by name ({miss}) is missing."})
                 self.ss[n].update(body)
             if m == "DELETE":
                 del self.ss[n]
             return httpx.Response(200, json=self.ss.get(n, {}))
         return httpx.Response(200, json={})
+
+    def _missing(self, body):
+        for field in ("cert", "key"):
+            v = body.get(field)
+            if not v or v == "none":
+                continue
+            store = self.certs if field == "cert" else self.keys
+            if v not in store and v.split("/")[-1] not in store:
+                return v
+        return None
+
+    def _remember(self, body):
+        if body.get("cert") and body["cert"] != "none":
+            self.certs.add(body["cert"])
+        if body.get("key") and body["key"] != "none":
+            self.keys.add(body["key"])
+        if body.get("chain") and body["chain"] != "none":
+            self.certs.add(body["chain"])
 
 
 def _f5(fake):
@@ -111,10 +145,14 @@ def _f5(fake):
 
 
 def test_f5_server_ssl_new_and_rollback():
-    f = FakeF5(); ad = _f5(f)
+    f = FakeF5(profile={}); ad = _f5(f)
+    # ACR objects exist as cert+key of the same name plus a -chain cert
+    f.certs.update({"/Common/acr-x-v1", "/Common/acr-x-v1-chain"})
+    f.keys.add("/Common/acr-x-v1")
     b = {"type": "server-ssl", "name": "acr-lab-serverssl", "create": True}
     assert ad.bind("acr-x-v1", b) is None
     assert f.ss["acr-lab-serverssl"]["cert"] == "/Common/acr-x-v1" and f.ss["acr-lab-serverssl"]["chain"] == "/Common/acr-x-v1-chain"
+    assert f.ss["acr-lab-serverssl"]["key"] == "/Common/acr-x-v1"
     assert f.ss["acr-lab-serverssl"]["defaultsFrom"] == "/Common/serverssl"
     ad.rollback(None, b)
     assert "acr-lab-serverssl" not in f.ss
@@ -122,10 +160,40 @@ def test_f5_server_ssl_new_and_rollback():
 
 def test_f5_server_ssl_rotate_in_place_and_rollback():
     f = FakeF5(); ad = _f5(f)
+    f.certs.update({"/Common/acr-x-v2", "/Common/acr-x-v2-chain"})
+    f.keys.add("/Common/acr-x-v2")
     b = {"type": "server-ssl", "name": "pool-mtls"}
-    prev = ad.bind("acr-x-v2", b)
-    assert prev == "old-client" and f.ss["pool-mtls"]["cert"] == "/Common/acr-x-v2"
-    ad.rollback(prev, b)
-    assert f.ss["pool-mtls"]["cert"] == "/Common/old-client"
+    prev = json.loads(ad.bind("acr-x-v2", b))
+    assert prev == {"cert": "/Common/default.crt", "key": "/Common/default.key", "chain": "none"}
+    assert f.ss["pool-mtls"]["cert"] == "/Common/acr-x-v2" and f.ss["pool-mtls"]["key"] == "/Common/acr-x-v2"
+    ad.rollback(json.dumps(prev), b)
+    assert f.ss["pool-mtls"]["cert"] == "/Common/default.crt"
+    assert f.ss["pool-mtls"]["key"] == "/Common/default.key"
+    assert f.ss["pool-mtls"]["chain"] == "none"
     with pytest.raises(AdapterError, match="does not exist"):
         ad.bind("acr-x-v2", {"type": "server-ssl", "name": "nope"})
+
+
+def test_f5_server_ssl_rollback_legacy_cert_name_finds_default_key():
+    """prev_binding written before the snapshot fix was only the cert leaf (default.crt)."""
+    f = FakeF5(); ad = _f5(f)
+    f.certs.update({"/Common/acr-x-v3", "/Common/acr-x-v3-chain"})
+    f.keys.add("/Common/acr-x-v3")
+    b = {"type": "server-ssl", "name": "pool-mtls"}
+    ad.bind("acr-x-v3", b)
+    assert f.ss["pool-mtls"]["key"] == "/Common/acr-x-v3"
+    ad.rollback("default.crt", b)
+    assert f.ss["pool-mtls"]["cert"] == "/Common/default.crt"
+    assert f.ss["pool-mtls"]["key"] == "/Common/default.key"
+
+
+def test_f5_server_ssl_same_name_key_still_used_for_acr_objects():
+    f = FakeF5(profile={"pool-mtls": {"cert": "/Common/acr-x-v1", "key": "/Common/acr-x-v1", "chain": "/Common/acr-x-v1-chain"}})
+    f.certs.update({"/Common/acr-x-v1", "/Common/acr-x-v1-chain", "/Common/acr-x-v2", "/Common/acr-x-v2-chain"})
+    f.keys.update({"/Common/acr-x-v1", "/Common/acr-x-v2"})
+    ad = _f5(f)
+    b = {"type": "server-ssl", "name": "pool-mtls"}
+    prev = json.loads(ad.bind("acr-x-v2", b))
+    assert prev["cert"] == "/Common/acr-x-v1" and prev["key"] == "/Common/acr-x-v1"
+    ad.rollback(json.dumps(prev), b)
+    assert f.ss["pool-mtls"]["cert"] == "/Common/acr-x-v1" and f.ss["pool-mtls"]["key"] == "/Common/acr-x-v1"
