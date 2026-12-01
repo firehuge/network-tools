@@ -138,14 +138,47 @@ ok((await nShown()) === qm && qm > 0, "quick search applies live (" + qm + ")");
 await page.fill("#q", ""); await page.waitForTimeout(450);
 ok((await nShown()) === N, "clearing quick search restores all rows");
 const w = await page.evaluate(() => [...document.querySelectorAll("#sum .wg h3 span")].map((s) => s.textContent));
-ok(["Action", "Top sources", "Top destinations", "Top destination ports", "Top rules", "Top hosts"].every((t) => w.includes(t)), "summary widgets present: " + w.join(", "));
-await page.click('#sum .wg:nth-child(1) .it.block');
+ok(["Effective result", "Monitor vs enforced", "Action (RuleAction)", "Top sources", "Top destinations", "Top destination ports", "Top rules", "Top hosts"].every((t) => w.includes(t)), "summary widgets present: " + w.join(", "));
+await page.click('#sum .wg:nth-child(3) .it.block');
 await page.waitForTimeout(150);
 ok((await page.inputValue("#f")) === "action eq block" && (await nShown()) === count("action eq block"), "clicking a summary entry applies the filter");
-await page.click('#sum .wg:nth-child(2) .it:nth-child(2)', { modifiers: ["Shift"] });
+await page.click('#sum .wg:nth-child(4) .it:nth-child(2)', { modifiers: ["Shift"] });
 await page.waitForTimeout(150);
 ok(/ and src_ip neq /.test(await page.inputValue("#f")), "Shift+click on a summary entry excludes it");
 await page.click("#b-clear");
+console.log("\n== monitor vs enforced ==");
+{
+  const heads2 = await page.evaluate(() => [...document.querySelectorAll("#thead .h")].map((h) => h.textContent.replace(/[▲▼]/g, "").trim()));
+  ok(heads2.includes("Effective"), "Effective is a default column");
+  const effCounts = await page.evaluate(() => [...document.querySelectorAll("#sum .wg:nth-child(1) .it")].map((e) => e.className.replace("it ", "") + ":" + e.dataset.v));
+  ok(["allow:allowed", "block:blocked", "wblock:would-block", "wallow:would-allow"].every((x) => effCounts.includes(x)), "Effective widget lists all four results: " + effCounts.join(", "));
+  await page.click("#sum .wg:nth-child(1) .it.wblock");
+  await page.waitForTimeout(150);
+  ok((await page.inputValue("#f")) === "effective eq would-block" && (await nShown()) === count("effective eq would-block") && (await nShown()) > 0, "clicking would-block filters (" + (await countText()) + ")");
+  ok(await page.evaluate(() => document.querySelectorAll("#rows .r.wb").length > 5 && document.querySelectorAll("#rows .r.wb .pill.wblock").length > 5), "would-block rows get the amber tint and pill");
+  await page.click("#b-clear");
+  await page.click("#sum .wg:nth-child(2) .it.wblock");
+  await page.waitForTimeout(150);
+  ok((await page.inputValue("#f")) === "mode eq monitor" && (await nShown()) === count("MonitorFlag eq true"), "Monitor vs enforced widget filters by mode (" + (await countText()) + ")");
+  await page.click("#b-clear");
+  await setFilter("effective eq blocked");
+  ok(await page.evaluate(() => document.querySelectorAll("#rows .r.block .pill.block").length > 5 && document.querySelectorAll("#rows .r.wb").length === 0), "enforced block rows are red, not amber");
+  await page.click("#b-clear");
+  /* mapping: ignore the monitor flag -> everything is enforced and the mode column disappears */
+  await page.click("#btn-map");
+  await page.selectOption("#m-mon", "ignore");
+  await page.click("#m-ok");
+  await page.waitForTimeout(200);
+  const hasMode = await page.evaluate(() => !!window.__csfw.view.byName.get("mode"));
+  const effCnt = await page.evaluate(() => { const c = window.__csfw.view.byName.get("effective"); return c.dict.slice().sort().join(); });
+  ok(!hasMode && effCnt === ",allowed,blocked", "monitor flag can be ignored in Field mapping (" + effCnt + ")");
+  await page.click("#btn-map");
+  await page.selectOption("#m-mon", "flag");
+  await page.click("#m-ok");
+  await page.waitForTimeout(200);
+  ok(await page.evaluate(() => window.__csfw.view.byName.get("effective").dict.includes("would-block")), "and switched back on");
+}
+
 await page.selectOption("#addw", "Platform");
 ok((await page.textContent("#sum")).includes("Top Platform"), "a widget can be added for any column");
 

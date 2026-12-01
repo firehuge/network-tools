@@ -131,7 +131,7 @@
   }
 
   function defaultCols(v) {
-    const rc = v.roleCols, names = ["time", rc.host && rc.host.name, "action", "dir", "proto", "src_ip", "src_port", "dst_ip", "dst_port", rc.rule && rc.rule.name, rc.policy && rc.policy.name, "process"];
+    const rc = v.roleCols, names = ["time", rc.host && rc.host.name, "action", "effective", "dir", "proto", "src_ip", "src_port", "dst_ip", "dst_port", rc.rule && rc.rule.name, rc.policy && rc.policy.name, "process"];
     let out = names.filter(Boolean).map((n) => v.byName.get(n.toLowerCase())).filter(Boolean);
     out = out.filter((c, i) => out.indexOf(c) === i);
     if (out.length < 4) out = v.cols.filter((c) => !c.derived).slice(0, 10);
@@ -145,14 +145,16 @@
     S.vis = vis.length ? vis : defaultCols(v);
     S.widths = (saved && saved.widths) || {};
     S.widgets = (saved && saved.widgets) || null;
-    if (!S.widgets) { const rc = v.roleCols; S.widgets = ["action", "src_ip", "dst_ip", "dst_port", rc.rule && rc.rule.name, rc.host && rc.host.name, "process", "dir"].filter((n) => n && v.byName.has(n.toLowerCase())); }
+    if (!S.widgets) { const rc = v.roleCols; S.widgets = ["effective", "mode", "action", "src_ip", "dst_ip", "dst_port", rc.rule && rc.rule.name, rc.host && rc.host.name, "process", "dir"].filter((n) => n && v.byName.has(n.toLowerCase())); }
     S.widgets = S.widgets.filter((n) => v.byName.has(String(n).toLowerCase()));
     const t = v.timeCol;
     S.tmin = NaN; S.tmax = NaN;
     if (t) { let mn = Infinity, mx = -Infinity; for (let i = 0; i < t.ts.length; i++) { const x = t.ts[i]; if (x === x) { if (x < mn) mn = x; if (x > mx) mx = x; } } if (mn <= mx) { S.tmin = mn; S.tmax = mx; } }
-    const ac = v.byName.get("action");
+    /* result column drives row tint and the histogram: effective result when present, otherwise the action */
+    const ac = v.byName.get("effective") || v.byName.get("action");
+    S.resCol = ac && ac.kind === "dict" ? ac : null;
     S.blockFlag = null;
-    if (ac && ac.kind === "dict") { S.blockFlag = new Uint8Array(ac.dict.length); for (let k = 0; k < ac.dict.length; k++) S.blockFlag[k] = ac.dict[k] === "block" ? 1 : 0; }
+    if (S.resCol) { S.blockFlag = new Uint8Array(ac.dict.length); for (let k = 0; k < ac.dict.length; k++) S.blockFlag[k] = ac.dict[k] === "block" || ac.dict[k] === "blocked" ? 1 : ac.dict[k] === "would-block" ? 2 : 0; }
     if (!v.byName.has(S.sort.name)) S.sort = { name: t ? "time" : S.vis[0].name, dir: t ? "desc" : "asc" };
     S.order = null; S.sel = -1; closeDrawer(true);
     if (fresh) { S.ast = null; S.filterText = ""; S.quick = ""; S.range = { preset: "all", from: null, to: null, anchor: S.range.anchor || "latest" }; $("#f").value = ""; $("#q").value = ""; }
@@ -239,9 +241,12 @@
     const mono = c.ip || c.num || c.name === "src_port" ? " m" : "";
     let inner = esc(s), cls = c.num ? " nm" : "";
     if (c.name === "action" && s) inner = '<span class="pill ' + (s === "allow" ? "allow" : s === "block" ? "block" : "other") + '">' + inner + "</span>";
+    else if (c.name === "effective" && s) inner = '<span class="pill ' + PILL[s] + '">' + inner + "</span>";
+    else if (c.name === "mode" && s) inner = '<span class="pill ' + (s === "monitor" ? "wblock" : "other2") + '">' + inner + "</span>";
     if (s === "") cls += " em";
     return '<div class="c' + mono + cls + '" data-c="' + c.index + '" style="width:' + w + 'px" title="' + esc(s) + '">' + inner + "</div>";
   }
+  const PILL = { allowed: "allow", blocked: "block", "would-block": "wblock", "would-allow": "wallow" };
   function renderRows() {
     if (!S.filtered) return;
     const sc = $("#scroller"), n = S.filtered.length, rowsEl = $("#rows"), v = S.view;
@@ -252,7 +257,7 @@
     for (let j = first; j < last; j++) {
       const i = S.filtered[j];
       let cls = "r";
-      if (ac && ac.kind === "dict") { const s = ac.dict[ac.codes[i]]; if (s === "block") cls += " block"; }
+      if (S.blockFlag) { const f = S.blockFlag[S.resCol.codes[i]]; if (f === 1) cls += " block"; else if (f === 2) cls += " wb"; }
       if (ev && /fail|error/i.test(ev.dict[ev.codes[i]])) cls += " err";
       if (j === S.sel) cls += " sel";
       h += '<div class="' + cls + '" data-j="' + j + '" style="width:' + totalW() + 'px"><div class="tl"><b data-act="detail" title="Show all fields">ⓘ</b><b data-act="copy" title="Copy visible columns of this row">⧉</b></div>';
@@ -515,18 +520,20 @@
     cv.width = Math.max(1, w * dpr); cv.height = Math.max(1, h * dpr);
     const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     const ts = S.view.timeCol.ts, m = S.maskNoTime, n = S.view.n, span = Math.max(1, S.tmax - S.tmin);
-    const a = new Uint32Array(BUCKETS), b = new Uint32Array(BUCKETS), ac = S.view.byName.get("action");
+    const a = new Uint32Array(BUCKETS), b = new Uint32Array(BUCKETS), o = new Uint32Array(BUCKETS), ac = S.resCol;
     for (let i = 0; i < n; i++) {
       if (m && !m[i]) continue; const x = ts[i]; if (x !== x) continue;
       const k = Math.min(BUCKETS - 1, Math.floor(((x - S.tmin) / span) * BUCKETS));
-      if (S.blockFlag && S.blockFlag[ac.codes[i]]) b[k]++; else a[k]++;
+      const f = S.blockFlag ? S.blockFlag[ac.codes[i]] : 0;
+      if (f === 1) b[k]++; else if (f === 2) o[k]++; else a[k]++;
     }
-    let mx = 1; for (let k = 0; k < BUCKETS; k++) mx = Math.max(mx, a[k] + b[k]);
+    let mx = 1; for (let k = 0; k < BUCKETS; k++) mx = Math.max(mx, a[k] + b[k] + o[k]);
     const cs = getComputedStyle(document.body), bw = w / BUCKETS;
     const col = (v) => cs.getPropertyValue(v).trim();
     for (let k = 0; k < BUCKETS; k++) {
-      const ha = (a[k] / mx) * (h - 14), hb = (b[k] / mx) * (h - 14);
-      g.fillStyle = col("--b"); g.globalAlpha = 0.75; g.fillRect(k * bw + 0.5, h - ha - hb - 12, Math.max(1, bw - 1), ha);
+      const ha = (a[k] / mx) * (h - 14), hb = (b[k] / mx) * (h - 14), ho = (o[k] / mx) * (h - 14);
+      g.fillStyle = col("--b"); g.globalAlpha = 0.75; g.fillRect(k * bw + 0.5, h - ha - ho - hb - 12, Math.max(1, bw - 1), ha);
+      g.fillStyle = col("--o"); g.globalAlpha = 0.9; g.fillRect(k * bw + 0.5, h - ho - hb - 12, Math.max(1, bw - 1), ho);
       g.fillStyle = col("--r"); g.globalAlpha = 0.9; g.fillRect(k * bw + 0.5, h - hb - 12, Math.max(1, bw - 1), hb);
     }
     g.globalAlpha = 1;
@@ -554,7 +561,7 @@
   })();
 
   /* ---------------------------------------------------------------- summary widgets */
-  const TITLES = { action: "Action", dir: "Direction", src_ip: "Top sources", dst_ip: "Top destinations", dst_port: "Top destination ports", src_port: "Top source ports", process: "Top processes", proto: "Protocols" };
+  const TITLES = { effective: "Effective result", mode: "Monitor vs enforced", action: "Action (RuleAction)", dir: "Direction", src_ip: "Top sources", dst_ip: "Top destinations", dst_port: "Top destination ports", src_port: "Top source ports", process: "Top processes", proto: "Protocols" };
   function wTitle(c) { const rc = S.view.roleCols; if (TITLES[c.name]) return TITLES[c.name]; if (rc.rule === c) return "Top rules"; if (rc.host === c) return "Top hosts"; if (rc.policy === c) return "Top policies"; return "Top " + c.name; }
   function renderSummary() {
     const side = $("#sum");
@@ -565,7 +572,7 @@
       const c = v.byName.get(name.toLowerCase()); if (!c) return;
       const top = E.topCounts(v, c, S.filtered, 8), mx = top.length ? top[0].count : 1, tot = S.filtered.length || 1;
       h += '<div class="wg" data-w="' + wi + '"><h3><span>' + esc(wTitle(c)) + '</span><button data-rm="' + wi + '" title="Remove widget">×</button></h3>';
-      h += top.length ? top.map((t) => '<div class="it ' + (c.name === "action" ? t.value : "") + (t.value === "" ? " empty" : "") + '" data-f="' + c.index + '" data-v="' + esc(t.value) + '" title="' + esc(t.value) + " — " + t.count.toLocaleString() + " (" + ((t.count / tot) * 100).toFixed(1) + '%). Click to filter, Shift/Alt+click to exclude"><span class="n">' + (t.value === "" ? "(empty)" : esc(t.value)) + '</span><span class="c">' + t.count.toLocaleString() + '</span><span class="bar" style="width:' + Math.max(2, (t.count / mx) * 100) + '%"></span></div>').join("") : '<div class="tip">No entries</div>';
+      h += top.length ? top.map((t) => '<div class="it ' + (c.name === "action" ? t.value : c.name === "effective" ? PILL[t.value] || "" : c.name === "mode" ? (t.value === "monitor" ? "wblock" : t.value === "enforced" ? "enf" : "") : "") + (t.value === "" ? " empty" : "") + '" data-f="' + c.index + '" data-v="' + esc(t.value) + '" title="' + esc(t.value) + " — " + t.count.toLocaleString() + " (" + ((t.count / tot) * 100).toFixed(1) + '%). Click to filter, Shift/Alt+click to exclude"><span class="n">' + (t.value === "" ? "(empty)" : esc(t.value)) + '</span><span class="c">' + t.count.toLocaleString() + '</span><span class="bar" style="width:' + Math.max(2, (t.count / mx) * 100) + '%"></span></div>').join("") : '<div class="tip">No entries</div>';
       h += "</div>";
     });
     h += '<select id="addw"><option value="">+ Add summary widget…</option>' + v.cols.filter((c) => c.kind === "dict").map((c) => '<option value="' + esc(c.name) + '">' + esc(c.derived ? c.label + " (" + c.name + ")" : c.name) + "</option>").join("") + "</select>";
@@ -689,16 +696,20 @@
     m.innerHTML = '<div class="box" role="dialog" aria-label="Field mapping"><h2>Field mapping</h2><div class="tip">Tell the viewer which column is which. It guesses from the header names; change anything it got wrong. Saved for files with these same columns.</div><div class="g">' + g +
       '<label for="m-srcdst">Source / destination</label><select id="m-srcdst"><option value="auto">Automatic</option><option value="direction">From connection direction (inbound: remote is source)</option><option value="local">Local is always the source</option><option value="remote">Remote is always the source</option><option value="explicit">Use explicit source/destination columns</option></select>' +
       '<label for="m-naive">Times without a zone are</label><select id="m-naive"><option value="utc">UTC</option><option value="local">Local time of this computer</option></select>' +
+      '<label for="m-mon">Monitor flag means</label><select id="m-mon"><option value="flag">true = monitor-only (default)</option><option value="inverted">false = monitor-only</option><option value="ignore">ignore the flag (everything is enforced)</option></select>' +
+      '<label for="m-monv">Values that mean "true"</label><input id="m-monv" type="text">' +
+      '<label for="m-inf" title="Optional, unverified heuristic">Allow rows count as would-block when rule name or description matches (regex)</label><input id="m-inf" type="text" placeholder="e.g. block|deny (leave empty to turn off)">' +
       '<label for="m-la">Action labels (raw=label)</label><input id="m-la" type="text"><label for="m-ld">Direction labels</label><input id="m-ld" type="text"><label for="m-lp">Protocol labels</label><input id="m-lp" type="text"><label for="m-lf">Network profile labels</label><input id="m-lf" type="text"></div>' +
       '<div class="tip">Labels: comma-separated <code>raw=label</code>. Action labels may use allow or block/deny. Direction labels use inbound or outbound.</div><div class="btns"><button id="m-reset" type="button">Reset to auto-detect</button><button id="m-cancel" type="button">Cancel</button><button id="m-ok" class="pri" type="button">Apply</button></div></div>';
     document.body.appendChild(m);
     $("#m-srcdst").value = st.srcdst; $("#m-naive").value = st.naiveTz;
+    $("#m-mon").value = st.monitor || E.DEFAULT_MONITOR.monitor; $("#m-monv").value = st.monitorValues == null ? E.DEFAULT_MONITOR.monitorValues : st.monitorValues; $("#m-inf").value = st.inferBlock || "";
     $("#m-la").value = st.labels.action; $("#m-ld").value = st.labels.direction; $("#m-lp").value = st.labels.protocol; $("#m-lf").value = st.labels.profile;
     m.addEventListener("mousedown", (e) => { if (e.target === m) closeModal(); });
     $("#m-cancel").onclick = closeModal;
     $("#m-reset").onclick = () => { store.del("map." + S.sig); store.del("layout." + S.sig); closeModal(); rebuildView(E.defaultSettings(S.ds.headers), false); renderAll(); statusLine(); };
     $("#m-ok").onclick = () => {
-      const ns = { roles: {}, srcdst: $("#m-srcdst").value, naiveTz: $("#m-naive").value, labels: { action: $("#m-la").value, direction: $("#m-ld").value, protocol: $("#m-lp").value, profile: $("#m-lf").value } };
+      const ns = { roles: {}, monitor: $("#m-mon").value, monitorValues: $("#m-monv").value, inferBlock: $("#m-inf").value.trim(), srcdst: $("#m-srcdst").value, naiveTz: $("#m-naive").value, labels: { action: $("#m-la").value, direction: $("#m-ld").value, protocol: $("#m-lp").value, profile: $("#m-lf").value } };
       for (const r of Object.keys(E.ROLE_LABELS)) ns.roles[r] = $("#m-" + r).value;
       store.set("map." + S.sig, ns); closeModal(); rebuildView(ns, false); renderAll(); statusLine(); toast("Mapping applied");
     };
