@@ -167,6 +167,18 @@ const cases = [
   ["dport=443 and src_ip!=10.20.1.11", (i) => cell("dst_port", i) === "443" && cell("src_ip", i) !== "10.20.1.11"],
   ["host eq 'LAB-WIN-01' or host eq \"LAB-MAC-02\"", (i) => ["LAB-WIN-01", "LAB-MAC-02"].includes(cell("hostname", i))],
   ["process contains svchost", (i) => /svchost/i.test(cell("process", i))],
+  /* monitor vs enforced (effective = RuleAction combined with MonitorFlag) */
+  ["effective eq blocked", (i) => cell("ruleaction", i) === "2" && cell("monitorflag", i) === "false"],
+  ["effective eq would-block", (i) => cell("ruleaction", i) === "2" && cell("monitorflag", i) === "true"],
+  ["effective eq allowed", (i) => cell("ruleaction", i) === "1" && cell("monitorflag", i) === "false"],
+  ["effective eq would-allow", (i) => cell("ruleaction", i) === "1" && cell("monitorflag", i) === "true"],
+  ["mode eq monitor", (i) => cell("monitorflag", i) === "true"],
+  ["mode eq enforced", (i) => cell("monitorflag", i) === "false"],
+  ["MonitorFlag eq enforced", (i) => cell("monitorflag", i) === "false"],
+  ["MonitorFlag eq false and action eq block", (i) => cell("monitorflag", i) === "false" && cell("ruleaction", i) === "2"],
+  ["effective in (blocked, would-block)", (i) => cell("ruleaction", i) === "2"],
+  ["eff eq would-block and host contains MAC", (i) => cell("ruleaction", i) === "2" && cell("monitorflag", i) === "true" && /mac/i.test(cell("hostname", i))],
+  ['effective eq ""', (i) => cell("ruleaction", i) === ""],
   /* variants seen in real exports: ICMPv6 / protocol 0 rows, blank ports, paths with parentheses, a built-in "block" rule that reports RuleAction 1 */
   ["proto eq icmpv6", (i) => cell("protocol", i) === "58"],
   ["proto eq 58 and ICMPType eq 135", (i) => cell("protocol", i) === "58" && cell("icmptype", i) === "135"],
@@ -183,6 +195,30 @@ for (const [expr, fn] of cases) {
   try { got = E.evalAst(E.parseFilter(expr, view), view, { tz: "utc" }).reduce((a, b) => a + b, 0); } catch (e) { console.error("   threw", expr, e.message); }
   ok(got === want && want >= 0, `${expr}  =>  ${got} (brute force ${want})`);
   if (want === 0 || want === rows) console.log("   note: filter matches", want, "rows (weak check):", expr);
+}
+{ /* monitor vs enforced: truth table, settings and fallbacks (hand-made rows, not the sample) */
+  const H = "RuleAction,MonitorFlag,RuleName,RuleDescription,EventType\n";
+  const csv = H + ["1,false,Allow A,,m", "2,false,Block B,,m", "1,true,Allow C,,m", "2,true,Block D,,m", "1,true,Default block inbound,Default rule to block inbound,m", "0,true,Z,,m", ",,Failed,,FirewallRuleApplicationFailed", "1,,NoFlag,,m"].join("\n") + "\n";
+  const dsx = E.parseCsvText(csv);
+  const eff = (st) => { const v = E.buildView(dsx, st), c = v.byName.get("effective"); return Array.from({ length: dsx.n }, (_, i) => c.dict[c.codes[i]]); };
+  const modeOf = (st) => { const v = E.buildView(dsx, st), c = v.byName.get("mode"); return c ? Array.from({ length: dsx.n }, (_, i) => c.dict[c.codes[i]]) : null; };
+  const base = E.defaultSettings(dsx.headers);
+  ok(base.roles.monitor === "MonitorFlag", "MonitorFlag column is detected as the monitor role");
+  eq(eff(base), ["allowed", "blocked", "would-allow", "would-block", "would-allow", "invalid", "", "allowed"], "effective truth table (flag true = monitor)");
+  eq(modeOf(base), ["enforced", "enforced", "monitor", "monitor", "monitor", "monitor", "", ""], "mode: monitor / enforced / blank");
+  eq(eff(Object.assign({}, base, { monitor: "inverted" })), ["would-allow", "would-block", "allowed", "blocked", "allowed", "invalid", "", "allowed"], "inverted: false = monitor-only");
+  eq(eff(Object.assign({}, base, { monitor: "ignore" })), ["allowed", "blocked", "allowed", "blocked", "allowed", "invalid", "", "allowed"], "ignore: every row is enforced");
+  ok(modeOf(Object.assign({}, base, { monitor: "ignore" })) === null, "ignore removes the mode column");
+  eq(eff(Object.assign({}, base, { monitorValues: "1" })).slice(0, 4), ["allowed", "blocked", "allowed", "blocked"], "values that mean true are editable");
+  eq(eff(Object.assign({}, base, { inferBlock: "block|deny" })), ["allowed", "blocked", "would-allow", "would-block", "would-block", "invalid", "", "allowed"], "optional rule-name/description pattern turns monitor allows of block rules into would-block");
+  const bad = E.parseCsvText(csv); E.buildView(bad, Object.assign({}, base, { inferBlock: "(" }));
+  ok(bad.warnings.some((w) => /regular expression/.test(w)), "an invalid pattern is ignored with a warning");
+  const old = { roles: Object.assign({}, base.roles), srcdst: "auto", labels: base.labels, naiveTz: "utc" }; delete old.roles.monitor;
+  eq(eff(old), eff(base), "settings saved by version 0.1.1 (no monitor role) still work");
+  const noMon = E.parseCsvText("RuleAction,RuleName\n1,A\n2,B\n"), vn = E.buildView(noMon);
+  eq([vn.byName.get("mode") || null, Array.from(vn.byName.get("effective").dict)], [null, ["allowed", "blocked"]], "without a monitor column: no mode column, effective = allowed/blocked");
+  const vt = E.buildView(E.parseCsvText("Action,Flags.Monitor\nallow,true\ndeny,true\ndeny,false\n"));
+  const ct = vt.byName.get("effective"); eq(Array.from(ct.codes, (c) => ct.dict[c]), ["would-allow", "would-block", "blocked"], "Flags.Monitor header (Elastic/FDR style) and allow/deny words work");
 }
 { /* line endings: real exports use LF; the same file with CRLF, and without a final newline, must parse identically */
   const txt = fs.readFileSync(path.join(root, "samples", "falcon-firewall-sample-synthetic.csv"), "utf8");

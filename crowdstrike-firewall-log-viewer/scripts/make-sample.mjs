@@ -17,9 +17,15 @@ const HEADER = ["ID", "IPV", "CommandLine", "ConnectionDirection", "EventType", 
 
 const hosts = [];
 const plats = [["windows", "LAB-WIN"], ["mac", "LAB-MAC"], ["linux", "LAB-LNX"]];
-for (const [pl, pre] of plats) for (let i = 1; i <= 5; i++) hosts.push({ pl, name: `${pre}-${String(i).padStart(2, "0")}`, ip: `10.20.${plats.findIndex((p) => p[0] === pl) + 1}.${10 + i}`, aid: hex(32) });
+for (const [pl, pre] of plats) for (let i = 1; i <= 5; i++) hosts.push({ pl, name: `${pre}-${String(i).padStart(2, "0")}`, ip: `10.20.${plats.findIndex((p) => p[0] === pl) + 1}.${10 + i}`, aid: hex(32), mon: i >= 4 /* hosts 4 and 5 of each platform are in a monitor-mode policy, hosts 1-3 are enforced */ });
 
-const policies = [{ n: "Lab Workstation Policy", id: hex(32) }, { n: "Lab Server Policy", id: hex(32) }, { n: "Lab Monitor-Only Policy", id: hex(32) }];
+// Synthetic policies: three enforced, three in monitor mode (windows, linux, mac order).
+// ASSUMPTION for the demo data: monitor mode sets MonitorFlag=true; enforced sets it to false. Block rules keep RuleAction 2 in both;
+// the built-in "Default block inbound" rule reports RuleAction 1 in monitor mode (as seen in real exports) and 2 when enforced.
+const policies = [
+  { n: "Lab Workstation Enforced Policy", id: hex(32), monitor: false }, { n: "Lab Server Enforced Policy", id: hex(32), monitor: false }, { n: "Lab Mac Enforced Policy", id: hex(32), monitor: false },
+  { n: "Lab Workstation Monitor-Mode Policy", id: hex(32), monitor: true }, { n: "Lab Server Monitor-Mode Policy", id: hex(32), monitor: true }, { n: "Lab Mac Monitor-Mode Policy", id: hex(32), monitor: true },
+];
 const groups = ["Lab Baseline Rules", "Lab Server Rules", "Lab Discovery Rules"];
 const winProcs = ["C:\\Windows\\System32\\svchost.exe", "C:\\Windows\\System32\\lsass.exe", "C:\\Program Files\\Example App\\exampleapp.exe", "C:\\Program Files (x86)\\Example Legacy\\legacy.exe", "C:\\Windows\\System32\\dns.exe", "System"];
 const macProcs = ["/usr/sbin/mDNSResponder", "/usr/libexec/rapportd", "/System/Library/CoreServices/sharingd", "/usr/sbin/netbiosd"];
@@ -55,7 +61,7 @@ const rows = [];
 for (let n = 0; n < N; n++) {
   const h = pick(hosts);
   const ts = new Date(t0 + Math.floor(rnd() * 5 * 86400000)).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const pol = policies[h.pl === "linux" ? 1 : h.pl === "mac" ? 2 : 0];
+  const pol = policies[(h.pl === "linux" ? 1 : h.pl === "mac" ? 2 : 0) + (h.mon ? 3 : 0)];
   const grp = groups[Math.floor(rnd() * 3)];
   const procs = h.pl === "windows" ? winProcs : h.pl === "mac" ? macProcs : linProcs;
   if (rnd() < 0.015) { // rule could not be applied: no addresses, no ports
@@ -74,8 +80,8 @@ for (let n = 0; n < N; n++) {
   const local = v6 ? "fe80::" + hex(4) + ":" + hex(4) : h.ip;
   rows.push([
     `${h.aid}:${n}:${10000 + n}-${hex(6)}`, v6 ? "ipv6" : "ipv4", cmd, String(dir), v6 ? "FirewallRuleIP6Matched" : "FirewallRuleIP4Matched",
-    "true", rnd() < 0.4 ? "true" : "false", "true", "false", h.name, icmp[0], icmp[1], image, local, lp === "eph" ? eph() : String(lp), "1", String(1 + Math.floor(rnd() * 40)),
-    h.pl === "mac" ? "255" : pick(["0", "1", "2", "4"]), image ? String(100 + Math.floor(rnd() * 30000)) : "", h.pl, pol.n, pol.id, String(proto), remote, rp === "eph" ? eph() : String(rp), String(act),
+    "true", rnd() < 0.4 ? "true" : "false", pol.monitor ? "true" : "false", "false", h.name, icmp[0], icmp[1], image, local, lp === "eph" ? eph() : String(lp), "1", String(1 + Math.floor(rnd() * 40)),
+    h.pl === "mac" ? "255" : pick(["0", "1", "2", "4"]), image ? String(100 + Math.floor(rnd() * 30000)) : "", h.pl, pol.n, pol.id, String(proto), remote, rp === "eph" ? eph() : String(rp), String(name === "Default block inbound" ? (pol.monitor ? 1 : 2) : act),
     desc, hex(32), r[11] || grp, name, String(4000 + ri), "", ts, "", "",
   ]);
 }

@@ -2,6 +2,14 @@
 
 All notable changes to the CrowdStrike Firewall Log Viewer. Versions follow `package.json`; the page footer shows the version and build date.
 
+## 0.1.2 - 2026-12-01
+
+- New derived **Effective** column (`allowed`, `blocked`, `would-block`, `would-allow`) and **Mode** (`monitor` / `enforced`) from `RuleAction` and `MonitorFlag`, with pills, amber row tint for monitor-only would-blocks, a three-colour histogram, a **Monitor vs enforced** summary widget and `effective` / `mode` filter fields. `MonitorFlag eq monitor` works too.
+- Field mapping: choose the monitor-flag column, whether true or false means monitor, the values that count as true, or ignore the flag, plus an optional pattern (regex on rule name/description) that turns monitor-mode allows into would-block. Settings saved by 0.1.1 keep working.
+- `docs/MONITOR-MODE.md`: public sources and confidence levels for how Falcon encodes monitor vs enforced mode. RuleAction 1 = allow, 2 = block confirmed by CrowdStrike's own LogScale transform; how monitor mode appears in events is not publicly documented, so the Mode/Effective reading is labelled an interpretation.
+- Synthetic sample now mixes enforced and monitor-mode policies (MonitorFlag true and false, RuleAction 1 and 2). Sample and README say clearly that it is synthetic.
+- Tests: 158 engine checks (effective truth table, inverted/ignore/values/pattern settings, old saved settings, files without a flag) and UI checks for the new column, widgets and tint.
+
 ## 0.1.1 - 2026-12-01
 
 - README and in-page help describe the input simply as the Falcon console firewall log export (CSV); removed the export-size and API notes that could not be verified.

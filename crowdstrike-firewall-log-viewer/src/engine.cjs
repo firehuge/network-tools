@@ -236,6 +236,7 @@
     time: ["timestamp", "time", "eventtime", "eventtimestamp", "timegenerated", "generatedtime", "receivetime", "utctimestamp", "datetime", "date"],
     host: ["hostname", "computername", "devicename", "host", "endpoint", "machine", "device", "computer"],
     action: ["ruleaction", "action", "firewallaction", "disposition", "verdict"],
+    monitor: ["monitorflag", "flagsmonitor", "monitormode", "monitor", "testmode", "watchmode"],
     direction: ["connectiondirection", "direction", "dir", "trafficdirection"],
     protocol: ["protocol", "proto", "ipprotocol", "protocolname"],
     localAddr: ["localaddress", "localip", "localipaddress", "localaddr"],
@@ -256,7 +257,7 @@
     user: ["username", "user", "account", "accountname"],
   };
   const ROLE_LABELS = {
-    time: "Time", host: "Host", action: "Action (raw)", direction: "Direction (raw)", protocol: "Protocol (raw)",
+    time: "Time", host: "Host", action: "Action (raw)", monitor: "Monitor flag (true = monitor-only)", direction: "Direction (raw)", protocol: "Protocol (raw)",
     localAddr: "Local address", remoteAddr: "Remote address", localPort: "Local port", remotePort: "Remote port",
     srcAddr: "Source address (explicit)", dstAddr: "Destination address (explicit)", srcPort: "Source port (explicit)", dstPort: "Destination port (explicit)",
     rule: "Rule name", ruleGroup: "Rule group", policy: "Policy", process: "Process / image path", cmdline: "Command line", event: "Event type", platform: "Platform", user: "User",
@@ -276,12 +277,16 @@
     receivetime: "time", generatedtime: "time", eventtime: "time", datetime: "time", timestamp: "time",
     protocol: "proto", ruleaction: "action", connectiondirection: "dir",
     hostname: "@host", host: "@host", rule: "@rule", rulename: "@rule", policy: "@policy", policyname: "@policy", event: "@event", eventtype: "@event",
+    eff: "effective", result: "effective", enforcement: "mode", monitormode: "mode",
     platform: "@platform", os: "@platform", user: "@user", username: "@user", cmdline: "@cmdline", commandline: "@cmdline", rulegroup: "@ruleGroup", rulegroupname: "@ruleGroup",
   };
   const DERIVED = {
     time: "Time", src_ip: "Source IP", src_port: "Source port", dst_ip: "Destination IP", dst_port: "Destination port",
-    action: "Action", dir: "Direction", proto: "Protocol", process: "Process",
+    action: "Action", effective: "Effective", mode: "Mode", dir: "Direction", proto: "Protocol", process: "Process",
   };
+  /* Monitor vs enforced. Meaning of the flag is an interpretation, see README "Monitor mode vs enforced". */
+  const DEFAULT_MONITOR = { monitor: "flag", monitorValues: "true,1,yes", inferBlock: "" };
+  const EFFECTIVE_VALUES = ["allowed", "blocked", "would-block", "would-allow"];
 
   function detectRoles(headers) {
     const nh = headers.map(norm), roles = {}, used = new Set();
@@ -295,7 +300,7 @@
     return roles;
   }
   function defaultSettings(headers) {
-    return { roles: detectRoles(headers), srcdst: "auto", labels: Object.assign({}, DEFAULT_LABELS), naiveTz: "utc" };
+    return Object.assign({ roles: detectRoles(headers), srcdst: "auto", labels: Object.assign({}, DEFAULT_LABELS), naiveTz: "utc" }, DEFAULT_MONITOR);
   }
   function parseLabels(text) {
     const m = Object.create(null);
@@ -351,11 +356,13 @@
     return { dict, codes, alt: null };
   }
 
+  function view_warn(ds, msg) { if (ds.warnings && ds.warnings.indexOf(msg) < 0) ds.warnings.push(msg); }
   function buildView(ds, settings) {
     const n = ds.n, st = settings || defaultSettings(ds.headers);
     const hIdx = new Map(ds.headers.map((h, i) => [h.toLowerCase(), i]));
     const roleIdx = {};
-    for (const r of Object.keys(ROLE_ALIASES)) { const h = st.roles[r]; roleIdx[r] = h && hIdx.has(h.toLowerCase()) ? hIdx.get(h.toLowerCase()) : -1; }
+    const autoRoles = detectRoles(ds.headers);
+    for (const r of Object.keys(ROLE_ALIASES)) { const h = r in st.roles ? st.roles[r] : autoRoles[r]; /* settings saved by an older version lack newer roles */ roleIdx[r] = h && hIdx.has(h.toLowerCase()) ? hIdx.get(h.toLowerCase()) : -1; }
     const L = {
       action: parseLabels(st.labels.action), direction: parseLabels(st.labels.direction),
       protocol: parseLabels(st.labels.protocol), profile: parseLabels(st.labels.profile),
@@ -419,6 +426,35 @@
       add("dst_port", { num: true }, (i) => (inb(i) ? g(LP, i) : g(RP, i)));
     }
     if (roleIdx.action >= 0) cols.push(mk("action", remap(rawCols[roleIdx.action], n, decAction)));
+    /* monitor vs enforced: the flag says whether the match came from monitor/watch mode; the action says what the rule is set to do */
+    const monMode = st.monitor || DEFAULT_MONITOR.monitor;
+    const monSet = new Set(String(st.monitorValues == null ? DEFAULT_MONITOR.monitorValues : st.monitorValues).split(/[,;\s]+/).map((x) => x.toLowerCase()).filter(Boolean));
+    const monState = (s) => { const v = String(s).trim().toLowerCase(); if (v === "") return -1; const t = monSet.has(v); return monMode === "inverted" ? (t ? 0 : 1) : t ? 1 : 0; };
+    let inferRe = null;
+    if (st.inferBlock) { try { inferRe = new RegExp(st.inferBlock, "i"); } catch (e) { view_warn(ds, "The block-rule pattern is not a valid regular expression and was ignored."); } }
+    const haveMon = roleIdx.monitor >= 0 && monMode !== "ignore";
+    const MC = haveMon ? rawCols[roleIdx.monitor] : null;
+    if (MC) addAlt(MC, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : s; });
+    if (MC) cols.push(mk("mode", remap(MC, n, (s) => { const m = monState(s); return m === 1 ? "monitor" : m === 0 ? "enforced" : ""; })));
+    if (roleIdx.action >= 0) {
+      const AC = rawCols[roleIdx.action];
+      const aFlag = AC.dict.map((s) => decAction(s));
+      const mFlag = MC ? MC.dict.map((s) => monState(s) === 1) : null;
+      let ruleHit = null;
+      if (inferRe) {
+        const texts = [roleIdx.rule >= 0 ? rawCols[roleIdx.rule] : null, rawCols.find((c) => norm(c.name) === "ruledescription") || null].filter(Boolean);
+        const flags = texts.map((c) => c.dict.map((s) => inferRe.test(s)));
+        ruleHit = (i) => { for (let t = 0; t < texts.length; t++) if (flags[t][texts[t].codes[i]]) return true; return false; };
+      }
+      cols.push(mk("effective", fromStrings(n, (i) => {
+        const a = aFlag[AC.codes[i]];
+        if (a === "") return "";
+        const mon = mFlag ? mFlag[MC.codes[i]] : false;
+        if (a === "allow") return mon ? (ruleHit && ruleHit(i) ? "would-block" : "would-allow") : "allowed";
+        if (a === "block") return mon ? "would-block" : "blocked";
+        return a;
+      })));
+    }
     if (roleIdx.direction >= 0) cols.push(mk("dir", remap(rawCols[roleIdx.direction], n, decDir)));
     if (roleIdx.protocol >= 0) cols.push(mk("proto", remap(rawCols[roleIdx.protocol], n, decProto)));
     if (roleIdx.process >= 0) cols.push(mk("process", remap(rawCols[roleIdx.process], n, basename)));
@@ -858,7 +894,7 @@
     parseCsvText, createCsvParser, createDataset, parseRecords, detectDelimiter,
     parseIP, parseCIDR, parseTime, fmtTime, fmtIso,
     detectRoles, defaultSettings, buildView, parseLabels, canonAction, canonDir, basename, norm,
-    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DERIVED, OPS_LIST, FIELD_ALIASES,
+    ROLE_ALIASES, ROLE_LABELS, DEFAULT_LABELS, DEFAULT_MONITOR, EFFECTIVE_VALUES, DERIVED, OPS_LIST, FIELD_ALIASES,
     tokenize, parseFilter, evalAst, quickMask, textMask, splitTerms, FilterError,
     sortOrder, cellText, topCounts, exportCsv, csvField, dictRank,
   };

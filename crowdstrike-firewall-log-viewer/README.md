@@ -58,6 +58,29 @@ Destination IP / Destination port* from the connection direction: for an **inbou
 for **outbound** (and other values) the local side is the source. You can instead choose "local is source", "remote is source" or
 map explicit source/destination columns in **Field mapping**. The raw LocalAddress/RemoteAddress columns are always there too.
 
+### Monitor mode vs enforced
+
+Falcon policies can be **enforced** (rules really allow or block) or in **Monitor mode** (all traffic is allowed and would-be blocks are
+reported as "would be blocked"). The export has a `MonitorFlag` column, and the viewer adds two derived columns from it:
+
+| Column | Values | Meaning |
+|---|---|---|
+| `mode` | `monitor`, `enforced` | `MonitorFlag` true / false |
+| `effective` | `allowed`, `blocked`, `would-block`, `would-allow` | the action combined with the mode. `allowed` and `blocked` are enforced. `would-block` and `would-allow` come from monitor mode: the traffic was allowed. |
+
+`Effective` and **Monitor vs enforced** are in the default columns and summary widgets (amber means monitor-only, red means really blocked).
+![Monitor vs enforced](docs/screenshots/09-monitor-vs-enforced-light.png)
+
+Try `effective eq would-block`, `mode eq enforced and action eq block` or `MonitorFlag eq monitor`.
+
+**This is an interpretation.** CrowdStrike documents monitor mode, but not how it is encoded in each event; the flags are only described as
+"monitor / audit / log flag". See [docs/MONITOR-MODE.md](docs/MONITOR-MODE.md) for the sources and confidence levels. In the real exports
+tested, every row had `MonitorFlag` true and `RuleAction` 1 even for rules named "block", so monitor-mode rows may show `would-allow` where
+the console would say "would be blocked". If that is the case for your data, set a **pattern** such as `block|deny` in **Field mapping**
+to treat monitor-mode allows from matching rules as `would-block`. You can also flip the meaning of the flag or ignore it there.
+
+The sample file contains both kinds of rows (hosts 1-3 of each platform are enforced, hosts 4-5 are in monitor-mode policies). **That is synthetic data: the way it encodes monitor mode follows the assumption above, not a confirmed Falcon export.**
+
 ## Using the viewer
 
 ![Filter and details](docs/screenshots/03-filter-and-details-light.png)
@@ -104,6 +127,8 @@ paths work as typed: `ImageFileName eq 'C:\Windows\System32\svchost.exe'`.
 | `src_ip`, `dst_ip` | source / destination address (derived, see above) | `src`, `srcip`, `addr.src`, `dst`, `dstip`, `addr.dst` |
 | `src_port`, `dst_port` | source / destination port | `sport`, `port.src`, `dport`, `port.dst` |
 | `action` | `allow` or `block` (`deny`, `blocked`, `drop` all mean block) | `RuleAction` accepts 1 / 2 as well |
+| `effective` | `allowed`, `blocked`, `would-block`, `would-allow` (see Monitor mode vs enforced) | `eff` |
+| `mode` | `monitor` or `enforced` | `enforcement`; `MonitorFlag` accepts `monitor` / `enforced` too |
 | `dir` | `inbound` / `outbound` | `direction`, `ConnectionDirection` accepts 0 / 1 |
 | `proto` | `tcp`, `udp`, `icmp` ... | `Protocol` accepts the number too |
 | `process` | file name of the process image | `app` |
