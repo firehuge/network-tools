@@ -1,0 +1,10 @@
+node_modules/
+# Real exports must never be committed. Only the generated synthetic sample is allowed.
+*.csv
+*.tsv
+!samples/falcon-firewall-sample-synthetic.csv
+real/
+real-data/
+*.local.*
+*.log
+.DS_Store
