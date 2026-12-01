@@ -6,6 +6,18 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.4] - 2026-12-01
+
+### Fixed
+- F5 `server-ssl` rollback now restores the previous cert, key and chain as they were (a snapshot taken at bind time).
+  Rolling back a profile that used BIG-IP's built-in `default.crt` + `default.key` no longer PATCHes the key as
+  `default.crt`, which BIG-IP rejects with HTTP 400 ("File object by name ... is missing"). A legacy `prev_binding`
+  that is only the cert name still resolves `.crt` to a matching `.key` when that key exists.
+
+### Changed
+- F5 `server-ssl` new placement, rotate-in-place, renew and rollback are **tested live** on BIG-IP 17.1.2.2
+  (Let's Encrypt staging for a new profile; lab CA for rotation of an existing profile). See docs/PLACEMENT.md.
+
 ## [0.3.0-beta.3] - 2026-12-01
 
 ### Added

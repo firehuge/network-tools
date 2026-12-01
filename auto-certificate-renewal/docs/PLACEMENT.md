@@ -32,7 +32,7 @@ Status: **Live** = exercised against real hardware/VMs in the lab (dates in [TES
 | FortiGate | `ssl-ssh-profile` | server cert of a replace-mode (inbound inspection) profile | Live (clone of deep-inspection → acr-test-profile) | Live (renew-now, AD CS + LE) | Live |
 | FortiGate | `user-peer` | CA of a PKI user (`config user peer`) for certificate auth | Live 2026-12-01 (FIPS 61E) | Live 2026-12-01 | Live (previous CA / ACR peer deleted) |
 | F5 BIG-IP | `client-ssl` | certKeyChain of a client-ssl profile | Live (acr-test-clientssl) | Live (v2 → v3) | Live |
-| F5 BIG-IP | `server-ssl` | cert/key/chain of a server-ssl profile (BIG-IP → pool mTLS) | Unit (lab BIG-IP offline on 2026-12-01) | Unit | Unit (previous cert, chain or none / ACR profile deleted) |
+| F5 BIG-IP | `server-ssl` | cert/key/chain of a server-ssl profile (BIG-IP → pool mTLS) | Live 2026-12-01 (acr-lab-serverssl, LE staging) | Live (lab-pool-mtls, lab CA; also renew-now) | Live (ACR-created profile deleted; `default.crt` + `default.key` + chain none restored) |
 | F5 BIG-IP | `cert-references` | every client-ssl profile on the old cert (SNI-aware) | n/a | Live (3 VIPs) | Live |
 | Cisco IOS XE | `https-server` | `ip http secure-trustpoint` | single slot, new trustpoint each version, Live | Live | Unit |
 | Cisco FTD (FDM) | `mgmt-web` | mgmt web UI cert + trust chain | single slot, Live | Live | Unit |
@@ -95,9 +95,31 @@ FortiGate 61E, FortiOS 7.4.9, FIPS-CC mode, API user with the least-privilege pr
 | `user-peer` new (`acr-lab-peer`, create) | deploy → rollback (peer deleted) → deploy | OK; peer trusts the AD CS issuing CA (read-back of `ca`) |
 | `user-peer` rotate (`lab-pki-peer`, pre-created trusting the factory `Fortinet_CA`) | deploy (CA replaced) → rollback (back to `Fortinet_CA`) → deploy | OK; subject/other peer settings untouched |
 
-F5 `server-ssl` (new and rotate): the lab BIG-IP VM was powered off during this run (no route to host), so it is
-unit-tested only (tests/test_placement.py). The admin GUI certificate and other FortiGate settings were not changed.
+F5 `server-ssl` was not run in this pass: the lab BIG-IP VM was powered off (no route to host). It was tested
+later the same morning once the VM was on (section below). The admin GUI certificate and other FortiGate settings
+were not changed.
 
 FortiGate `sslvpn` (2026-12-01 01:44 CST, lab-only SSL VPN with the listener disabled, owner-approved): deploy (previous
 server certificate → AD CS v52), rollback (previous certificate back), deploy, renew-now (v63), rollback (v52). API
 read-back each time; no TLS handshake because the listener is off. Admin GUI certificate unchanged.
+
+## F5 server-ssl live run (2026-12-01 08:50-09:01 CST)
+
+BIG-IP 17.1.2.2, standalone ACTIVE, iControl REST. ACR database backup taken first. Preflight: hostname, version,
+failover ACTIVE, sync Standalone, no device groups. Existing client-ssl test profiles were left unchanged.
+
+| Binding | Test | Result |
+|---|---|---|
+| `server-ssl` new (`acr-lab-serverssl`, create, Let's Encrypt staging) | deploy → rollback (profile deleted) → deploy → renew-now → rollback (pre-renew certificate restored; profile kept) | OK; read-back of cert/key/chain each step; management HTTPS still answered |
+| `server-ssl` rotate (`lab-pool-mtls`, pre-created from /Common/serverssl on `default.crt` / `default.key`, lab CA) | deploy → rollback → deploy → renew-now → rollback | First rollback failed (see below), then passed after the fix; read-back confirmed `default.crt` + `default.key` + chain none; management HTTPS still answered |
+
+The first rotate rollback failed live: ACR stored only the previous certificate name (`default.crt`) and reused that
+name for the key, so BIG-IP answered HTTP 400 `File object by name (/Common/default.crt) is missing` (`default.key` is
+the built-in key). Rollback of an ACR-to-ACR renewal (same object name for cert and key) had already worked. The
+adapter now snapshots cert, key and chain at bind time and restores that trio; a legacy stored name ending in `.crt`
+still looks up a matching `.key`. Unit tests in tests/test_placement.py cover the built-in pair, the snapshot, and the
+legacy name. After the fix was deployed, the rotate path was re-run in full and passed, including rollback to
+`default.crt` / `default.key`.
+
+The BIG-IP management GUI (httpd) still presents an expired wildcard certificate. This adapter does not rotate the
+httpd certificate, so that was left unchanged.

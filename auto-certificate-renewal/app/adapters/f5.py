@@ -22,7 +22,7 @@ class BigIP(Adapter):
         limitations=[
             "BIG-IP has no built-in ACME client for traffic certificates (only via iRules/scripts or BIG-IP Next). ACR covers that.",
             "Uploaded files stay in /var/config/rest/downloads until removed; ACR removes them with util/bash (needs an Administrator role with tmsh/bash), or leaves them if bash is not allowed.",
-            "Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous certificate (chain: its '-chain' object or none) or deletes the ACR-created profile.",
+            "Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous cert/key/chain exactly (including a built-in pair such as default.crt + default.key) or deletes the ACR-created profile.",
             "Changing a client-ssl profile affects new connections on every virtual server using it, immediately.",
             "HA pairs: run ACR against the active unit and let config-sync carry the change (sync is not automated yet).",
             "Management GUI certificate (httpd) is not rotated by this adapter.",
@@ -310,13 +310,57 @@ class BigIP(Adapter):
         self.log(f"f5: client-ssl {p} -> {name} (was {prev})")
         return prev
 
+    def _ssl_snapshot(self, prev):
+        """Parse a stored server-ssl rollback value: JSON {cert,key,chain} or a legacy cert object name."""
+        import json as _j
+        if not prev:
+            return None
+        if isinstance(prev, dict) and "cert" in prev:
+            return prev
+        s = str(prev).strip()
+        if s.startswith("{"):
+            try:
+                d = _j.loads(s)
+            except Exception:
+                d = None
+            if isinstance(d, dict) and d.get("cert"):
+                return d
+        return None
+
+    def _crypto_exists(self, typ, name):
+        leaf = name.split("/")[-1]
+        r = self._c().get(f"/mgmt/tm/sys/crypto/{typ}/~{self.part}~{leaf}")
+        return r.status_code == 200
+
+    def _serverssl_body(self, name):
+        """Build cert/key/chain for a server-ssl profile.
+
+        ACR objects use the same name for cert and key. Built-in and GUI-imported files often
+        use default.crt + default.key. A rollback snapshot records the exact trio so we do not
+        guess; a legacy prev_binding that is only a cert name still has to be resolved.
+        """
+        snap = self._ssl_snapshot(name)
+        if snap:
+            return {"cert": snap.get("cert") or "none", "key": snap.get("key") or "none",
+                    "chain": snap.get("chain") or "none"}
+        leaf = name.split("/")[-1]
+        cert = name if str(name).startswith("/") else f"/{self.part}/{leaf}"
+        key = cert
+        if not self._crypto_exists("key", leaf) and leaf.endswith(".crt"):
+            alt = leaf[:-4] + ".key"
+            if self._crypto_exists("key", alt):
+                key = f"/{self.part}/{alt}"
+        chain = f"/{self.part}/{leaf}-chain" if self.installed_chain(leaf) else "none"
+        return {"cert": cert, "key": key, "chain": chain}
+
     def _bind_serverssl(self, name, binding):
         """Server-SSL profile (BIG-IP as a TLS client to pool members that ask for a client certificate). New placement:
-        create=true makes it from /Common/serverssl; rotation: cert/key/chain swapped in place. Returns the previous cert."""
+        create=true makes it from /Common/serverssl; rotation: cert/key/chain swapped in place. Returns a snapshot of
+        the previous cert/key/chain (JSON) so rollback can restore a built-in pair such as default.crt + default.key."""
+        import json as _j
         c, p = self._c(), binding["name"]
         r = c.get(f"/mgmt/tm/ltm/profile/server-ssl/~{self.part}~{p}")
-        body = {"cert": f"/{self.part}/{name}", "key": f"/{self.part}/{name}",
-                "chain": f"/{self.part}/{name}-chain" if self.installed_chain(name) else "none"}
+        body = self._serverssl_body(name)
         if r.status_code == 404:
             if not binding.get("create"):
                 raise AdapterError(f"server-ssl profile '{p}' does not exist")
@@ -325,9 +369,11 @@ class BigIP(Adapter):
             prev = None
         else:
             cur = self._j(r, "read server-ssl")
-            prev = (cur.get("cert") or "").split("/")[-1] or None
+            prev = _j.dumps({"cert": cur.get("cert") or "none", "key": cur.get("key") or "none",
+                             "chain": cur.get("chain") or "none"})
             self._j(c.patch(f"/mgmt/tm/ltm/profile/server-ssl/~{self.part}~{p}", json=body), "update server-ssl")
-        self.log(f"f5: server-ssl {p} -> {name} (was {prev})")
+        shown = body["cert"].split("/")[-1]
+        self.log(f"f5: server-ssl {p} -> {shown} (was {prev})")
         return prev
 
     def _server_ssl_cert(self, p):
