@@ -6,7 +6,7 @@
 <td><a href="/devices/{{ d.id }}">{{ d.name }}</a></td>
 <td>{{ d.cap.label }}{% if d.cap.status in ('simulated', 'inferred', 'docs-only') %} <span class="pill warn">{{ 'untested' if d.cap.status == 'inferred' else d.cap.status }}</span>{% endif %}</td>
 <td class="mono">{{ d.host }}{% if d.port %}:{{ d.port }}{% endif %}</td>
-<td>{{ d.identity.hostname or '' }} <span class="muted">{{ d.identity.model or '' }} {{ d.identity.version or '' }}</span></td>
+<td>{{ d.identity.hostname or '' }} <span class="muted">{{ d.identity.model or '' }} {{ d.identity.version or '' }}</span>{% if d.fips %} <span class="pill warn" title="FIPS-CC mode: see the device page for the extra steps">FIPS-CC</span>{% endif %}</td>
 <td>{{ d.nleaf }} server{% if d.ncerts > d.nleaf %} + {{ d.ncerts - d.nleaf }} CA{% endif %}</td>
 <td>{% if d.soon %}<span class="pill warn">{{ d.soon }}</span>{% else %}0{% endif %}</td>
 <td>{% if d.inv %}{{ d.inv.ts[:16]|replace('T',' ') }} UTC{% if d.inv.error %}<br><span class="bad small">{{ d.inv.error[:90] }}</span>{% endif %}{% else %}<span class="muted">never</span>{% endif %}</td>

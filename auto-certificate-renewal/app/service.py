@@ -61,6 +61,19 @@ class Service(Scheduling, RBAC, Reporting):
         self.db.ex("UPDATE devices SET creds_enc=? WHERE id=?", (self.vault.seal_json(creds), d["id"]))
         audit.record(self.db, actor, "device.creds", d["name"], {"fields": sorted(creds)})
 
+    def set_device_settings(self, device, changes: dict, actor="cli"):
+        """Merge keys into a device's settings (a None value removes the key). PEM values are audited by key name only."""
+        d = self._device(device)
+        cur = json.loads(d["settings"] or "{}")
+        for k, v in changes.items():
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
+        self.db.ex("UPDATE devices SET settings=? WHERE id=?", (json.dumps(cur), d["id"]))
+        audit.record(self.db, actor, "device.settings", d["name"], {"keys": sorted(changes)})
+        return cur
+
     def add_target(self, cert, device, binding=None, dry_run=True, actor="cli"):
         c, d = self._cert(cert), self._device(device)
         tid = self.db.ex("INSERT INTO targets(cert_id,device_id,binding,dry_run) VALUES(?,?,?,?)",
@@ -265,7 +278,11 @@ class Service(Scheduling, RBAC, Reporting):
             objs = [o for o in json.loads(t["objects"]) if o != b.name] + [b.name]
             keep = int(binding.get("keep", 2))
             removed = 0
-            for old in objs[:-keep] if len(objs) > keep else []:
+            # oldest first, but never the object this deploy replaced: it is what a manual rollback rebinds
+            # (after a rollback the replaced object can be older than the others)
+            for old in [o for o in objs[:-1] if o != state["prev"]]:
+                if len(objs) <= keep:
+                    break
                 try:
                     ad.remove(old)
                     objs.remove(old)

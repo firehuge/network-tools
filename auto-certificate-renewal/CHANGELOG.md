@@ -6,6 +6,32 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.2] - 2026-12-01
+
+### Added
+- PAN-OS FIPS-CC support, **tested live** on a PA-VM running PAN-OS 11.1.6-h7 in FIPS-CC mode (standalone) with AD CS
+  and Let's Encrypt (staging and production) certificates: FIPS-CC is detected from `show system info`; key size and
+  signature digest are checked before any change; the CA chain is imported root first; the leaf is imported as PEM
+  with a PKCS#8 key encrypted with PBES2/AES-256 (PKCS#12 stays the default in normal mode). Device settings
+  `fips_cc` (override) and `import_format` (`pem` / `pkcs12`).
+- PAN-OS: when the chain's root is neither issued nor on the device (ACME cross-signed chains), ACR stops before any
+  change and names the root to add with `extra_ca_pem` (PAN-OS FIPS-CC otherwise refuses the import with "required CAs not found").
+- `acr set-device-settings DEVICE --settings JSON [--pem-file KEY=PATH]` to change device settings (for example
+  `extra_ca_pem`) without re-adding the device.
+- FIPS-CC guidance in the GUI: devices list and device page show a FIPS-CC badge and the extra steps for that vendor
+  (chain first, encrypted PKCS#8, key/digest minimums, Panorama must also be FIPS-CC, factory reset, SSH service
+  restart, no pre-FIPS backup restore for admin accounts).
+- docs/VENDOR-API-SETUP.md: step-by-step least-privilege API account setup for PAN-OS, Panorama and FortiGate.
+- Cisco ACI (APIC) adapter `cisco-aci`, **inferred / untested** (built from Cisco's public APIC REST docs, mock-tested
+  only): pkiTP trustpoint, pkiKeyRing, commHttps key ring rebind and rollback.
+- FortiGate FIPS-CC: Let's Encrypt staging and production tested live (FortiOS 7.4.9) with `extra_ca_pem`.
+
+### Fixed
+- Post-deploy cleanup could delete the object the deploy had just replaced when a renew followed a manual rollback,
+  so the next `acr rollback` failed (seen live on PAN-OS). Cleanup now never removes the rollback target.
+- PAN-OS FIPS-CC: a rejected PKCS#12 import (PAN-OS 11.1: "format 'pkcs12' is not an allowed keyword") now says to
+  drop `import_format`; the chain hint is only added to chain errors.
+
 ### Fixed
 - FortiGate: live-tested on a FortiGate 61E (FortiOS 7.4.9, FIPS-CC). The CA chain is now imported root-first before the
   leaf (FIPS-CC refused the leaf otherwise), and a leaf without Basic Constraints is refused before any change.
@@ -16,7 +42,7 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
   restart during an `admin-gui` change no longer fails the deploy; rollback of an ACR-created profile deletes it so the
   import can be removed; already-imported CAs are recognised (FortiOS 7.4 lists them without PEM).
 
-### Added
+### Added (FortiGate)
 - FortiGate: HA (FGCP) primary check and cluster checksum wait, `extra_ca_pem` trust anchors, FIPS-CC detection in
   preflight, inventory usage for admin-gui / sslvpn / ssl-ssh-profile. Least-privilege API profile in docs/REQUIREMENTS.md §4.11.
 - AD CS: the default Microsoft policy module omits Basic Constraints on end-entity certificates (template flags and

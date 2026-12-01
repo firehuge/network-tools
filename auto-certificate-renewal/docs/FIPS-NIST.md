@@ -75,9 +75,25 @@ does not put Basic Constraints on end-entity certificates; see [ADCS.md](ADCS.md
 setup that does. Let's Encrypt / ACME leaves already include Basic Constraints; their root may still need
 `extra_ca_pem` on the device.
 
-## Device FIPS-CC modes (PAN-OS)
+## Device FIPS-CC modes
 
-Not live-tested in ACR. Official Palo Alto documentation states that FIPS-CC mode is supported on all
+**Tested live in FIPS-CC mode:** PAN-OS 11.1.6-h7 (PA-VM, standalone) and FortiOS 7.4.9 (FortiGate 61E), with both
+AD CS and Let's Encrypt (staging and production) certificates, 2026-11-30/12-01. Account setup: [VENDOR-API-SETUP.md](VENDOR-API-SETUP.md).
+
+| | PAN-OS FIPS-CC (tested) | PAN-OS normal (tested) | FortiOS FIPS-CC (tested) |
+|---|---|---|---|
+| Detection | `show system info` operational-mode `fips-cc` | same, `normal` | `system fips-cc` status `enable` |
+| CA chain | whole chain, root first, before the leaf (ACR does it) | after the leaf, intermediates only | whole chain, root first, before the leaf |
+| Missing root (ACME cross-sign) | import refused ("Certificate chain cannot be validated, required CAs not found"); ACR now stops before any change and asks for `extra_ca_pem` | not needed | import refused; give `extra_ca_pem` |
+| Leaf key format | PEM + PKCS#8 encrypted (PBES2/AES-256) | PKCS#12 | PKCS#12 (PBES2/AES-256) |
+| Basic Constraints on leaf | not required by vendor docs (not tested without it: the lab AD CS leaf carries CA:FALSE from TameMyCerts) | not required | required (AD CS needs TameMyCerts) |
+| Key / digest minimum | RSA 2048 / ECDSA 256, SHA-256 (ACR checks first) | ACR policy only | same as PAN-OS |
+
+ACR detects the mode in preflight and shows a FIPS-CC badge plus the steps below on the device page.
+
+### PAN-OS
+
+Official Palo Alto documentation states that FIPS-CC mode is supported on all
 next-generation firewalls, including VM-Series, and lists no special license as a prerequisite to enable it.
 Enabling FIPS-CC is done from the Maintenance Recovery Tool and starts a factory reset: configuration,
 settings and locally applied license state are erased. After the reset, a VM-Series management address comes from DHCP; a hardware appliance uses the vendor factory-default management address. Default administrator credentials become `admin` / `paloalto`.
@@ -91,6 +107,9 @@ Certificate rules in official FIPS-CC security functions:
 - To import a certificate and its private key, the key must be PKCS#8 PEM encrypted with a FIPS-compliant
   cipher.
 - Official PAN-OS FIPS-CC docs do not require Basic Constraints on the leaf (FortiOS FIPS-CC does).
+- After committing the FIPS-CC SSH settings, run `set ssh service-restart mgmt` once (console or SSH); the XML API is not affected.
+- Do not restore a configuration backup taken before FIPS-CC was enabled: its admin accounts cannot log in under FIPS-CC.
+  Re-create the admins (seen in the lab after a pre-FIPS restore).
 
 A Panorama that is not in FIPS-CC mode cannot manage a FIPS-CC firewall or Log Collector. If you put a
 Panorama-managed firewall into FIPS-CC, official docs require Panorama itself to be put into FIPS-CC as well

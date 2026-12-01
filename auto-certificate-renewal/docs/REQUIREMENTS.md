@@ -277,7 +277,7 @@ ACR uses the **XML API** only (code): `type=keygen` (only when you give username
 `type=op` (show jobs, system info, HA state, `request certificate generate` for device-generated keys, HA sync).
 
 Admin role (Device → Admin Roles → Add). This is the minimum **derived from the code** and from the Panorama role tested in §4.2.
-The PA-440 lab used a broader automation role (all XML API types + CLI superuser), so this exact firewall role is not separately tested. **XML API tab:** Configuration, Operational Requests, Commit and Import **enabled**.
+The PA-440 lab used a broader automation role; this exact firewall role was **tested live on the FIPS-CC PA-VM (PAN-OS 11.1.6-h7)**: import, config, commit, op, renew and rollback worked, and `type=export`, `log` and `report` were refused (HTTP 403). Step-by-step: [VENDOR-API-SETUP.md](VENDOR-API-SETUP.md). **XML API tab:** Configuration, Operational Requests, Commit and Import **enabled**.
 Report, Log, User-ID, Export and IoT **disabled**. **Web UI and REST API:** everything disabled. **Command Line:** None.
 
 Equivalent configuration (firewall):

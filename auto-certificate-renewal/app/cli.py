@@ -81,6 +81,8 @@ def main(argv=None):
     a = sub.add_parser("add-cert"); a.add_argument("name"); a.add_argument("issuer"); a.add_argument("cn"); a.add_argument("--san", action="append", default=[]); a.add_argument("--key", default="ec256"); a.add_argument("--profile", default="")
     a = sub.add_parser("add-device"); a.add_argument("name"); a.add_argument("kind"); a.add_argument("host"); a.add_argument("--port", type=int); a.add_argument("--settings", default="{}"); a.add_argument("--creds-stdin", action="store_true")
     a = sub.add_parser("set-creds"); a.add_argument("device")
+    a = sub.add_parser("set-device-settings", help="merge JSON into a device's settings (null removes a key); --pem-file KEY=PATH reads a PEM into KEY")
+    a.add_argument("device"); a.add_argument("--settings", default="{}"); a.add_argument("--pem-file", action="append", default=[])
     a = sub.add_parser("add-target"); a.add_argument("cert"); a.add_argument("device"); a.add_argument("--binding", default="{}"); a.add_argument("--live", action="store_true")
     a = sub.add_parser("issue"); a.add_argument("cert")
     a = sub.add_parser("deploy"); a.add_argument("target", type=int); a.add_argument("--live", action="store_true")
@@ -192,6 +194,12 @@ def main(argv=None):
         out = svc.add_cert(args.name, args.issuer, args.cn, args.san, args.key, args.profile)
     elif args.cmd == "add-device":
         out = svc.add_device(args.name, args.kind, args.host, args.port, json.loads(args.settings), _stdin_json() if args.creds_stdin else None)
+    elif args.cmd == "set-device-settings":
+        ch = json.loads(args.settings)
+        for kv in args.pem_file:
+            k, _, path = kv.partition("=")
+            ch[k] = open(path).read()
+        out = sorted(svc.set_device_settings(args.device, ch))
     elif args.cmd == "set-creds":
         svc.set_device_creds(args.device, _stdin_json()); out = "ok"
     elif args.cmd == "add-target":

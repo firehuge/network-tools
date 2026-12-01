@@ -95,3 +95,25 @@ def test_secrets_are_encrypted_at_rest(svc, cfg):
     svc.add_device("d", "simulated", "d", creds={"password": "s3cret-value"})
     raw = open(cfg.db_path, "rb").read()
     assert b"s3cret-value" not in raw
+
+
+def test_cleanup_after_rollback_keeps_the_rollback_target(svc):
+    """deploy v1, renew v2, roll back to v1, renew v3: cleanup must delete v2, not v1 (v1 is what rollback rebinds)."""
+    cid, tid = _setup(svc)
+    names = []
+    for minute in (0, 1):
+        if minute:
+            svc.db.ex("UPDATE cert_versions SET issued=? WHERE id=(SELECT MAX(id) FROM cert_versions)",
+                      ((dt.datetime(2026, 12, 1, 0, minute, tzinfo=dt.timezone.utc)).isoformat(),))
+        svc.issue(cid)
+        names.append(svc.deploy(tid)["object"])
+    svc.rollback_target(tid)
+    st = simulated.STORES["sim1"]
+    assert st["bound"]["https"] == names[0]
+    svc.db.ex("UPDATE cert_versions SET issued=? WHERE id=(SELECT MAX(id) FROM cert_versions)",
+              ((dt.datetime(2026, 12, 1, 0, 2, tzinfo=dt.timezone.utc)).isoformat(),))
+    svc.issue(cid)
+    v3 = svc.deploy(tid)["object"]
+    assert names[0] in st["objects"] and names[1] not in st["objects"] and v3 in st["objects"]
+    r = svc.rollback_target(tid)
+    assert r["status"] == "rolled back" and st["bound"]["https"] == names[0]

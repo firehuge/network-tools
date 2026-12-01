@@ -771,5 +771,108 @@ class TomcatKeystore(HAProxy):
         return tls_leaf_sha256(self.host, int(port)) == bundle.sha256
 
 
-INFERRED = (CiscoASA, JunosSRX, ArubaCX, NetScaler, CheckPoint, StrataCloudManager, FortiManager, VCenter, ESXi,
+# ---------------------------------------------------------------- Cisco ACI (APIC REST)
+class CiscoACI(_Rest):
+    """Cisco APIC (ACI fabric) management HTTPS certificate. Logs in with aaaLogin (APIC-cookie session), creates
+    a CA trustpoint pkiTP (uni/userext/pkiext/tp-<name>) with the issuing chain, creates a key ring pkiKeyRing
+    (uni/userext/pkiext/keyring-<name>) holding the leaf and its private key and pointing at that trustpoint,
+    then points the fabric HTTPS policy at it: commHttps (uni/fabric/comm-<policy>/https) child
+    commRsKeyRing tnPkiKeyRingName. Rollback points commRsKeyRing back at the previous key ring (often 'default')."""
+    cap = _cap("cisco-aci", "Cisco ACI (APIC)", ["https-keyring"], ["username", "password"],
+               ["https://developer.cisco.com/docs/apic-rest-api-configuration-guide/configure-a-custom-certificate-for-cisco-aci-https-access/",
+                "https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/apic-rest-api-configuration-guide/cisco-apic-rest-api-configuration-guide.pdf (management communication policy changes)",
+                "https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing)"],
+               ["Changing the HTTPS key ring restarts NGINX on every APIC and switch (external management access drops briefly; "
+                "the fabric data plane is not affected). Cisco says to do it in a maintenance window.",
+                "Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and "
+                "fabric communication policy (comm-<policy>) objects. Domain 'all'.",
+                "settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, "
+                "TLS versions or ciphers on that policy.",
+                "Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> for the "
+                "trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').",
+                "The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key "
+                "import); keep verify_tls on with the APIC's current certificate pinned or trusted.",
+                "No simulator was available: request shapes are unit-tested against a mock only."])
+
+    def _headers(self):
+        return {"Content-Type": "application/json"}
+
+    def _login(self):
+        if getattr(self, "_logged_in", False):
+            return
+        self._req("POST", "/api/aaaLogin.json", what="aaaLogin",
+                  json={"aaaUser": {"attributes": {"name": self.creds.get("username", ""), "pwd": self.creds.get("password", "")}}})
+        self._logged_in = True
+
+    def _mo(self, dn, body=None, method="POST", ok=(200,)):
+        self._login()
+        return self._req(method, f"/api/node/mo/{dn}.json", json=body, ok=ok, what=f"{method} {dn}")
+
+    @property
+    def _https_dn(self):
+        return f"uni/fabric/comm-{self.settings.get('comm_policy', 'default')}/https"
+
+    def preflight(self):
+        self._login()
+        j = self._req("GET", "/api/node/class/firmwareCtrlrRunning.json", what="controller firmware").json()
+        ver = ""
+        for o in j.get("imdata", []):
+            ver = (o.get("firmwareCtrlrRunning") or {}).get("attributes", {}).get("version", "") or ver
+        return {"version": ver, "current_keyring": self._current_keyring()}
+
+    def _current_keyring(self) -> str:
+        """tnPkiKeyRingName of the HTTPS policy's commRsKeyRing; APIC uses 'default' when none is set."""
+        r = self._mo(f"{self._https_dn}/rsKeyRing", method="GET").json()
+        for o in r.get("imdata", []):
+            name = (o.get("commRsKeyRing") or {}).get("attributes", {}).get("tnPkiKeyRingName")
+            if name:
+                return name
+        return "default"
+
+    def install(self, bundle):
+        from cryptography.hazmat.primitives import hashes, serialization
+        chain = bundle.chain
+        tp = f"acr-ca-{(chain[0] if chain else bundle.cert).fingerprint(hashes.SHA256()).hex()[:12]}"
+        pem = b"".join(c.public_bytes(serialization.Encoding.PEM) for c in chain).decode()
+        if pem:
+            self._mo(f"uni/userext/pkiext/tp-{tp}", {"pkiTP": {"attributes": {
+                "dn": f"uni/userext/pkiext/tp-{tp}", "name": tp, "descr": "ACR issuing chain", "certChain": pem,
+                "status": "created,modified"}}})
+        from cryptography.hazmat.primitives.asymmetric import ec
+        k = bundle.cert.public_key()
+        ecc = isinstance(k, ec.EllipticCurvePublicKey)
+        attrs = {"dn": f"uni/userext/pkiext/keyring-{bundle.name}", "name": bundle.name, "descr": "ACR managed",
+                 "tp": tp if pem else "", "cert": bundle.cert_pem.decode(), "key": bundle.key_pem.decode(),
+                 "keyType": "ECC" if ecc else "RSA", "modulus": "none" if ecc else f"mod{k.key_size}",
+                 "eccCurve": k.curve.name if ecc else "none", "regen": "no", "adminState": "started", "status": "created,modified"}
+        self._mo(f"uni/userext/pkiext/keyring-{bundle.name}", {"pkiKeyRing": {"attributes": attrs}})
+        self.log(f"cisco-aci: key ring {bundle.name} (trustpoint {tp})")
+
+    def installed_ok(self, bundle):
+        r = self._mo(f"uni/userext/pkiext/keyring-{bundle.name}", method="GET", ok=(200, 404))
+        if r.status_code != 200:
+            return False
+        for o in r.json().get("imdata", []):
+            a = (o.get("pkiKeyRing") or {}).get("attributes", {})
+            if a.get("cert"):
+                from ..certs import info
+                return info(a["cert"]).sha256 == bundle.sha256 and a.get("certValidUntil", "x") != ""
+        return False
+
+    def bind(self, name, binding):
+        if binding.get("type", "https-keyring") != "https-keyring":
+            return super().bind(name, binding)
+        prev = self._current_keyring()
+        self._mo(self._https_dn, {"commHttps": {"attributes": {"dn": self._https_dn, "status": "modified"},
+                                                "children": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": name}}}]}})
+        self.log(f"cisco-aci: HTTPS key ring {prev or '(none)'} -> {name}; APIC/switch NGINX restarts")
+        return prev or "default"
+
+    def remove(self, name):
+        if name == "default":
+            raise AdapterError("cisco-aci: refusing to delete the 'default' key ring")
+        self._mo(f"uni/userext/pkiext/keyring-{name}", method="DELETE", ok=(200, 404))
+
+
+INFERRED = (CiscoASA, CiscoACI, JunosSRX, ArubaCX, NetScaler, CheckPoint, StrataCloudManager, FortiManager, VCenter, ESXi,
             NetAppONTAP, IDRAC, ILO, KubernetesSecret, HAProxy, TomcatKeystore)
