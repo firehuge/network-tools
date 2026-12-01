@@ -42,7 +42,8 @@ Status: **Live** = exercised against real hardware/VMs in the lab (dates in [TES
 | MikroTik | `www-ssl`, `api-ssl` | service certificate | single slot, Live (www-ssl) | Live | Unit |
 | IIS | `iis-site` | HTTP.sys SNI/IP binding (`netsh http add/update sslcert`) | Live (add when the endpoint has no cert) | Live (3 renewals) | Live |
 | nginx / Apache / files | `files` | PEM files + reload | Live (new files) | Live (backup + overwrite) | Live |
-| Inferred adapters (ASA, SRX, AOS-CX, NetScaler, Check Point, SCM, FortiManager, vCenter, ESXi, ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat, Cisco ACI) | see [ADAPTERS.md](ADAPTERS.md) | | Inferred | Inferred | Inferred |
+| Cisco ACI (APIC) | `https-keyring` (alias `management`) | APIC management HTTPS (`pkiTP` + `pkiKeyRing` + `commRsKeyRing`) | single slot, Live 2026-12-01 (APIC simulator 6.2(3g), lab CA, new key ring) | Live (renew-now created a new versioned key ring and rebound HTTPS) | Live (factory `default` self-signed key ring restored; 443 + API returned) |
+| Inferred adapters (ASA, SRX, AOS-CX, NetScaler, Check Point, SCM, FortiManager, vCenter, ESXi, ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat) | see [ADAPTERS.md](ADAPTERS.md) | | Inferred | Inferred | Inferred |
 
 ## Choosing the CA for trust-list placements
 
@@ -161,9 +162,32 @@ reaping only Configuration-utility `httpd -DTrafficShield` PIDs if needed). SSH 
 | IIS | `iis-site` | No — HTTP.sys site bindings, not the Windows admin / WinRM / RDP certificate | Live for site bindings only. |
 | nginx / Apache / files | `files` | Only if you point the files at the host's admin vhost | Live for file placement, not a vendor GUI. |
 | FortiManager | `admin-gui` | Yes (inferred) | Inferred, not live-tested (no run in this pass). |
-| Cisco ACI (APIC) | management communication / HTTPS access policy | Yes (inferred) | Inferred, not live-tested. |
+| Cisco ACI (APIC) | `https-keyring` / `management` | Yes (comm policy key ring) | Live this pass on an APIC simulator 6.2(3g) (deploy / rollback / redeploy / renew; v73 left in place). Hardware fabrics with leaf switches were not tested. |
 | Junos SRX | `web-management` | Yes (inferred) | Inferred, not live-tested. |
 | VMware vCenter | machine SSL | Yes (inferred) | Inferred, not live-tested. |
 | ESXi | hostd / rhttpproxy cert | Yes (inferred) | Inferred, not live-tested. |
 | Dell iDRAC / HPE iLO | BMC HTTPS | Yes (inferred) | Inferred, not live-tested. |
 
+
+## Cisco ACI https-keyring live run (2026-12-01 1:21–1:23 PM CST)
+
+APIC simulator 6.2(3g), hostname `apic1`, single controller, no leaf switches (serial TEP-1-1). Out-of-band
+management at the lab APIC address. The factory `default` key ring was a self-signed Cisco cert (`CN=APICNginx`,
+RSA-2048, notAfter 2046-11-26). ACR database backup taken first (`backup-20261201-132114-pre-aci.db`).
+
+The issued certificate is from the lab CA, RSA-4096, CN/SAN `apic1` plus the APIC management address. ACR policy
+does not allow RSA-2048 without a flagged exception; APIC itself does not accept RSA-3072.
+
+| Step | Result |
+|---|---|
+| deploy (factory `default` → new key ring + trustpoint v72) | PASS; TLS serial `7c84d3ac1ea4859e3f4edfe3e9b143d72341ff0a`, SHA-256 `7ee977ff23e82bda…`, CN=`apic1`; aaaLogin and SSH :22 still answered after NGINX restart |
+| rollback (v72 → factory `default`) | PASS; TLS back to `CN=APICNginx`, SHA-256 `04bdce04024f8e4a…`; 443 and API returned |
+| deploy again (rebind existing v72 key ring) | PASS; same v72 serial/SHA |
+| renew-now | PASS; lab CA v73 issued as a new key ring `acr-aci-gui-20261201-v73`; TLS serial `2bdade112ab4a4d060e1fcce1b44af5882ab6796`, SHA-256 `2b2844c3ebda778e…`, notAfter 2026-12-31 1:23:12 PM CST |
+| left in place | v73; management HTTPS and API answer; factory `default` key ring kept on the APIC but not in use |
+
+**Simulator limits.** There are no leaf switches, so only the APIC's own NGINX restarts. A hardware fabric would
+restart NGINX on every APIC and switch; treat that as a maintenance window. This simulator is a disposable fresh
+build. The inferred API was close: `pkiTP` / `pkiKeyRing` / `commRsKeyRing` paths were correct. Fixes required
+for a real run were the `APIC-challenge` header on writes, waiting for the new leaf after NGINX restarts (and
+resetting the session), honoring `verify_port`, and rejecting RSA-3072.

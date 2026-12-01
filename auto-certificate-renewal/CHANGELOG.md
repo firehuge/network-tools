@@ -6,6 +6,16 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.6] - 2026-12-01
+
+### Added
+- Cisco ACI (`cisco-aci`) `https-keyring` (alias `management`) is now **live-verified** on an APIC simulator
+  (6.2(3g), single controller, no leaf switches). ACR imports the issuing chain as a `pkiTP` trustpoint, creates
+  or reuses a `pkiKeyRing`, and points `commRsKeyRing` at it. After the change it waits for management HTTPS to
+  present the new leaf and for aaaLogin to work again; rollback restores the previous key ring (often `default`).
+  RSA-3072 is rejected (APIC accepts RSA 1024/2048/4096 or ECC). The session sends the `APIC-challenge` token
+  required for writes. See docs/PLACEMENT.md for simulator limits.
+
 ## [0.3.0-beta.5] - 2026-12-01
 
 ### Added

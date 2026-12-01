@@ -21,9 +21,11 @@ from .sshfiles import SshFiles
 UNTESTED = "UNTESTED: inferred from vendor documentation only; never run against a real device. Validate in a lab first."
 
 
-def _cap(kind, label, bindings, creds, docs, limitations):
-    return Capability(kind=kind, label=f"{label} (inferred, untested)", status="inferred", bindings=bindings, creds=creds,
-                      limitations=[UNTESTED] + limitations + [f"Docs: {d}" for d in docs])
+def _cap(kind, label, bindings, creds, docs, limitations, status="inferred"):
+    prefix = " (inferred, untested)" if status == "inferred" else ""
+    limits = ([UNTESTED] if status == "inferred" else []) + limitations + [f"Docs: {d}" for d in docs]
+    return Capability(kind=kind, label=f"{label}{prefix}", status=status, bindings=bindings, creds=creds,
+                      limitations=limits)
 
 
 class _Rest(Adapter):
@@ -49,10 +51,10 @@ class _Rest(Adapter):
         return r
 
     def bound_ok(self, bundle, binding):
-        port = binding.get("port") or self.settings.get("tls_port")
+        port = binding.get("verify_port") or binding.get("port") or self.settings.get("tls_port")
         if not port:
             return None
-        return tls_leaf_sha256(self.host, int(port), binding.get("sni") or self.settings.get("sni")) == bundle.sha256
+        return tls_leaf_sha256(self.host, int(port), binding.get("sni") or binding.get("verify_host") or self.settings.get("sni")) == bundle.sha256
 
 
 # ---------------------------------------------------------------- Cisco ASA (CLI over SSH)
@@ -778,12 +780,12 @@ class CiscoACI(_Rest):
     (uni/userext/pkiext/keyring-<name>) holding the leaf and its private key and pointing at that trustpoint,
     then points the fabric HTTPS policy at it: commHttps (uni/fabric/comm-<policy>/https) child
     commRsKeyRing tnPkiKeyRingName. Rollback points commRsKeyRing back at the previous key ring (often 'default')."""
-    cap = _cap("cisco-aci", "Cisco ACI (APIC)", ["https-keyring"], ["username", "password"],
+    cap = _cap("cisco-aci", "Cisco ACI (APIC)", ["https-keyring", "management"], ["username", "password"],
                ["https://developer.cisco.com/docs/apic-rest-api-configuration-guide/configure-a-custom-certificate-for-cisco-aci-https-access/",
                 "https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/apic-rest-api-configuration-guide/cisco-apic-rest-api-configuration-guide.pdf (management communication policy changes)",
                 "https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing)"],
-               ["Changing the HTTPS key ring restarts NGINX on every APIC and switch (external management access drops briefly; "
-                "the fabric data plane is not affected). Cisco says to do it in a maintenance window.",
+               ["Changing the HTTPS key ring restarts NGINX on the APIC (and on fabric switches, if any). External management "
+                "access drops briefly; the fabric data plane is not affected. Cisco says to do it in a maintenance window.",
                 "Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and "
                 "fabric communication policy (comm-<policy>) objects. Domain 'all'.",
                 "settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, "
@@ -792,16 +794,39 @@ class CiscoACI(_Rest):
                 "trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').",
                 "The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key "
                 "import); keep verify_tls on with the APIC's current certificate pinned or trusted.",
-                "No simulator was available: request shapes are unit-tested against a mock only."])
+                "APIC key rings accept RSA 1024/2048/4096 or ECC; RSA-3072 is rejected with a clear error.",
+                "Live-tested on an APIC simulator (6.2(3g), single controller, no leaf switches, factory default self-signed key ring). "
+                "A simulator has no fabric switches, so only the APIC NGINX instance restarts; treat a hardware fabric as a "
+                "maintenance-window change."], status="live-verified")
 
     def _headers(self):
         return {"Content-Type": "application/json"}
 
+    def _reset_session(self):
+        self._logged_in = False
+        cl = getattr(self, "_cl", None)
+        if cl is not None:
+            try:
+                cl.close()
+            except Exception:
+                pass
+            del self._cl
+
     def _login(self):
         if getattr(self, "_logged_in", False):
             return
-        self._req("POST", "/api/aaaLogin.json", what="aaaLogin",
-                  json={"aaaUser": {"attributes": {"name": self.creds.get("username", ""), "pwd": self.creds.get("password", "")}}})
+        r = self._req("POST", "/api/aaaLogin.json", what="aaaLogin",
+                      json={"aaaUser": {"attributes": {"name": self.creds.get("username", ""), "pwd": self.creds.get("password", "")}}})
+        token = ""
+        try:
+            im = (r.json() or {}).get("imdata") or []
+            token = ((im[0].get("aaaLogin") or {}).get("attributes") or {}).get("token") or "" if im else ""
+        except Exception:
+            token = ""
+        if token:
+            self._c().headers["APIC-challenge"] = token
+            if "APIC-cookie" not in self._c().cookies:
+                self._c().cookies.set("APIC-cookie", token)
         self._logged_in = True
 
     def _mo(self, dn, body=None, method="POST", ok=(200,)):
@@ -818,7 +843,16 @@ class CiscoACI(_Rest):
         ver = ""
         for o in j.get("imdata", []):
             ver = (o.get("firmwareCtrlrRunning") or {}).get("attributes", {}).get("version", "") or ver
-        return {"version": ver, "current_keyring": self._current_keyring()}
+        return {"version": ver, "current_keyring": self._current_keyring(), "hostname": self._hostname()}
+
+    def _hostname(self):
+        try:
+            j = self._req("GET", "/api/node/mo/topology/pod-1/node-1/sys.json", what="topSystem").json()
+            for o in j.get("imdata", []):
+                return (o.get("topSystem") or {}).get("attributes", {}).get("name") or ""
+        except AdapterError:
+            return ""
+        return ""
 
     def _current_keyring(self) -> str:
         """tnPkiKeyRingName of the HTTPS policy's commRsKeyRing; APIC uses 'default' when none is set."""
@@ -829,6 +863,19 @@ class CiscoACI(_Rest):
                 return name
         return "default"
 
+    def _key_attrs(self, bundle):
+        from cryptography.hazmat.primitives.asymmetric import ec, rsa
+        k = bundle.cert.public_key()
+        if isinstance(k, ec.EllipticCurvePublicKey):
+            curve = getattr(k.curve, "name", "") or "none"
+            return {"keyType": "ECC", "modulus": "none", "eccCurve": curve}
+        if not isinstance(k, rsa.RSAPublicKey):
+            raise AdapterError(f"cisco-aci: APIC key rings support RSA or ECC, not {type(k).__name__}")
+        size = k.key_size
+        if size not in (1024, 2048, 4096):
+            raise AdapterError(f"cisco-aci: APIC key rings accept RSA 1024/2048/4096 (or ECC), not RSA-{size}")
+        return {"keyType": "RSA", "modulus": f"mod{size}", "eccCurve": "none"}
+
     def install(self, bundle):
         from cryptography.hazmat.primitives import hashes, serialization
         chain = bundle.chain
@@ -838,13 +885,10 @@ class CiscoACI(_Rest):
             self._mo(f"uni/userext/pkiext/tp-{tp}", {"pkiTP": {"attributes": {
                 "dn": f"uni/userext/pkiext/tp-{tp}", "name": tp, "descr": "ACR issuing chain", "certChain": pem,
                 "status": "created,modified"}}})
-        from cryptography.hazmat.primitives.asymmetric import ec
-        k = bundle.cert.public_key()
-        ecc = isinstance(k, ec.EllipticCurvePublicKey)
         attrs = {"dn": f"uni/userext/pkiext/keyring-{bundle.name}", "name": bundle.name, "descr": "ACR managed",
                  "tp": tp if pem else "", "cert": bundle.cert_pem.decode(), "key": bundle.key_pem.decode(),
-                 "keyType": "ECC" if ecc else "RSA", "modulus": "none" if ecc else f"mod{k.key_size}",
-                 "eccCurve": k.curve.name if ecc else "none", "regen": "no", "adminState": "started", "status": "created,modified"}
+                 "regen": "no", "adminState": "started", "status": "created,modified"}
+        attrs.update(self._key_attrs(bundle))
         self._mo(f"uni/userext/pkiext/keyring-{bundle.name}", {"pkiKeyRing": {"attributes": attrs}})
         self.log(f"cisco-aci: key ring {bundle.name} (trustpoint {tp})")
 
@@ -859,14 +903,59 @@ class CiscoACI(_Rest):
                 return info(a["cert"]).sha256 == bundle.sha256 and a.get("certValidUntil", "x") != ""
         return False
 
+    def _wait_https(self, timeout=90):
+        import time
+        from .base import tls_leaf_info
+        deadline = time.time() + timeout
+        last = None
+        while time.time() < deadline:
+            try:
+                last = tls_leaf_info(self.host, self.port or 443, self.host, timeout=8)
+            except OSError:
+                last = None
+            self._reset_session()
+            try:
+                self._login()
+                if last:
+                    return last
+            except (AdapterError, httpx.HTTPError, OSError):
+                pass
+            time.sleep(3)
+        return last
+
     def bind(self, name, binding):
-        if binding.get("type", "https-keyring") != "https-keyring":
+        if binding.get("type", "https-keyring") not in ("https-keyring", "management"):
             return super().bind(name, binding)
         prev = self._current_keyring()
         self._mo(self._https_dn, {"commHttps": {"attributes": {"dn": self._https_dn, "status": "modified"},
                                                 "children": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": name}}}]}})
-        self.log(f"cisco-aci: HTTPS key ring {prev or '(none)'} -> {name}; APIC/switch NGINX restarts")
+        self.log(f"cisco-aci: HTTPS key ring {prev or '(none)'} -> {name}; APIC NGINX restarts")
+        self._reset_session()
+        wait = int(binding.get("verify_wait", 90))
+        if not self._wait_https(timeout=wait):
+            self.log("cisco-aci: management HTTPS did not return; restoring the previous key ring")
+            try:
+                self._reset_session()
+                self._mo(self._https_dn, {"commHttps": {"attributes": {"dn": self._https_dn, "status": "modified"},
+                                                        "children": [{"commRsKeyRing": {"attributes": {"tnPkiKeyRingName": prev or "default"}}}]}})
+                self._reset_session()
+                self._wait_https(timeout=wait)
+            except Exception as e:
+                self.log(f"cisco-aci: auto-rollback failed ({type(e).__name__}: {e})")
+            raise AdapterError("management HTTPS did not return after the APIC key-ring change; previous key ring restored")
         return prev or "default"
+
+    def rollback(self, prev, binding):
+        if binding.get("type", "https-keyring") not in ("https-keyring", "management"):
+            return
+        if not prev:
+            raise AdapterError("cisco-aci: no previous key ring to restore")
+        self.bind(prev, binding)
+
+    def bound_ok(self, bundle, binding):
+        if binding.get("type", "https-keyring") in ("https-keyring", "management"):
+            binding = {**binding, "verify_port": binding.get("verify_port") or binding.get("port") or self.port or 443}
+        return super().bound_ok(bundle, binding)
 
     def remove(self, name):
         if name == "default":

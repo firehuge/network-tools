@@ -36,18 +36,18 @@ Every adapter follows the same contract: preflight → install → read-back →
 - Docs: https://sc1.checkpoint.com/documents/latest/APIs/#web/publish
 - Docs: https://sc1.checkpoint.com/documents/latest/APIs/#web/install-policy
 
-## Cisco ACI (APIC) (inferred, untested) (`cisco-aci`)
+## Cisco ACI (APIC) (`cisco-aci`)
 
-- Status: **inferred**
-- Bindings: `https-keyring`
+- Status: **live-verified**
+- Bindings: `https-keyring`, `management`
 - Credentials: username, password
-- UNTESTED: inferred from vendor documentation only; never run against a real device. Validate in a lab first.
-- Changing the HTTPS key ring restarts NGINX on every APIC and switch (external management access drops briefly; the fabric data plane is not affected). Cisco says to do it in a maintenance window.
+- Changing the HTTPS key ring restarts NGINX on the APIC (and on fabric switches, if any). External management access drops briefly; the fabric data plane is not affected. Cisco says to do it in a maintenance window.
 - Needs a local or remote APIC user with the 'admin' role, or a custom role with write access to the AAA (pkiext) and fabric communication policy (comm-<policy>) objects. Domain 'all'.
 - settings.comm_policy picks the fabric management access policy (default 'default'). ACR does not change ports, TLS versions or ciphers on that policy.
 - Key ring and trustpoint names: ACR uses the versioned object name for the key ring and acr-ca-<sha256[:12]> for the trustpoint (64 characters max, letters, digits, '_', '.', ':' and '-').
 - The leaf key is sent as unencrypted PKCS#8 PEM inside the HTTPS request body (the APIC API has no encrypted-key import); keep verify_tls on with the APIC's current certificate pinned or trusted.
-- No simulator was available: request shapes are unit-tested against a mock only.
+- APIC key rings accept RSA 1024/2048/4096 or ECC; RSA-3072 is rejected with a clear error.
+- Live-tested on an APIC simulator (6.2(3g), single controller, no leaf switches, factory default self-signed key ring). A simulator has no fabric switches, so only the APIC NGINX instance restarts; treat a hardware fabric as a maintenance-window change.
 - Docs: https://developer.cisco.com/docs/apic-rest-api-configuration-guide/configure-a-custom-certificate-for-cisco-aci-https-access/
 - Docs: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/apic-rest-api-configuration-guide/cisco-apic-rest-api-configuration-guide.pdf (management communication policy changes)
 - Docs: https://registry.terraform.io/providers/CiscoDevNet/aci/latest/docs/resources/management_access_policy (commHttps / commRsKeyRing)
@@ -88,15 +88,14 @@ Every adapter follows the same contract: preflight → install → read-back →
 ## F5 BIG-IP (`f5`)
 
 - Status: **live-verified**
-- Bindings: `client-ssl`, `server-ssl`, `cert-references`
+- Bindings: `client-ssl`, `server-ssl`, `cert-references`, `httpd`
 - Credentials: username, password
 - BIG-IP has no built-in ACME client for traffic certificates (only via iRules/scripts or BIG-IP Next). ACR covers that.
 - Uploaded files stay in /var/config/rest/downloads until removed; ACR removes them with util/bash (needs an Administrator role with tmsh/bash), or leaves them if bash is not allowed.
-- Bindings: `client-ssl`, `server-ssl`, `cert-references`, `httpd` (alias `management`).
-- Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous cert, key and chain exactly (including a built-in pair such as default.crt + default.key) or deletes the ACR-created profile.
+- Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous cert/key/chain exactly (including a built-in pair such as default.crt + default.key) or deletes the ACR-created profile.
 - Changing a client-ssl profile affects new connections on every virtual server using it, immediately.
 - HA pairs: run ACR against the active unit and let config-sync carry the change (sync is not automated yet).
-- Binding `httpd` (alias `management`) is the Configuration utility / iControl REST certificate: cert/key are staged under `/config/httpd/conf`, `tmsh modify sys httpd` points `ssl-certfile` and `ssl-certkeyfile` together, httpd restarts, and rollback restores the previous paths. If management HTTPS does not present the new certificate, ACR restores the previous one (over SSH if REST is down). SSH is not changed. Live-tested 2026-12-01.
+- Binding 'httpd' (alias 'management') is the Configuration utility / iControl REST certificate: the cert and key are staged under /config/httpd/conf/ssl.crt and ssl.key, sys httpd ssl-certfile and ssl-certkeyfile are pointed at them together, and httpd is restarted. Rollback restores the previous paths. If management HTTPS does not return, ACR restores the previous certificate (over SSH if REST is down) and restarts httpd. SSH is not changed.
 
 ## Fortinet FortiGate (`fortigate`)
 

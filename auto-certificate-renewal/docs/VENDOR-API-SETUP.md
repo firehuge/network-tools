@@ -1,4 +1,4 @@
-# Vendor API setup: Palo Alto Networks, Fortinet, and F5 BIG-IP
+# Vendor API setup: Palo Alto Networks, Fortinet, F5 BIG-IP, and Cisco ACI
 
 Step-by-step setup of the account ACR uses on each device. [REQUIREMENTS.md](REQUIREMENTS.md) §4 has the
 permission tables. This page is the how-to. Everything here works from the web UI. No SSH or console session is
@@ -120,3 +120,25 @@ objects and stage the management (httpd) certificate.
 5. Keep SSH enabled and tested before the first rotation. If 443 does not return the new certificate, ACR
    restores the previous `ssl-certfile` / `ssl-certkeyfile` (over SSH if REST is down) and starts httpd
    again. Do not point this binding at a lab or production box that you can reach only over HTTPS.
+
+
+## Cisco ACI (APIC)
+
+Needs an APIC user with the `admin` role (or write on `pkiext` and the fabric communication policy) and domain `all`.
+Store the username and password in ACR. Bindings: `https-keyring` (alias `management`).
+
+1. Verify API access: `POST /api/aaaLogin.json` then `GET /api/node/class/firmwareCtrlrRunning.json`. Writes need the
+   `APIC-challenge` header (the login token); ACR sets this automatically.
+2. `settings.comm_policy` is the fabric management access policy (default `default`). ACR does not change ports, TLS
+   versions or ciphers on that policy.
+3. ACR imports the issuing chain as `pkiTP` (`uni/userext/pkiext/tp-acr-ca-…`), creates a versioned `pkiKeyRing`
+   with the leaf and key, and points `commHttps` `commRsKeyRing` at it. The key is sent as unencrypted PKCS#8 PEM
+   (the APIC API has no encrypted-key import). Use `verify_tls` with the APIC certificate pinned or trusted.
+4. Key rings accept RSA 1024/2048/4096 or ECC. ACR's default crypto policy does not allow RSA-2048 without a
+   flagged exception; RSA-4096 and P-256/P-384 are the practical choices.
+5. Changing the key ring restarts NGINX on the APIC (and on every fabric switch, if any). Management HTTPS drops
+   briefly. Keep another path (SSH or a second APIC) before the first rotation. ACR waits for the new leaf and
+   restores the previous key ring if 443 does not return it.
+
+A simulator has no leaf switches, so only the APIC NGINX instance restarts. On a hardware fabric treat this as a
+maintenance-window change.
