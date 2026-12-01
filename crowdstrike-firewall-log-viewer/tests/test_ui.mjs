@@ -110,7 +110,8 @@ await page.click("#b-clear");
 
 console.log("\n== click a cell to filter ==");
 const cellIdx = await page.evaluate(() => [...document.querySelectorAll("#thead .h")].findIndex((h) => h.textContent.startsWith("Destination port")));
-await page.click(`#rows .r:nth-child(3) .c:nth-child(${cellIdx + 2})`);
+const rowWithPort = await page.evaluate((ci) => [...document.querySelectorAll("#rows .r")].findIndex((r) => (r.children[ci + 1] || {}).textContent.trim() !== ""), cellIdx);
+await page.click(`#rows .r:nth-child(${rowWithPort + 1}) .c:nth-child(${cellIdx + 2})`);
 await page.waitForTimeout(150);
 const f1 = await page.inputValue("#f");
 ok(/^dst_port eq \d+$/.test(f1), "plain click adds field eq value: " + f1);
@@ -123,6 +124,10 @@ const hostIdx = await page.evaluate(() => [...document.querySelectorAll("#thead 
 await page.click(`#rows .r:nth-child(2) .c:nth-child(${hostIdx + 2})`, { modifiers: ["Alt"] });
 await page.waitForTimeout(150);
 ok(/^HostName neq /.test(await page.inputValue("#f")), "Alt+click excludes: " + (await page.inputValue("#f")));
+await page.click("#b-clear");
+
+await setFilter('dst_port eq ""');
+ok((await nShown()) === count('dst_port eq ""') && (await nShown()) > 0, "blank-port rows (ICMPv6, protocol 0) can be filtered with eq \"\" (" + (await countText()) + ")");
 await page.click("#b-clear");
 
 console.log("\n== quick search and summary ==");
