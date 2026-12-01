@@ -30,13 +30,23 @@ class Capability:
     creds: list[str] = field(default_factory=list)      # credential fields the UI asks for
 
 
-def tls_leaf_sha256(host: str, port: int, server_name: str | None = None, timeout=15) -> str:
+def tls_leaf_info(host: str, port: int, server_name: str | None = None, timeout=15) -> dict:
+    """SHA-256 of the presented leaf, plus serial and subject (for management-cert read-back)."""
+    from cryptography import x509
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     with socket.create_connection((host, port), timeout=timeout) as s:
         with ctx.wrap_socket(s, server_hostname=server_name or host) as t:
-            return hashlib.sha256(t.getpeercert(binary_form=True)).hexdigest()
+            der = t.getpeercert(binary_form=True)
+    cert = x509.load_der_x509_certificate(der)
+    nb = cert.not_valid_after_utc if hasattr(cert, "not_valid_after_utc") else cert.not_valid_after
+    return {"sha256": hashlib.sha256(der).hexdigest(), "serial": format(cert.serial_number, "x"),
+            "subject": cert.subject.rfc4514_string(), "not_after": nb.isoformat()}
+
+
+def tls_leaf_sha256(host: str, port: int, server_name: str | None = None, timeout=15) -> str:
+    return tls_leaf_info(host, port, server_name, timeout)["sha256"]
 
 
 class Adapter:

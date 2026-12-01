@@ -17,7 +17,7 @@ from .base import Adapter, AdapterError, Capability
 
 class BigIP(Adapter):
     cap = Capability(
-        kind="f5", label="F5 BIG-IP", status="live-verified", bindings=["client-ssl", "server-ssl", "cert-references"],
+        kind="f5", label="F5 BIG-IP", status="live-verified", bindings=["client-ssl", "server-ssl", "cert-references", "httpd"],
         creds=["username", "password"],
         limitations=[
             "BIG-IP has no built-in ACME client for traffic certificates (only via iRules/scripts or BIG-IP Next). ACR covers that.",
@@ -25,18 +25,27 @@ class BigIP(Adapter):
             "Binding 'server-ssl' (BIG-IP's client certificate toward pool members): create=true makes a new profile from /Common/serverssl; otherwise cert/key/chain are swapped in place; rollback restores the previous cert/key/chain exactly (including a built-in pair such as default.crt + default.key) or deletes the ACR-created profile.",
             "Changing a client-ssl profile affects new connections on every virtual server using it, immediately.",
             "HA pairs: run ACR against the active unit and let config-sync carry the change (sync is not automated yet).",
-            "Management GUI certificate (httpd) is not rotated by this adapter.",
+            "Binding 'httpd' (alias 'management') is the Configuration utility / iControl REST certificate: the cert and key are staged under /config/httpd/conf/ssl.crt and ssl.key, sys httpd ssl-certfile and ssl-certkeyfile are pointed at them together, and httpd is restarted. Rollback restores the previous paths. If management HTTPS does not return, ACR restores the previous certificate (over SSH if REST is down) and restarts httpd. SSH is not changed.",
         ])
 
     def _c(self):
         if not hasattr(self, "_cl"):
             base = f"https://{self.host}:{self.port or 443}"
-            c = httpx.Client(base_url=base, verify=client_context(self.verify_tls), timeout=120)
+            kw = {"base_url": base, "verify": client_context(self.verify_tls), "timeout": 120}
+            if getattr(self, "_httpx_transport", None) is not None:
+                kw["transport"] = self._httpx_transport
+            c = httpx.Client(**kw)
             r = c.post("/mgmt/shared/authn/login", json={"username": self.creds.get("username"), "password": self.creds.get("password"),
                                                          "loginProviderName": self.settings.get("login_provider", "tmos")})
             if r.status_code != 200:
-                raise AdapterError(f"BIG-IP login failed (HTTP {r.status_code})")
-            self._tok = r.json()["token"]["token"]
+                try:
+                    msg = (r.json() or {}).get("message") or ""
+                except Exception:
+                    msg = (r.text or "")[:200]
+                raise AdapterError(f"BIG-IP login failed (HTTP {r.status_code} {msg})".rstrip())
+            tok = r.json()["token"]
+            self._tok = tok["token"]
+            self._tok_name = tok.get("name")
             c.headers["X-F5-Auth-Token"] = self._tok
             self._cl = c
         return self._cl
@@ -126,6 +135,7 @@ class BigIP(Adapter):
                 self._j(c.post(f"/mgmt/tm/sys/crypto/{typ}", json={"command": "install", "name": f"/{self.part}/{obj}", "from-local-file": path}),
                         f"install {typ} {obj}")
             self.log(f"f5: installed cert/key {n}{' + chain' if bundle.chain_pem else ''}")
+            self._httpd_stage_files(bundle)
         finally:
             self._cleanup_uploads(n)
 
@@ -165,11 +175,12 @@ class BigIP(Adapter):
                 path = self._upload(fname, data)
                 self._j(c.post("/mgmt/tm/sys/crypto/cert", json={"command": "install", "name": f"/{self.part}/{obj}", "from-local-file": path}), f"install cert {obj}")
             self.log(f"f5: installed signed cert {n} onto the device key{' + chain' if bundle.chain_pem else ''}")
+            self._httpd_stage_files(bundle)
         finally:
             self._cleanup_uploads(n)
 
     def _cleanup_uploads(self, n):
-        r = self._c().post("/mgmt/tm/util/bash", json={"command": "run", "utilCmdArgs": f"-c 'rm -f /var/config/rest/downloads/{n}.crt /var/config/rest/downloads/{n}.key /var/config/rest/downloads/{n}-chain.crt'"})
+        r = self._c().post("/mgmt/tm/util/bash", json={"command": "run", "utilCmdArgs": f"-c 'rm -f /var/config/rest/downloads/{n}.crt /var/config/rest/downloads/{n}.key /var/config/rest/downloads/{n}-chain.crt /var/config/rest/downloads/{n}.httpd.crt /var/config/rest/downloads/{n}.httpd.key /var/config/rest/downloads/{n}.httpd-chain.crt'"})
         if r.status_code >= 400:
             self.log("f5: could not remove uploaded files (no bash access); they stay in /var/config/rest/downloads")
 
@@ -221,6 +232,8 @@ class BigIP(Adapter):
             for path, ckc in (_j.loads(prev) if prev else {"refs": []})["refs"]:
                 self._j(self._c().patch(f"/mgmt/tm/ltm/profile/client-ssl/{path.replace('/', '~')}", json={"certKeyChain": ckc}), f"restore {path}")
                 self.log(f"f5: rollback {path}")
+        elif binding.get("type") in ("httpd", "management"):
+            self._restore_httpd(prev)
         elif binding.get("type") == "server-ssl" and not prev and binding.get("create"):
             self.guard_name(binding["name"])
             self._j(self._c().delete(f"/mgmt/tm/ltm/profile/server-ssl/~{self.part}~{binding['name']}"), "delete ACR server-ssl")
@@ -232,6 +245,8 @@ class BigIP(Adapter):
         self.commit("ACR rollback")
 
     def bound_ok(self, bundle, binding):
+        if binding.get("type") in ("httpd", "management"):
+            return self._httpd_bound_ok(bundle, binding)
         if binding.get("type") == "server-ssl":
             got = self._server_ssl_cert(binding["name"])
             self.log(f"f5: server-ssl {binding['name']} read-back -> {got}")
@@ -285,7 +300,396 @@ class BigIP(Adapter):
                              "used_by": [f"virtual {v['full_path']} {v['destination']}" + (f" (SNI {cs['server_name']}{', default' if cs['sni_default'] else ''})" if cs["server_name"] not in ("none", None) or cs["sni_default"] else "")]})
         return rows
 
+    # --- management GUI (httpd) -------------------------------------------------------------------
+    _HTTPD_CERT_PREFIXES = ("/config/httpd/conf/ssl.crt/", "/etc/httpd/conf/ssl.crt/", "conf/ssl.crt/")
+    _HTTPD_KEY_PREFIXES = ("/config/httpd/conf/ssl.key/", "/etc/httpd/conf/ssl.key/", "conf/ssl.key/")
+
+    def _httpd_safe(self, name):
+        import re as _re
+        leaf = (name or "").split("/")[-1]
+        if not _re.fullmatch(r"[A-Za-z0-9._-]{1,200}", leaf):
+            raise AdapterError(f"refusing unsafe httpd object name {leaf!r}")
+        if leaf in ("server.crt", "server.key"):
+            raise AdapterError("refusing to overwrite the default httpd file names server.crt/server.key")
+        return leaf
+
+    def _httpd_path_ok(self, path, kind):
+        prefixes = self._HTTPD_CERT_PREFIXES if kind != "key" else self._HTTPD_KEY_PREFIXES
+        return path == "none" or any(str(path).startswith(p) for p in prefixes)
+
+    def _bash(self, cmd):
+        r = self._c().post("/mgmt/tm/util/bash", json={"command": "run", "utilCmdArgs": f"-c {__import__('json').dumps(cmd)}"})
+        self._j(r, "bash")
+        return (r.json() or {}).get("commandResult", "") if r.content else ""
+
+    def _logout_token(self):
+        cl, name = getattr(self, "_cl", None), getattr(self, "_tok_name", None)
+        if cl is None or not name:
+            return
+        try:
+            cl.delete(f"/mgmt/shared/authz/tokens/{name}")
+        except Exception:
+            pass
+
+    def _reset_client(self):
+        self._logout_token()
+        cl = getattr(self, "_cl", None)
+        if cl is not None:
+            try:
+                cl.close()
+            except Exception:
+                pass
+            del self._cl
+        self._tok = None
+        self._tok_name = None
+
+    def _httpd_current(self):
+        j = self._j(self._c().get("/mgmt/tm/sys/httpd"), "read httpd")
+        return {"sslCertfile": j.get("sslCertfile") or "/etc/httpd/conf/ssl.crt/server.crt",
+                "sslCertkeyfile": j.get("sslCertkeyfile") or "/etc/httpd/conf/ssl.key/server.key",
+                "sslCertchainfile": j.get("sslCertchainfile") or "none"}
+
+    def _httpd_paths_for(self, name, chain=False):
+        leaf = self._httpd_safe(name)
+        return {"sslCertfile": f"/config/httpd/conf/ssl.crt/{leaf}.crt",
+                "sslCertkeyfile": f"/config/httpd/conf/ssl.key/{leaf}.key",
+                "sslCertchainfile": f"/config/httpd/conf/ssl.crt/{leaf}-chain.crt" if chain else "none"}
+
+    def _httpd_stage_files(self, bundle):
+        """Copy the issued cert/key into the only directories sys httpd will accept.
+
+        iControl REST cannot upload directly into /config/httpd/conf (K12522815); we upload
+        to the REST download area and copy with util/bash (needs an Administrator with bash).
+        The leaf file includes the chain so the Configuration utility presents a complete chain.
+        """
+        if not getattr(bundle, "key_pem", b"") and not callable(getattr(bundle, "key_pem_traditional", None)):
+            return None
+        try:
+            key = bundle.key_pem_traditional()
+        except Exception:
+            return None
+        if not key:
+            return None
+        leaf = self._httpd_safe(bundle.name)
+        cert = bundle.cert_pem if isinstance(bundle.cert_pem, bytes) else bundle.cert_pem.encode()
+        chain = bundle.chain_pem or b""
+        if isinstance(chain, str):
+            chain = chain.encode()
+        full = cert + (b"" if cert.endswith(b"\n") else b"\n") + chain
+        self._upload(f"{leaf}.httpd.crt", full)
+        self._upload(f"{leaf}.httpd.key", key)
+        cmd = (f"cp /var/config/rest/downloads/{leaf}.httpd.crt /config/httpd/conf/ssl.crt/{leaf}.crt"
+               f" && cp /var/config/rest/downloads/{leaf}.httpd.key /config/httpd/conf/ssl.key/{leaf}.key"
+               f" && chmod 644 /config/httpd/conf/ssl.crt/{leaf}.crt"
+               f" && chmod 600 /config/httpd/conf/ssl.key/{leaf}.key")
+        paths = self._httpd_paths_for(leaf, chain=bool(chain.strip()))
+        if chain.strip():
+            self._upload(f"{leaf}.httpd-chain.crt", chain)
+            cmd += (f" && cp /var/config/rest/downloads/{leaf}.httpd-chain.crt /config/httpd/conf/ssl.crt/{leaf}-chain.crt"
+                    f" && chmod 644 /config/httpd/conf/ssl.crt/{leaf}-chain.crt")
+        self._bash(cmd)
+        self.log(f"f5: staged httpd cert/key {leaf} under /config/httpd/conf")
+        return paths
+
+    def _httpd_parse(self, prev):
+        import json as _j
+        if not prev:
+            return None
+        if isinstance(prev, dict) and prev.get("sslCertfile"):
+            return prev
+        s = str(prev).strip()
+        if s.startswith("{"):
+            try:
+                d = _j.loads(s)
+            except Exception:
+                return None
+            if isinstance(d, dict) and d.get("sslCertfile"):
+                return d
+        return None
+
+    def _apply_httpd_rest(self, snap):
+        if not self._httpd_path_ok(snap["sslCertfile"], "cert") or not self._httpd_path_ok(snap["sslCertkeyfile"], "key"):
+            raise AdapterError(f"httpd paths must be under /config/httpd/conf or /etc/httpd/conf: {snap}")
+        chain = snap.get("sslCertchainfile") or "none"
+        if chain != "none" and not self._httpd_path_ok(chain, "cert"):
+            raise AdapterError(f"httpd chain path not allowed: {chain}")
+        # Official path (K12522815): tmsh modify sys httpd rewrites conf.d/ssl.conf and restarts
+        # httpd. A raw iControl PATCH can update the object without rewriting ssl.conf, which
+        # leaves Apache on the previous SSLCertificateFile.
+        cmd = (f"tmsh modify sys httpd ssl-certfile {snap['sslCertfile']} "
+               f"ssl-certkeyfile {snap['sslCertkeyfile']} ssl-certchainfile {chain}")
+        try:
+            out = self._bash(cmd)
+            if out and "syntax error" in out.lower():
+                raise AdapterError(f"tmsh modify sys httpd failed: {out[-200:]}")
+        except (AdapterError, httpx.HTTPError, OSError) as e:
+            # A dropped REST session after a successful modify is expected (httpd restarts).
+            # Do not delete the auth token *before* this call or the modify never runs.
+            self.log(f"f5: tmsh httpd change dropped the REST session ({type(e).__name__}: {e}); will wait for it to return")
+            self._reset_client()
+            return
+        self._reset_client()
+        try:
+            cur = self._httpd_current()
+            self.log(f"f5: httpd read-back ssl-certfile={cur['sslCertfile']}")
+        except (AdapterError, httpx.HTTPError, OSError):
+            self._reset_client()
+
+    def _httpd_pids_from(self, text):
+        """PIDs of the Configuration utility httpd only (not httpd_sam / APM)."""
+        pids = []
+        for line in (text or "").splitlines():
+            if "/usr/sbin/httpd -DTrafficShield" not in line:
+                continue
+            if "grep" in line or "awk" in line:
+                continue
+            parts = line.split()
+            if len(parts) > 1 and parts[1].isdigit():
+                pids.append(parts[1])
+        return pids
+
+    def _httpd_pids(self):
+        return self._httpd_pids_from(self._bash("ps -ef") or "")
+
+    def _httpd_running(self):
+        out = (self._bash("bigstart status httpd") or "").lower()
+        return "down" not in out and ("running" in out or "up" in out)
+
+    def _restart_httpd(self, hard=False):
+        """Recycle the Configuration utility. `tmsh modify sys httpd` already restarts it.
+        A REST-driven bigstart stop can leave a stale pidfile and a down :443; recovery
+        is done over SSH so it still works when management HTTPS is down."""
+        if hard:
+            self._reap_httpd_ssh()
+            return
+        try:
+            self._bash("tmsh restart sys service httpd")
+            self.log("f5: httpd restart requested")
+        except (AdapterError, httpx.HTTPError, OSError) as e:
+            self.log(f"f5: httpd restart not confirmed ({type(e).__name__}); will wait and use SSH if needed")
+            self._reset_client()
+
+    def _reap_httpd_and_start(self):
+        """REST path used only when iControl is still up. Prefer _reap_httpd_ssh otherwise."""
+        pids = self._httpd_pids()
+        if pids:
+            self._bash("kill -9 " + " ".join(pids))
+            self.log("f5: reaped leftover management httpd process(es) so httpd can start")
+        self._bash("bigstart start httpd")
+        time.sleep(2)
+        if not self._httpd_running():
+            raise AdapterError("bigstart could not start management httpd")
+        self.log("f5: httpd restart requested (hard)")
+
+    def _reap_httpd_ssh(self):
+        """Bring management httpd back over SSH without touching sshd."""
+        try:
+            st = self._ssh_exec("bash -c 'bigstart status httpd; ss -lntp | grep :443 || true; ps -ef'")
+        except AdapterError as e:
+            self.log(f"f5: SSH httpd status failed ({e})")
+            st = ""
+        pids = self._httpd_pids_from(st)
+        down = "down" in st.lower() or ":443" not in st
+        try:
+            if pids and down:
+                self._ssh_exec("bash -c 'kill -9 %s'" % " ".join(pids))
+            self._ssh_exec("bash -c 'bigstart start httpd'")
+            self.log("f5: httpd start requested over SSH")
+        except AdapterError as e:
+            self.log(f"f5: SSH httpd start failed ({e})")
+            raise
+
+    def _ssh_exec(self, command):
+        """Emergency path when httpd/REST is down. Uses the same username/password; SSH itself is never reconfigured."""
+        import paramiko
+        user = self.creds.get("username") or self.creds.get("user")
+        password = self.creds.get("password")
+        if not user or not password:
+            raise AdapterError("cannot fall back to SSH: no username/password in the device credentials")
+        c = paramiko.SSHClient()
+        c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        c.connect(self.host, port=22, username=user, password=password, timeout=20,
+                  banner_timeout=30, allow_agent=False, look_for_keys=False, auth_timeout=20)
+        try:
+            tried = []
+            for cmd in (f"tmsh {command}", command):
+                stdin, stdout, stderr = c.exec_command(cmd, timeout=45)
+                out = (stdout.read() or b"").decode("utf-8", "replace")
+                err = (stderr.read() or b"").decode("utf-8", "replace")
+                rc = stdout.channel.recv_exit_status()
+                tried.append((cmd, rc, (out + err)[-200:]))
+                if rc == 0 and "syntax error" not in (out + err).lower():
+                    return out
+            raise AdapterError(f"SSH command failed: {tried[-1][2] if tried else 'no output'}")
+        finally:
+            c.close()
+
+    def _apply_httpd_ssh(self, snap):
+        if not self._httpd_path_ok(snap["sslCertfile"], "cert") or not self._httpd_path_ok(snap["sslCertkeyfile"], "key"):
+            raise AdapterError(f"httpd paths must be under /config/httpd/conf or /etc/httpd/conf: {snap}")
+        chain = snap.get("sslCertchainfile") or "none"
+        cmd = (f"modify sys httpd {{ ssl-certfile {snap['sslCertfile']} "
+               f"ssl-certkeyfile {snap['sslCertkeyfile']} ssl-certchainfile {chain} }}")
+        self._ssh_exec(cmd)
+        # modify sys httpd already restarts httpd; only recover if it is down afterwards
+        try:
+            st = self._ssh_exec("bash -c 'bigstart status httpd'")
+            if "down" in (st or "").lower():
+                ps = self._ssh_exec("bash -c 'ps -ef'")
+                pids = self._httpd_pids_from(ps)
+                if pids:
+                    self._ssh_exec("bash -c 'kill -9 %s'" % " ".join(pids))
+                self._ssh_exec("bash -c 'bigstart start httpd'")
+        except AdapterError as e:
+            self.log(f"f5: SSH httpd status/start failed ({e})")
+        self.log("f5: restored httpd cert over SSH and restarted httpd")
+        self._reset_client()
+
+    def _httpd_up(self, timeout=15):
+        import socket as _so
+        from .base import tls_leaf_info
+        port = self.port or 443
+        try:
+            with _so.create_connection((self.host, port), timeout=min(timeout, 10)):
+                pass
+        except OSError:
+            return None
+        try:
+            meta = tls_leaf_info(self.host, port, self.host, timeout=timeout)
+        except OSError:
+            return None
+        self._reset_client()
+        try:
+            self._c()
+        except (AdapterError, httpx.HTTPError, OSError):
+            return None
+        return meta
+
+    def _httpd_file_sha(self, path):
+        """SHA-256 of the DER leaf at an httpd cert path (empty string if unreadable)."""
+        if not path or path == "none" or not self._httpd_path_ok(path, "cert"):
+            return ""
+        # quoted path is limited to the already-validated prefix + safe filename
+        out = self._bash(f"openssl x509 -in {path} -outform DER 2>/dev/null | sha256sum") or ""
+        return (out.strip().split() or [""])[0]
+
+    def _httpd_files_present(self, snap):
+        cert, key = snap.get("sslCertfile") or "", snap.get("sslCertkeyfile") or ""
+        if not self._httpd_path_ok(cert, "cert") or not self._httpd_path_ok(key, "key"):
+            raise AdapterError(f"httpd paths must be under /config/httpd/conf or /etc/httpd/conf: {snap}")
+        out = self._bash(f"test -s {cert} && test -s {key} && echo OK") or ""
+        if "OK" not in out:
+            raise AdapterError(f"httpd cert/key files are missing on the device: {cert} {key}")
+
+    def _wait_httpd(self, timeout=90, expect_sha256=None, not_sha256=None):
+        """Wait until management HTTPS and REST are up. If expect_sha256 is set, the
+        presented leaf must match it; if not_sha256 is set, the leaf must change away
+        from the pre-change certificate. Returning on 'any cert' would treat a failed
+        httpd reload as success."""
+        deadline = time.time() + timeout
+        last = None
+        while time.time() < deadline:
+            last = self._httpd_up()
+            if last:
+                sha = last["sha256"]
+                if expect_sha256 and sha != expect_sha256:
+                    self.log(f"f5: httpd TLS serial {last['serial']} sha256 {sha[:16]}... (waiting for new cert)")
+                elif not_sha256 and sha == not_sha256:
+                    self.log(f"f5: httpd still presents the previous certificate (serial {last['serial']}); waiting for reload")
+                else:
+                    self.log(f"f5: management HTTPS is back (serial {last['serial']}, sha256 {sha[:16]}...)")
+                    return last
+            time.sleep(3)
+        return None
+
+    def _apply_httpd(self, snap, prefer_ssh=False):
+        if prefer_ssh:
+            try:
+                self._apply_httpd_ssh(snap)
+                return
+            except Exception as e:
+                self.log(f"f5: SSH httpd apply failed ({type(e).__name__}); trying REST")
+        try:
+            self._apply_httpd_rest(snap)
+        except Exception as e:
+            self.log(f"f5: REST httpd apply failed ({type(e).__name__}); falling back to SSH")
+            self._apply_httpd_ssh(snap)
+
+    def _bind_httpd(self, name, binding):
+        """Single-slot management GUI / iControl REST certificate. Returns a JSON snapshot of the previous
+        ssl-certfile / ssl-certkeyfile / ssl-certchainfile. If 443 does not return the new certificate,
+        the previous certificate is restored automatically (SSH if REST is down) before this raises."""
+        import json as _j
+        from .base import tls_leaf_info
+        snap = self._httpd_parse(name)
+        prev = self._httpd_current()
+        new = snap or self._httpd_paths_for(name, chain=self.installed_chain(name.split("/")[-1]) if not snap else False)
+        self.log(f"f5: httpd {prev['sslCertfile']} -> {new['sslCertfile']}")
+        self._httpd_files_present(new)
+        before = None
+        try:
+            before = tls_leaf_info(self.host, self.port or 443, self.host)
+        except OSError:
+            pass
+        expected = self._httpd_file_sha(new["sslCertfile"])
+        self._apply_httpd(new)
+        wait = int(binding.get("verify_wait", 90))
+        meta = self._wait_httpd(timeout=max(20, wait // 2), expect_sha256=expected or None,
+                                not_sha256=None if expected else (before or {}).get("sha256"))
+        if not meta and expected:
+            self.log("f5: httpd still presenting the previous certificate; reaping leftover httpd and starting a clean process")
+            try:
+                self._restart_httpd(hard=True)
+            except Exception as e:
+                self.log(f"f5: hard httpd restart failed ({type(e).__name__}: {e})")
+            meta = self._wait_httpd(timeout=wait, expect_sha256=expected,
+                                    not_sha256=None if expected else (before or {}).get("sha256"))
+        if not meta:
+            self.log("f5: management HTTPS did not present the new certificate; restoring the previous httpd certificate")
+            try:
+                self._apply_httpd(prev, prefer_ssh=True)
+                self._wait_httpd(timeout=wait, expect_sha256=self._httpd_file_sha(prev["sslCertfile"]) or None)
+            except Exception as e:
+                self.log(f"f5: auto-rollback of httpd failed ({type(e).__name__}: {e})")
+            raise AdapterError("management HTTPS did not present the new certificate after the httpd change; previous certificate restored")
+        return _j.dumps(prev)
+
+    def _restore_httpd(self, prev):
+        snap = self._httpd_parse(prev)
+        if not snap:
+            raise AdapterError("no previous httpd certificate snapshot to restore")
+        self._httpd_files_present(snap)
+        expected = self._httpd_file_sha(snap["sslCertfile"])
+        self._apply_httpd(snap)
+        if not self._wait_httpd(timeout=90, expect_sha256=expected or None):
+            self.log("f5: REST wait after httpd rollback failed; trying SSH + hard restart")
+            self._apply_httpd(snap, prefer_ssh=True)
+            self._restart_httpd(hard=True)
+            if not self._wait_httpd(timeout=90, expect_sha256=expected or None):
+                raise AdapterError("management HTTPS did not return after httpd rollback")
+        self.log(f"f5: httpd restored {snap['sslCertfile']}")
+
+    def _httpd_bound_ok(self, bundle, binding):
+        from .base import tls_leaf_info
+        try:
+            cur = self._httpd_current()
+        except (AdapterError, httpx.HTTPError, OSError):
+            return False
+        leaf = self._httpd_safe(bundle.name)
+        if not (cur["sslCertfile"] or "").endswith(f"/{leaf}.crt"):
+            self.log(f"f5: httpd read-back {cur['sslCertfile']} (want {leaf}.crt)")
+            return False
+        try:
+            meta = tls_leaf_info(self.host, int(binding.get("verify_port") or self.port or 443),
+                                 binding.get("sni") or self.host)
+        except OSError:
+            return False
+        self.log(f"f5: httpd TLS serial {meta['serial']} sha256 {meta['sha256'][:16]}... subject {meta['subject']}")
+        return meta["sha256"] == bundle.sha256
+
     def bind(self, name, binding):
+        if binding.get("type") in ("httpd", "management"):
+            return self._bind_httpd(name, binding)
         if binding.get("type") == "cert-references":
             return self._bind_refs(name, binding)
         if binding.get("type") == "server-ssl":
@@ -406,6 +810,16 @@ class BigIP(Adapter):
         for p in prof:
             for ck in p.get("certKeyChain") or []:
                 used.setdefault((ck.get("cert") or "").split("/")[-1], []).append(f"client-ssl {p['name']}")
+        try:
+            h = self._httpd_current()
+            for path in (h.get("sslCertfile"), h.get("sslCertchainfile")):
+                leaf = (path or "").split("/")[-1]
+                if leaf and leaf not in ("none",):
+                    used.setdefault(leaf, []).append("httpd")
+                    if leaf.endswith(".crt"):
+                        used.setdefault(leaf[:-4], []).append("httpd")
+        except Exception:
+            pass
         rows = []
         for e in self._j(c.get("/mgmt/tm/sys/file/ssl-cert"), "list certs").get("items", []):
             exp = e.get("expirationDate")

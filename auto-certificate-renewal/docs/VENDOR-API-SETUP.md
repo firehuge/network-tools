@@ -1,4 +1,4 @@
-# Vendor API setup: Palo Alto Networks and Fortinet
+# Vendor API setup: Palo Alto Networks, Fortinet, and F5 BIG-IP
 
 Step-by-step setup of the account ACR uses on each device. [REQUIREMENTS.md](REQUIREMENTS.md) §4 has the
 permission tables. This page is the how-to. Everything here works from the web UI. No SSH or console session is
@@ -99,3 +99,24 @@ Tested live: FortiGate 61E FortiOS 7.4.9 in **FIPS-CC mode** (HA a-p cluster, on
 - The local certificate is imported as PKCS#12 (PBES2/AES-256, HMAC-SHA256), which FIPS-CC FortiOS accepts.
 - Changing `admin-server-cert` restarts HTTPS admin (and the REST API). Keep SSH/console access while testing.
 - ACR does not use SSH on FortiGate.
+
+
+## F5 BIG-IP (iControl REST)
+
+Needs an Administrator (or equivalent) with iControl REST and bash (`util/bash`) so ACR can install crypto
+objects and stage the management (httpd) certificate.
+
+1. Create a local user with Administrator (bash). Restrict the user's allowed addresses to the ACR server if
+   you can. Store the username and password in ACR; they are also used for the SSH fallback on the `httpd`
+   binding, never to reconfigure sshd.
+2. Verify iControl: `GET https://<mgmt>:443/mgmt/tm/sys/version` with a token from `/mgmt/shared/authn/login`.
+3. For traffic certificates (`client-ssl`, `server-ssl`, `cert-references`) ACR uploads to
+   `/var/config/rest/downloads` and `install sys crypto cert/key`.
+4. For the Configuration utility certificate, use binding `httpd` (alias `management`). ACR copies the
+   cert/key under `/config/httpd/conf/ssl.crt` and `ssl.key` using names other than `server.crt` /
+   `server.key`, then runs `tmsh modify sys httpd ssl-certfile … ssl-certkeyfile …` together (K12522815).
+   That rewrites `conf.d/ssl.conf` and restarts httpd; the GUI and REST drop for a few seconds. After the
+   change, a TLS handshake to :443 must present the new leaf, and a new iControl login must succeed.
+5. Keep SSH enabled and tested before the first rotation. If 443 does not return the new certificate, ACR
+   restores the previous `ssl-certfile` / `ssl-certkeyfile` (over SSH if REST is down) and starts httpd
+   again. Do not point this binding at a lab or production box that you can reach only over HTTPS.
