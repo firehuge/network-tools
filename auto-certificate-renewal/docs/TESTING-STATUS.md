@@ -30,7 +30,7 @@ Lab runs used ACR on lab-acr (Ubuntu 24.04, Python 3.12). All dates are 2026-11-
 | junos-srx | Inferred / untested | none | `request security pki local-certificate load`, web-management, `commit confirmed` |
 | aruba-cx | Inferred / untested | none | AOS-CX REST certificates + certificate_associations |
 | netscaler | Inferred / untested | none | NITRO systemfile, sslcertkey add/update, vserver binding, save (mock-tested) |
-| cisco-aci | Inferred / untested | none (no APIC simulator available) | aaaLogin, pkiTP trustpoint with the chain, pkiKeyRing with leaf + key, commHttps commRsKeyRing rebind and rollback (mock-tested) |
+| cisco-aci | Live-verified | APIC simulator 6.2(3g), single controller, no leaf switches | `https-keyring` **tested live** 2026-12-01 1:21–1:23 PM CST: new key ring + trustpoint (lab CA RSA-4096) deploy/rollback (factory default self-signed restored)/deploy/renew-now (new versioned key ring v73 left in place); TLS serial verified each step; `APIC-challenge` header, post-NGINX wait, and RSA-3072 rejection fixed from the inferred API |
 | checkpoint | Inferred / untested | none | Mgmt API add/set-server-certificate, publish, install-policy (mock-tested) |
 | strata-cloud-manager | Inferred / untested | none | OAuth2 TSG token, certificates:import, candidate push (mock-tested) |
 | fortimanager | Inferred / untested | none | JSON-RPC device-DB certificate + install/device |
