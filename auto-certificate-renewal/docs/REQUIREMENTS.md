@@ -484,6 +484,7 @@ execute api-user generate-key acr-cert
 |---|---|
 | VPN read-write | Import and delete local certificates, import CA certificates, download certificates for read-back, SSL VPN `servercert` |
 | Firewall custom, "Other" read-write | `firewall/ssl-ssh-profile` (only for the `ssl-ssh-profile` binding) |
+| User & Device (`authgrp`) read-write | `user/peer` (only for the `user-peer` binding: PKI user CA placement; tested 2026-12-01, HTTP 403 without it) |
 | System custom, "Configuration" read-write | `system/global admin-server-cert` (only for the `admin-gui` binding); also reads HA state, FIPS-CC state and system status |
 | Everything else none; CLI get/show/execute/config/diagnose disabled | Not used |
 | Trusted host = the ACR server /32 | API keys are only accepted from trusted hosts |

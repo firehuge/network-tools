@@ -7,7 +7,7 @@ from app.adapters import REGISTRY  # noqa: E402
 
 out = ["# Device adapters", "",
        "Generated from the code by `scripts/gen_adapters_doc.py`. Do not edit by hand. Evidence for each status is in "
-       "[TESTING-STATUS.md](TESTING-STATUS.md).", "",
+       "[TESTING-STATUS.md](TESTING-STATUS.md); new placement vs rotate in place per binding is in [PLACEMENT.md](PLACEMENT.md).", "",
        "Every adapter follows the same contract: preflight → install → read-back → bind → commit → verify (TLS leaf "
        "SHA-256 on the bound service) → management check. On any failure it rebinds the previous certificate. "
        "ACR keeps the last 2 ACR-made objects for rollback and never deletes objects it did not create (names start with `acr-`).", ""]

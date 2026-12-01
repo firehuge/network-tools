@@ -78,7 +78,8 @@ Tested live: FortiGate 61E FortiOS 7.4.9 in **FIPS-CC mode** (HA a-p cluster, on
 
 1. **Admin profile.** System → Admin Profiles → Create New `acr-cert`: VPN **Read/Write**; Firewall → Custom →
    Other **Read/Write** (only for the `ssl-ssh-profile` binding); System → Custom → Configuration **Read/Write**
-   (only for the `admin-gui` binding; also lets ACR read HA and FIPS-CC state); everything else None. The CLI form is in
+   (only for the `admin-gui` binding; also lets ACR read HA and FIPS-CC state); User & Device **Read/Write** (only
+   for the `user-peer` binding); everything else None. The CLI form is in
    REQUIREMENTS.md §4.11.
 2. **REST API admin.** System → Administrators → Create New → **REST API Admin**: username `acr-cert`, profile
    `acr-cert`, VDOM root (or the VDOM that owns the certificates), PKI group off, CORS off, **Trusted Hosts** = the ACR

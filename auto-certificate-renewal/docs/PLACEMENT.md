@@ -1,0 +1,91 @@
+# Certificate placement: new vs rotate
+
+Getting a certificate and its chain onto a device is half the job. The other half is putting it in the right
+place: the service, profile or trust list that actually uses it. That place is either brand new (nothing
+there yet) or already in use with a certificate that is about to expire (rotation in place).
+
+ACR treats both as one binding with three moves:
+
+- **New placement**: `create: true` makes the object (always an `acr-*` or explicitly named lab object; ACR
+  never creates GlobalProtect portals/gateways, virtual servers or policies). Rollback deletes what ACR created.
+- **Rotate in place**: the binding names an existing object; only the certificate/CA reference inside it
+  changes, everything else is kept. Rollback restores the exact previous reference.
+- **Single slot** (admin GUI, management web, SSL VPN server cert, ...): there is only one place, so new and
+  rotate are the same change; rollback restores the previous certificate.
+
+Status: **Live** = exercised against real hardware/VMs in the lab (dates in [TESTING-STATUS.md](TESTING-STATUS.md));
+**Unit** = covered by mock tests only; **Inferred** = built from vendor docs, no device available.
+
+## Matrix
+
+| Vendor | Binding | What it places | New placement | Rotate in place | Rollback |
+|---|---|---|---|---|---|
+| PAN-OS | `ssl-tls-profile` | leaf in an SSL/TLS service profile | Live (PA-440, Panorama, FIPS PA-VM) | Live (all three) | Live |
+| PAN-OS | `management` | mgmt GUI via its SSL/TLS profile | Live (Panorama default cert → ACR profile) | Live (PA-440, PA-VM via template) | Live (exact previous profile / default cert) |
+| PAN-OS | `gp-portal` | GlobalProtect portal server cert (portal → SSL/TLS profile) | Live 2026-12-01 (FIPS PA-VM .156, PA-440): new ACR profile, portal re-pointed | Live (renew-now inside the ACR profile) | Live (portal back to its previous profile; profile cert restored) |
+| PAN-OS | `gp-gateway` | GlobalProtect gateway server cert | Unit | Live 2026-12-01 (FIPS PA-VM .156, PA-440): cert swapped inside the gateway's existing profile, renew-now | Live (previous cert back in the profile) |
+| PAN-OS | `certificate-profile` | CA chain in a client-cert-auth certificate profile (GP, captive portal, ...) | Live 2026-12-01 (FIPS PA-VM .156, PA-440) | Live 2026-12-01 (`match_ca` names the expiring CA; earlier `acr-ca-*` replaced; other CAs + OCSP kept) | Live (exact previous CA list / ACR profile deleted) |
+| PAN-OS | `cert-references` | every SSL/TLS profile on the old cert | n/a (moves existing refs) | Live (3 profiles, direct + template) | Live |
+| PAN-OS via Panorama | all of the above | template objects, pushed to the firewall | Live for ssl-tls-profile/management; GP bindings Unit (the lab template has no GP/network config) | same | same |
+| FortiGate | `admin-gui` | `system global admin-server-cert` | single slot, Live (FIPS 61E) | single slot, Live | Live |
+| FortiGate | `sslvpn` | `vpn ssl settings servercert` | single slot, Unit (production listener in the lab) | single slot, Unit | Unit |
+| FortiGate | `ssl-ssh-profile` | server cert of a replace-mode (inbound inspection) profile | Live (clone of deep-inspection → acr-test-profile) | Live (renew-now, AD CS + LE) | Live |
+| FortiGate | `user-peer` | CA of a PKI user (`config user peer`) for certificate auth | Live 2026-12-01 (FIPS 61E) | Live 2026-12-01 | Live (previous CA / ACR peer deleted) |
+| F5 BIG-IP | `client-ssl` | certKeyChain of a client-ssl profile | Live (acr-test-clientssl) | Live (v2 → v3) | Live |
+| F5 BIG-IP | `server-ssl` | cert/key/chain of a server-ssl profile (BIG-IP → pool mTLS) | Unit (lab BIG-IP offline on 2026-12-01) | Unit | Unit (previous cert, chain or none / ACR profile deleted) |
+| F5 BIG-IP | `cert-references` | every client-ssl profile on the old cert (SNI-aware) | n/a | Live (3 VIPs) | Live |
+| Cisco IOS XE | `https-server` | `ip http secure-trustpoint` | single slot, new trustpoint each version, Live | Live | Unit |
+| Cisco FTD (FDM) | `mgmt-web` | mgmt web UI cert + trust chain | single slot, Live | Live | Unit |
+| pfSense | `webgui` | webGUI cert | single slot, Live | Live | Live (old cert kept) |
+| VyOS | `https` | `service https certificates` | single slot, Live | Live | Unit |
+| MikroTik | `www-ssl`, `api-ssl` | service certificate | single slot, Live (www-ssl) | Live | Unit |
+| IIS | `iis-site` | HTTP.sys SNI/IP binding (`netsh http add/update sslcert`) | Live (add when the endpoint has no cert) | Live (3 renewals) | Live |
+| nginx / Apache / files | `files` | PEM files + reload | Live (new files) | Live (backup + overwrite) | Live |
+| Inferred adapters (ASA, SRX, AOS-CX, NetScaler, Check Point, SCM, FortiManager, vCenter, ESXi, ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat, Cisco ACI) | see [ADAPTERS.md](ADAPTERS.md) | | Inferred | Inferred | Inferred |
+
+## Choosing the CA for trust-list placements
+
+`certificate-profile` (PAN-OS) and `user-peer` (FortiGate) place a **CA**, not a leaf. ACR uses the chain of the
+certificate it issued for the target: PAN-OS adds the whole chain (root first, plus `extra_ca_pem`), FortiGate
+points the peer at the issuing CA (`ca_level: "root"` for the top of the chain). The chain is imported (or found
+already on the device) before the placement changes, so a rotation never leaves the profile pointing at a CA
+that is not there.
+
+## GlobalProtect live run (2026-12-01)
+
+Lab-only objects were created first, standing in for existing customer config: two lab loopbacks (benchmark-range addresses)
+in an isolated virtual router `acr-lab-vr` and zone `acr-lab-gp` (no routes; the default VR and in-band mgmt were not
+touched), SSL/TLS profiles `lab-gp-portal-prof` / `lab-gp-gw-prof` on the existing wildcard certificate, certificate
+profile `lab-gp-certprof` holding an "expiring" CA (a lab intermediate on the PA-VM, a public intermediate on the PA-440), portal
+`acr-lab-portal` and gateway `acr-lab-gw` (PAN-OS 11.1 needs `custom-login-page`, `tunnel-mode` and an interface in a
+virtual router before a portal/gateway commits). Every step below is a full ACR deploy with a commit and read-back.
+
+| Binding | Test | FIPS-CC PA-VM 11.1.6-h7 (.156) | PA-440 11.1.6-h40 (normal mode) |
+|---|---|---|---|
+| `certificate-profile` new (`acr-gp-certprof`, create) | deploy → rollback (profile deleted) → deploy | OK, commits 35-37 | OK, commits 40846-40856 |
+| `certificate-profile` rotate (`lab-gp-certprof`, `match_ca` = expiring CA) | deploy (expiring CA replaced by the AD CS chain) → rollback (exact old CA list) → deploy | OK, commits 38-40 | OK, commits 40861-40871 |
+| `gp-portal` new SSL/TLS profile (`acr-gp-portal-prof`, LE staging) | deploy (portal re-pointed) → rollback (back to `lab-gp-portal-prof`) → deploy → renew-now → rollback | OK, commits 27-31 | OK, commits 40803-40818 |
+| `gp-gateway` rotate inside `lab-gp-gw-prof` (AD CS) | deploy (wildcard → ACR cert) → renew-now → rollback | OK, commits 32-34 | OK, commits 40829-40839 |
+| management profile | checked after the run | unchanged (`Management Cert`) | unchanged (`acr-mgmt`, from the earlier management test) |
+
+Two bugs were found and fixed during the run: a deploy where the keypair was already on the device skipped
+install(), so the certificate profile had no CA names (fixed: the chain is looked up from the certificate itself);
+and on the PA-VM the profile also picked up the device's `extra_ca_pem` root (ISRG Root X1, set for ACME), which would
+have trusted every Let's Encrypt client certificate (fixed: trust-list placements use only the signature-checked
+issuance path of the certificate; re-verified with renew-now on both .156 targets).
+
+Panorama: GP bindings resolve to the template path (`template/.../vsys/...`) and are unit-tested; the lab template has
+no GlobalProtect or network configuration, so no Panorama GP push was run.
+
+## FortiGate user-peer and F5 server-ssl live run (2026-12-01)
+
+FortiGate 61E, FortiOS 7.4.9, FIPS-CC mode, API user with the least-privilege profile plus User & Device read-write
+(without it FortiOS answers HTTP 403 on `user/peer`). Certificate: AD CS (ACRDevice template via TameMyCerts).
+
+| Binding | Test | Result |
+|---|---|---|
+| `user-peer` new (`acr-lab-peer`, create) | deploy → rollback (peer deleted) → deploy | OK; peer trusts the AD CS issuing CA (read-back of `ca`) |
+| `user-peer` rotate (`lab-pki-peer`, pre-created trusting the factory `Fortinet_CA`) | deploy (CA replaced) → rollback (back to `Fortinet_CA`) → deploy | OK; subject/other peer settings untouched |
+
+F5 `server-ssl` (new and rotate): the lab BIG-IP VM was powered off during this run (no route to host), so it is
+unit-tested only (tests/test_placement.py). The admin GUI certificate and other FortiGate settings were not changed.

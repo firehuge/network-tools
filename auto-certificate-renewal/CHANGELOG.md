@@ -6,6 +6,25 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.3] - 2026-12-01
+
+### Added
+- docs/PLACEMENT.md: new placement vs rotate-in-place matrix for every adapter and binding (live / unit / inferred).
+- PAN-OS GlobalProtect bindings, **tested live** on the FIPS-CC PA-VM (11.1.6-h7) and a PA-440 (normal mode):
+  `gp-portal` / `gp-gateway` (point an existing portal or gateway at an ACR SSL/TLS profile, or rotate the certificate
+  inside its existing profile; rollback restores the previous reference and certificate) and `certificate-profile`
+  (CA chain for client-certificate auth: create a new profile, or replace an expiring CA named in `match_ca` and earlier
+  `acr-ca-*` entries while keeping other CAs and their OCSP settings; rollback restores the exact CA list).
+- FortiGate `user-peer` binding: CA of a PKI user (`config user peer`) for certificate authentication; new acr-* peer or
+  rotate the CA of an existing peer; rollback. Needs User & Device read-write on the API profile.
+- F5 `server-ssl` binding: create a server-ssl profile from /Common/serverssl or swap cert/key/chain in place; rollback.
+
+### Fixed
+- Trust-list placements (PAN-OS certificate profile, FortiGate PKI peer) use only the certificate's own
+  signature-checked issuance path, never an unrelated `extra_ca_pem` root (which would have trusted, for example,
+  every Let's Encrypt client certificate).
+- PAN-OS certificate-profile deploy when the keypair was already on the device (install skipped) now finds the chain.
+
 ## [0.3.0-beta.2] - 2026-12-01
 
 ### Added

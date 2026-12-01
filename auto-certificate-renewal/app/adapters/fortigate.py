@@ -29,13 +29,15 @@ from .base import Adapter, AdapterError, Capability
 class FortiGate(Adapter):
     cap = Capability(
         kind="fortigate", label="Fortinet FortiGate", status="live-verified",
-        bindings=["admin-gui", "sslvpn", "ssl-ssh-profile"],
+        bindings=["admin-gui", "sslvpn", "ssl-ssh-profile", "user-peer"],
         creds=["api_key"],
         limitations=[
             "FortiOS has its own ACME client (config system acme / 'Use Let's Encrypt'), but only HTTP-01 on port 80 of an interface and only for the GUI/SSL VPN certificate; no DNS-01, no wildcards, no pushing to other devices. ACR replaces that with central DNS-01.",
             "API users are bound to trusted hosts: add the ACR server's IP to the API user's trusthost list.",
             "Changes apply immediately (no commit). Rebinding admin-gui restarts the HTTPS admin service: the GUI drops for a few seconds.",
             "CA imports get automatic names (CA_Cert_N); ACR imports the chain root-first before the leaf and skips CAs already present.",
+            "Binding 'user-peer' (PKI user / certificate auth): new placement creates an acr-* user peer trusting the issuing CA of the deployed certificate's chain (ca_level root for the top CA); rotation changes the CA of an existing peer; rollback restores the previous CA or deletes the ACR-created peer.",
+            "Bindings 'admin-gui' and 'sslvpn' are single slots: a new placement and a rotation are the same change (previous certificate restored on rollback).",
             "FIPS-CC mode: FortiOS refuses a leaf whose root/intermediates are not present as CA certificates, and a leaf without Basic Constraints (the default AD CS policy module omits it on end-entity certs; use a policy module such as TameMyCerts to add CA:FALSE — see docs/ADCS.md). ACR checks this before changing anything; a root missing from the issued chain (ACME) can be given with the extra_ca_pem device setting. Non-critical CA:FALSE is accepted.",
             "API user profile (least privilege, docs/REQUIREMENTS.md): VPN read-write (certificates); Firewall custom 'Other' read-write for ssl-ssh-profile bindings; System custom 'Configuration' read-write only for the admin-gui binding; everything else none; trusted host = the ACR server /32.",
             "HA (FGCP): ACR changes only the primary (preflight refuses a secondary) and waits for the cluster configuration checksums to match after a change.",
@@ -141,7 +143,26 @@ class FortiGate(Adapter):
                 out.append(ca)
         return out
 
+    def _issuance_path(self, bundle):
+        """Only the CAs that actually issued this certificate (leaf issuer up to a self-signed root), root first.
+        A trust-list placement (certificate profile, PKI peer) must not pick up an unrelated extra_ca_pem root."""
+        pool = list(bundle.chain)
+        extra = self.settings.get("extra_ca_pem") or ""
+        if extra.strip():
+            pool += x509.load_pem_x509_certificates(extra.encode())
+        path, cur, seen = [], bundle.cert, set()
+        while cur.issuer != cur.subject:
+            cands = [c for c in pool if c.subject == cur.issuer and c.fingerprint(hashes.SHA256()) not in seen and _issued_by(cur, c)]
+            if not cands:
+                break
+            nxt = next((c for c in cands if c.issuer == c.subject), cands[0])   # prefer the self-signed root
+            seen.add(nxt.fingerprint(hashes.SHA256()))
+            path.append(nxt)
+            cur = nxt
+        return list(reversed(path))
+
     def install(self, bundle):
+        self._last_bundle = bundle
         fips = self._fips_cc()
         if fips:
             try:
@@ -177,7 +198,11 @@ class FortiGate(Adapter):
         self.log(f"fortigate: imported {bundle.name}")
 
     def _ca_fingerprints(self) -> set[str]:
-        out = set()
+        return set(self._ca_by_fp())
+
+    def _ca_by_fp(self) -> dict:
+        """{sha256 fingerprint: FortiOS CA object name} for every CA certificate on the device."""
+        out = {}
         r = self._req("GET", "/api/v2/cmdb/vpn.certificate/ca")
         if r.status_code >= 400:
             return out
@@ -187,7 +212,7 @@ class FortiGate(Adapter):
                 d = self._req("GET", "/api/v2/monitor/system/certificate/download", params={"mkey": e.get("name", ""), "type": "ca"})
                 pem = d.content if d.status_code == 200 else b""
             try:
-                out.add(x509.load_pem_x509_certificate(pem).fingerprint(hashes.SHA256()).hex())
+                out[x509.load_pem_x509_certificate(pem).fingerprint(hashes.SHA256()).hex()] = e.get("name")
             except Exception:
                 pass
         return out
@@ -199,6 +224,7 @@ class FortiGate(Adapter):
         return r.content
 
     def installed_ok(self, bundle):
+        self._last_bundle = bundle
         pem = self._download(bundle.name)
         if not pem:
             return False
@@ -218,6 +244,8 @@ class FortiGate(Adapter):
             cur = self._json(self._req("GET", "/api/v2/cmdb/vpn.ssl/settings"), "read sslvpn")["results"]
             prev = cur.get("servercert")
             self._json(self._req("PUT", "/api/v2/cmdb/vpn.ssl/settings", json={"servercert": name}), "set sslvpn servercert")
+        elif t == "user-peer":
+            return self._bind_peer(name, binding)
         elif t == "ssl-ssh-profile":
             p = binding["name"]
             r = self._req("GET", f"/api/v2/cmdb/firewall/ssl-ssh-profile/{p}")
@@ -255,6 +283,44 @@ class FortiGate(Adapter):
         self.log(f"fortigate: {t} {binding.get('name', '')} -> {name} (was {prev})")
         return prev
 
+    def _peer_ca_target(self, binding):
+        """The CA object a PKI user (user peer) should trust: the issuer of the deployed leaf (ca_level 'issuer',
+        default) or the top of its chain ('root'), as named on the device after import."""
+        b = getattr(self, "_last_bundle", None)
+        if b is None:
+            raise AdapterError("user-peer: no certificate installed in this run")
+        cas = self._issuance_path(b)   # root first, only CAs that issued this certificate
+        if not cas:
+            raise AdapterError("user-peer: the certificate has no CA chain (set extra_ca_pem)")
+        want = cas[0] if binding.get("ca_level") == "root" else next((c for c in cas if c.subject == b.cert.issuer), cas[-1])
+        name = self._ca_by_fp().get(want.fingerprint(hashes.SHA256()).hex())
+        if not name:
+            raise AdapterError(f"user-peer: CA {want.subject.rfc4514_string()} is not on the device after import")
+        return name
+
+    def _bind_peer(self, name, binding):
+        """PKI user (config user peer): new placement creates an acr-* peer that trusts the chain's CA; rotation
+        changes the CA of an existing peer (for example when the issuing CA is renewed). Returns 'ca:<previous CA>'."""
+        p, ca = binding["name"], self._peer_ca_target(binding)
+        r = self._req("GET", f"/api/v2/cmdb/user/peer/{p}")
+        if r.status_code == 404:
+            if not binding.get("create"):
+                raise AdapterError(f"user peer '{p}' does not exist")
+            self.guard_name(p)
+            body = {"name": p, "ca": ca}
+            if binding.get("subject"):
+                body["subject"] = binding["subject"]
+            self._json(self._req("POST", "/api/v2/cmdb/user/peer", json=body), "create user peer")
+            prev = None
+        else:
+            res = self._json(r, "read user peer")["results"]
+            res = res[0] if isinstance(res, list) else res
+            prev = "ca:" + (res.get("ca") or "")
+            self._json(self._req("PUT", f"/api/v2/cmdb/user/peer/{p}", json={"ca": ca}), "set user peer CA")
+        self._last_peer_ca = ca
+        self.log(f"fortigate: user peer {p} CA -> {ca} (was {prev})")
+        return prev
+
     def _reset(self):
         if hasattr(self, "_cl"):
             try:
@@ -272,6 +338,12 @@ class FortiGate(Adapter):
             return self._json(self._req("GET", "/api/v2/cmdb/system/global"), "read global")["results"].get("admin-server-cert")
         if t == "sslvpn":
             return self._json(self._req("GET", "/api/v2/cmdb/vpn.ssl/settings"), "read sslvpn")["results"].get("servercert")
+        if t == "user-peer":
+            r = self._req("GET", f"/api/v2/cmdb/user/peer/{binding['name']}")
+            if r.status_code == 404:
+                return None
+            res = self._json(r, "read user peer")["results"]
+            return (res[0] if isinstance(res, list) else res).get("ca")
         if t == "ssl-ssh-profile":
             r = self._req("GET", f"/api/v2/cmdb/firewall/ssl-ssh-profile/{binding['name']}")
             if r.status_code == 404:
@@ -293,6 +365,10 @@ class FortiGate(Adapter):
         except _TRANSPORT:
             self._reset()
             return False
+        if binding.get("type") == "user-peer":
+            ok = cur == getattr(self, "_last_peer_ca", object())
+            self.log(f"fortigate: user peer {binding['name']} read-back CA {cur}: {'ok' if ok else 'MISMATCH'}")
+            return ok
         if binding.get("type") in ("admin-gui", "sslvpn", "ssl-ssh-profile") and cur != bundle.name:
             self.log(f"fortigate: read-back shows {binding.get('type')} -> {cur}, expected {bundle.name}")
             return False
@@ -308,6 +384,16 @@ class FortiGate(Adapter):
     def rollback(self, prev, binding):
         """Undo a bind. With a previous certificate, rebind it. A test ssl-ssh-profile that ACR created (prev None) is
         deleted, so the imported certificate is no longer referenced and can be removed."""
+        if binding.get("type") == "user-peer":
+            if prev and prev.startswith("ca:"):
+                self._json(self._req("PUT", f"/api/v2/cmdb/user/peer/{binding['name']}", json={"ca": prev[3:]}), "restore user peer CA")
+                self.log(f"fortigate: rollback user peer {binding['name']} CA -> {prev[3:]}")
+            elif binding.get("create"):
+                self.guard_name(binding["name"])
+                self._json(self._req("DELETE", f"/api/v2/cmdb/user/peer/{binding['name']}"), "delete ACR user peer")
+                self.log(f"fortigate: deleted ACR-created user peer {binding['name']}")
+            self.commit("ACR rollback")
+            return
         if prev:
             self.bind(prev, binding)
             self.commit("ACR rollback")
@@ -348,3 +434,12 @@ class FortiGate(Adapter):
             for e in self._json(self._req("GET", "/api/v2/cmdb/vpn.certificate/ca"), "list ca")["results"]:
                 rows.append(pem_row(e["name"], e.get("ca", ""), has_key=False, ca=True, used_by=[], source=e.get("source", "")))
         return rows
+
+
+def _issued_by(cert, ca) -> bool:
+    """Signature check (same subject name is not enough: two lab roots can share a CN)."""
+    try:
+        cert.verify_directly_issued_by(ca)
+        return True
+    except Exception:
+        return False

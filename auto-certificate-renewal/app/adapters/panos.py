@@ -22,13 +22,20 @@ from ..certs import new_passphrase
 from .base import Adapter, AdapterError, Capability
 
 
+SERVICE_REFS = ("management", "gp-portal", "gp-gateway")
+
+
+def raise_(e):
+    raise e
+
+
 PASSIVE_STATES = {"passive", "suspended", "non-functional", "secondary-passive", "secondary-suspended", "secondary-non-functional", "tentative"}
 
 
 class PanOS(Adapter):
     cap = Capability(
         kind="panos", label="Palo Alto PAN-OS / Panorama", status="live-verified",
-        bindings=["ssl-tls-profile", "management", "cert-references"],
+        bindings=["ssl-tls-profile", "management", "gp-portal", "gp-gateway", "certificate-profile", "cert-references"],
         creds=["api_key", "username", "password"],
         limitations=[
             "Certificate object names: 63 characters max on PAN-OS; ACR uses acr-<label>-<YYYYMMDD>-v<n> (31).",
@@ -38,6 +45,8 @@ class PanOS(Adapter):
             "Binding 'ssl-tls-profile' rotates the certificate inside an existing profile (GlobalProtect / Captive Portal keep their references).",
             "Binding 'management' also points the management web UI/API at the profile (Device > Setup > Management > SSL/TLS Service Profile, or Panorama > Setup > Management). Rollback restores the previous profile reference, or the default certificate if there was none.",
             "Binding 'cert-references' finds every SSL/TLS service profile that uses the old certificate (binding.match_cert, then the object ACR last deployed) and moves all of them to the new one; profiles using other certificates are not touched. Management, GlobalProtect and Captive Portal follow their profiles.",
+            "Binding 'gp-portal' / 'gp-gateway' (settings: portal or gateway name, name = SSL/TLS profile, create): points an existing GlobalProtect portal/gateway at an ACR-managed SSL/TLS service profile (new placement); later deploys rotate the certificate inside that profile. Rollback restores the previous profile reference and certificate. ACR never creates portals or gateways.",
+            "Binding 'certificate-profile' (client-certificate auth, e.g. GlobalProtect): puts the certificate's issuing CA chain into the profile's CA list. create=true makes a new profile; match_ca lists CA entries to replace (an expiring CA/intermediate), and acr-ca-* entries from earlier deploys are replaced too (replace_acr). Other CA entries and their OCSP settings are kept; rollback restores the exact previous list.",
             "Modes: firewall (default), panorama (template + push, also for firewall management via template), panorama-local (Panorama's own certificate store and management).",
             "Panorama: the imported certificate lands in the template's Shared location; firewalls get it on the next template push.",
             "FIPS-CC mode (detected from show system info operational-mode, or settings.fips_cc): ACR checks RSA >= 2048 / ECDSA >= 256 and SHA-256+ signatures before any change, imports the CA chain root first, then the leaf as PEM with a PKCS#8 key encrypted with PBES2/AES-256. A root missing from the issued chain (ACME) can be given with settings.extra_ca_pem (ACR refuses before any change when it is missing). settings.import_format pem|pkcs12 overrides the leaf format; PAN-OS 11.1 FIPS-CC rejects pkcs12 outright.",
@@ -206,6 +215,24 @@ class PanOS(Adapter):
                 out.append(ca)
         return out
 
+    def _issuance_path(self, bundle):
+        """Only the CAs that actually issued this certificate (leaf issuer up to a self-signed root), root first.
+        A trust-list placement (certificate profile, PKI peer) must not pick up an unrelated extra_ca_pem root."""
+        pool = list(bundle.chain)
+        extra = self.settings.get("extra_ca_pem") or ""
+        if extra.strip():
+            pool += x509.load_pem_x509_certificates(extra.encode())
+        path, cur, seen = [], bundle.cert, set()
+        while cur.issuer != cur.subject:
+            cands = [c for c in pool if c.subject == cur.issuer and c.fingerprint(hashes.SHA256()) not in seen and _issued_by(cur, c)]
+            if not cands:
+                break
+            nxt = next((c for c in cands if c.issuer == c.subject), cands[0])   # prefer the self-signed root
+            seen.add(nxt.fingerprint(hashes.SHA256()))
+            path.append(nxt)
+            cur = nxt
+        return list(reversed(path))
+
     @staticmethod
     def fips_problems(bundle) -> list[str]:
         """What PAN-OS FIPS-CC would refuse: key RSA < 2048 / ECDSA < 256, or a signature digest weaker than SHA-256
@@ -245,9 +272,13 @@ class PanOS(Adapter):
                 return ""
         return want
 
+    @staticmethod
+    def _ca_name(ca):
+        return f"acr-ca-{ca.fingerprint(hashes.SHA256()).hex()[:12]}"
+
     def _import_ca(self, ca):
         from cryptography.hazmat.primitives import serialization
-        ca_name = f"acr-ca-{ca.fingerprint(hashes.SHA256()).hex()[:12]}"
+        ca_name = self._ca_name(ca)
         if self._cert_entry(ca_name) is not None:
             return False
         p = {"type": "import", "category": "certificate", "certificate-name": ca_name, "format": "pem"}
@@ -258,6 +289,7 @@ class PanOS(Adapter):
         return True
 
     def install(self, bundle):
+        self._last_bundle = bundle
         fips = self._fips_cc()
         fmt = (self.settings.get("import_format") or "auto").lower()
         pem_import = fmt == "pem" or (fmt == "auto" and fips)
@@ -274,6 +306,7 @@ class PanOS(Adapter):
                                    "certificate). Add that self-signed root with the extra_ca_pem device setting; nothing was changed")
             for ca in anchors:
                 self._import_ca(ca)
+            self._last_ca_names = [self._ca_name(ca) for ca in anchors]
         pw = new_passphrase()
         params = {"type": "import", "category": "keypair", "certificate-name": bundle.name, "passphrase": pw}
         if self.panorama:
@@ -299,8 +332,10 @@ class PanOS(Adapter):
             raise
         self.log(f"panos: imported keypair {bundle.name} ({params['format']})")
         if not fips:
-            for ca in self._trust_anchors(bundle) if self.settings.get("extra_ca_pem") else bundle.chain:
+            cas = self._trust_anchors(bundle) if self.settings.get("extra_ca_pem") else list(reversed(bundle.chain))
+            for ca in cas:
                 self._import_ca(ca)
+            self._last_ca_names = [self._ca_name(ca) for ca in cas]
 
     # --- device-side key generation -------------------------------------------------------------------
     def device_csr(self, name, cn, names, key_type) -> bytes:
@@ -340,6 +375,7 @@ class PanOS(Adapter):
                 self.log(f"panos: imported intermediate {ca_name}")
 
     def installed_ok(self, bundle):
+        self._last_bundle = bundle
         e = self._cert_entry(bundle.name)
         if e is None:
             return False
@@ -354,8 +390,15 @@ class PanOS(Adapter):
         t = binding.get("type")
         if t == "cert-references":
             return self._bind_refs(name, binding)
-        if t not in ("ssl-tls-profile", "management"):
+        if t == "certificate-profile":
+            return self._bind_certprof(name, binding)
+        if t not in ("ssl-tls-profile",) + SERVICE_REFS:
             return super().bind(name, binding)
+        ref_xp = self._ref_xpath(binding) if t != "ssl-tls-profile" else None
+        if ref_xp and t != "management":   # GlobalProtect objects must already exist; ACR does not create portals/gateways
+            owner = ref_xp.rsplit("/", 2 if t == "gp-portal" else 1)[0]
+            if self._api({"type": "config", "action": "get", "xpath": owner}, check=False).find(".//entry") is None:
+                raise AdapterError(f"{t} '{binding.get('portal') or binding.get('gateway')}' not found at {owner}")
         prof = binding["name"]
         xp = f"{self.base}/ssl-tls-service-profile/entry[@name={quoteattr(prof)}]"
         cur = self._api({"type": "config", "action": "get", "xpath": xp})
@@ -372,14 +415,83 @@ class PanOS(Adapter):
         self.log(f"panos: profile {prof} -> {name} (was {prev})")
         if t == "ssl-tls-profile":
             return prev
-        mcur = self._api({"type": "config", "action": "get", "xpath": self.mgmt_xpath}, check=False)
+        mcur = self._api({"type": "config", "action": "get", "xpath": ref_xp}, check=False)
         prev_mgmt = (mcur.findtext(".//ssl-tls-service-profile") or "").strip() or None
         if prev_mgmt != prof:
-            self._api({"type": "config", "action": "set", "xpath": self.mgmt_xpath.rsplit("/", 1)[0],
+            self._api({"type": "config", "action": "set", "xpath": ref_xp.rsplit("/", 1)[0],
                        "element": f"<ssl-tls-service-profile>{escape(prof)}</ssl-tls-service-profile>"})
-        self.log(f"panos: management ssl-tls-service-profile -> {prof} (was {prev_mgmt or 'default certificate'})")
+        self.log(f"panos: {t} ssl-tls-service-profile -> {prof} (was {prev_mgmt or 'default certificate'})")
         import json as _j
         return _j.dumps({"cert": prev, "profile_existed": entry is not None, "mgmt": prev_mgmt})
+
+    @property
+    def vsys_root(self):
+        vs = self.settings.get("vsys") or "vsys1"
+        dev = f"/devices/entry[@name='localhost.localdomain']/vsys/entry[@name={quoteattr(vs)}]"
+        if self.panorama:
+            return f"/config/devices/entry[@name='localhost.localdomain']/template/entry[@name={quoteattr(self.settings['template'])}]/config" + dev
+        return "/config" + dev
+
+    def _ref_xpath(self, binding):
+        """Where a service points at its SSL/TLS service profile."""
+        t = binding.get("type")
+        if t == "management":
+            return self.mgmt_xpath
+        if t == "gp-portal":
+            n = binding.get("portal") or raise_(AdapterError("gp-portal binding needs 'portal' (the GlobalProtect portal name)"))
+            return f"{self.vsys_root}/global-protect/global-protect-portal/entry[@name={quoteattr(n)}]/portal-config/ssl-tls-service-profile"
+        if t == "gp-gateway":
+            n = binding.get("gateway") or raise_(AdapterError("gp-gateway binding needs 'gateway' (the GlobalProtect gateway name)"))
+            return f"{self.vsys_root}/global-protect/global-protect-gateway/entry[@name={quoteattr(n)}]/ssl-tls-service-profile"
+        raise AdapterError(f"no service reference for binding type {t}")
+
+    def _bind_certprof(self, name, binding):
+        """Certificate profile (client-certificate auth, e.g. GlobalProtect): put the issuing CA chain of this
+        certificate into the profile's CA list. New placement: create=true makes the profile. Rotation: CA entries
+        named in binding.match_ca (an expiring CA you imported yourself) and, unless replace_acr is false, every
+        acr-ca-* entry ACR put there before, are replaced by the new chain; other CA entries and their OCSP
+        settings are kept. Rollback restores the exact previous CA list (or deletes an ACR-created profile)."""
+        import json as _j
+        new = list(getattr(self, "_last_ca_names", None) or [])
+        b = getattr(self, "_last_bundle", None)
+        if b is not None:
+            # only the CAs that issued this certificate (never an unrelated extra_ca_pem root); also covers a deploy
+            # where the keypair was already on the device and install() was skipped
+            cas = self._issuance_path(b)
+            for ca in cas:
+                self._import_ca(ca)
+            new = [self._ca_name(ca) for ca in cas]
+        if not new:
+            raise AdapterError("certificate-profile: no CA chain for this certificate (issue with a chain, or set extra_ca_pem)")
+        prof = binding["name"]
+        xp = f"{self.base}/certificate-profile/entry[@name={quoteattr(prof)}]"
+        entry = self._api({"type": "config", "action": "get", "xpath": xp}, check=False).find(".//entry")
+        if entry is None:
+            if not binding.get("create"):
+                raise AdapterError(f"certificate profile '{prof}' does not exist (set binding.create to make it)")
+            cas = "".join(f"<entry name={quoteattr(n)}/>" for n in new)
+            self._api({"type": "config", "action": "set", "xpath": f"{self.base}/certificate-profile",
+                       "element": f"<entry name={quoteattr(prof)}><CA>{cas}</CA></entry>"})
+            self.log(f"panos: certificate profile {prof} created with CA {new}")
+            self._last_certprof = (prof, new)
+            return _j.dumps({"existed": False})
+        ca_el = entry.find("CA")
+        old = list(ca_el) if ca_el is not None else []
+        names = [e.get("name") for e in old]
+        match = set(binding.get("match_ca") or [])
+        missing = sorted(match - set(names))
+        if missing:
+            self.log(f"panos: certificate profile {prof}: match_ca {missing} not present (already rotated?)")
+        drop = match | ({n for n in names if n.startswith("acr-ca-")} if binding.get("replace_acr", True) else set())
+        keep = [e for e in old if e.get("name") not in drop or e.get("name") in new]
+        kept = {e.get("name") for e in keep}
+        body = "".join(ET.tostring(e, encoding="unicode") for e in keep) + "".join(f"<entry name={quoteattr(n)}/>" for n in new if n not in kept)
+        self._api({"type": "config", "action": "edit", "xpath": f"{xp}/CA", "element": f"<CA>{body}</CA>"})
+        removed = [n for n in names if n not in kept]
+        self.log(f"panos: certificate profile {prof}: CA {names} -> {[e.get('name') for e in keep] + [n for n in new if n not in kept]} (removed {removed})")
+        self._last_certprof = (prof, new)
+        prev_xml = "<CA>" + "".join(ET.tostring(e, encoding="unicode") for e in old) + "</CA>"
+        return _j.dumps({"existed": True, "ca_xml": prev_xml, "names": names})
 
     def _profiles(self):
         r = self._api({"type": "config", "action": "get", "xpath": f"{self.base}/ssl-tls-service-profile"}, check=False)
@@ -401,6 +513,13 @@ class PanOS(Adapter):
         return _j.dumps({"refs": hit})
 
     def bound_ok(self, bundle, binding):
+        if binding.get("type") == "certificate-profile" and getattr(self, "_last_certprof", None):
+            prof, want = self._last_certprof
+            e = self._api({"type": "config", "action": "get", "xpath": f"{self.base}/certificate-profile/entry[@name={quoteattr(prof)}]"}, check=False)
+            have = {x.get("name") for x in e.iter("entry") if x.get("name") != prof}
+            ok = set(want) <= have
+            self.log(f"panos: certificate profile {prof} read-back: {'all' if ok else 'NOT all'} of {want} present")
+            return ok
         if binding.get("type") == "cert-references" and getattr(self, "_last_refs", None) is not None:
             cur = self._profiles()
             bad = [p for p in self._last_refs if cur.get(p) != bundle.name]
@@ -413,6 +532,17 @@ class PanOS(Adapter):
         """Undo bind(): restore the previous certificate in the profile and, for 'management', the previous
         management profile reference (or none = the device's default certificate). Then commit."""
         import json as _j
+        if binding.get("type") == "certificate-profile":
+            p = _j.loads(prev) if prev else {"existed": False}
+            xp = f"{self.base}/certificate-profile/entry[@name={quoteattr(binding['name'])}]"
+            if p.get("existed"):
+                self._api({"type": "config", "action": "edit", "xpath": f"{xp}/CA", "element": p["ca_xml"]})
+                self.log(f"panos: rollback certificate profile {binding['name']} CA list -> {p.get('names')}")
+            else:
+                self._api({"type": "config", "action": "delete", "xpath": xp}, check=False)
+                self.log(f"panos: rollback: deleted ACR-created certificate profile {binding['name']}")
+            self.commit("ACR rollback")
+            return
         if binding.get("type") == "cert-references":
             for p, c in (_j.loads(prev) if prev else {"refs": []})["refs"]:
                 self._api({"type": "config", "action": "edit", "xpath": f"{self.base}/ssl-tls-service-profile/entry[@name={quoteattr(p)}]/certificate",
@@ -422,18 +552,20 @@ class PanOS(Adapter):
             return
         prof = binding["name"]
         xp = f"{self.base}/ssl-tls-service-profile/entry[@name={quoteattr(prof)}]"
-        if binding.get("type") == "management":
+        if binding.get("type") in SERVICE_REFS:
+            ref_xp = self._ref_xpath(binding)
             p = _j.loads(prev) if prev else {"cert": None, "profile_existed": False, "mgmt": None}
             if p.get("mgmt") and p["mgmt"] != prof:
-                self._api({"type": "config", "action": "set", "xpath": self.mgmt_xpath.rsplit("/", 1)[0],
+                self._api({"type": "config", "action": "set", "xpath": ref_xp.rsplit("/", 1)[0],
                            "element": f"<ssl-tls-service-profile>{escape(p['mgmt'])}</ssl-tls-service-profile>"})
             elif not p.get("mgmt"):
-                self._api({"type": "config", "action": "delete", "xpath": self.mgmt_xpath}, check=False)
+                self._api({"type": "config", "action": "delete", "xpath": ref_xp}, check=False)
             if p.get("profile_existed") and p.get("cert"):
                 self._api({"type": "config", "action": "edit", "xpath": f"{xp}/certificate", "element": f"<certificate>{escape(p['cert'])}</certificate>"})
             elif not p.get("profile_existed"):
                 self._api({"type": "config", "action": "delete", "xpath": xp}, check=False)
-            self.log(f"panos: rollback management -> {p.get('mgmt') or 'default certificate'}")
+            self.log(f"panos: rollback {binding.get('type')} -> {p.get('mgmt') or 'default certificate'}; profile {prof} "
+                     + (f"certificate -> {p['cert']}" if p.get("profile_existed") and p.get("cert") else "deleted (ACR-created)"))
         elif prev:
             self._api({"type": "config", "action": "edit", "xpath": f"{xp}/certificate", "element": f"<certificate>{escape(prev)}</certificate>"})
             self.log(f"panos: rollback profile {prof} -> {prev}")
@@ -554,3 +686,11 @@ class PanOS(Adapter):
         refs = self.profile_references()
         return [{"type": "ssl-tls-profile", "name": p, "certificate": c, "used_by": refs.get(p, [])} for p, c in self._profiles().items()]
 
+
+def _issued_by(cert, ca) -> bool:
+    """Signature check (same subject name is not enough: two lab roots can share a CN)."""
+    try:
+        cert.verify_directly_issued_by(ca)
+        return True
+    except Exception:
+        return False
