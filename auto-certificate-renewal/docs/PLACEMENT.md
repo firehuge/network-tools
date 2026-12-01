@@ -34,6 +34,7 @@ Status: **Live** = exercised against real hardware/VMs in the lab (dates in [TES
 | F5 BIG-IP | `client-ssl` | certKeyChain of a client-ssl profile | Live (acr-test-clientssl) | Live (v2 → v3) | Live |
 | F5 BIG-IP | `server-ssl` | cert/key/chain of a server-ssl profile (BIG-IP → pool mTLS) | Live 2026-12-01 (acr-lab-serverssl, LE staging) | Live (lab-pool-mtls, lab CA; also renew-now) | Live (ACR-created profile deleted; `default.crt` + `default.key` + chain none restored) |
 | F5 BIG-IP | `cert-references` | every client-ssl profile on the old cert (SNI-aware) | n/a | Live (3 VIPs) | Live |
+| F5 BIG-IP | `httpd` (alias `management`) | Configuration utility / iControl REST certificate (`sys httpd ssl-certfile` / `ssl-certkeyfile`) | single slot, Live 2026-12-01 (lab CA, F5.example.com) | Live (renew-now) | Live (previous wildcard `server.crt` restored, 443 + REST returned) |
 | Cisco IOS XE | `https-server` | `ip http secure-trustpoint` | single slot, new trustpoint each version, Live | Live | Unit |
 | Cisco FTD (FDM) | `mgmt-web` | mgmt web UI cert + trust chain | single slot, Live | Live | Unit |
 | pfSense | `webgui` | webGUI cert | single slot, Live | Live | Live (old cert kept) |
@@ -121,5 +122,48 @@ still looks up a matching `.key`. Unit tests in tests/test_placement.py cover th
 legacy name. After the fix was deployed, the rotate path was re-run in full and passed, including rollback to
 `default.crt` / `default.key`.
 
-The BIG-IP management GUI (httpd) still presents an expired wildcard certificate. This adapter does not rotate the
-httpd certificate, so that was left unchanged.
+## F5 httpd (management GUI) live run (2026-12-01 1:13–1:14 PM CST)
+
+BIG-IP 17.1.2.2, standalone ACTIVE, iControl REST. ACR database backups were taken before the first attempt
+(`backup-20261201-124228-pre-httpd.db` and later pre-retry backups). The Configuration utility was still
+serving an expired `*.example.com` wildcard (serial `401d09df9c645f94606849f9c0acbec0`, notAfter
+2026-03-08 5:59:59 PM CST). Binding `{"type":"httpd","verify_port":443,"verify_wait":120}` on target 58.
+
+AD CS (template used by `adcs-lab`) denied a CSR for `F5.example.com` (`CERT_E_INVALID_NAME` — the name is
+not in the permitted list). The issued certificate is from the lab CA, CN/SAN `F5.example.com`, RSA-3072.
+
+| Step | Result |
+|---|---|
+| deploy (wildcard → ACR v70) | PASS; TLS serial `4dc4f48d42cdb9d2c5b7f3c5edf9ad1c263863aa`, SHA-256 `92169c3885964dc2…`, CN=`F5.example.com`; REST preflight and SSH :22 still answered |
+| rollback (v70 → previous `server.crt` wildcard) | PASS; TLS serial `401d09df9c645f94606849f9c0acbec0` restored; 443 and REST returned |
+| deploy again (wildcard → v70) | PASS; same v70 serial/SHA as the first deploy |
+| renew-now | PASS; lab CA v71 issued and deployed; TLS serial `1023b0ea73076c1225926e43cecbe51ed870da33`, SHA-256 `2a5543620f905a55…`, notAfter 2026-12-31 1:14:13 PM CST |
+| left in place | v71 (`acr-f5-httpd-labca-20261201-v71`); management HTTPS and iControl REST answer; SSH unchanged |
+
+An earlier attempt used iControl PATCH and `bigstart stop`/`restart` in a way that could leave leftover httpd
+processes holding :443/:80 (or a stale pidfile) so a new httpd could not bind, and could exhaust iControl
+login tokens. The adapter now applies the change with `tmsh modify sys httpd`, waits for the **new** leaf
+(not merely "443 is up"), logs out tokens on session reset, and recovers a down httpd over SSH (`bigstart start`,
+reaping only Configuration-utility `httpd -DTrafficShield` PIDs if needed). SSH itself is never reconfigured.
+
+### Management / admin GUI placements across adapters
+
+| Vendor | Binding | Management GUI? | Tested |
+|---|---|---|---|
+| PAN-OS / Panorama | `management` | Yes (SSL/TLS profile on the management interface) | Live earlier (Panorama, PA-440, PA-VM via template). Not re-rotated in this pass. |
+| FortiGate | `admin-gui` | Yes (`system global admin-server-cert`) | Live earlier (FIPS 61E). Not re-rotated in this pass (in-band management on 192.0.2.0/24 stays untouched). |
+| F5 BIG-IP | `httpd` / `management` | Yes (Configuration utility / iControl REST) | Live this pass (deploy / rollback / redeploy / renew; v71 left in place). |
+| Cisco IOS XE | `https-server` | Yes (`ip http secure-trustpoint`) | Live earlier; rollback unit-tested only. Not re-rotated in this pass. |
+| Cisco FTD (FDM) | `mgmt-web` | Yes | Live earlier; rollback unit-tested only. Not re-rotated in this pass. |
+| pfSense | `webgui` | Yes | Live earlier including rollback. Not re-rotated in this pass. |
+| VyOS | `https` | Yes | Live earlier; rollback unit-tested only. Not re-rotated in this pass. |
+| MikroTik | `www-ssl` | Yes | Live earlier; rollback unit-tested only. `api-ssl` not separately live-tested. |
+| IIS | `iis-site` | No — HTTP.sys site bindings, not the Windows admin / WinRM / RDP certificate | Live for site bindings only. |
+| nginx / Apache / files | `files` | Only if you point the files at the host's admin vhost | Live for file placement, not a vendor GUI. |
+| FortiManager | `admin-gui` | Yes (inferred) | Inferred, not live-tested (no run in this pass). |
+| Cisco ACI (APIC) | management communication / HTTPS access policy | Yes (inferred) | Inferred, not live-tested. |
+| Junos SRX | `web-management` | Yes (inferred) | Inferred, not live-tested. |
+| VMware vCenter | machine SSL | Yes (inferred) | Inferred, not live-tested. |
+| ESXi | hostd / rhttpproxy cert | Yes (inferred) | Inferred, not live-tested. |
+| Dell iDRAC / HPE iLO | BMC HTTPS | Yes (inferred) | Inferred, not live-tested. |
+

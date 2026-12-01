@@ -6,6 +6,25 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.5] - 2026-12-01
+
+### Added
+- F5 binding `httpd` (alias `management`) rotates the BIG-IP Configuration utility / iControl REST certificate.
+  The cert and key are staged under `/config/httpd/conf/ssl.crt` and `ssl.key` (not the default `server.crt` /
+  `server.key` names). ACR runs `tmsh modify sys httpd` with `ssl-certfile` and `ssl-certkeyfile` together so
+  Apache `ssl.conf` is rewritten and httpd restarts. A pre-change snapshot is stored for rollback. After every
+  change ACR waits until management HTTPS presents the new leaf (serial / SHA-256) and iControl login works
+  again. SSH is not changed. If 443 does not come back with the new certificate, the previous cert is restored
+  automatically (over SSH if REST is down). Leftover httpd processes that hold :443/:80 after a failed stop
+  are reaped over SSH, then `bigstart start httpd`. Auth tokens are deleted on session reset so a restart
+  cannot exhaust the login-token cap.
+
+### Changed
+- F5 `httpd` deploy, rollback, redeploy and renew-now were **tested live** on BIG-IP 17.1.2.2 (198.51.100.251,
+  hostname F5.example.com) on 2026-12-01, 1:13–1:14 PM CST. The expired `*.example.com` wildcard was
+  replaced with a lab-CA certificate for `F5.example.com` (AD CS denied that name — not in the permitted
+  list; Let's Encrypt was not used). The renewed certificate (version 71) was left in place. See docs/PLACEMENT.md.
+
 ## [0.3.0-beta.4] - 2026-12-01
 
 ### Fixed

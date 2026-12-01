@@ -1,6 +1,6 @@
 """New placement vs rotate-in-place for the bindings added in 0.3.0-beta.3: FortiGate 'user-peer' (PKI user CA) and
 F5 'server-ssl'. Live evidence: docs/PLACEMENT.md."""
-import json
+import json, time
 import re
 
 import httpx
@@ -117,6 +117,10 @@ class FakeF5:
             if m == "DELETE":
                 del self.ss[n]
             return httpx.Response(200, json=self.ss.get(n, {}))
+        if path == "/mgmt/shared/authn/login":
+            return httpx.Response(200, json={"token": {"token": "t", "name": "tok-test"}})
+        if path.startswith("/mgmt/shared/authz/tokens/") and m == "DELETE":
+            return httpx.Response(200, json={})
         return httpx.Response(200, json={})
 
     def _missing(self, body):
@@ -140,7 +144,10 @@ class FakeF5:
 
 def _f5(fake):
     ad = BigIP("f5", creds={}, settings={"config_sync": False}, log=lambda m: None)
-    ad._cl = httpx.Client(base_url="https://f5", transport=httpx.MockTransport(fake))
+    tr = httpx.MockTransport(fake)
+    ad._httpx_transport = tr
+    ad._cl = httpx.Client(base_url="https://f5", transport=tr)
+    ad._ssh_exec = lambda command: (_ for _ in ()).throw(AdapterError("ssh disabled in unit tests"))
     return ad
 
 
@@ -197,3 +204,113 @@ def test_f5_server_ssl_same_name_key_still_used_for_acr_objects():
     assert prev["cert"] == "/Common/acr-x-v1" and prev["key"] == "/Common/acr-x-v1"
     ad.rollback(json.dumps(prev), b)
     assert f.ss["pool-mtls"]["cert"] == "/Common/acr-x-v1" and f.ss["pool-mtls"]["key"] == "/Common/acr-x-v1"
+
+
+class FakeF5Httpd(FakeF5):
+    def __init__(self):
+        super().__init__(profile={})
+        self.httpd = {"sslCertfile": "/etc/httpd/conf/ssl.crt/server.crt",
+                      "sslCertkeyfile": "/etc/httpd/conf/ssl.key/server.key",
+                      "sslCertchainfile": "none"}
+        self.bash = []
+        self.uploads = {}
+
+    def __call__(self, req):
+        m, path = req.method, req.url.path
+        if "/mgmt/shared/file-transfer/uploads/" in path and m == "POST":
+            self.uploads[path.split("/")[-1]] = req.content
+            return httpx.Response(200, json={})
+        body = json.loads(req.content) if req.content else {}
+        if path == "/mgmt/tm/sys/httpd":
+            if m == "PATCH":
+                self.httpd.update({k: body[k] for k in ("sslCertfile", "sslCertkeyfile", "sslCertchainfile") if k in body})
+            return httpx.Response(200, json=dict(self.httpd))
+        if path == "/mgmt/tm/sys/service" and m == "POST":
+            return httpx.Response(200, json={"command": "restart"})
+        if path == "/mgmt/tm/util/bash" and m == "POST":
+            args = body.get("utilCmdArgs") or ""
+            self.bash.append(args)
+            if "tmsh modify sys httpd" in args or "modify sys httpd" in args:
+                def grab(flag):
+                    m2 = re.search(rf"{flag}\s+(\S+)", args)
+                    return m2.group(1) if m2 else None
+                if grab("ssl-certfile"):
+                    self.httpd["sslCertfile"] = grab("ssl-certfile")
+                if grab("ssl-certkeyfile"):
+                    self.httpd["sslCertkeyfile"] = grab("ssl-certkeyfile")
+                if grab("ssl-certchainfile"):
+                    self.httpd["sslCertchainfile"] = grab("ssl-certchainfile")
+                out = "ok"
+            elif "test -s" in args:
+                out = "OK"
+            elif "sha256sum" in args:
+                out = "bb" + "0"*62 + "  -\n"
+            elif "bigstart status httpd" in args:
+                out = "httpd (pid 1) is running..."
+            elif "ps -ef" in args:
+                out = "root 1 0 0 00:00 ? Ss 0:00 /usr/sbin/httpd -DTrafficShield -DAVRUI\n"
+            else:
+                out = "ok"
+            return httpx.Response(200, json={"commandResult": out})
+        return super().__call__(req)
+
+
+def test_f5_httpd_bind_and_rollback(monkeypatch):
+    f = FakeF5Httpd(); ad = _f5(f)
+    monkeypatch.setattr(ad, "_wait_httpd", lambda timeout=90, expect_sha256=None, not_sha256=None: {"serial": "abc", "sha256": "aa"})
+    prev = json.loads(ad.bind("acr-f5-httpd-v1", {"type": "httpd"}))
+    assert prev["sslCertfile"].endswith("server.crt") and prev["sslCertkeyfile"].endswith("server.key")
+    assert f.httpd["sslCertfile"] == "/config/httpd/conf/ssl.crt/acr-f5-httpd-v1.crt"
+    assert f.httpd["sslCertkeyfile"] == "/config/httpd/conf/ssl.key/acr-f5-httpd-v1.key"
+    ad.rollback(json.dumps(prev), {"type": "httpd"})
+    assert f.httpd["sslCertfile"] == "/etc/httpd/conf/ssl.crt/server.crt"
+    assert f.httpd["sslCertkeyfile"] == "/etc/httpd/conf/ssl.key/server.key"
+
+
+def test_f5_httpd_management_alias_and_auto_rollback(monkeypatch):
+    f = FakeF5Httpd(); ad = _f5(f)
+    def wait(timeout=90, expect_sha256=None, not_sha256=None):
+        # new ACR path is treated as "443 down"; restored factory path comes back
+        if f.httpd["sslCertfile"].endswith("acr-f5-httpd-v2.crt"):
+            return None
+        return {"serial": "9", "sha256": "bb"}
+    monkeypatch.setattr(ad, "_wait_httpd", wait)
+    with pytest.raises(AdapterError, match="did not present the new certificate"):
+        ad.bind("acr-f5-httpd-v2", {"type": "management"})
+    assert f.httpd["sslCertfile"].endswith("server.crt")
+    assert f.httpd["sslCertkeyfile"].endswith("server.key")
+
+
+def test_f5_httpd_stage_files_and_refuse_default_names(monkeypatch):
+    f = FakeF5Httpd(); ad = _f5(f)
+    class B:
+        name = "acr-x-v1"
+        cert_pem = b"cert-pem-placeholder\n"
+        chain_pem = b"chain-pem-placeholder\n"
+        def key_pem_traditional(self):
+            return b"key-pem-placeholder\n"
+    paths = ad._httpd_stage_files(B())
+    assert paths["sslCertfile"].endswith("/acr-x-v1.crt")
+    assert paths["sslCertkeyfile"].endswith("/acr-x-v1.key")
+    assert "httpd.crt" in "".join(f.bash)
+    with pytest.raises(AdapterError, match="default httpd"):
+        ad._httpd_safe("server.crt")
+
+
+def test_f5_httpd_wait_requires_new_leaf(monkeypatch):
+    f = FakeF5Httpd(); ad = _f5(f)
+    seq = [{"serial": "old", "sha256": "aa"}, {"serial": "old", "sha256": "aa"}, {"serial": "new", "sha256": "bb"}]
+    monkeypatch.setattr(ad, "_httpd_up", lambda timeout=15: seq.pop(0) if seq else {"serial": "new", "sha256": "bb"})
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    got = ad._wait_httpd(timeout=30, expect_sha256="bb")
+    assert got["sha256"] == "bb" and not seq
+
+def test_f5_httpd_wait_rejects_unchanged_leaf(monkeypatch):
+    f = FakeF5Httpd(); ad = _f5(f)
+    clock = {"t": 0}
+    monkeypatch.setattr(time, "time", lambda: clock["t"])
+    def sleep(s):
+        clock["t"] += s
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(ad, "_httpd_up", lambda timeout=15: {"serial": "old", "sha256": "aa"})
+    assert ad._wait_httpd(timeout=10, not_sha256="aa") is None
