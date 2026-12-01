@@ -128,10 +128,52 @@ function init() {
   $("platform").addEventListener("change", platformChanged);
   $("nics").addEventListener("change", () => state.ir && renderMap());
   targetOptions();
-  $("file").addEventListener("change", () => {
-    const f = $("file").files[0]; if (!f) return;
-    const r = new FileReader(); r.onload = () => { $("src").value = r.result; $("detected").textContent = detectVendor(r.result) || "unknown"; state.map = {}; analyze(); }; r.readAsText(f);
-  });
+  /* File intake shared by the tools (community feedback, Firefox drag-and-drop): a drop is accepted anywhere on the page
+     (otherwise Firefox opens the dropped file in the tab), the picker is cleared after each pick so the same file can be
+     chosen again, dropped files are copied before the handler returns (Firefox empties the drop data afterwards), and the
+     file input is never re-created. targets: [{zone, input, onFiles, click}]. anywhere: index of the target that receives drops
+     outside every zone (-1 = just stop the browser from opening them). */
+  function installFileDrop(targets, anywhere) {
+    const hasFiles = (e) => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, "Files") >= 0; };
+    const filesOf = (dt) => {
+      let f = Array.from((dt && dt.files) || []);
+      if (!f.length && dt && dt.items) f = Array.from(dt.items).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+      return f;
+    };
+    const pick = (e) => targets.find((t) => t.zone.contains(e.target)) || (anywhere >= 0 ? targets[anywhere] : null);
+    const mark = (hot) => targets.forEach((t) => t.zone.classList.toggle("over", t === hot));
+    ["dragenter", "dragover"].forEach((n) => document.addEventListener(n, (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      mark(pick(e));
+    }, true));
+    document.addEventListener("dragleave", (e) => { if (hasFiles(e) && !e.relatedTarget) mark(null); }, true);
+    document.addEventListener("dragend", () => mark(null), true);
+    document.addEventListener("drop", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      mark(null);
+      const t = pick(e), f = filesOf(e.dataTransfer);
+      if (t && f.length) t.onFiles(f);
+    }, true);
+    targets.forEach((t) => {
+      if (t.click !== false) { // click false: the zone holds its own controls (textarea, buttons) and only receives drops
+        t.zone.addEventListener("click", (e) => { if (e.target !== t.input && !(e.target.closest && e.target.closest("button,a,label"))) t.input.click(); });
+        t.zone.addEventListener("keydown", (e) => { if (e.target === t.zone && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.input.click(); } });
+      }
+      t.input.addEventListener("click", (e) => e.stopPropagation());
+      t.input.addEventListener("change", () => { const f = Array.from(t.input.files); t.input.value = ""; if (f.length) t.onFiles(f); });
+    });
+  }
+  
+  const readSource = (f) => {
+    const r = new FileReader();
+    r.onload = () => { $("src").value = r.result; $("detected").textContent = detectVendor(r.result) || "unknown"; state.map = {}; window.__fctLoaded = f.name; analyze(); };
+    r.readAsText(f);
+  };
+  // A backup can be dropped anywhere on the page (otherwise the browser opens it and the work in progress is lost).
+  installFileDrop([{ zone: $("srcSection"), input: $("file"), onFiles: (fs) => readSource(fs[0]), click: false }], 0);
   $("analyze").addEventListener("click", () => { state.map = {}; analyze(); });
   $("go").addEventListener("click", convertNow);
   for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -139,7 +181,7 @@ function init() {
   $("save").addEventListener("click", () => download({ fortigate: "converted-fortigate.conf", asa: "converted-asa.cfg", mikrotik: "converted-routeros.rsc", vyos: "converted-vyos.set", pfsense: "converted-pfsense-config.xml", edgeos: "converted-edgeos.set", unifi: "converted-unifi-plan.json" }[$("tgtVendor").value] || "converted.txt", $("out").value));
   $("saveMap").addEventListener("click", () => download("interface-map.json", JSON.stringify({ tool: "firewall-conversion-tool", map: state.map }, null, 2)));
   $("loadMap").addEventListener("change", () => {
-    const f = $("loadMap").files[0]; if (!f) return;
+    const f = $("loadMap").files[0]; $("loadMap").value = ""; if (!f) return;
     const r = new FileReader(); r.onload = () => { try { state.map = JSON.parse(r.result).map || {}; if (state.ir) renderMap(); } catch (e) { $("mapWarn").textContent = `Bad map file: ${e.message}`; } }; r.readAsText(f);
   });
 }

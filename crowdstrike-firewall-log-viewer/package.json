@@ -1,6 +1,6 @@
 {
   "name": "crowdstrike-firewall-log-viewer",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Offline, single-file viewer and search tool for CrowdStrike Falcon firewall event CSV exports",
   "license": "Apache-2.0",
   "private": true,
@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "sample": "node scripts/make-sample.mjs",
-    "test": "node scripts/build.mjs && node tests/test_engine.mjs && node tests/test_latest_version.mjs && node tests/test_ui.mjs"
+    "test": "node scripts/build.mjs && node tests/test_engine.mjs && node tests/test_latest_version.mjs && node tests/test_ui.mjs && node tests/test_dragdrop.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.65.0"

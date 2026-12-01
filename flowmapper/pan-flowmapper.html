@@ -327,7 +327,7 @@ tr.dc-row-danger td{background:var(--rb)}.dc-fix{border:1px solid var(--bd);bord
   <p class="muted foot">PAN-OS FlowMapper works offline. It reads the configuration only; it cannot see dynamic routes, FQDN resolution, User-ID, or App-ID at runtime. Always confirm with <code>test security-policy-match</code>, <code>test nat-policy-match</code> and <code>test routing fib-lookup</code> on the firewall.</p>
 </main>
 <!-- tool-meta -->
-<footer class="tool-meta" id="tool-meta"><span>PAN-OS FlowMapper v1.9.5 · built 2026-11-29</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/flowmapper">Get the latest version</a> <span aria-hidden="true">·</span> <span>Provided AS IS, without warranty. Use at your own risk.</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a></footer>
+<footer class="tool-meta" id="tool-meta"><span>PAN-OS FlowMapper v1.9.6 · built 2026-12-01</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/flowmapper">Get the latest version</a> <span aria-hidden="true">·</span> <span>Provided AS IS, without warranty. Use at your own risk.</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a></footer>
 <!-- /tool-meta -->
 <script>
 /* PAN-OS FlowMapper core: XML parsing, config model, route/NAT/policy trace.
@@ -5889,7 +5889,7 @@ function panoramaPair(pano, profile) {
   return out;
 }
 /* SCOPE:END */
-const FM = { setRuleDefaults, getRuleDefaults, ROLE_DEFS, ROLE_TOKENS, ROLE_WEAK_TOKENS, defaultProfile, normalizeProfile, parseScopeArg, roleModel, roleOf, roleHits, RULE_FIELDS, ruleFieldText, ruleApplies, firstRoleRule, rulePreview, ruleDescribe, scopeDevices, traceScoped, attachScope, hiddenPathCheck, scopeConflictCheck, drMirror, readPanoramaHa, panoramaPair, multiPlace, ruleOrderAdvice, bulkAcceptSuggestions, suggestionConflicts, conflictEntry, haGroups, pathStatus, devLabel, devParts, publicSpaceSuggestions, providerStatics, circuitLookup, noRuleInExport, inferDynamicRoutes, zoneOfAddr, zoneFindings, environment, envLayout, panoramaView, panoLayout, drawioXml, siteToken, vsysMap, vsysMapLayout, prepare: (devices, links) => getGraph(devices, links), parseRouteTable, applyRouteTables, invalidateCaches, overlapReport, sharedIpChoices, bgpSummary, bgpFilterAllows, prefixListPermits, siteOfDev, parseXml, parseXmlAsync, loadConfig, loadConfigAsync, buildPanoramaDevice, buildDevice, trace, parsePrefix, prefixStr, n2ip, ip2n, coverage, resolveAddrs, maskSecrets, deviceSummary, addressNames, listPanoramaContexts, dgChain, lookupRoute, mergeNodes, evalTagFilter, buildGraph, getGraph, findPaths, ownersOf, topology, diagnostics, replayCases, inboundDnatCases, dnatEntries, replayCase, replaySummary, ruleCase, internetZones, mergeLocalBackups, serialFromFilename, inferDgVsysJoin, parseFcr, parseFcrTable, csvRecords, csvText, fcrHeaderKey, fcrClassifyApp, fcrRuleName, applyFcrExtras, readFcrXlsx, explainVsysHops, annotateFcr, trafficLogFilters, prePushChecklist, combinedChangePlan, NO_NET_MSG, version: "1.9.5" };
+const FM = { setRuleDefaults, getRuleDefaults, ROLE_DEFS, ROLE_TOKENS, ROLE_WEAK_TOKENS, defaultProfile, normalizeProfile, parseScopeArg, roleModel, roleOf, roleHits, RULE_FIELDS, ruleFieldText, ruleApplies, firstRoleRule, rulePreview, ruleDescribe, scopeDevices, traceScoped, attachScope, hiddenPathCheck, scopeConflictCheck, drMirror, readPanoramaHa, panoramaPair, multiPlace, ruleOrderAdvice, bulkAcceptSuggestions, suggestionConflicts, conflictEntry, haGroups, pathStatus, devLabel, devParts, publicSpaceSuggestions, providerStatics, circuitLookup, noRuleInExport, inferDynamicRoutes, zoneOfAddr, zoneFindings, environment, envLayout, panoramaView, panoLayout, drawioXml, siteToken, vsysMap, vsysMapLayout, prepare: (devices, links) => getGraph(devices, links), parseRouteTable, applyRouteTables, invalidateCaches, overlapReport, sharedIpChoices, bgpSummary, bgpFilterAllows, prefixListPermits, siteOfDev, parseXml, parseXmlAsync, loadConfig, loadConfigAsync, buildPanoramaDevice, buildDevice, trace, parsePrefix, prefixStr, n2ip, ip2n, coverage, resolveAddrs, maskSecrets, deviceSummary, addressNames, listPanoramaContexts, dgChain, lookupRoute, mergeNodes, evalTagFilter, buildGraph, getGraph, findPaths, ownersOf, topology, diagnostics, replayCases, inboundDnatCases, dnatEntries, replayCase, replaySummary, ruleCase, internetZones, mergeLocalBackups, serialFromFilename, inferDgVsysJoin, parseFcr, parseFcrTable, csvRecords, csvText, fcrHeaderKey, fcrClassifyApp, fcrRuleName, applyFcrExtras, readFcrXlsx, explainVsysHops, annotateFcr, trafficLogFilters, prePushChecklist, combinedChangePlan, NO_NET_MSG, version: "1.9.6" };
 /* Rule-matching helpers for the decommission engine (build/decom.js). */
 Object.assign(FM, { addrMatch, svcMatch, zoneOk, normAction, resolveServices });
 if (typeof module !== "undefined" && module.exports) module.exports = FM;
@@ -6989,12 +6989,45 @@ window.__FM = { ready: false, state, loadText, runTrace, addRouteTable: (d, t, l
 $("#ver").textContent = "v" + FM.version;
 
 /* ---------------- loading ---------------- */
-$("#fi").addEventListener("change", (e) => loadFiles(e.target.files));
+/* File intake shared by the tools (community feedback, Firefox drag-and-drop): a drop is accepted anywhere on the page
+   (otherwise Firefox opens the dropped file in the tab), the picker is cleared after each pick so the same file can be
+   chosen again, dropped files are copied before the handler returns (Firefox empties the drop data afterwards), and the
+   file input is never re-created. targets: [{zone, input, onFiles}]. anywhere: index of the target that receives drops
+   outside every zone (-1 = just stop the browser from opening them). */
+function installFileDrop(targets, anywhere) {
+  const hasFiles = (e) => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, "Files") >= 0; };
+  const filesOf = (dt) => {
+    let f = Array.from((dt && dt.files) || []);
+    if (!f.length && dt && dt.items) f = Array.from(dt.items).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+    return f;
+  };
+  const pick = (e) => targets.find((t) => t.zone.contains(e.target)) || (anywhere >= 0 ? targets[anywhere] : null);
+  const mark = (hot) => targets.forEach((t) => t.zone.classList.toggle("over", t === hot));
+  ["dragenter", "dragover"].forEach((n) => document.addEventListener(n, (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    mark(pick(e));
+  }, true));
+  document.addEventListener("dragleave", (e) => { if (hasFiles(e) && !e.relatedTarget) mark(null); }, true);
+  document.addEventListener("dragend", () => mark(null), true);
+  document.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    mark(null);
+    const t = pick(e), f = filesOf(e.dataTransfer);
+    if (t && f.length) t.onFiles(f);
+  }, true);
+  targets.forEach((t) => {
+    t.zone.addEventListener("click", (e) => { if (e.target !== t.input && !(e.target.closest && e.target.closest("button,a,label"))) t.input.click(); });
+    t.zone.addEventListener("keydown", (e) => { if (e.target === t.zone && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.input.click(); } });
+    t.input.addEventListener("click", (e) => e.stopPropagation());
+    t.input.addEventListener("change", () => { const f = Array.from(t.input.files); t.input.value = ""; if (f.length) t.onFiles(f); });
+  });
+}
 const drop = $("#drop");
-drop.addEventListener("click", () => $("#fi").click());
-drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
-drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); loadFiles(e.dataTransfer.files); });
+drop.tabIndex = 0; drop.setAttribute("role", "button");
+installFileDrop([{ zone: drop, input: $("#fi"), onFiles: loadFiles }], 0);
 $("#btn-demo").addEventListener("click", () => loadText("demo-multi-vsys.xml (synthetic)", DEMO).then(() => {
   if (!$("#q-src").value) { $("#q-src").value = "10.1.1.10"; $("#q-dst").value = "10.2.2.20"; $("#q-proto").value = "tcp"; $("#q-port").value = "1433"; }
 }));
@@ -7007,7 +7040,15 @@ $("#btn-diag").addEventListener("click", () => {
 
 // ready stays false until the whole batch is in: loadText must not report ready between the files of one drop or pick.
 let loadBatch = 0;
-async function loadFiles(list) {
+// Loads are queued so a second drop/pick during a load cannot interleave with the first.
+let loadQueue = Promise.resolve();
+function loadFiles(list) {
+  const files = Array.from(list || []); // copy now: the FileList / drop data is emptied once the event handler returns
+  const p = loadQueue.then(() => loadFilesNow(files));
+  loadQueue = p.catch(() => {});
+  return p;
+}
+async function loadFilesNow(list) {
   loadBatch++;
   window.__FM.ready = false;
   try {
@@ -7891,7 +7932,7 @@ async function addRouteTable(device, text, label) {
   if (state.last) runTrace(null, true);
 }
 $("#rt-add").addEventListener("click", () => addRouteTable($("#rt-dev").value, $("#rt-text").value, $("#rt-label").value.trim() || "pasted " + new Date().toLocaleString()).then(() => { $("#rt-text").value = ""; }));
-$("#rt-file").addEventListener("change", async (e) => { const f = e.target.files[0]; if (!f) return; await addRouteTable($("#rt-dev").value, await f.text(), f.name); e.target.value = ""; });
+$("#rt-file").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; await addRouteTable($("#rt-dev").value, await f.text(), f.name); });
 $("#btn-help").addEventListener("click", () => { const h = $("#help"); h.hidden = !h.hidden; if (!h.hidden) h.scrollIntoView({ behavior: "smooth", block: "start" }); });
 $("#help-close").addEventListener("click", () => { $("#help").hidden = true; });
 /* ---------- public-space / circuit map ---------- */

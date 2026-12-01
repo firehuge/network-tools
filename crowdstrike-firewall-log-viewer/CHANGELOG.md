@@ -2,6 +2,12 @@
 
 All notable changes to the CrowdStrike Firewall Log Viewer. Versions follow `package.json`; the page footer shows the version and build date.
 
+## 0.1.4 - 2026-12-01
+
+Audited after community feedback about drag and drop in Firefox in sibling tools. This viewer already accepted a drop anywhere on the page, copied the dropped files before the handler returned and cleared the picker after each pick, so there is no behaviour change.
+
+- Tests: new `tests/test_dragdrop.mjs` covers drop, drop-anywhere, second-file and same-file flows in Firefox and Chrome with synthetic data only.
+
 ## 0.1.3 - 2026-12-01
 
 - **Policy mode switch** at the top of the page: Auto (from file) | Monitor | Enforce. Monitor treats every row as monitor mode (allow -> would-allow, block -> would-block), Enforce treats every row as enforced (allowed / blocked from RuleAction), Auto keeps the MonitorFlag behaviour. A banner with a "Back to Auto" button shows while it is overridden; the choice is saved in localStorage.
