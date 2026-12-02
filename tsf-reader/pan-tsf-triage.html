@@ -30,7 +30,7 @@ main{max-width:1400px;margin:auto;padding:20px}
 .status{font-size:20px;font-weight:600;padding:10px 14px;border-radius:8px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .s-g{background:var(--gb);color:var(--g)}.s-y{background:var(--yb);color:var(--y)}.s-r{background:var(--rb);color:var(--r)}
 .pills{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
-.pill{font-size:14px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.pill{display:inline-block;white-space:nowrap;line-height:1.3;max-width:100%;font-size:14px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--card);color:var(--tx);border:1px solid var(--bd)}
 .pill.r{background:var(--rb);color:var(--r);border-color:var(--r)}
 .pill.y{background:var(--yb);color:var(--y);border-color:var(--y)}
 .pill.i{background:var(--ib);color:var(--i);border-color:var(--b)}
@@ -98,7 +98,7 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 
 #help details{margin:6px 0;border:1px solid var(--bd);border-radius:8px;padding:6px 10px}#help summary{cursor:pointer}#help li{margin:3px 0}
 #help .ctl{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid var(--bd);text-transform:uppercase}.sev.add{background:var(--yb)}.sev.res{background:var(--gb)}
+.sev{display:inline-block;white-space:nowrap;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid var(--bd);text-transform:uppercase}.sev.add{background:var(--yb)}.sev.res{background:var(--gb)}
 @media print{#tab-compare label.btn,#cmp-csv,#cmp-clear{display:none!important}}
 
 .tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
@@ -278,7 +278,7 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
   </div>
 </main>
 <!-- tool-meta -->
-<footer class="tool-meta" id="tool-meta"><span>PAN Tech-Support Triage v1.1.0 · built 2026-12-02</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/tsf-reader">Get the latest version</a> <span aria-hidden="true">·</span> <span>Provided AS IS, without warranty. Use at your own risk.</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a></footer>
+<footer class="tool-meta" id="tool-meta"><span>PAN Tech-Support Triage v1.1.1 · built 2026-12-02</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/tree/main/tsf-reader">Get the latest version</a> <span aria-hidden="true">·</span> <span>Provided AS IS, without warranty. Use at your own risk.</span> <span aria-hidden="true">·</span> <a href="https://github.com/firehuge/network-tools/blob/main/LEGAL.md">Legal</a></footer>
 <!-- /tool-meta -->
 <!--
   Archive support uses only native browser APIs (DecompressionStream for gzip/deflate)
