@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1 - 2026-12-02
+- Fixed: status badges in the top bar (critical / warning / info counts) and severity tags could wrap onto two lines and spill out of their outline on narrow screens. They are now one-line inline boxes that wrap as a whole.
+
 ## 1.1.0 - 2026-12-02
 - New: **Hide expired licenses** option (top bar, off by default, remembered in this browser). When on, expired licenses and their "License expired" alerts are left out of the dashboard, the findings list, the health score, the license list and the HTML/CSV exports. A note shows how many are hidden ("2 expired licenses hidden") with a **Show them** button. Licenses that are only expiring soon, and every other finding, still show.
 - New: a **Hide this license** button on each "License expired" card hides just that one (remembered per device serial and license name).
