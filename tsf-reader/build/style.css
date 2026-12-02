@@ -95,3 +95,6 @@ hr.sep{border:0;border-top:1px solid var(--bd);margin:16px 0}
 .tool-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35em .75em;padding:10px 24px 16px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);text-align:center}
 .tool-meta a{color:inherit;text-decoration:underline}
 .tool-meta a:hover{color:var(--tx)}
+.licnote{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:8px 12px;border-radius:8px;border:1px dashed var(--bd);background:var(--card);color:var(--mu);font-size:14px}
+.lic-dismiss{margin-top:8px;font-size:13px;padding:4px 10px}
+@media print{.licnote button,.lic-dismiss{display:none!important}}
