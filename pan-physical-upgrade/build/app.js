@@ -448,7 +448,7 @@ function renderHardware() {
   else if (!hp.ports.length) h += '<p class="nf">No ports are mapped yet. Map interfaces on step 5.</p>';
   else {
     const sm = hp.summary;
-    h += '<p><span class="pill ' + (sm.speedChanges ? "y" : "g") + '">' + sm.speedChanges + " speed change(s)</span> <span class=\"pill " + (sm.mediaChanges ? "y" : "g") + '">' + sm.mediaChanges + " copper/fiber change(s)</span> <span class=\"pill " + (sm.cageChanges ? "y" : "g") + '">' + sm.cageChanges + " port type change(s)</span> <span class=\"pill\">" + sm.reused + " of " + sm.ports + " can reuse the existing optic/cable</span>" + (PPU.isVmSystem(A.system) ? ' <span class="pill">old ports are virtual: no optics</span>' : sm.srcOpticsDetected != null ? ' <span class="pill g">' + sm.srcOpticsDetected + " optics seen in file</span>" : ' <span class="pill y">optics not listed in file</span>') + "</p>";
+    h += '<p><span class="pill ' + (sm.speedChanges ? "y" : "g") + '">' + sm.speedChanges + " speed change(s)</span> <span class=\"pill " + (sm.mediaChanges ? "y" : "g") + '">' + sm.mediaChanges + " copper/fiber change(s)</span> <span class=\"pill " + (sm.cageChanges ? "y" : "g") + '">' + sm.cageChanges + " port type change(s)</span> <span class=\"pill long\">" + sm.reused + " of " + sm.ports + " can reuse the existing optic/cable</span>" + (PPU.isVmSystem(A.system) ? ' <span class="pill long">old ports are virtual: no optics</span>' : sm.srcOpticsDetected != null ? ' <span class="pill g">' + sm.srcOpticsDetected + " optics seen in file</span>" : ' <span class="pill y long">optics not listed in file</span>') + "</p>";
     h += '<div class="scroll"><table class="data"><thead><tr><th>Old port</th><th>Old media / speed</th><th>Optic in old firewall</th><th>New port</th><th>Run at</th><th>Needs</th><th>Call-outs</th></tr></thead><tbody>';
     const tpm = new Map(targetPorts().map(p => [p.name, p]));
     for (const r of hp.ports) {
@@ -754,8 +754,8 @@ function renderReadiness() {
   let h = '<div class="card"><h2>PAN-OS version and upgrade path</h2>';
   for (const v of Z.version) { const [c, l] = SEVPILL[v.sev] || ["", v.sev]; h += '<div class="ci"><span class="pill ' + c + '">' + l + "</span> <b>" + esc(v.title) + "</b><p>" + esc(v.text) + "</p>" + refLinks(v.refs) + "</div>"; }
   h += "</div>";
-  h += '<div class="card"><h2>What will not move with the config</h2><p class="muted">Items marked with a count were found in the file. Others are always true for a config move.</p><div class="scroll"><table class="data"><thead><tr><th>Item</th><th>In your config</th><th>What to do</th></tr></thead><tbody>';
-  for (const w of Z.wont) h += "<tr><td><b>" + esc(w.title) + "</b><div class=\"muted\">" + esc(w.text) + "</div></td><td>" + (w.applies ? '<span class="pill y">' + (w.count != null ? esc(w.count) + " found" : "Yes") + "</span>" : '<span class="pill g">None seen</span>') + "</td><td>" + esc(w.action || "") + "</td></tr>";
+  h += '<div class="card"><h2>What will not move with the config</h2><p class="muted">Items marked with a count were found in the file. Others are always true for a config move.</p><div class="scroll"><table class="data"><thead><tr><th>Item</th><th class="st">In your config</th><th>What to do</th></tr></thead><tbody>';
+  for (const w of Z.wont) h += "<tr><td><b>" + esc(w.title) + "</b><div class=\"muted\">" + esc(w.text) + "</div></td><td class=\"st\">" + (w.applies ? '<span class="pill y">' + (w.count != null ? esc(w.count) + " found" : "Yes") + "</span>" : '<span class="pill g">None seen</span>') + "</td><td>" + esc(w.action || "") + "</td></tr>";
   h += "</tbody></table></div></div>";
   if (Z.pano.managed) {
     h += '<div class="card"><h2>Panorama-managed firewall</h2><p>This config points at Panorama. Order of work:</p><ol>' + Z.pano.steps.map(x => "<li>" + esc(x) + "</li>").join("") + "</ol>";
@@ -766,8 +766,8 @@ function renderReadiness() {
   for (const f2 of Z.flags) { const [c, l] = SEVPILL[f2.sev] || ["", f2.sev]; h += '<div class="ci"><span class="pill ' + c + '">' + l + "</span> <b>" + esc(f2.feature) + "</b><p>" + esc(f2.text) + "</p>" + refLinks(f2.refs) + "</div>"; }
   h += "</div>";
   h += '<div class="card"><h2>Capacity: your config against ' + esc(t.model) + " published limits</h2>";
-  h += '<div class="scroll"><table class="data"><thead><tr><th>Item</th><th>In your config</th><th>' + esc(t.model) + ' limit</th><th>Result</th><th>Note / source</th></tr></thead><tbody>';
-  for (const r of Z.cap) { const [c, l] = capPill(r.status); h += "<tr><td>" + esc(r.label) + "</td><td>" + (r.used == null ? '<span class="nf">not counted</span>' : U.fmtNum(r.used)) + "</td><td>" + (r.limit == null ? '<span class="nf">unknown</span>' : U.fmtNum(r.limit)) + '</td><td><span class="pill ' + c + '">' + l + "</span></td><td>" + esc(r.note || "") + refLinks(r.srcs) + "</td></tr>"; }
+  h += '<div class="scroll"><table class="data"><thead><tr><th>Item</th><th>In your config</th><th>' + esc(t.model) + ' limit</th><th class="st">Result</th><th>Note / source</th></tr></thead><tbody>';
+  for (const r of Z.cap) { const [c, l] = capPill(r.status); h += "<tr><td>" + esc(r.label) + "</td><td>" + (r.used == null ? '<span class="nf">not counted</span>' : U.fmtNum(r.used)) + "</td><td>" + (r.limit == null ? '<span class="nf">unknown</span>' : U.fmtNum(r.limit)) + '</td><td class="st"><span class="pill ' + c + '">' + l + "</span></td><td>" + esc(r.note || "") + refLinks(r.srcs) + "</td></tr>"; }
   h += "</tbody></table></div><p class=\"muted\">Counts come from the running config in the file (all virtual systems together). A limit shown as unknown is not in the sources this tool uses; check the Palo Alto product comparison tool for it. Always confirm limits for the PAN-OS version you will run.</p></div>";
   const K = Z.rack;
   h += '<div class="card"><h2>Rack and power</h2>';
@@ -883,7 +883,7 @@ function reportHtml() {
   h += '<p class="meta">No prices are included. Specifications come from Palo Alto Networks datasheets and the end-of-life page (catalog data as of ' + esc(ST.catalog.data_as_of || "?") + ").</p>";
   return h;
 }
-const REPORT_CSS = "body{font:15px/1.45 system-ui,Segoe UI,Arial;color:#111;background:#fff;max-width:900px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0}h2{font-size:19px;margin:22px 0 8px;border-bottom:2px solid #2f6fd6;padding-bottom:4px}h3{font-size:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f2f4f7;width:32%}.meta{color:#555;font-size:13px}@media print{body{margin:0}}";
+const REPORT_CSS = "body{font:15px/1.45 system-ui,Segoe UI,Arial;color:#111;background:#fff;max-width:900px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0}h2{font-size:19px;margin:22px 0 8px;border-bottom:2px solid #2f6fd6;padding-bottom:4px}h3{font-size:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f4f7;width:32%}.meta{color:#555;font-size:13px}@media print{body{margin:0}}";
 function renderReport() {
   const html = reportHtml();
   $("#tab-report").innerHTML = '<div class="card"><div class="actions"><button type="button" class="primary" id="b-rhtml">⬇️ Export report (HTML)</button><button type="button" id="b-rprint">🖨️ Print / save as PDF</button><button type="button" id="b-runbook">📋 Export cutover runbook (Markdown)</button><button type="button" id="b-psave">💾 Save plan (JSON)</button><label class="btn">📂 Load plan<input type="file" id="b-pload" accept=".json,application/json" hidden></label><label class="btn"><input type="checkbox" id="r-hide"' + (ST.hideSerial ? " checked" : "") + '> Hide serial numbers</label></div><div id="rpt" class="rptbox"><p class="muted" id="plan-msg">The plan file has your choices only (target, ports, hardware, licenses, convert options). It never contains the admin password or hash. It has hostnames and IP addresses from your choices, so keep it with your project files, not in a public place.</p><iframe id="rframe" title="Report preview" style="width:100%;height:900px;border:1px solid var(--bd);border-radius:8px;background:#fff"></iframe></div></div>';
@@ -898,3 +898,13 @@ function renderReport() {
   $("#r-hide").onchange = e => { ST.hideSerial = e.target.checked; renderReport(); renderCurrent(); };
   window.__ppuReportHtml = doc;
 }
+
+/* Narrow screens: any data table that is not already in a scrolling box gets one, so a wide table scrolls inside its card instead of stretching the page. */
+function wrapDataTables(root) {
+  for (const t of root.querySelectorAll("table.data")) {
+    const p = t.parentElement;
+    if (p && !p.classList.contains("scroll") && !p.classList.contains("tscroll")) { const w = document.createElement("div"); w.className = "tscroll"; p.insertBefore(w, t); w.appendChild(t); }
+  }
+}
+new MutationObserver(() => wrapDataTables(document.body)).observe(document.body, { childList: true, subtree: true });
+wrapDataTables(document.body);
