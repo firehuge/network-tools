@@ -737,6 +737,47 @@ function licenseIsExpired(lic, now){
   return !!(lic && (lic.expired || (lic.date && now && lic.date < now)));
 }
 
+/* ---- "Hide expired licenses" (off by default; remembered in this browser's localStorage) ----
+   Hiding is a view filter only: the findings and licenses stay in STATE, so turning it off brings everything back.
+   A per-license dismissal is keyed by device serial + license feature, so it never hides another device's license. */
+const LS_HIDE_EXPIRED = "tsf.hideExpiredLicenses";
+const LS_DISMISSED = "tsf.dismissedExpiredLicenses";
+const LICPREF = {hide: false, dismissed: new Set()};
+function lsGet(k){ try { return window.localStorage.getItem(k); } catch (e){ return null; } }
+function lsSet(k, v){ try { window.localStorage.setItem(k, v); } catch (e){} }
+function loadLicPrefs(){
+  LICPREF.hide = lsGet(LS_HIDE_EXPIRED) === "1";
+  LICPREF.dismissed = new Set();
+  try {
+    const a = JSON.parse(lsGet(LS_DISMISSED) || "[]");
+    if (Array.isArray(a)) a.forEach(k => { if (typeof k === "string") LICPREF.dismissed.add(k); });
+  } catch (e){}
+}
+function saveLicPrefs(){
+  lsSet(LS_HIDE_EXPIRED, LICPREF.hide ? "1" : "0");
+  lsSet(LS_DISMISSED, JSON.stringify([...LICPREF.dismissed]));
+}
+function licKey(serial, feature){ return String(serial || "") + "|" + String(feature || ""); }
+// Only ever called for a license (or finding) that is already known to be expired.
+function licHidden(serial, feature){ return LICPREF.hide || LICPREF.dismissed.has(licKey(serial, feature)); }
+function hiddenExpiredList(ctx){
+  const serial = ctx && ctx.info && ctx.info.serial;
+  return ((ctx && ctx.licenses) || []).filter(l => licenseIsExpired(l, ctx.now) && licHidden(serial, l.feature));
+}
+function visibleLicenses(ctx){
+  const hid = new Set(hiddenExpiredList(ctx));
+  return ((ctx && ctx.licenses) || []).filter(l => !hid.has(l));
+}
+function viewFindings(state){
+  const serial = state.ctx && state.ctx.info && state.ctx.info.serial;
+  return state.findings.filter(f => !(f.licExpired && licHidden(serial, f.licExpired.feature)));
+}
+function viewHealth(state){ return healthScore(viewFindings(state)); }
+function hiddenNoteText(list){
+  const n = list.length;
+  return n + " expired license" + (n === 1 ? "" : "s") + " hidden";
+}
+
 function licenseInfoAvailable(sections, licenses){
   if (licenses && licenses.length) return true;
   const txt = sectionText(sections, "request license info", "show license");
@@ -1243,7 +1284,7 @@ function runTriage(ctx){
     const days = lic.date ? daysBetween(now, lic.date) : null;
     if (expired){
       finding(F, {
-        sev: "critical", title: `License expired: ${lic.feature}`,
+        sev: "critical", title: `License expired: ${lic.feature}`, licExpired: {feature: lic.feature},
         explain: `request license info lists “${lic.feature}” as expired (expires: ${lic.expires || "unknown"}). Expired threat, URL, WildFire, or logging licenses stop those updates or features.`,
         action: "Renew the license and confirm the device can reach the update servers (or a local update package).",
         source: fileHint(sections, "request license info"),
@@ -1766,10 +1807,12 @@ function downloadBlob(name, mime, text){
 
 function exportCSV(state, redact){
   const rows = [["severity","suggestion","title","source","explanation","action","evidence"]];
-  for (const f of state.findings){
+  const hiddenLic = hiddenExpiredList(state.ctx);
+  for (const f of viewFindings(state)){
     const ev = (f.evidence||[]).map(e => `${e.file}:${e.n}: ${e.text}`).join(" | ");
     rows.push([f.sev, f.suggestion?"yes":"no", f.title, f.source, f.explain, f.action, ev].map(x => maybeRedact(x, redact)));
   }
+  if (hiddenLic.length) rows.push(["note", "no", hiddenNoteText(hiddenLic), "", "These expired licenses and their alerts were left out because Hide expired licenses was on (or they were dismissed): " + hiddenLic.map(l => l.feature).join("; "), "", ""]);
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\r\n");
   const tag = redact ? "-redacted" : "";
   downloadBlob(`pan-tsf-findings${tag}.csv`, "text/csv;charset=utf-8", csv);
@@ -1778,9 +1821,11 @@ function exportCSV(state, redact){
 function exportHTML(state, redact){
   const R = (s) => escapeHtml(maybeRedact(s, redact));
   const d = state.device;
-  const pills = ["critical","warning","info"].map(s => `${s}: ${(state.findings.filter(f=>f.sev===s).length)}`).join(" · ");
+  const vf = viewFindings(state), hiddenLic = hiddenExpiredList(state.ctx);
+  const pills = ["critical","warning","info"].map(s => `${s}: ${(vf.filter(f=>f.sev===s).length)}`).join(" · ");
+  const hiddenNote = hiddenLic.length ? `<p class="note">${R(hiddenNoteText(hiddenLic))}: ${R(hiddenLic.map(l => l.feature).join("; "))}. Their alerts are not counted in the health score or the findings below.</p>` : "";
   const fields = Object.entries(d.fields||{}).map(([k,v]) => `<div class="f"><b>${R(k)}</b><span>${v?R(v):"Not found in this bundle"}</span></div>`).join("");
-  const issues = state.findings.map(f => {
+  const issues = vf.map(f => {
     const ev = (f.evidence||[]).map(e => `<div class="ev">${R(e.file+":"+e.n+": "+e.text)}</div>`).join("");
     return `<div class="issue ${f.sev}"><h3>${f.sev==="critical"?"🔴":f.sev==="warning"?"🟡":"🔵"} ${R(f.title)}${f.suggestion?" (suggestion)":""}</h3>
       <div>${R(f.explain)}</div>
@@ -1801,7 +1846,7 @@ h1{font-size:22px}.card{background:#fff;border:1px solid #d8dee4;border-radius:1
 </style></head><body>
 <h1>Palo Alto tech-support triage report</h1>
 <p class="note">Generated in the browser by PAN TSF Triage Viewer. Files never left the computer.${redact?" Identifiers in this copy were redacted.":""}</p>
-<div class="card"><div class="status">Health score ${state.health}/100 · ${R(pills)}</div>
+<div class="card"><div class="status">Health score ${healthScore(vf)}/100 · ${R(pills)}</div>${hiddenNote}
 <div class="grid">${fields}</div></div>
 <div class="card"><h2>Findings</h2>${issues || "<p>No findings.</p>"}</div>
 </body></html>`;
@@ -1966,13 +2011,16 @@ function attachEvidenceIds(findings, lines){
 }
 
 function deviceFields(parsed){
-  const {info, dtype, ha, licenses} = parsed.ctx || parsed;
+  const {info, dtype, ha} = parsed.ctx || parsed;
+  const licCtx = parsed.ctx || parsed;
+  const licenses = visibleLicenses(licCtx), licHiddenList = hiddenExpiredList(licCtx);
   const haTxt = !ha || ha.missing ? null
     : ha.enabled === false ? "HA not enabled"
     : [ha.localState, ha.mode, ha.peerState ? ("peer "+ha.peerState) : null, ha.inSync==null?null:(ha.inSync?"in sync":"NOT in sync")].filter(Boolean).join(" · ");
-  const licTxt = licenses && licenses.length
-    ? licenses.map(l => l.feature + (l.expired ? " EXPIRED" : l.expires ? (" exp "+l.expires) : "")).join("; ")
-    : null;
+  const licShown = licenses.map(l => l.feature + (l.expired ? " EXPIRED" : l.expires ? (" exp "+l.expires) : "")).join("; ");
+  const licTxt = licHiddenList.length
+    ? (licShown ? licShown + " · " : "") + "(" + hiddenNoteText(licHiddenList) + ")"
+    : (licShown || null);
   const content = [
     info.threatVersion ? `Threat ${info.threatVersion}` + (info.threatDate?` (${info.threatDate})`:"") : null,
     info.appVersion ? `App ${info.appVersion}` : null,
@@ -2007,6 +2055,7 @@ function deviceSources(parsed){
 
 /* ===================== UI ===================== */
 let STATE = null;
+loadLicPrefs();
 let HIT = new Set();
 let ACTIVE_FILE = "";
 let LOG_CURSOR = [];
@@ -2033,13 +2082,15 @@ function currentRedactor(){
 function refreshRedaction(){
   if (!STATE) return;
   STATE.displayRedact = currentRedactor();
-  renderDevice({ctx: STATE.ctx, info: STATE.info, dtype: STATE.dtype}, STATE.findings, STATE.health);
-  renderFindings(STATE.findings);
+  renderDevice({ctx: STATE.ctx, info: STATE.info, dtype: STATE.dtype}, viewFindings(STATE), viewHealth(STATE));
+  renderFindings(viewFindings(STATE));
+  renderLicNotes();
   renderLogs();
   renderSystem(STATE.ctx);
   renderCounters(STATE.ctx.counters);
   renderConfig(STATE.config, STATE.ctx.hits);
   renderRaw(STATE.files);
+  recomputeCompare();
   renderCompare();
 }
 
@@ -2141,6 +2192,52 @@ function renderDevice(parsed, findings, health){
   }
 }
 
+function licNoteEl(list){
+  const d = document.createElement("div");
+  d.className = "licnote";
+  d.setAttribute("role", "status");
+  const sp = document.createElement("span");
+  sp.textContent = "🙈 " + hiddenNoteText(list) + ": " + list.map(l => l.feature).join("; ") + ". Their alerts are not counted below.";
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "lic-show";
+  b.textContent = "Show them";
+  b.onclick = showHiddenLicenses;
+  d.append(sp, b);
+  return d;
+}
+function renderLicNotes(){
+  if (!STATE) return;
+  const list = hiddenExpiredList(STATE.ctx);
+  ["#licnote-dash", "#licnote-find"].forEach(sel => {
+    const box = $(sel);
+    if (!box) return;
+    box.innerHTML = "";
+    box.hidden = !list.length;
+    if (list.length) box.append(licNoteEl(list));
+  });
+  const cb = $("#hide-expired");
+  if (cb) cb.checked = LICPREF.hide;
+}
+function setHideExpired(on){
+  LICPREF.hide = !!on;
+  saveLicPrefs();
+  refreshRedaction();
+}
+function dismissLicense(feature){
+  if (!STATE) return;
+  LICPREF.dismissed.add(licKey(STATE.ctx.info && STATE.ctx.info.serial, feature));
+  saveLicPrefs();
+  refreshRedaction();
+}
+function showHiddenLicenses(){
+  if (!STATE) return;
+  const pre = licKey(STATE.ctx.info && STATE.ctx.info.serial, "");
+  LICPREF.hide = false;
+  [...LICPREF.dismissed].forEach(k => { if (k.startsWith(pre)) LICPREF.dismissed.delete(k); });
+  saveLicPrefs();
+  refreshRedaction();
+}
+
 function renderIssue(f, compact){
   const d = document.createElement("div");
   d.className = "issue "+f.sev;
@@ -2153,6 +2250,14 @@ function renderIssue(f, compact){
   const tip = document.createElement("div"); tip.className = "tip"; tip.textContent = "What to try: " + D(f.action);
   const src = document.createElement("div"); src.className = "tip"; src.textContent = "Source: " + D(f.source);
   d.append(cnt, h, ex, tip, src);
+  if (f.licExpired){
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "lic-dismiss";
+    b.textContent = "Hide this license";
+    b.title = "Stop showing this expired license and its alert. Remembered in this browser; undo with “Show them” in the note.";
+    b.onclick = evnt => { evnt.stopPropagation(); dismissLicense(f.licExpired.feature); };
+    d.append(b);
+  }
   if (!compact && f.evidence && f.evidence.length){
     const ev = document.createElement("div"); ev.className = "ev";
     f.evidence.forEach(e => {
@@ -2434,9 +2539,13 @@ function renderSystem(ctx){
     tableHtml(addSec("NTP"), ["Field","Value"], [["Configured",ctx.ntp.configured?"yes":"no"],["Synchronized",ctx.ntp.synced?"yes":"no"],["Server",ctx.ntp.server],["Status",ctx.ntp.status]]);
   }
   if (ctx.licenses && ctx.licenses.length){
-    tableHtml(addSec("Licenses"), ["Feature","Expires","Expired"],
-      ctx.licenses.map(l => [l.feature,l.expires,l.expired?"yes":"no"]),
-      r => r[2]==="yes"?"drop":"");
+    const licSec = addSec("Licenses"), shownLic = visibleLicenses(ctx), hiddenLic = hiddenExpiredList(ctx);
+    if (shownLic.length){
+      tableHtml(licSec, ["Feature","Expires","Expired"],
+        shownLic.map(l => [l.feature,l.expires,l.expired?"yes":"no"]),
+        r => r[2]==="yes"?"drop":"");
+    }
+    if (hiddenLic.length) licSec.append(licNoteEl(hiddenLic));
   }
   if (ctx.pools && ctx.pools.length){
     tableHtml(addSec("Dataplane pools"), ["Pool","Utilization","Allocated","Available","Total"],
@@ -2619,8 +2728,16 @@ function snapshotForCompare(parsed, label){
         ["Address objects", addrs], ["Local admin accounts", cfg.ok ? (cfg.users || []).length : null]]]
     ],
     licenses: (ctx.licenses || []).map(l => ({feature: l.feature, expires: l.expires || null, expired: !!l.expired})),
-    findings: (parsed.findings || []).map(f => ({title: f.title, sev: f.sev, suggestion: !!f.suggestion}))
+    findings: (parsed.findings || []).map(f => ({title: f.title, sev: f.sev, suggestion: !!f.suggestion, lic: f.licExpired ? f.licExpired.feature : null}))
   };
+}
+// Compare honours "Hide expired licenses" for findings and health only; the license-changes table is a factual diff and stays complete.
+function viewSnap(s){
+  const f = s.findings.filter(x => !(x.lic && licHidden(s.serial, x.lic)));
+  return Object.assign({}, s, {findings: f, health: typeof s.health === "number" ? healthScore(f) : s.health});
+}
+function recomputeCompare(){
+  if (COMPARE && COMPARE.mine) COMPARE.cmp = compareSnapshots(viewSnap(COMPARE.mine), viewSnap(COMPARE.other));
 }
 const SEV_RANK = {critical: 3, warning: 2, info: 1};
 function compareSnapshots(x, y){
@@ -2706,7 +2823,7 @@ async function loadCompareFile(file){
     const other = parseBundle(files);
     const mine = snapshotForCompare({ctx: STATE.ctx, findings: STATE.findings, health: STATE.health, files: STATE.files, config: STATE.config, dtype: STATE.dtype}, STATE.fileNames.join(", "));
     const theirs = snapshotForCompare(other, file.name);
-    COMPARE = {other: theirs, cmp: compareSnapshots(mine, theirs), onlyChanged: false};
+    COMPARE = {mine, other: theirs, cmp: compareSnapshots(viewSnap(mine), viewSnap(theirs)), onlyChanged: false};
     note.textContent = "";
     renderCompare();
   } catch (e){
@@ -2734,8 +2851,10 @@ function afterParse(parsed, fileNames, ms){
   COMPARE = null; renderCompare();
   $("#out").hidden = false;
   $("#exportbar").hidden = false;
-  renderDevice(parsed, parsed.findings, parsed.health);
-  renderFindings(parsed.findings);
+  const vf = viewFindings(STATE), vh = healthScore(vf);
+  renderDevice(parsed, vf, vh);
+  renderFindings(vf);
+  renderLicNotes();
   fillLogFilters(parsed.lines);
   renderTree($("#logtree"), treeFromFiles(parsed.files.filter(f => isLogFile(f.name) || (f.text && /\/var\/log\//i.test(f.name)))), "", (f, el) => {
     $$(".item", $("#logtree")).forEach(i => i.classList.remove("on"));
@@ -2752,7 +2871,7 @@ function afterParse(parsed, fileNames, ms){
   showTab("dash");
   const note = $("#filenote");
   const stats = lastUnpackStats || {};
-  note.textContent = "Loaded " + fileNames.join(", ") + " — " + parsed.files.length + " files, " + parsed.lines.length + " log lines, " + parsed.findings.length + " findings, in " + (ms/1000).toFixed(1) + "s. Files stayed on this computer.";
+  note.textContent = "Loaded " + fileNames.join(", ") + " — " + parsed.files.length + " files, " + parsed.lines.length + " log lines, " + vf.length + " findings" + (vf.length !== parsed.findings.length ? " (" + (parsed.findings.length - vf.length) + " hidden expired-license alert(s))" : "") + ", in " + (ms/1000).toFixed(1) + "s. Files stayed on this computer.";
   const ban = $("#budgetnote");
   if (ban){
     if (stats.budgetHit){
@@ -2764,8 +2883,11 @@ function afterParse(parsed, fileNames, ms){
     ready: true,
     getReport(){
       return {
-        health: STATE.health,
-        findings: STATE.findings.map(f => ({id:f.id, sev:f.sev, title:f.title, suggestion:!!f.suggestion, source:f.source, evidence: (f.evidence||[]).length})),
+        health: viewHealth(STATE),
+        hideExpired: LICPREF.hide,
+        hiddenExpiredLicenses: hiddenExpiredList(STATE.ctx).map(l => l.feature),
+        licensesShown: visibleLicenses(STATE.ctx).map(l => l.feature),
+        findings: viewFindings(STATE).map(f => ({id:f.id, sev:f.sev, title:f.title, suggestion:!!f.suggestion, source:f.source, evidence: (f.evidence||[]).length})),
         device: STATE.device.fields,
         deviceSources: STATE.device.sources || {},
         type: STATE.dtype,
@@ -2784,7 +2906,8 @@ function afterParse(parsed, fileNames, ms){
     },
     compareReport(){ return COMPARE ? JSON.parse(JSON.stringify(COMPARE.cmp)) : null; },
     compareFile: loadCompareFile,
-    showTab, jumpFirst(){ const f=STATE.findings[0]; if(f) jumpEvidence(f, f.evidence&&f.evidence[0]); },
+    setHideExpired, dismissLicense, showHiddenLicenses,
+    showTab, jumpFirst(){ const f=viewFindings(STATE)[0]; if(f) jumpEvidence(f, f.evidence&&f.evidence[0]); },
     exportHTML: (r)=>exportHTML(STATE, r?buildRedactor(STATE.ctx):null),
     exportCSV: (r)=>exportCSV(STATE, r?buildRedactor(STATE.ctx):null),
     redactPreview(s){ return buildRedactor(STATE.ctx)(s); },
@@ -2919,6 +3042,9 @@ function wireUi(){
   $("#btn-csv").onclick = () => { if(STATE) exportCSV(STATE, currentRedactor()); };
   $("#btn-html").onclick = () => { if(STATE) exportHTML(STATE, currentRedactor()); };
   $("#showsens").onchange = () => refreshRedaction();
+  loadLicPrefs();
+  const he = $("#hide-expired");
+  if (he){ he.checked = LICPREF.hide; he.onchange = () => setHideExpired(he.checked); }
   const f2 = $("#fi2"); if (f2) f2.onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadCompareFile(f); };
 }
 

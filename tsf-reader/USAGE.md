@@ -71,7 +71,7 @@ Red cards are likely to matter now. Yellow cards are worth a look. Blue cards ma
 - Packet buffer or descriptor pool depletion (warning 80%, critical 90%)
 - Packet / session allocation failures and incrementing drop counters (`show counter global`)
 - HA split brain, link- or path-monitor failure, config out of sync, preempt flaps
-- Licenses expired or expiring (critical if expired, warning within 30 days)
+- Licenses expired or expiring (critical if expired, warning within 30 days). If you already know a license has expired, turn on **Hide expired licenses** (top bar, off by default, remembered in your browser) to leave expired licenses and their alerts out of the dashboard, findings, health score and exports; a note shows how many are hidden and **Show them** brings them back. **Hide this license** on a finding hides just that one
 - Disk usage high (warning 80%, critical 90%), especially `/opt/panlogs`
 - Commit, Commit-All, or content/software download job failures
 - User-ID agent or server-monitor disconnects
