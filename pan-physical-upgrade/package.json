@@ -1,6 +1,6 @@
 {
   "name": "pan-physical-upgrade",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Offline browser tool: plan a Palo Alto firewall hardware refresh from a tech-support file and convert the config to the new model or VM-Series",
   "author": "PAAT maintainers <noreply@example.com>",
