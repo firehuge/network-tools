@@ -244,7 +244,7 @@ ML-DSA **generation**: not tested on 11.2; Palo documents it from 12.1.2 (testin
 | Leaf from AD CS | `adcs-tls-mldsa65` (web-test.example.com), signed directly by the root (request 4). It got the 5-year CA default, so for AD CS leaves set lifetimes per template. |
 | Composite certs | **Not possible:** neither AD CS nor OpenSSL 3.5 issues composite ML-DSA certificates (IETF draft). |
 | Verification | All chains `OK` with the issuing CRL; TLS 1.3 loopback with `X25519MLKEM768` + ML-DSA-65 chain: Verification OK. |
-| Profile check (profile checker) | Root, issuing, `tls-mldsa87`, `ike-mldsa87`: **CNSA 2.0 PASS**. ML-DSA-65/SLH-DSA leaves: FIPS 204/205 PASS, not CNSA 2.0. Leaf KU digitalSignature-only critical, no keyEncipherment, SAN present: PASS. AD CS defaults to a **non-critical KU with digitalSignature** on the root and SubCA (fix with `CAPolicy.inf` for production). |
+| Profile check (profile checker) | Root, issuing, `tls-mldsa87`, `ike-mldsa87`: **CNSA 2.0 PASS**. ML-DSA-65/SLH-DSA leaves: FIPS 204/205 PASS, not CNSA 2.0. Leaf KU digitalSignature-only critical, no keyEncipherment, subjectAltName present: PASS. AD CS defaults to a **non-critical KU with digitalSignature** on the root and SubCA (fix with `CAPolicy.inf` for production). |
 | Public files | `C:\PQC\pub` on the server and a folder on the lab server on the lab server (certs, chain, CRL only). |
 
 **Import results (public certs only; test entries deleted, candidate reverted for `<api-admin>`):**
@@ -262,7 +262,7 @@ ML-DSA **generation**: not tested on 11.2; Palo documents it from 12.1.2 (testin
 
 1. Older devices **cannot use the PQC CA at all**. PAN-OS 11.x refuses the import, and F5 17.5 stores an unusable object. This is not about certificate parameters: they cannot verify an ML-DSA signature. Older devices keep classical certificates (RSA-3072+/P-384, SHA-384) from the existing AD CS CA.
 2. Run the two hierarchies **in parallel** with different names. The PQC root goes only to clients that understand ML-DSA (OpenSSL 3.5+, patched Windows 11 24H2+/Server 2025).
-3. PQC leaf parameters: ML-DSA-87 (CNSA 2.0) or ML-DSA-65; KU **digitalSignature only** (critical), no keyEncipherment; EKU serverAuth/clientAuth (+ ipsecIKE `1.3.6.1.5.5.7.3.17` for VPN); SAN required; 397 days or less; pure ML-DSA (no pre-hash).
+3. PQC leaf parameters: ML-DSA-87 (CNSA 2.0) or ML-DSA-65; KU **digitalSignature only** (critical), no keyEncipherment; EKU serverAuth/clientAuth (+ ipsecIKE `1.3.6.1.5.5.7.3.17` for VPN); subjectAltName required; 397 days or less; pure ML-DSA (no pre-hash).
 4. Cross-signing does not help old devices, and composite certs are not available yet.
 5. Key exchange first (ML-KEM / PPK), authentication later as vendors ship ML-DSA support.
 
