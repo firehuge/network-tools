@@ -1,6 +1,6 @@
 # Post-quantum cryptography (PQC) readiness: Palo Alto lab
 
-Researched and tested on 2026-12-03 in a home/dev lab (Panorama, a managed PA-VM, a PA-440 and a FIPS-CC PA-VM).
+Researched and tested on 2026-12-03 in a home/dev lab (Panorama, a managed PA-VM, a PA-440, a FIPS-CC PA-VM, an F5 BIG-IP and a new Windows Server 2025 CA). Phase 3 (Panorama and PA-VM upgraded to 11.2.16-h3, RFC 9370 ML-KEM test, PQC CA, F5) is in sections 9 to 14.
 Scrubbed copy of a private lab record: hostnames, addresses and accounts are generic. No secrets are recorded here.
 
 ## 1. Bottom line
@@ -8,10 +8,10 @@ Scrubbed copy of a private lab record: hostnames, addresses and accounts are gen
 | Question | Answer |
 | --- | --- |
 | Are our Palo versions PQC-capable at all? | **Partly.** All of our boxes run PAN-OS 11.1, which supports exactly one PQC feature: **RFC 8784 post-quantum preshared keys (PPK) for IKEv2**. It works, and we proved it live (section 4). |
-| ML-KEM (FIPS 203) in IPsec (RFC 9370 hybrid key exchange)? | **No on 11.1.** Needs **PAN-OS 11.2 or later** on both the firewall and Panorama. |
-| ML-KEM in TLS (admin GUI, X25519MLKEM768)? | **No on 11.1.** Needs **PAN-OS 12.1.2 or later**. Live probe: all four Palos refuse a PQC-only TLS hello and fall back to classical X25519 / P-256. |
-| PQC in SSL decryption (forward proxy / inbound inspection)? | **No on 11.1/11.2.** Needs **PAN-OS 12.1.2 or later**. On 11.1 the NGFW only detects PQC/hybrid groups and strips them from the ClientHello when it decrypts. |
-| ML-DSA / SLH-DSA certificates (FIPS 204/205)? | **No on 11.1.** Live import of ML-DSA-65, ML-DSA-87 and SLH-DSA certs is refused on the PA-440 and on Panorama: "Unknown certificate algorithm". PAN-OS 12.1.2 can *generate* ML-DSA / SLH-DSA certs, but only "for testing"; they cannot be selected in SSL/TLS service profiles. No documented use for GlobalProtect, decryption CA, or IKE certificate auth. |
+| ML-KEM (FIPS 203) in IPsec (RFC 9370 hybrid key exchange)? | **No on 11.1. Yes on 11.2** (lab Panorama and PA-VM upgraded to 11.2.16-h3 today). Config pushes from Panorama; against an 11.1 peer, `ake-1 [kyber-768, none]` falls back to DH21+PPK and mandatory ML-KEM is refused, as designed (section 10). An ML-KEM-to-ML-KEM tunnel is not proven yet: no second 11.2+/strongSwan 6 peer. |
+| ML-KEM in TLS (admin GUI, X25519MLKEM768)? | **No on 11.1 or 11.2** (re-probed after the upgrade). Needs **PAN-OS 12.1.2 or later**. Live probe: all four Palos refuse a PQC-only TLS hello and fall back to classical X25519 / P-256. |
+| PQC in SSL decryption (forward proxy / inbound inspection)? | **No on 11.1/11.2** (11.2.16-h3 decryption profile schema has no PQC fields, read live). Needs **PAN-OS 12.1.2 or later**. On 11.1 the NGFW only detects PQC/hybrid groups and strips them from the ClientHello when it decrypts. |
+| ML-DSA / SLH-DSA certificates (FIPS 204/205)? | **No on 11.1.** Live import of ML-DSA-65, ML-DSA-87 and SLH-DSA certs is refused on the PA-440 and on Panorama: "Unknown certificate algorithm". **Still refused on 11.2.16-h3** (new PQC-Root-CA hierarchy, shared and template, section 12). PAN-OS 12.1.2 can *generate* ML-DSA / SLH-DSA certs, but only "for testing"; they cannot be selected in SSL/TLS service profiles. No documented use for GlobalProtect, decryption CA, or IKE certificate auth. |
 | Composite (hybrid) certificates? | **Not supported** by PAN-OS in any release we found. |
 | Merkle Tree Certificates (MTC)? | **Not supported anywhere in PAN-OS.** MTC is still an IETF draft (PLANTS WG); first real deployments are browser/web PKI in 2027. |
 | FIPS-CC mode? | Palo's FIPS-CC algorithm lists for 11.1, 11.2 and 12.1 contain **no ML-KEM, ML-DSA or SLH-DSA**. Treat PQC as **non-FIPS-mode only** for now. RFC 8784 PPK in FIPS-CC was **not tested** (FIPS VM login blocked, section 6). |
@@ -21,8 +21,8 @@ Scrubbed copy of a private lab record: hostnames, addresses and accounts are gen
 
 | Device | Role | PAN-OS (live) | Mode | Support / updates | PQC features available today |
 | --- | --- | --- | --- | --- | --- |
-| Lab Panorama | Panorama (VM) | 11.1.13-h17 | normal | Premium to 2027-01-17; offers 11.1.16-h6, 11.2.16-h3, 12.1.11, 12.2.4-h3 | Template schema has `pq-ppk` (can push RFC 8784). No `pq-kem`, no TLS PQC. |
-| Lab PA-VM | PA-VM, managed by Panorama | 11.1.13-h17 | normal | Flex licence + Premium to 2027-01-17 | RFC 8784 PPK only. Must stay on 11.1.13-h17 (mirrors production, earlier steer). |
+| Lab Panorama | Panorama (VM) | ~~11.1.13-h17~~ **11.2.16-h3** (upgraded 2026-12-03) | normal | Premium to 2027-01-17; offers 11.1.16-h6, 11.2.16-h3, 12.1.11, 12.2.4-h3 | Template schema has `pq-ppk` (can push RFC 8784). No `pq-kem`, no TLS PQC. |
+| Lab PA-VM | PA-VM, managed by Panorama | ~~11.1.13-h17~~ **11.2.16-h3** (upgraded 2026-12-03) | normal | Flex licence + Premium to 2027-01-17 | RFC 8784 PPK + **RFC 9370 ML-KEM (`pq-kem`, `ake`)**. |
 | Lab PA-440 | PA-440, standalone | 11.1.6-h40 | normal | **All support/subscriptions expired 2024-05**; software check only lists up to 11.1.6-h40 | RFC 8784 PPK only. **Cannot download 11.2/12.1 without renewed support.** |
 | FIPS-CC PA-VM | standalone, unlicensed | 11.1.6-h7 (last read 2026-12-01) | **fips-cc** | none (unlicensed) | Mgmt TLS: TLS 1.3, P-256/P-384 only (no X25519), refuses hybrid ML-KEM groups (live probe). |
 
@@ -116,11 +116,11 @@ All test objects were deleted, and the candidate configs were partially reverted
 
 ## 6. Not done and why
 
-- **No PAN-OS upgrade** (owner decision). See section 8 for what an upgrade would unlock.
-- **FIPS-CC PPK test:** API keygen as the automation account returned "Invalid Credential" twice (the stored password no longer matches). Stopped to avoid a lockout. Needs a working admin credential on that VM.
+- ~~No PAN-OS upgrade.~~ Superseded by a later decision: Panorama and PA-VM upgraded to 11.2.16-h3 (section 9).
+- **FIPS-CC PPK test on the FIPS-CC VM:** API keygen with the lab admin account returned "Invalid Credential" twice (the stored password no longer matches). Stopped to avoid a lockout. Needs a working admin credential on that VM.
 - **RFC 9370 / ML-KEM IPsec, TLS PQC, PQC decryption:** not possible on 11.1 (schema has no fields).
 - **strongSwan / VyOS peers:** not needed for PPK (PA-to-PA proved it). Useful later for RFC 9370 interop once a Palo runs 11.2+.
-- **F5:** not touched (the lab owner is upgrading it).
+- **F5:** tested after its upgrade, section 13.
 
 ## 7. NIST and NSA status (as of 2026-12-03)
 
@@ -148,21 +148,149 @@ All test objects were deleted, and the candidate configs were partially reverted
 | # | Gap | Impact | Fix | Needs |
 | --- | --- | --- | --- | --- |
 | 1 | IPsec uses classical DH only (some ITM mesh tunnels still DH20; RS95 used DH21) | HNDL on site-to-site traffic | **Now:** add RFC 8784 PPK (Mandatory where the peer supports it) to Palo-to-Palo tunnels. Works on 11.1 today, Panorama can push it. | Out-of-band PPK distribution process |
-| 2 | No ML-KEM in IKE (RFC 9370) | CNSA 2.0 (new NSS products from 2027-01-01; network gear "prefer" 2026) not met | Upgrade **Panorama first, then firewalls** to **11.2.x (min) or 12.1.x (recommended)**; configure DH21 + `ake-1 kyber-768` (or 1024 for CNSA) + PPK | **the lab owner's decision on upgrade.** Available on Panorama: 11.2.16-h3, 12.1.11. PA-440 needs support renewed first. PA-VM is pinned to 11.1.13-h17 to mirror production. |
+| 2 | No ML-KEM in IKE (RFC 9370) | CNSA 2.0 (new NSS products from 2027-01-01; network gear "prefer" 2026) not met | Upgrade **Panorama first, then firewalls** to **11.2.x (min) or 12.1.x (recommended)**; configure DH21 + `ake-1 kyber-768` (or 1024 for CNSA) + PPK | **Partly done 2026-12-03:** Panorama + PA-VM on 11.2.16-h3 (section 9). PA-440 needs support renewed, then 12.1.10-h4. KEM-to-KEM interop still needs an 11.2+/strongSwan 6 peer. |
 | 3 | Admin GUI/API TLS is classical (X25519/P-256) | HNDL on admin sessions (credentials, configs) | PAN-OS **12.1.2+**: SSL/TLS service profile, TLS 1.3 min, ML-KEM level 3/5 with X25519MLKEM768 + SecP384r1MLKEM1024 | Upgrade (Panorama and firewalls) |
 | 4 | Decryption cannot inspect PQC sessions; NGFW strips PQC groups | Clients lose PQC on decrypted paths; strict-PQC clients are dropped | 12.1.2+ decryption profile PQC tab; meanwhile review decryption logs for PQC groups on no-decrypt rules | Upgrade |
 | 5 | No ML-DSA / composite certs on PAN-OS | Signatures stay RSA/ECDSA until Palo supports PQ certs in production | Track Palo roadmap; keep RSA-3072+/P-384 + SHA-384; shorten cert lifetimes (ACR automates this) | Vendor |
-| 6 | FIPS-CC mode has no PQC algorithms | FIPS boxes can only use classical crypto (+ maybe PPK) | Keep FIPS boxes on strongest classical (P-384, AES-256-GCM, SHA-384, TLS 1.3, AES-256 suites); test PPK in FIPS-CC once the FIPS VM credential is fixed | Credential; vendor FIPS validation of ML-KEM |
+| 6 | FIPS-CC mode has no PQC algorithms | FIPS boxes can only use classical crypto (+ maybe PPK) | Keep FIPS boxes on strongest classical (P-384, AES-256-GCM, SHA-384, TLS 1.3, AES-256 suites); test PPK in FIPS-CC once the .156 credential is fixed | Credential; vendor FIPS validation of ML-KEM |
 | 7 | FIPS VM mgmt TLS picks TLS_AES_128_GCM_SHA256 | below CNSA 2.0 (AES-256) | Restrict the mgmt SSL/TLS service profile to AES-256-GCM, SHA-384, TLS 1.3 | Config change only |
 | 8 | ACR has no ML-DSA key type | Cannot issue PQ certs when targets support them | Add opt-in `mldsa65`/`mldsa87` (CA + leaf) behind a flag; keep refused for PAN-OS < 12.1 | Small ACR change (report first) |
-| 9 | Lab CA is RSA-only | No PQ PKI to test with | Build a second Windows Server 2025 VM as an ML-DSA root/sub CA (KB5087539+) in parallel | New VM |
+| 9 | ~~Lab CA is RSA-only~~ | **Done 2026-12-03:** PQC-Root-CA (AD CS, ML-DSA-87) + PQC-Issuing-CA on a new server, section 12 | — | — |
 | 10 | ITM (IPSEC-Tunnel-Maker) does not generate PPK or RFC 9370 config | Tool lags the features | Follow-up: add `pq-ppk` (PAN-OS 11.1+), `pq-kem`/`ake` (11.2+), strongSwan `ppk_id`/`ke1_mlkem768`, FortiOS 7.6 equivalents | ITM change (report first) |
 | 11 | Crypto inventory | Don't know which apps already negotiate PQC | Quantum-Safe Security app (SCM) or decryption logs (no-decrypt rule) | SCM licence or log review |
 | 12 | MTC | Not applicable to firewalls yet | Watch PLANTS WGLC and Chrome 2027 root program; no action | — |
 
-## 9. Recommended upgrade path (for the lab owner to decide; nothing was upgraded)
+## 9. Upgrade: Panorama and PA-VM to 11.2.16-h3 (2026-12-03)
 
-1. Snapshot Panorama VM and export configs (done today for current state).
-2. Panorama 11.1.13-h17 → 11.2.x → 12.1.x (latest offered 12.1.11). Panorama is the only box with support that does not mirror production.
-3. A lab firewall on 12.1.x to test against. Options: (a) a second, non-production-mirror PA-VM; (b) the PA-440 after support renewal; (c) temporarily upgrade the lab PA-VM (conflicts with the "mirror production" rule).
-4. Then test: RFC 9370 ML-KEM-768/1024 + PPK, Palo ↔ Palo and Palo ↔ strongSwan 6.x; admin TLS with X25519MLKEM768; PQC decryption; ML-DSA cert generation.
+**Scope.** The lab Panorama and the managed PA-VM may be upgraded. **Not touched:** the FIPS-CC VM (can't be upgraded now) and the PA-440 (to be upgraded by hand; steps below).
+
+### Version choice
+
+| Candidate | Palo release type (Panorama software check `<release-type>`) | PQC it adds | Blocker in this lab |
+| --- | --- | --- | --- |
+| 11.1.16-h6 | maintenance | nothing new (PPK only) | — |
+| **11.2.16-h3** (chosen) | latest 11.2 maintenance (2026-11-20; base 11.2.0). No 11.2 build is marked "Preferred". | **RFC 9370 ML-KEM IKEv2** (`pq-kem`, `ake`), plus all 11.1 PPK | none |
+| 12.1.10-h4 | **Preferred** (the only Preferred build offered) | + admin TLS ML-KEM, PQC SSL decryption, ML-DSA/SLH-DSA generation (test only) | **Panorama 12.1.2+ needs a 224 GB system disk** (lab has the default 81 GB) and Palo sizes management-only Panorama at 16 vCPU / 64 GB (lab: 8 GB). Base image 12.1.2 (1.77 GB). |
+| 12.1.11, 12.2.x | newer, not Preferred | same as 12.1 | same disk/RAM; "not bleeding edge" (the lab owner) |
+
+**Why 11.2.16-h3:** it is the lowest train with the main missing feature (ML-KEM in IPsec), it is the most patched 11.2 build, and it fits the current Panorama disk and RAM. 11.2 standard support ends 2027-05-02 (extended to 2027-08-31), so plan **12.1.10-h4 (Preferred)** as the next step once the Panorama disk (224 GB) and RAM are increased. That unlocks TLS/decryption PQC and ML-DSA generation.
+
+Panorama disk migration for 12.1 (from Palo docs, not done): power off → add a 224 GB disk in vSphere → power on (~30 min initialisation) → `request system clone-system-disk target sdb` (reboots, 20+ min) → power off, remove the old disk, set the new disk to SCSI(0:0) → power on → `show system disk-space`.
+
+### What was done
+
+| Step | Detail |
+| --- | --- |
+| Backups | a backup folder on the lab server (UTC stamp; 6:51 AM CST): Panorama, PA-VM and PA-440 running XML, mode 600, `SHA256SUMS`. The PA-VM device-state export through Panorama returned an error (136 bytes) and was dropped; Panorama holds the PA-VM templates. |
+| Panorama disk | `/opt/panrepo` was too small for two images: deleted Panorama 11.1.13-h17 then 11.1.0 images (a base can't be deleted before its maintenance image). |
+| Panorama | Downloaded 11.2.0 (base) and 11.2.16-h3, installed 11.2.16-h3 (jobs 405 to 407), rebooted. Result: **11.2.16-h3**, management-only mode, content 9173. Panorama ≥ firewall at every step. |
+| PA-VM (via Panorama) | Batch download/upload of 11.2.0 + 11.2.16-h3 to the device (jobs 411 to 414), install job 415 (the batch install API rejects a `<reboot>` element; reboot sent as a targeted op), reboot about 7:22 AM CST, connected again 7:28 AM CST. Result: **11.2.16-h3**, app/threat 9177, connected and in sync. |
+| Licences / content | Flex + Premium valid to 2027-01-17; content above the 11.2 minimum. |
+| Existing tunnels after reboot | ITM-PVM, ITM-FVM, ITM-F5V active (the other ITM peers were already down); **RS95 PPK tunnel to the 11.1 PA-440 re-established**: `PSK/DH21+PPK/AES256-GCM16/COMBINED`. |
+
+### PA-440 (11.1.6-h40): manual steps
+
+Target: **12.1.10-h4 (Preferred)**. The PA-440 is standalone, so there's no Panorama version constraint, and 12.1 brings every PAN-OS PQC feature. Interim alternative: 11.2.16-h3 (base 11.2.0).
+
+1. **Renew support and subscriptions** (all expired 2024-05), then Device > Licenses > Retrieve license keys. Without support the software check offers nothing past 11.1.6-h40.
+2. Export the named configuration snapshot **and** the device state (Device > Setup > Operations).
+3. Update **Apps + Threats content to 9007 or later** (12.1 minimum; the box is on 9002-9554). Install the latest.
+4. Optional: delete old images (10.1.x, 11.0.0, older 11.1.x) to free space.
+5. `request system software check` → **download 12.1.2** (base image, do not install) → download **12.1.10-h4** → install 12.1.10-h4 → reboot. Skip-version upgrade from 11.1 to 12.1 is allowed.
+6. Verify: `show system info` (sw-version 12.1.10-h4), `show vpn ike-sa gateway RS95-PQ-GW` (PPK tunnel up), then enable RFC 9370 against the PA-VM (section 10).
+
+## 10. Live test: RFC 9370 ML-KEM (IKEv2 additional key exchange) on 11.2.16-h3
+
+**Schema (11.2.16-h3, read live with `complete` on the Panorama template):**
+
+- IKE crypto profile: new `ake` with `ake-1` … `ake-7` (member lists) and `enabled`. Values: `group1/2/5/14/15/16/19/20/21`, **`kyber-512`, `kyber-768`, `kyber-1024`** (Palo's label for ML-KEM-512/768/1024), `bike-L1/L3/L5`, `frodokem-*`, `hqc-128/192/256`, `classic-mceliece-348864(f)`, `ntruprime-sntrup761`, `none`. The IPsec crypto profile has the same `ake` and the PQ KEMs as PFS `dh-group` values.
+- Gateway: `protocol ikev2 pq-kem` (`enable`, `negotiation-mode preferred|mandatory`, `block-vulnerable-cipher`), `ike-transform-profile` (PQ KEM transform override) and `ikev2-fragment`.
+- Constraint: **`pq-kem` needs `ikev2-fragment enable yes`**, otherwise the commit is refused ("IKEv2 fragmentation must be enabled when using PQ KEM").
+
+**Test:** the PA-VM side of `RS95-PQ-GW` (pushed from Panorama: partial commit for `<api-admin>` + TS-LAB-EDGE push each time) against the PA-440 on 11.1 (PPK, no RFC 9370). The PA-VM initiated each time (`clear` + `test vpn ike-sa`).
+
+| # | PA-VM config (PPK mandatory unchanged) | Expected | Result |
+| --- | --- | --- | --- |
+| 0 | `ake-1 kyber-768` without `pq-kem` | — | `ake` alone is ignored: SA `PSK/DH21+PPK/AES256-GCM16`. Commits 420/421. |
+| 1 | `pq-kem enable, preferred`, fragmentation on, `ake-1 [kyber-768]` | fall back? | **No SA.** Initiator sends IKE_SA_INIT, PA-440 answers, then nothing (no failure log within 3 min). Without `none`, the additional key exchange is mandatory per RFC 9370, whatever `negotiation-mode` says. Commits 422/423. |
+| 2 | same, `ake-1 [kyber-768, none]` | fall back | **PASS.** SA `PSK/DH21+PPK/AES256-GCM16/COMBINED`, child AES-256-GCM, "PPK used". Commits 424/425. |
+| 3 | `pq-kem mandatory`, `ake-1 [kyber-768]` | refused | **PASS (refused).** No IKE SA. Commits 426/427. |
+| 4 | Restore: `pq-kem`, `ake`, `ikev2-fragment` removed | PPK SA | **PASS.** `PSK/DH21+PPK/AES256-GCM16/COMBINED`. Commits 428/429. |
+
+**How to deploy ML-KEM on Palo-to-Palo (11.2+ both ends):** IKE profile DH group 20/21 + `ake-1 kyber-768` (or `kyber-1024` for CNSA 2.0), `pq-kem enable yes`, `ikev2-fragment enable yes`, keep RFC 8784 PPK. Add `none` to `ake-1` only during migration while some peers are older.
+
+**Not proven yet:** an actual ML-KEM key exchange. That needs a second 11.2+ firewall (the PA-440 after its upgrade) or a strongSwan 6 peer (`x25519-ke1_mlkem768`). The lab server has no sudo/docker, so strongSwan could not be installed there. A small Linux VM with root, or the PA-440 on 12.1, closes this.
+
+## 11. Re-test after the upgrade: management TLS and decryption
+
+| Target (11.2.16-h3) | `X25519MLKEM768` / `SecP256r1MLKEM768` / `SecP384r1MLKEM1024` / `MLKEM768` / `MLKEM1024` | X25519, P-384 | Default | ML-DSA sigalgs |
+| --- | --- | --- | --- | --- |
+| Panorama <PANORAMA-IP> | all refused | accepted | TLS 1.3, TLS_AES_128_GCM_SHA256, rsa_pss_rsae_sha256 | refused |
+| PA-VM <PA-VM-IP> | all refused | accepted | same | refused |
+
+Decryption profile schema on 11.2.16-h3 (`ssl-protocol-settings`): only `keyxchg-algo-rsa/dhe/ecdhe` and the classic cipher/auth flags. **No PQC options**, which matches Palo's docs (PQC decryption is 12.1.2+). Not tested with traffic.
+
+ML-DSA **generation**: not tested on 11.2; Palo documents it from 12.1.2 (testing only).
+
+## 12. PQC CA (dual hierarchy) on a new, dedicated server
+
+**Setup:** the existing AD CS CA is **left alone**; the lab owner built a separate, dedicated server (`<CA-SERVER-IP>`): Windows Server 2025 Datacenter Evaluation, build 26100.33438, workgroup, managed over WinRM (HTTP 5985 with NTLM message encryption) from the admin PC using a portable Python + pywinrm (no admin rights or TrustedHosts change on the PC). The Administrator credential stays in a user-only file on the PC and was never printed.
+
+| Item | Detail |
+| --- | --- |
+| Root | **AD CS standalone root `PQC-Root-CA`** (`O=Example Org, C=US`), `ML-DSA:87#Microsoft Software Key Storage Provider`, KeyLength 20736, `NoHash`, 10 years. Issued-cert maximum set to 5 years. AD CS on Server 2025 **does** support ML-DSA CA keys (KB5087539+), so OpenSSL was not needed for the root. |
+| Issuing | **`PQC-Issuing-CA`**, ML-DSA-87 key made by OpenSSL 3.5.9 (FireDaemon build, SHA-256 checked) in `C:\PQC\ca\private` (Administrators/SYSTEM only), CSR signed by the AD CS root with the SubCA template (request 3), 5 years, `pathlen:0`. |
+| Leaves (OpenSSL issuing CA, 397 days) | `tls-mldsa65` (firewall-mgmt.example.com), `tls-mldsa87`, `ike-mldsa87` (EKU ipsecIKE), `tls-slhdsa128s`, `tls-slhdsa256s`. |
+| Leaf from AD CS | `adcs-tls-mldsa65` (web-test.example.com), signed directly by the root (request 4). It got the 5-year CA default, so for AD CS leaves set lifetimes per template. |
+| Composite certs | **Not possible:** neither AD CS nor OpenSSL 3.5 issues composite ML-DSA certificates (IETF draft). |
+| Verification | All chains `OK` with the issuing CRL; TLS 1.3 loopback with `X25519MLKEM768` + ML-DSA-65 chain: Verification OK. |
+| Profile check (profile checker) | Root, issuing, `tls-mldsa87`, `ike-mldsa87`: **CNSA 2.0 PASS**. ML-DSA-65/SLH-DSA leaves: FIPS 204/205 PASS, not CNSA 2.0. Leaf KU digitalSignature-only critical, no keyEncipherment, SAN present: PASS. AD CS defaults to a **non-critical KU with digitalSignature** on the root and SubCA (fix with `CAPolicy.inf` for production). |
+| Public files | `C:\PQC\pub` on the server and a folder on the lab server on the lab server (certs, chain, CRL only). |
+
+**Import results (public certs only; test entries deleted, candidate reverted for `<api-admin>`):**
+
+| Device | Root / issuing / ML-DSA leaves / SLH-DSA leaf |
+| --- | --- |
+| Panorama 11.2.16-h3, shared | **Refused**: "Unknown certificate algorithm" (all 7) |
+| Panorama 11.2.16-h3, template TPL-LAB-NETWORK (what the PA-VM would receive) | **Refused**, same (all 7) |
+| PA-440 / Panorama 11.1 | Refused, same error (earlier test with an identical ML-DSA-87 chain; the PA-440 was not touched again) |
+| F5 BIG-IP 17.5.1.11 | Stored, but listed as `public-key-type RSA`, key size 0: not usable (section 13) |
+| Windows Server 2025 | Parses and verifies (`certutil -dump`: ML-DSA-87, "Signature matches Public Key") |
+| OpenSSL 3.5 | Full chain + CRL verify; TLS works |
+
+**Dual-hierarchy guidance (answer to "will older devices import the CA, do signed certs need special parameters?"):**
+
+1. Older devices **cannot use the PQC CA at all**. PAN-OS 11.x refuses the import, and F5 17.5 stores an unusable object. This is not about certificate parameters: they cannot verify an ML-DSA signature. Older devices keep classical certificates (RSA-3072+/P-384, SHA-384) from the existing AD CS CA.
+2. Run the two hierarchies **in parallel** with different names. The PQC root goes only to clients that understand ML-DSA (OpenSSL 3.5+, patched Windows 11 24H2+/Server 2025).
+3. PQC leaf parameters: ML-DSA-87 (CNSA 2.0) or ML-DSA-65; KU **digitalSignature only** (critical), no keyEncipherment; EKU serverAuth/clientAuth (+ ipsecIKE `1.3.6.1.5.5.7.3.17` for VPN); SAN required; 397 days or less; pure ML-DSA (no pre-hash).
+4. Cross-signing does not help old devices, and composite certs are not available yet.
+5. Key exchange first (ML-KEM / PPK), authentication later as vendors ship ML-DSA support.
+
+Step-by-step guide with screenshots (generic names): kept in the private lab repo.
+
+## 13. F5 BIG-IP (<F5-MGMT-IP>) after its upgrade
+
+**Version:** BIG-IP **17.5.1.11** build 0.0.12 (Point Release 11) on HD1.1; 17.1.2.2 kept on HD1.2. LTM + APM provisioned.
+
+| Area | Result |
+| --- | --- |
+| Management GUI TLS (:443 on mgmt) | TLS 1.2 only (ECDHE-RSA-AES128-GCM-SHA256); no TLS 1.3, no ML-KEM |
+| **Client-ssl hybrid ML-KEM** | **Works.** Cipher rule `dh-groups X25519MLKEM768:X25519:P256:P384` → OpenSSL 3.5 client negotiates **TLS 1.3 X25519MLKEM768**; X25519/P-256 clients fall back to classical. An ML-KEM-only profile accepts only X25519MLKEM768. TLS 1.3 must be allowed in the profile options (the stock `clientssl` parent has `no-tlsv1.3`). |
+| **Server-ssl hybrid ML-KEM** | **Works.** server-ssl limited to X25519MLKEM768 → backend virtual limited to X25519MLKEM768: TLS 1.3, HTTP 200. Negative control (server-ssl X25519/P-256 only) → handshake refused. |
+| Accepted groups | `X25519MLKEM768`, `X25519KYBER768` (pre-standard). Rejected: `SECP256R1MLKEM768`, `MLKEM768` (pure). tmsh help still lists only P256/P384/X25519. |
+| ML-DSA certificates | Key types are only RSA, EC, DSA. Importing PQC-Root-CA / ML-DSA-65 / SLH-DSA certs is accepted as a file but shown as `public-key-type RSA`, key size 0 (the host OpenSSL 1.0.2 can't load the key). **Not usable.** F5 still signs with RSA-PSS when a client offers only ML-DSA sigalgs ("wrong signature type"). |
+| IPsec | `ike-peer` PFS groups modp768…8192 / ecp256/384/521 only. **No ML-KEM, no RFC 9370, no RFC 8784 PPK.** |
+
+Test objects (`rs95-pq-*` cipher rules/groups, client/server-ssl profiles, pool, three virtuals on <F5-SELF-IP>:<test ports>, two iRules, three cert entries) were created in the running config only and **all deleted** (0 left; the config was not saved). IPsec IKE SAs to the PA-VM and other peers stayed ESTABLISHED throughout.
+
+## 14. Updated matrix and next steps
+
+| Capability | PAN-OS 11.1 | PAN-OS 11.2.16-h3 (lab) | PAN-OS 12.1.2+ (docs) | F5 17.5.1.11 (lab) |
+| --- | --- | --- | --- | --- |
+| IKEv2 RFC 8784 PPK | yes (tested) | yes (tested) | yes | no |
+| IKEv2 RFC 9370 ML-KEM | no | **yes** (config + fallback tested; KEM-to-KEM pending a peer) | yes | no |
+| TLS ML-KEM, management | no | no (tested) | yes | no (mgmt TLS 1.2) |
+| TLS ML-KEM, data plane | no (decryption strips it) | no | yes (decryption) | **yes, client + server side (tested)** |
+| ML-DSA/SLH-DSA cert import | refused | refused | generate for testing only | stored but unusable |
+
+Next: (1) the PA-440 to 12.1.10-h4 (steps in section 9), then an RFC 9370 ML-KEM-1024 + PPK tunnel PA-440 ↔ PA-VM; (2) grow the Panorama disk to 224 GB and RAM, then Panorama → 12.1.10-h4 → PA-VM 12.1.10-h4 for admin-TLS/decryption PQC and ML-DSA generation tests; (3) a Linux VM with root for a strongSwan 6 peer; (4) the F5 hybrid-TLS profile pattern can be used on lab VIPs now.
