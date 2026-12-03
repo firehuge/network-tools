@@ -270,7 +270,7 @@ Step-by-step guide with screenshots (generic names): kept in the private lab rep
 
 ## 13. F5 BIG-IP (<F5-MGMT-IP>) after its upgrade
 
-**Version:** BIG-IP **17.5.1 Point Release 11** build 0.0.12 (Point Release 11) on HD1.1; 17.1.2.2 kept on HD1.2. LTM + APM provisioned.
+**Version:** BIG-IP **17.5.1 Point Release 11** (build 0.0.12) on HD1.1; 17.1.2.2 kept on HD1.2. LTM + APM provisioned.
 
 | Area | Result |
 | --- | --- |
