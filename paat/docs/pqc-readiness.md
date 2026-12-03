@@ -254,7 +254,7 @@ ML-DSA **generation**: not tested on 11.2; Palo documents it from 12.1.2 (testin
 | Panorama 11.2.16-h3, shared | **Refused**: "Unknown certificate algorithm" (all 7) |
 | Panorama 11.2.16-h3, template TPL-LAB-NETWORK (what the PA-VM would receive) | **Refused**, same (all 7) |
 | PA-440 / Panorama 11.1 | Refused, same error (earlier test with an identical ML-DSA-87 chain; the PA-440 was not touched again) |
-| F5 BIG-IP 17.5.1.11 | Stored, but listed as `public-key-type RSA`, key size 0: not usable (section 13) |
+| F5 BIG-IP 17.5.1 PR11 | Stored, but listed as `public-key-type RSA`, key size 0: not usable (section 13) |
 | Windows Server 2025 | Parses and verifies (`certutil -dump`: ML-DSA-87, "Signature matches Public Key") |
 | OpenSSL 3.5 | Full chain + CRL verify; TLS works |
 
@@ -270,7 +270,7 @@ Step-by-step guide with screenshots (generic names): kept in the private lab rep
 
 ## 13. F5 BIG-IP (<F5-MGMT-IP>) after its upgrade
 
-**Version:** BIG-IP **17.5.1.11** build 0.0.12 (Point Release 11) on HD1.1; 17.1.2.2 kept on HD1.2. LTM + APM provisioned.
+**Version:** BIG-IP **17.5.1 Point Release 11** build 0.0.12 (Point Release 11) on HD1.1; 17.1.2.2 kept on HD1.2. LTM + APM provisioned.
 
 | Area | Result |
 | --- | --- |
@@ -285,7 +285,7 @@ Test objects (`rs95-pq-*` cipher rules/groups, client/server-ssl profiles, pool,
 
 ## 14. Updated matrix and next steps
 
-| Capability | PAN-OS 11.1 | PAN-OS 11.2.16-h3 (lab) | PAN-OS 12.1.2+ (docs) | F5 17.5.1.11 (lab) |
+| Capability | PAN-OS 11.1 | PAN-OS 11.2.16-h3 (lab) | PAN-OS 12.1.2+ (docs) | F5 17.5.1 PR11 (lab) |
 | --- | --- | --- | --- | --- |
 | IKEv2 RFC 8784 PPK | yes (tested) | yes (tested) | yes | no |
 | IKEv2 RFC 9370 ML-KEM | no | **yes** (config + fallback tested; KEM-to-KEM pending a peer) | yes | no |
