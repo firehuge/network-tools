@@ -44,6 +44,7 @@ What changed between versions: [CHANGELOG.md](CHANGELOG.md).
 | Scheduling, maintenance windows, groups | [SCHEDULING.md](docs/SCHEDULING.md) |
 | Users, teams, approvals | [RBAC.md](docs/RBAC.md) |
 | Key storage, FIPS 140-3 / NIST alignment | [KEY-STORAGE.md](docs/KEY-STORAGE.md) · [FIPS-NIST.md](docs/FIPS-NIST.md) |
+| Post-quantum (PQC) compliance matrix: compliant vs lab-tested vs vendor-docs-only | [PQC-COMPLIANCE.md](docs/PQC-COMPLIANCE.md) |
 | Backups and HA | [HA.md](docs/HA.md) |
 | Discovery scan, CT monitoring, revocation | [DISCOVERY-CT-REVOCATION.md](docs/DISCOVERY-CT-REVOCATION.md) |
 | Signed packages | [PACKAGING.md](docs/PACKAGING.md) |
