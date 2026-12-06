@@ -1,0 +1,40 @@
+{% from "_macros.html" import icon, tip, guide_box %}
+<section class="card" id="connection"><div class="card-h"><h2>{{ icon('link') }}Connection</h2><span class="muted small">How ACR reaches this device. Each method is saved and tested on its own.</span></div>
+{{ guide_box(conn_guide) }}
+<div class="methods">
+{% for m in conn.methods %}
+<div class="method" data-method="{{ m.id }}"><div class="method-h"><h3>{{ m.title }}</h3><span class="pill {{ 'bad' if m.status == 'required' and not (m.creds|select('in', saved)|list) else 'ok' if m.creds|select('in', saved)|list else '' }}">{{ m.status|capitalize }}</span></div>
+<p class="small">{{ m.use }}</p>
+{% if m.creds %}
+<form method="post" action="/devices/{{ d.id }}/connection/{{ m.id }}" class="grid conn-form" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>{{ 'Port' }} {{ tip('Leave empty for the default (' ~ (m.port or 'device default') ~ ').') }}<input name="port" inputmode="numeric" placeholder="{{ (d.settings_d.ssh_port if m.id == 'ssh' and conn.methods|length > 1 else d.port) or m.port }}"></label>
+{% if m.id == 'api' and m.auth %}<div class="auth-line small"><b>Sign-in type:</b> {% for a in m.auth %}<span class="pill">{{ {'api_key':'API key / token','password':'Username + password','oauth_client':'OAuth client credentials','token':'Bearer token'}[a] }}</span>{% endfor %}</div>{% endif %}
+{% if d.kind == 'fortigate' and m.id == 'api' %}<label>REST API admin name {{ tip('The REST API admin (System > Administrators) whose key ACR uses. Needed for Retrieve API token.') }}<input name="api_user" value="{{ d.settings_d.api_user or '' }}" placeholder="acr-api"></label>{% endif %}
+{% for key in m.creds %}{% set l = cred_labels.get(key, (key, '', 'password')) %}
+<label>{{ l[0] }} {% if key in saved %}<span class="pill ok">saved</span>{% else %}<span class="pill">not set</span>{% endif %}
+{% if l[2] == 'textarea' %}<textarea name="cred_{{ key }}" rows="2" placeholder="{{ 'Leave empty to keep the saved value' if key in saved }}"></textarea>{% else %}<input name="cred_{{ key }}" type="{{ l[2] }}" autocomplete="{{ 'off' if l[2] == 'text' else 'new-password' }}" placeholder="{{ 'Leave empty to keep the saved value' if key in saved }}">{% endif %}
+{% if key in saved %}<span class="plain small"><input type="checkbox" name="clear_{{ key }}" value="1"> remove the saved value</span>{% endif %}</label>
+{% endfor %}
+<div class="form-actions"><button type="submit" class="secondary">{{ icon('check') }}Save {{ m.id|upper }}</button>
+<button type="button" class="btn ghost" data-post-json="/devices/{{ d.id }}/connection/{{ m.id }}/test">{{ icon('refresh') }}Test {{ m.id|upper }}</button></div>
+<div class="test-result" role="status" aria-live="polite" hidden></div>
+</form>{% else %}<p class="muted small">Uses the same login as above.</p>{% endif %}
+</div>
+{% endfor %}
+</div>
+<div class="method token">
+<div class="method-h"><h3>{{ icon('lock') }}Retrieve API token</h3>{% if conn.token %}<span class="pill {{ 'ok' if conn.token.tested.startswith('lab') else 'warn' }}">{{ conn.token.tested }}</span>{% endif %}</div>
+{% if conn.token %}
+<p class="small">{{ conn.token.how }}</p>{% if conn.token.warning %}<div class="banner warn inline-banner">{{ icon('alert') }}<span>{{ conn.token.warning }}</span></div>{% endif %}
+<form class="grid conn-form" autocomplete="off" onsubmit="return false"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if d.kind == 'fortigate' %}<label>REST API admin name<input name="api_user" value="{{ d.settings_d.api_user or '' }}" placeholder="acr-api"></label>{% endif %}
+<label>{{ 'SSH admin username' if d.kind == 'fortigate' else 'Username' }}<input name="username" autocomplete="off"></label>
+<label>{{ 'SSH admin password' if d.kind == 'fortigate' else 'Password' }}<input name="password" type="password" autocomplete="new-password"></label>
+{% if conn.token.stores %}<span class="plain small"><input type="checkbox" name="keep_password" value="1"> Also keep the username and password (encrypted). Off: only the token is kept.</span>{% endif %}
+<div class="form-actions"><button type="button" class="btn" data-post-json="/devices/{{ d.id }}/token" data-reload="1">{{ icon('lock') }}{{ 'Retrieve API token' if conn.token.stores else 'Test login (token)' }}</button></div>
+<div class="test-result" role="status" aria-live="polite" hidden></div>
+</form>
+{% else %}<p class="small">{{ icon('info') }}{{ conn.no_token or 'This device type cannot hand out a token from a username and password.' }} Follow the setup guide above to create the account by hand.</p>{% endif %}
+</div>
+<p class="note">{{ icon('lock') }}Secrets are write-only: ACR never shows them again, and the audit log records only which fields changed.</p>
+</section>

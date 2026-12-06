@@ -19,6 +19,8 @@ def test_bundle_formats(cfg):
         k, c, extra = pkcs12.load_key_and_certificates(b.pkcs12("pw123", legacy=legacy), b"pw123")
         assert c.fingerprint(__import__("cryptography.hazmat.primitives.hashes", fromlist=["SHA256"]).SHA256()).hex() == b.sha256
         assert len(extra) == 1
+    named = pkcs12.load_pkcs12(b.pkcs12("pw123", alias="web"), b"pw123")
+    assert named.cert.friendly_name == b"web"
     assert load_pem_private_key(b.key_pem_encrypted("pw", traditional=True), b"pw")
     assert b"BEGIN EC PRIVATE KEY" in b.key_pem_traditional()
     assert "BEGIN" not in b.b64_body(b.cert_pem) and len(certs.split_pem_chain(b.fullchain_pem())) == 2

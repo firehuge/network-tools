@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% from "_macros.html" import icon, tip, empty %}
+{% block title %}Settings{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Settings</h1><p class="lead">Where certificates come from, and the DNS / cloud accounts ACR uses to prove you own a name. Admins only. Secret fields are write-only: once saved they are never shown again.</p></div></div>
+{% include "_settings_nav.html" %}
+{% if test %}<div class="banner {{ 'ok' if test.ok else 'err' }} inline-banner" role="status">{{ icon('check' if test.ok else 'alert') }}<span><b>Test of {{ test.name }}:</b> {{ test.message }}{% if test.detail %}<br><span class="mono small">{{ test.detail }}</span>{% endif %}</span></div>{% endif %}
+
+<section class="card" id="sources"><div class="card-h"><h2>{{ icon('cert') }}Certificate sources</h2><a class="btn small" href="/settings/sources/new">{{ icon('plus') }}Add a source</a></div>
+<p class="help">A source (issuer) signs your certificates. Most teams need one or two: <b>Let's Encrypt</b> for public names and <b>AD CS</b> for internal ones.
+Guides: <a href="/help/letsencrypt">Let's Encrypt setup</a> · <a href="/help/adcs">AD CS setup</a></p>
+{% if issuers %}<div class="table-wrap"><table class="clean"><thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Settings (where each value comes from)</th><th>Used by</th><th></th></tr></thead><tbody>
+{% for r in issuers %}<tr id="source-{{ r.id }}"><td><b>{{ r.name }}</b></td><td>{{ r.kind_info.title if r.kind_info else cli_only.get(r.kind, r.kind) }}{% if r.kind_info and not r.kind_info.tested %} <span class="pill warn">untested</span>{% endif %}</td>
+<td>{% if r.enabled %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</td>
+<td class="small">{% for x in r.fields if not x.f.advanced or x.origin == 'GUI' %}<span class="kv"><span class="muted">{{ x.f.label }}:</span> {% if x.f.type == 'secret' %}{{ 'saved' if x.saved else ('—' if x.origin == 'not set' else '') }}{% else %}{{ x.value or '' }}{% endif %} <span class="src src-{{ x.origin.split(' ')[0] }}{{ ' req' if x.f.required else '' }}">{{ x.origin }}</span></span>{% else %}<span class="muted">configured from the CLI</span>{% endfor %}</td>
+<td>{{ r.certs }} cert{{ '' if r.certs == 1 else 's' }}</td>
+<td class="actions-cell">{% if r.editable %}<a class="btn small secondary" href="/settings/sources/{{ r.id }}">Edit</a>{% endif %}
+<form method="post" action="/settings/sources/{{ r.id }}/test" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small secondary">{{ icon('refresh') }}Test</button></form>
+<form method="post" action="/settings/sources/{{ r.id }}/enabled" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="enabled" value="{{ '0' if r.enabled else '1' }}"><button class="small ghost">{{ 'Turn off' if r.enabled else 'Turn on' }}</button></form></td></tr>{% endfor %}</tbody></table></div>
+{% else %}{{ empty('cert', 'No certificate sources yet', 'Add Let\'s Encrypt (public names) or your company CA (internal names). The form explains every field.', '/settings/sources/new', 'Add a source') }}{% endif %}
+</section>
+
+<section class="card" id="dns"><div class="card-h"><h2>{{ icon('server') }}DNS &amp; cloud accounts</h2><a class="btn small" href="/settings/dns/new">{{ icon('plus') }}Add an account</a></div>
+<p class="help">Let's Encrypt checks you own a name by looking for a temporary DNS record. ACR adds it in your DNS (for example AWS Route 53) and removes it right after. <a href="/help/letsencrypt">How to create a zone-limited AWS key</a></p>
+{% if dns %}<div class="table-wrap"><table class="clean"><thead><tr><th>Name</th><th>Provider</th><th>Status</th><th>Settings (where each value comes from)</th><th>Used by</th><th></th></tr></thead><tbody>
+{% for r in dns %}<tr id="dns-{{ r.id }}"><td><b>{{ r.name }}</b></td><td>{{ r.kind_info.title }}</td><td>{% if r.enabled %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</td>
+<td class="small">{% for x in r.fields if not x.f.advanced or x.origin == 'GUI' %}<span class="kv"><span class="muted">{{ x.f.label }}:</span> {% if x.f.type == 'secret' %}{{ 'saved' if x.saved else '' }}{% else %}{{ x.value or '' }}{% endif %} <span class="src src-{{ x.origin.split(' ')[0] }}{{ ' req' if x.f.required else '' }}">{{ x.origin }}</span></span>{% endfor %}</td>
+<td class="small">{{ r.used_by|join(', ') or '—' }}</td>
+<td class="actions-cell"><a class="btn small secondary" href="/settings/dns/{{ r.id }}">Edit</a>
+<form method="post" action="/settings/dns/{{ r.id }}/test" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small secondary">{{ icon('refresh') }}Test</button></form>
+<form method="post" action="/settings/dns/{{ r.id }}/enabled" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="enabled" value="{{ '0' if r.enabled else '1' }}"><button class="small ghost">{{ 'Turn off' if r.enabled else 'Turn on' }}</button></form></td></tr>{% endfor %}</tbody></table></div>
+{% else %}{{ empty('server', 'No DNS accounts in the GUI', 'Add a Route 53 account here, or keep using the AWS settings in the environment (shown below).', '/settings/dns/new', 'Add an account') }}{% endif %}
+<details class="mini" open><summary>Environment fallback (.env)</summary><p class="help">Used by Let's Encrypt sources that have no DNS account picked. Change these in the server's .env file.</p>
+<div class="kvs">{% for x in env_dns %}<span class="kv"><span class="muted">{{ x.f.label }}{% if x.f.env %} <span class="mono">{{ x.f.env }}</span>{% endif %}:</span> <span class="src src-{{ x.origin.split(' ')[0] }}{{ ' req' if x.f.required else '' }}">{{ 'set in the environment' if x.origin.startswith('environment') else x.origin }}</span></span>{% endfor %}</div></details>
+</section>
+{% endblock %}

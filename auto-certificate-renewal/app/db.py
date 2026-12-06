@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS revocation_checks (
   id INTEGER PRIMARY KEY, subject TEXT NOT NULL, serial TEXT NOT NULL, source TEXT NOT NULL, method TEXT NOT NULL,
   status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', ts TEXT NOT NULL, UNIQUE(source, serial, method)
 );
+CREATE TABLE IF NOT EXISTS dns_accounts (
+  id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, kind TEXT NOT NULL,                -- route53 | challtestsrv
+  settings TEXT NOT NULL DEFAULT '{}', secret_enc TEXT, enabled INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
@@ -122,7 +126,10 @@ class DB:
                   ("certificates", "team", "TEXT"), ("devices", "team", "TEXT"),
                   ("certificates", "pending_key_enc", "TEXT"),
                   ("targets", "prev_binding", "TEXT"), ("targets", "prev_version", "INTEGER"),
-                  ("cert_versions", "revoked_at", "TEXT"), ("cert_versions", "revoke_reason", "TEXT")]
+                  ("cert_versions", "revoked_at", "TEXT"), ("cert_versions", "revoke_reason", "TEXT"),
+                  # 1.0 GUI: Customer > Device type > Manufacturer > Device (existing rows become "Default"; type NULL = from the adapter)
+                  ("devices", "customer", "TEXT NOT NULL DEFAULT 'Default'"), ("certificates", "customer", "TEXT NOT NULL DEFAULT 'Default'"),
+                  ("devices", "device_type", "TEXT"), ("issuers", "enabled", "INTEGER NOT NULL DEFAULT 1")]
 
     def _migrate(self):
         """Add columns introduced after a database was created (never drops or rewrites data)."""

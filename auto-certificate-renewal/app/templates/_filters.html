@@ -1,0 +1,22 @@
+{# Shared filter bar: GET form, so every filtered view is a shareable URL. Needs f, facets, customers, status. #}
+{% from "_macros.html" import icon %}
+<form method="get" action="{{ action }}" class="filterbar" role="search" aria-label="Filter">
+  <label class="fb-q">{{ icon('search') }}<span class="sr">Search</span><input name="q" value="{{ f.q }}" placeholder="Search name, address, customer…"></label>
+  <label><span>Customer</span><select name="customer"><option value="">All customers</option>{% for c, n in facets.customer.items() %}<option value="{{ c }}" {{ 'selected' if f.customer == c }}>{{ c }} ({{ n }})</option>{% endfor %}</select></label>
+  <label><span>Device type</span><select name="type"><option value="">All types</option>{% for c, n in facets.type.items() %}<option value="{{ c }}" {{ 'selected' if f.type == c }}>{{ c }} ({{ n }})</option>{% endfor %}</select></label>
+  <label><span>Manufacturer</span><select name="vendor"><option value="">All manufacturers</option>{% for c, n in facets.vendor.items() %}<option value="{{ c }}" {{ 'selected' if f.vendor == c }}>{{ c }} ({{ n }})</option>{% endfor %}</select></label>
+  <label><span>Status</span><select name="status"><option value="">Any status</option>{% for k, s in status.items() %}<option value="{{ k }}" {{ 'selected' if f.status == k }}>{{ s[0] }}</option>{% endfor %}</select></label>
+  <label><span>Crypto mode</span><select name="mode"><option value="">Any mode</option><option value="fips" {{ 'selected' if f.mode == 'fips' }}>FIPS devices only ({{ facets.fips }})</option><option value="fips-cc" {{ 'selected' if f.mode == 'fips-cc' }}>FIPS-CC only</option><option value="normal" {{ 'selected' if f.mode == 'normal' }}>Normal only</option></select></label>
+  <label><span>Name scope</span><select name="scope"><option value="">Public and internal</option><option value="external" {{ 'selected' if f.scope == 'external' }}>Public names only</option><option value="internal" {{ 'selected' if f.scope == 'internal' }}>Internal names only</option></select></label>
+  <label><span>Expiring within</span><select name="within" class="within">
+    {% set presets = ['', '7', '30', '60', '90'] %}
+    <option value="" {{ 'selected' if not f.within }}>Any time</option>{% for d in presets[1:] %}<option value="{{ d }}" {{ 'selected' if f.within == d }}>{{ d }} days</option>{% endfor %}
+    {% if f.within and f.within not in presets %}<option value="{{ f.within }}" selected>{{ f.within }} days</option>{% endif %}
+  </select></label>
+  <label class="fb-n"><span>or days</span><input name="days_custom" type="number" min="0" max="3650" inputmode="numeric" placeholder="e.g. 45" aria-label="Custom number of days" data-within></label>
+  <div class="fb-a"><button type="submit">{{ icon('search') }}Apply</button>{% if f.values()|select|list %}<a class="btn ghost" href="{{ action }}{{ keep or '' }}">Clear</a>{% endif %}</div>
+</form>
+{% set active = [] %}{% for k in ['customer','type','vendor','status','mode','scope','within','q'] %}{% if f[k] %}{% set _ = active.append(k) %}{% endif %}{% endfor %}
+{% if active %}<div class="active-filters" aria-label="Active filters"><span class="muted small">Showing:</span>
+{% for k in active %}<a class="fchip" href="{{ action }}{{ qs(f, **{k: ''}) }}" aria-label="Remove filter {{ k }}">{{ {'customer':'Customer','type':'Type','vendor':'Manufacturer','status':'Status','mode':'Mode','scope':'Names','within':'Within','q':'Search'}[k] }}: <b>{{ status[f[k]][0] if k == 'status' else ({'fips':'FIPS only','fips-cc':'FIPS-CC','normal':'Normal'}[f[k]] if k == 'mode' else ({'external':'Public','internal':'Internal'}[f[k]] if k == 'scope' else (f[k] ~ ' days' if k == 'within' else f[k]))) }}</b> ×</a>{% endfor %}
+<button type="button" class="ghost small copy-link" data-copy>{{ icon('link') }}Copy link to this view</button></div>{% endif %}

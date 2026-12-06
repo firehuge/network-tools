@@ -117,6 +117,8 @@ class PanOS(Adapter):
         root = self._op("<show><system><info></info></system></show>")
         g = lambda t: root.findtext(f".//system/{t}") or ""
         out = {"hostname": g("hostname"), "model": g("model"), "serial": g("serial"), "version": g("sw-version")}
+        if g("operational-mode"):
+            out["operational_mode"] = g("operational-mode").strip().lower()  # normal | fips-cc (shown as the device's crypto mode)
         self.log(f"panos: {out['hostname']} {out['model']} {out['version']}")
         ha = self.ha_state()
         out["ha"] = ha

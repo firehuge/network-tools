@@ -308,3 +308,14 @@ def test_profile_in_resign_mode_is_refused_before_change_and_readback_needs_repl
     binding = {"type": "ssl-ssh-profile", "name": "acr-test-profile", "create": True}
     a.bind(b.name, binding)                      # default: clone deep-inspection, drop exemptions, replace mode
     assert fgt.profiles["acr-test-profile"]["mode"] == "replace" and a.bound_ok(b, binding) is True
+
+
+def test_preflight_operational_mode_for_the_crypto_badge(fgt):
+    from app import fips_guidance as fg
+    a = F.FortiGate("fgt.test", None, {"api_key": "k"}, {}, False, lambda m: None)
+    fgt.fips = True
+    ident = a.preflight()
+    assert ident["operational_mode"] == "fips-cc" and fg.crypto_mode(ident, {}) == ("fips-cc", "detected")
+    fgt.fips = False
+    b = F.FortiGate("fgt.test", None, {"api_key": "k"}, {}, False, lambda m: None)
+    assert b.preflight()["operational_mode"] == "normal"

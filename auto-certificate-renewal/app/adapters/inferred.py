@@ -14,7 +14,7 @@ import httpx
 
 from ..certs import new_passphrase
 from ..cryptopolicy import client_context
-from .base import Adapter, AdapterError, Capability, tls_leaf_sha256
+from .base import Adapter, AdapterError, Capability, pem_row, tls_leaf_sha256
 from .sshcli import SSH
 from .sshfiles import SshFiles
 
@@ -715,7 +715,9 @@ class HAProxy(SshFiles):
     cap = _cap("haproxy", "HAProxy (Linux, SSH)", ["files"], ["username", "password", "private_key"],
                ["https://docs.haproxy.org/2.8/configuration.html#5.1-crt",
                 "https://docs.haproxy.org/2.8/management.html#9.3-set%20ssl%20cert (runtime API alternative)"],
-               ["The combined PEM is written with mode 600. Point `bind ... ssl crt <settings.pem_path>` at it once."])
+               ["The combined PEM is written with mode 600. Point `bind ... ssl crt <settings.pem_path>` at it once.",
+                "Live-verified 2026-12-06 on lab-acr (198.51.100.236): HAProxy 2.8.30, combined PEM HTTPS on a custom port. RSA-2048 (flagged key exception), RSA-3072, ECDSA P-256 and P-384 all served. Runtime API (set ssl cert / commit ssl cert) and crt-list/SNI were not exercised; the adapter writes the crt file and reloads."],
+               status="live-verified")
     defaults = {"pem_path": "/etc/haproxy/certs/acr.pem", "reload_cmd": "sh -c 'haproxy -c -q -f /etc/haproxy/haproxy.cfg && systemctl reload haproxy'", "sudo": True}
 
     def _files(self, bundle):
@@ -745,6 +747,14 @@ class HAProxy(SshFiles):
             s.run(self._sudo(f"sh -c 'test -f {q}.acr-prev && cp -p {q}.acr-prev {q}'"))
             self._reload(s)
 
+    def inventory(self):
+        # SshFiles.inventory only looks at cert_path/fullchain_path; HAProxy uses pem_path.
+        p = self._s("pem_path")
+        pem = self._read(p) if p else ""
+        if pem and "BEGIN CERTIFICATE" in pem:
+            return [pem_row(p, pem, has_key=True, used_by=["files"])]
+        return []
+
 
 class TomcatKeystore(HAProxy):
     """Apache Tomcat 9/10 (any JSSE server): writes a PKCS#12 keystore (key + full chain, alias settings.alias),
@@ -756,21 +766,60 @@ class TomcatKeystore(HAProxy):
                 "https://tomcat.apache.org/tomcat-10.1-doc/config/http.html#SSL_Support_-_Certificate",
                 "https://docs.oracle.com/en/java/javase/17/docs/specs/man/keytool.html (PKCS12 is the default keystore type since Java 9)"],
                ["JKS keystores are not written. Java 9+ reads PKCS#12 natively; convert legacy JKS configs once with keytool -importkeystore.",
-                "The keystore is built on ACR with AES-256/PBKDF2. Very old JREs (before 8u301) cannot read it; set settings.legacy_p12=true for them."])
-    defaults = {"pem_path": "/opt/tomcat/conf/acr-keystore.p12", "reload_cmd": "systemctl restart tomcat", "sudo": True}
+                "The keystore is built on ACR with AES-256/PBKDF2. Very old JREs (before 8u301) cannot read it; set settings.legacy_p12=true for them.",
+                "The keystore alias is settings.alias (default acr) and must match certificateKeyAlias in server.xml, or omit the alias there so JSSE uses the only entry.",
+                "Tomcat does not start as root: set settings.file_owner to the Tomcat service user (user or user:group) so the keystore is installed mode 600 and readable after the restart.",
+                "settings.tls_port or binding.port / verify_port is the HTTPS connector (default 8443). A mismatch fails verify and rolls back.",
+                "creds.keystore_password must match certificateKeystorePassword in server.xml. ACR replaces only the PKCS#12 file, not server.xml.",
+                "Default reload_cmd is 'systemctl restart tomcat'; set it to the unit you actually run (for example systemctl restart acr-tomcat or tomcat10). Restart drops in-flight requests; JMX reloadSslHostConfigs can be used instead if you configure it.",
+                "Live-verified 2026-12-06 on lab-acr (198.51.100.236): Apache Tomcat 10.1.62, OpenJDK 21, PKCS#12 HTTPS on a custom port. RSA-3072, ECDSA P-384 and P-521 (secp521r1) all served. P-521 works in Java/Tomcat; Chrome/Edge (BoringSSL) still reject P-521 server certs, so avoid it on browser-facing connectors. JMX reloadSslHostConfigs and settings.legacy_p12 were not exercised (modern PKCS#12 was accepted)."],
+               status="live-verified")
+    defaults = {"pem_path": "/opt/tomcat/conf/acr-keystore.p12", "reload_cmd": "systemctl restart tomcat",
+                "sudo": True, "alias": "acr"}
 
     def _files(self, bundle):
         pw = self.creds.get("keystore_password")
         if not pw:
             raise AdapterError("tomcat: set the keystore_password credential (must match server.xml)")
-        return [(self._s("pem_path"), bundle.pkcs12(pw, legacy=bool(self._s("legacy_p12"))), "600")]
+        alias = self._s("alias") or "acr"
+        return [(self._s("pem_path"), bundle.pkcs12(pw, legacy=bool(self._s("legacy_p12")), alias=alias), "600")]
 
     def installed_ok(self, bundle):
-        return None  # binary keystore; the served-cert check after reload is authoritative
+        pw = self.creds.get("keystore_password")
+        if not pw:
+            return False
+        p = self._s("pem_path")
+        data = self._read_bytes(p + ".acr-new") or self._read_bytes(p)
+        if not data:
+            return False
+        try:
+            from cryptography.hazmat.primitives.serialization import pkcs12
+            from cryptography.hazmat.primitives import hashes
+            _key, cert, _chain = pkcs12.load_key_and_certificates(data, pw.encode())
+            return cert is not None and cert.fingerprint(hashes.SHA256()).hex() == bundle.sha256
+        except Exception:
+            return False
 
     def bound_ok(self, bundle, binding):
-        port = binding.get("port") or self._s("tls_port", 8443)
-        return tls_leaf_sha256(self.host, int(port)) == bundle.sha256
+        port = binding.get("port") or binding.get("verify_port") or self._s("tls_port", 8443)
+        try:
+            return tls_leaf_sha256(self.host, int(port), binding.get("sni")) == bundle.sha256
+        except OSError:
+            return False
+
+    def inventory(self):
+        pw = self.creds.get("keystore_password")
+        data = self._read_bytes(self._s("pem_path"))
+        if not data or not pw:
+            return []
+        try:
+            from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
+            _key, cert, _chain = pkcs12.load_key_and_certificates(data, pw.encode())
+            if not cert:
+                return []
+            return [pem_row(self._s("pem_path"), cert.public_bytes(Encoding.PEM), has_key=True, used_by=["files"])]
+        except Exception:
+            return []
 
 
 # ---------------------------------------------------------------- Cisco ACI (APIC REST)

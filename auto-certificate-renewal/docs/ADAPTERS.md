@@ -142,13 +142,13 @@ Every adapter follows the same contract: preflight → install → read-back →
 - FDM's eval/no-license mode refuses some writes (for example creating local users); certificate objects worked in the lab.
 - Remote access VPN and SSL decryption bindings are not automated yet.
 
-## HAProxy (Linux, SSH) (inferred, untested) (`haproxy`)
+## HAProxy (Linux, SSH) (`haproxy`)
 
-- Status: **inferred**
+- Status: **live-verified**
 - Bindings: `files`
 - Credentials: username, password, private_key
-- UNTESTED: inferred from vendor documentation only; never run against a real device. Validate in a lab first.
 - The combined PEM is written with mode 600. Point `bind ... ssl crt <settings.pem_path>` at it once.
+- Live-verified 2026-12-06 on lab-acr (198.51.100.236): HAProxy 2.8.30, combined PEM HTTPS on a custom port. RSA-2048 (flagged key exception), RSA-3072, ECDSA P-256 and P-384 all served. Inventory reads `settings.pem_path`. Runtime API (`set ssl cert` / `commit ssl cert`) and crt-list/SNI were not exercised; the adapter writes the crt file and reloads.
 - Docs: https://docs.haproxy.org/2.8/configuration.html#5.1-crt
 - Docs: https://docs.haproxy.org/2.8/management.html#9.3-set%20ssl%20cert (runtime API alternative)
 
@@ -301,14 +301,19 @@ Every adapter follows the same contract: preflight → install → read-back →
 - Docs: https://pan.dev/access/api/prisma-access-config/post-sse-config-v-1-certificates-import/
 - Docs: https://pan.dev/access/api/prisma-access-config/post-sse-config-v-1-config-versions-candidate-push/
 
-## Tomcat / Java PKCS#12 keystore (SSH) (inferred, untested) (`tomcat`)
+## Tomcat / Java PKCS#12 keystore (SSH) (`tomcat`)
 
-- Status: **inferred**
+- Status: **live-verified**
 - Bindings: `files`
 - Credentials: username, password, private_key, keystore_password
-- UNTESTED: inferred from vendor documentation only; never run against a real device. Validate in a lab first.
 - JKS keystores are not written. Java 9+ reads PKCS#12 natively; convert legacy JKS configs once with keytool -importkeystore.
 - The keystore is built on ACR with AES-256/PBKDF2. Very old JREs (before 8u301) cannot read it; set settings.legacy_p12=true for them.
+- The keystore alias is settings.alias (default acr) and must match certificateKeyAlias in server.xml, or omit the alias there so JSSE uses the only entry.
+- Tomcat does not start as root: set settings.file_owner to the Tomcat service user (user or user:group) so the keystore is installed mode 600 and readable after the restart.
+- settings.tls_port or binding.port / verify_port is the HTTPS connector (default 8443). A mismatch fails verify and rolls back.
+- creds.keystore_password must match certificateKeystorePassword in server.xml. ACR replaces only the PKCS#12 file, not server.xml.
+- Default reload_cmd is 'systemctl restart tomcat'; set it to the unit you actually run (for example systemctl restart acr-tomcat or tomcat10). Restart drops in-flight requests; JMX reloadSslHostConfigs can be used instead if you configure it.
+- Live-verified 2026-12-06 on lab-acr (198.51.100.236): Apache Tomcat 10.1.62, OpenJDK 21, PKCS#12 HTTPS on a custom port. RSA-3072, ECDSA P-384 and P-521 (secp521r1) all served. P-521 works in Java/Tomcat; Chrome/Edge (BoringSSL) still reject P-521 server certs, so avoid it on browser-facing connectors. JMX reloadSslHostConfigs and settings.legacy_p12 were not exercised (modern PKCS#12 was accepted).
 - Docs: https://tomcat.apache.org/tomcat-10.1-doc/ssl-howto.html
 - Docs: https://tomcat.apache.org/tomcat-10.1-doc/config/http.html#SSL_Support_-_Certificate
 - Docs: https://docs.oracle.com/en/java/javase/17/docs/specs/man/keytool.html (PKCS12 is the default keystore type since Java 9)

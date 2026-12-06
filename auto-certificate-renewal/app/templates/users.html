@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}Users & teams{% endblock %}
 {% block body %}
 <h1>Users, teams &amp; access</h1>
+<p class="muted small">Email reports, revocation checks and the monitoring API: <a href="/settings/integrations">Integrations</a>.</p>
 <form method="post" action="/settings/access" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label class="inline-label"><input type="checkbox" name="rbac" value="on" {{ 'checked' if rbac=='on' }}> Role-based access (off = single admin, the default)</label>
 <label class="inline-label"><input type="checkbox" name="approvals" value="on" {{ 'checked' if approvals=='on' }}> Operators need an approver for Renew now and live deploys</label>

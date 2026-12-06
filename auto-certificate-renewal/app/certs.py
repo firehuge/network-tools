@@ -168,7 +168,7 @@ class Bundle:
     def fullchain_pem(self) -> bytes:
         return self.cert_pem.rstrip(b"\n") + b"\n" + self.chain_pem
 
-    def pkcs12(self, passphrase: str, legacy: bool = False) -> bytes:
+    def pkcs12(self, passphrase: str, legacy: bool = False, alias: str | None = None) -> bytes:
         """PKCS#12 with leaf, key and chain: PBES2 (PBKDF2-HMAC-SHA256, 600k rounds is overkill for a
         transient file; 100k used) + AES-256-CBC, HMAC-SHA256 MAC. legacy=True (3DES/SHA-1) only for a
         device that cannot read modern PKCS#12; callers must log that exception."""
@@ -182,7 +182,7 @@ class Bundle:
         else:
             enc = (b.kdf_rounds(100_000).key_cert_algorithm(pkcs12.PBES.PBESv2SHA256AndAES256CBC)
                    .hmac_hash(hashes.SHA256()).build(passphrase.encode()))
-        return pkcs12.serialize_key_and_certificates(self.name.encode(), key, self.cert, self.chain or None, enc)
+        return pkcs12.serialize_key_and_certificates((alias or self.name).encode(), key, self.cert, self.chain or None, enc)
 
     def key_pem_encrypted(self, passphrase: str, traditional: bool = False) -> bytes:
         key = load_key(self.key_pem)

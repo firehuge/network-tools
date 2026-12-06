@@ -1,0 +1,101 @@
+{# Four cards: SMTP, email reports, central revocation checking, monitoring API. Context comes from web_integrations.ctx(). #}
+{% if flash_msg %}<div class="card" role="status" style="border-left:4px solid var(--acc)">{{ flash_msg }}</div>{% endif %}
+{% if error %}<div class="card" role="alert" style="border-left:4px solid var(--bad)"><b class="bad">Could not save:</b> {{ error }}</div>{% endif %}
+{% if new_token %}<div class="card" role="alert" style="border-left:4px solid var(--ok)"><h2>Token created: {{ new_token.name }}</h2>
+<p><b>Copy this token now. It is shown only once and cannot be looked up later.</b></p>
+<p class="mono" style="padding:8px;background:var(--card2);border-radius:6px">{{ new_token.token }}</p>
+<p class="small muted">Scopes: {{ new_token.scopes|join(', ') }} · expires {{ new_token.expires[:10] }}. Use it as <code>Authorization: Bearer &lt;token&gt;</code>.</p></div>{% endif %}
+
+<section class="card" id="smtp"><h2>Email (SMTP)</h2>
+<p class="muted small">Used for certificate reports and alerts. The password is encrypted with the same vault key as device credentials.</p>
+{% if smtp.warning %}<p class="bad"><b>Warning:</b> {{ smtp.warning }}</p>{% endif %}
+<form method="post" action="/settings/integrations/smtp" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>SMTP server<input name="host" value="{{ smtp.host }}" placeholder="smtp.example.com"></label>
+<label>Port<input name="port" type="number" min="1" max="65535" value="{{ smtp.port }}"></label>
+<label>Connection security<select name="security">
+<option value="starttls" {{ 'selected' if smtp.security=='starttls' }}>STARTTLS (port 587, recommended)</option>
+<option value="tls" {{ 'selected' if smtp.security=='tls' }}>Implicit TLS (port 465)</option>
+<option value="none" {{ 'selected' if smtp.security=='none' }}>None (plain text, internal relay only)</option></select></label>
+<label>Username (optional)<input name="username" value="{{ smtp.username }}" autocomplete="off"></label>
+<label>Password <span class="muted">({{ 'saved' if smtp.password_set else 'not set' }}; leave empty to keep)</span><input name="password" type="password" autocomplete="new-password"></label>
+<label class="inline-label"><input type="checkbox" name="clear_password" value="on"> Remove the saved password</label>
+<label>From address<input name="from_addr" value="{{ smtp.from_addr }}" placeholder="acr@example.com"></label>
+<label>Default recipients (comma or space separated)<input name="recipients" value="{{ smtp.recipients|join(', ') }}" placeholder="pki-team@example.com"></label>
+<label class="inline-label"><input type="checkbox" name="verify_tls" value="on" {{ 'checked' if smtp.verify_tls }}> Verify the server's certificate</label>
+<label>Private CA file (optional, path on the ACR server)<input name="ca_file" value="{{ smtp.ca_file }}"></label>
+<button>Save SMTP settings</button></form>
+<form method="post" action="/settings/integrations/smtp/test" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Send the test to (empty = default recipients)<input name="to" placeholder="you@example.com"></label><button class="secondary">Send test email</button></form>
+<p class="small">Last send: <span class="pill {{ 'ok' if smtp.last_status=='ok' else 'bad' if smtp.last_status=='failed' else '' }}">{{ smtp.last_status }}</span>
+{% if smtp.last_attempt %}{{ smtp.last_kind }} at {{ smtp.last_attempt[:16]|replace('T',' ') }} UTC{% endif %}{% if smtp.last_error %}<br><span class="bad mono">{{ smtp.last_error }}</span>{% endif %}</p></section>
+
+<section class="card" id="reports"><h2>Certificate reports by email</h2>
+<p class="muted small">Certificates that match your filters, as an email with CSV and Excel attachments. Send one now, or schedule it (off until you turn a schedule on).</p>
+<form method="post" action="/settings/integrations/report/send" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% include "_report_filters.html" %}
+<label>Send to (empty = default recipients)<input name="to"></label>
+<label class="inline-label"><input type="checkbox" name="fmt_csv" value="on" checked> CSV</label><label class="inline-label"><input type="checkbox" name="fmt_xlsx" value="on" checked> Excel (.xlsx)</label>
+<button>Send report now</button></form>
+<h3>Scheduled reports</h3>
+<table><thead><tr><th>Name</th><th>When (UTC)</th><th>Filters</th><th>Status</th><th></th></tr></thead><tbody>
+{% for s in schedules %}<tr><td>{{ s.name }}</td><td>{{ s.frequency }}{% if s.frequency=='weekly' %} {{ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][s.weekday] }}{% endif %} {{ '%02d'|format(s.hour_utc) }}:00</td>
+<td class="small">{{ s.filters|tojson if s.filters else 'all certificates' }}</td>
+<td>{% if s.enabled %}<span class="pill ok">on</span> next {{ s.next_slot|replace('T',' ') }}{% else %}<span class="pill">off</span>{% endif %}
+<br><span class="small {{ 'bad' if s.last_status=='failed' }}">last: {{ s.last_status }}{% if s.last_error %} · {{ s.last_error }}{% endif %}</span></td>
+<td><form method="post" action="/settings/integrations/report/schedules/{{ s.id }}/enabled" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="enabled" value="{{ '0' if s.enabled else '1' }}"><button class="small">{{ 'Turn off' if s.enabled else 'Turn on' }}</button></form>
+<form method="post" action="/settings/integrations/report/schedules/{{ s.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small warn">Delete</button></form></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No schedules yet.</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="/settings/integrations/report/schedules" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Schedule name<input name="name" placeholder="weekly-expiring-30d" required></label>
+<label>How often<select name="frequency"><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+<label>Weekday (weekly)<select name="weekday">{% for d in ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] %}<option value="{{ loop.index0 }}">{{ d }}</option>{% endfor %}</select></label>
+<label>Hour (UTC, 0-23)<input name="hour_utc" type="number" min="0" max="23" value="6"></label>
+{% include "_report_filters.html" %}
+<label>Send to (empty = default recipients)<input name="to"></label>
+<label class="inline-label"><input type="checkbox" name="fmt_csv" value="on" checked> CSV</label><label class="inline-label"><input type="checkbox" name="fmt_xlsx" value="on" checked> Excel</label>
+<label class="inline-label"><input type="checkbox" name="enabled" value="on"> Turn on now</label>
+<button>Add schedule</button></form></section>
+
+<section class="card" id="revocation"><h2>Central revocation checking</h2>
+<p class="muted small">ACR checks every managed certificate (and optionally what each device actually serves) with OCSP, then CRL, so revocation is caught even when the device cannot reach the CA. Let's Encrypt is CRL-only since 2025.</p>
+<form method="post" action="/settings/integrations/revocation" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="inline-label"><input type="checkbox" name="enabled" value="on" {{ 'checked' if revcfg.enabled }}> Turn on checks (run from the scheduler)</label>
+<label>Check every (hours)<input name="interval_hours" type="number" min="1" max="720" value="{{ revcfg.interval_hours }}"></label>
+<label>HTTP proxy for OCSP/CRL (optional, no password in the URL)<input name="proxy" value="{{ revcfg.proxy }}" placeholder="http://proxy.example.com:3128"></label>
+<label class="inline-label"><input type="checkbox" name="endpoints" value="on" {{ 'checked' if revcfg.check_endpoints }}> Also check the certificate each device serves</label>
+<label class="inline-label"><input type="checkbox" name="alert" value="on" {{ 'checked' if revcfg.alert }}> Email an alert when a certificate becomes revoked or unknown</label>
+<label>Alert recipients (empty = SMTP default recipients)<input name="alert_recipients" value="{{ revcfg.alert_recipients|join(', ') }}"></label>
+<label class="inline-label"><input type="checkbox" name="auto_renew" value="on" {{ 'checked' if revcfg.auto_renew }}> When revoked: re-issue and redeploy automatically (off by default)</label>
+<label>Responder override for issuer<select name="override_issuer"><option value="">(none)</option>{% for i in issuers %}<option>{{ i }}</option>{% endfor %}</select></label>
+<label>OCSP URL (override)<input name="override_ocsp" placeholder="http://ocsp.internal.example.com"></label>
+<label>CRL URL (override)<input name="override_crl" placeholder="http://pki.internal.example.com/ca.crl"></label>
+<button>Save revocation settings</button></form>
+{% if revcfg.overrides %}<p class="small">Overrides: {% for k, v in revcfg.overrides.items() %}<span class="pill">{{ k }}: {{ v.get('ocsp_url','') }} {{ v.get('crl_url','') }}</span> {% endfor %} <span class="muted">(save with a blank URL to remove one)</span></p>{% endif %}
+<form method="post" action="/settings/integrations/revocation/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Check now</button></form>
+<span class="small muted">Last check: {{ (revcfg.last_check[:16] | replace('T', ' ') ~ ' UTC') if revcfg.last_check else 'never' }}</span>
+<table><thead><tr><th>Certificate</th><th>Result</th><th>How</th><th>Detail</th><th>Checked (UTC)</th></tr></thead><tbody>
+{% for r in rev_rows %}<tr><td>{{ r.subject }}{% if r.source=='endpoint' %} <span class="pill">served</span>{% endif %}</td>
+<td><span class="pill {{ 'ok' if r.status=='good' else 'bad' if r.status=='revoked' else 'warn' }}">{{ r.status }}</span>{% if r.status=='revoked' %} {{ r.reason }} {{ (r.revoked_at or '')[:10] }}{% endif %}</td>
+<td>{{ r.method }}</td><td class="small">{{ r.detail }}</td><td class="small">{{ r.checked[:16]|replace('T',' ') }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No checks yet.</td></tr>{% endfor %}</tbody></table></section>
+
+<section class="card" id="monitoring"><h2>Monitoring API (read-only)</h2>
+<p class="muted small">Lets SolarWinds, ScienceLogic, Prometheus or a ServiceNow CMDB import read certificate and expiry data. Off by default. Tokens are read-only, expire, and every use is audited. See docs/integrations/.</p>
+<form method="post" action="/settings/integrations/monitor" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="inline-label"><input type="checkbox" name="enabled" value="on" {{ 'checked' if mon_enabled }}> Turn on the monitoring API</label>
+<label>/metrics allowed from (CIDRs, optional; no token needed from these)<input name="allowlist" value="{{ mon_allowlist }}" placeholder="10.1.2.0/24"></label>
+<button>Save</button></form>
+<p class="small">Endpoints (base <span class="mono">{{ base }}</span>): <code>/summary</code> <code>/certs</code> <code>/health</code> <code>/cmdb</code> and <code>/metrics</code> (Prometheus/OpenMetrics, also at <code>/metrics</code>). Rate limit {{ mon_rate }} requests per minute per token.</p>
+<table><thead><tr><th>Name</th><th>Scopes</th><th>State</th><th>Expires</th><th>Last used</th><th>From</th><th></th></tr></thead><tbody>
+{% for t in mon_tokens %}<tr><td>{{ t.name }} <span class="muted small mono">{{ t.prefix }}</span></td><td>{{ t.scopes|join(', ') }}</td>
+<td><span class="pill {{ 'ok' if t.state=='active' else 'bad' }}">{{ t.state }}</span></td><td class="small">{{ t.expires[:10] }}</td>
+<td class="small">{{ (t.last_used or 'never')[:16]|replace('T',' ') }} ({{ t.use_count }})</td><td class="small mono">{{ t.last_ip or '-' }}{% if t.allowed_ips %}<br>only {{ t.allowed_ips|join(', ') }}{% endif %}</td>
+<td>{% if t.state=='active' %}<form method="post" action="/settings/integrations/monitor/tokens/{{ t.id }}/revoke" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small warn">Revoke</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No tokens yet.</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="/settings/integrations/monitor/tokens" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Token name<input name="name" placeholder="solarwinds-prod" required></label>
+<label class="inline-label"><input type="checkbox" name="scope_read_certs" value="on" checked> read:certs (certificates, CMDB)</label>
+<label class="inline-label"><input type="checkbox" name="scope_read_metrics" value="on" checked> read:metrics (metrics, health)</label>
+<label>Expires in (days, max 730)<input name="days" type="number" min="1" max="730" value="{{ default_days }}"></label>
+<label>Only from these addresses (optional CIDRs)<input name="ips" placeholder="10.1.2.10"></label>
+<button>Create token</button></form></section>

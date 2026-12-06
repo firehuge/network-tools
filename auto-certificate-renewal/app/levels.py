@@ -112,6 +112,9 @@ def support(kind: str, level_id: str, facts: dict | None = None, browser_facing:
         if lv.pqc:
             return WARN, "needs OpenSSL 3.5+ (or another ML-DSA stack) on the server and on every client that connects"
         return (WARN, lv.note) if warn_browser else (YES, "file-based targets take any key type")
+    if fips and not lv.fips_cc_classic:
+        return NO, (f"{kind} in FIPS / FIPS-CC mode: today's validated device crypto stacks accept only classical RSA/ECDSA "
+                    "certificates with SHA-2, not ML-DSA. Use ec384 or rsa3072+.")
     if lv.pqc:
         return UNKNOWN, f"{kind}: ML-DSA support not documented or lab-tested; expect a refusal on import"
     if warn_browser:

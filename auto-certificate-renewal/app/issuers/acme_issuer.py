@@ -101,7 +101,7 @@ class AcmeIssuer(Issuer):
         acme = self._client(log)
         dns = self._dns()
         try:
-            order = acme.new_order(csr_pem, profile=profile or None)
+            order = acme.new_order(csr_pem, profile=profile or self.settings.get("profile") or None)
         except errors.Error as e:
             raise IssuerError(f"new order failed: {e}") from e
         records, to_answer = [], []

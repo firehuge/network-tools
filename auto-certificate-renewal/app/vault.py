@@ -208,10 +208,19 @@ class Vault:
 SECRET_COLUMNS = (("issuers", "secret_enc"), ("devices", "creds_enc"), ("cert_versions", "key_enc"), ("certificates", "pending_key_enc"))
 
 
+# Secrets of the optional integrations (created on first use, so the table may not exist yet)
+EXTRA_SECRET_COLUMNS = (("smtp_config", "password_enc"),)
+
+
+def all_secret_columns(db) -> tuple:
+    have = {r["name"] for r in db.q("SELECT name FROM sqlite_master WHERE type='table'")}
+    return SECRET_COLUMNS + tuple(c for c in EXTRA_SECRET_COLUMNS if c[0] in have)
+
+
 def rewrap(db, old: "Vault", new: "Vault") -> int:
     """Re-encrypt every stored secret from `old` to `new` (KEK rotation or mode change). Idempotent."""
     n = 0
-    for table, col in SECRET_COLUMNS:
+    for table, col in all_secret_columns(db):
         for row in db.q(f"SELECT id, {col} v FROM {table} WHERE {col} IS NOT NULL AND {col} != ''"):
             tok = row["v"]
             if tok.startswith("v3:") and json.loads(_unb64(tok[3:]))["k"] == new.kek.kid:

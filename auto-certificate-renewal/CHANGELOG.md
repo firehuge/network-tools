@@ -6,6 +6,126 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-06
+
+Second release candidate for 1.0. Additive database changes only: new `dns_accounts` table and new columns
+`devices.customer`, `devices.device_type`, `certificates.customer`, `issuers.enabled` (existing rows become
+customer `Default`, enabled). The previous version still opens a migrated DB.
+
+### Changed
+- **HAProxy (Linux, SSH)** is now live-verified (HAProxy 2.8.30, lab traffic test server). RSA-2048 (flagged
+  key exception), RSA-3072, ECDSA P-256 and P-384 all served; graceful reload after `haproxy -c`. Runtime API
+  and crt-list/SNI were not exercised. See [TESTING-STATUS.md](docs/TESTING-STATUS.md) and
+  [VENDOR-API-SETUP.md](docs/VENDOR-API-SETUP.md).
+- **Tomcat / Java PKCS#12 keystore (SSH)** is now live-verified (Tomcat 10.1.62, OpenJDK 21, lab traffic test
+  server). RSA-3072, ECDSA P-384 and P-521 all served; P-521 works in Java/Tomcat but is still a bad choice
+  for browser-facing connectors (Chrome/Edge). See [TESTING-STATUS.md](docs/TESTING-STATUS.md) and
+  [VENDOR-API-SETUP.md](docs/VENDOR-API-SETUP.md).
+
+### Fixed
+- HAProxy inventory used to return an empty list: it inherited `SshFiles.inventory()`, which only reads
+  `cert_path` / `fullchain_path`, not `settings.pem_path`. It now reads the combined PEM and reports the leaf.
+- Tomcat deploy no longer fails the post-install read-back: `installed_ok` used to return `None`, which the
+  service treated as a mismatch before bind. It now reads the staged PKCS#12 (sudo base64) and compares the
+  leaf SHA-256. `settings.alias` (default `acr`) is actually written into the keystore, and `settings.file_owner`
+  is passed to `install -o/-g` so Tomcat (which does not start as root) can read the mode-600 keystore after
+  restart. `bound_ok` treats a connection error during restart as "not yet" (retried), honors `verify_port`,
+  and the management check uses SSH port 22 for `tomcat` and `haproxy` instead of 443.
+
+### Added
+- **Optional integrations** (all off by default; admin page **Settings > Integrations**, CLI `acr smtp|report|monitor|revcheck`;
+  see [docs/integrations/](docs/integrations/README.md)):
+  - **SMTP and email reports**: STARTTLS / implicit TLS / none (warned; no login without TLS), write-only password encrypted with the vault key,
+    test email, on-demand and scheduled (daily/weekly, off by default) certificate reports filtered by expiry window, customer, device type, manufacturer,
+    issuer, FIPS and revocation result; HTML + text body with CSV and Excel attachments (formula-injection guarded). Failures are logged, audited and shown as the last send status.
+  - **Monitoring API** (read-only, off by default): scoped (`read:certs`, `read:metrics`), hashed, expiring, revocable, rate-limited and audited tokens shown once;
+    `/api/v1/monitor/{summary,certs,health,cmdb}` and Prometheus/OpenMetrics `/metrics` (token or optional IP allowlist). Guides for SolarWinds, ScienceLogic, Prometheus/Grafana and ServiceNow
+    (built from public vendor documentation, not tested against those products) and an example Prometheus alert file.
+  - **Central revocation checking**: ACR checks each managed certificate (and optionally the certificate a device serves) with OCSP (nonce, signature, time validation, delegated responders),
+    falling back to CRLs (nextUpdate-aware cache, delta CRLs), with optional proxy and per-issuer responder overrides. Results (good / revoked with reason and time / unknown / error)
+    appear on the certificate page, in email reports, the monitoring API, the CMDB export and `acr_cert_revoked` metrics, and are audited. Optional alert email and optional
+    auto-renew-and-redeploy on revocation (both off by default). Live-tested against DigiCert and Sectigo OCSP, Let's Encrypt production and staging CRLs, Google Trust Services and the lab AD CS CRL + delta CRL.
+- **Export all keys** (`acr export-all`, GUI **Export all keys**, `POST /api/export-all`): one encrypted archive with a
+  PFX (PBES2 SHA-256 / AES-256-CBC, 100k rounds), the certificate and the chain for every cert that has a stored key.
+  Certificates with no key in ACR are skipped and listed. Two protection modes: a 12+ character password (scrypt +
+  AES-256-GCM on the archive, on top of the PFX passwords), or encryption to an admin X25519 public key (the same
+  envelope as `acr backup`). Decrypt offline with `acr export-decrypt` (password on stdin, or `--key priv.pem`).
+  Same `export_key` / `key_export=deny` / FIPS-strict rules as a single-cert export; audited (who, when, count, mode,
+  no secrets). Key material is never written unencrypted to disk.
+- **Redesigned web app** for large teams and non-technical users ([docs/GUI-GUIDE.md](docs/GUI-GUIDE.md)):
+  left menu, breadcrumbs, light/dark mode, phone layout, no external resources. **Home** has four clickable status
+  boxes (Healthy / Expiring soon / Expired / Needs attention), next renewals, recent activity and a first-login
+  getting-started checklist. **Devices** are organized as Customer › Device type › Manufacturer › Device, with a tree,
+  "all of a type / manufacturer" chips and a filter bar (customer, type, manufacturer, status, crypto mode, expiring
+  within N days, search) that lives in the URL (Copy link to this view).
+- **Add a device** wizard (manufacturer cards, address, login with a link to the vendor API setup guide, **Test
+  connection** that only reads the device, where the certificate goes, done) and **Add / update a certificate** wizard
+  (devices, name, issuer, strength presets with options a device or issuer cannot use greyed out and the reason,
+  schedule, confirm). Safe mode stays the default. The server enforces the same strength rules.
+- **Expiring report** (`/reports/expiring`): next 7/30/60/90/custom days, every filter, CSV download (audited,
+  spreadsheet formula injection guarded) and print / Save as PDF. JSON at `/api/reports/expiring`; hierarchy and
+  filters at `/api/inventory`.
+- **Customer** field on devices and certificates (defaults to `Default`, editable) and a **device type** derived from
+  the adapter with a per-device override. No site names are hard-coded.
+- **Crypto mode badge** (FIPS-CC / FIPS / Normal) on device lists and pages, detected by preflight (PAN-OS `show
+  system info` operational mode, FortiOS `fips-cc` status) with a manual override, and a **FIPS devices only** filter.
+  Each device page lists the import formats it takes in that mode, for example PAN-OS FIPS-CC: no PKCS#12, PEM +
+  encrypted PKCS#8 only. Levels a FIPS device cannot use (ML-DSA) are refused.
+- **Settings** (admins only): **Certificate sources** (Let's Encrypt staging/production, AD CS over WinRM, lab CA,
+  Vault PKI, AWS Private CA, EJBCA, Keyfactor, DigiCert, Sectigo, Venafi) and **DNS & cloud accounts** (Route 53 with
+  access keys or a role to assume, region, zone; Pebble test DNS). Guided forms with plain-language help and links to
+  the setup guides. Secrets are write-only (shown only as "saved"), sealed in the vault, and audited by field name
+  without values. **Test** button (ACME directory, AD CS ping, Route 53 list-records) with a friendly result.
+  Sources can be turned off; a disabled source refuses new issuance. Environment variables stay the fallback and each
+  value shows where it comes from (GUI / environment / default / not set).
+- **No sideways scrolling** on wide tables at laptop widths (1280–1440 px): key columns plus a **Details** drawer per
+  row, secondary info stacked under the name, long values truncated with a tooltip and a copy button, a **Columns**
+  chooser per table that remembers its choice in the browser, and cards on phones.
+- **Export every list to CSV and Excel (.xlsx)**: devices, certificates, targets, the expiring report and the audit
+  log. Real Excel files (openpyxl) with a bold frozen header, autofilter, sensible widths and real date cells. Exports
+  follow the current filters and the columns you chose, guard against spreadsheet formula injection (`= + - @`), never
+  contain secret columns, and are audited (`list.export`, row and column counts). New dependency: `openpyxl`.
+- **Device connection methods**: each device shows how ACR reaches it (API, SSH, WinRM) with **Required / Optional /
+  One of** badges per manufacturer. Each method is saved and tested on its own from the device page (`Connection`
+  card) and grouped the same way in the Add-a-device wizard. API sign-in types are shown (API key / token, username +
+  password, OAuth client credentials). Secrets stay write-only; empty fields keep the saved value; audit records field
+  names only.
+- **Retrieve API token**: type a username and password once and ACR asks the device for a key. PAN-OS `type=keygen`
+  (stored encrypted; verified against a PA-VM 12.1.9 FIPS-CC), FortiGate `execute api-user generate-key` over SSH
+  (from Fortinet docs, not lab-tested; warns that it replaces the old key), F5 and FTD login tests (their tokens
+  expire, so ACR keeps the account). The password is dropped unless you tick *keep*. In the wizard the key stays on the
+  server behind a 15-minute, one-use handle. Other types say why there is no token and point to the guide.
+- **Bring-your-own account guides** (collapsible, inside the forms) for every device type, certificate source and DNS
+  provider: least-privilege steps, copyable policies/commands, sources, and whether each guide is lab-verified.
+- **DNS providers**: Cloudflare (simulated; scoped API token), RFC 2136 / TSIG and acme-dns (untested), plus guide
+  pages with a CNAME-delegation / copy-paste path for Azure DNS, Google Cloud DNS, DigitalOcean, GoDaddy, Namecheap,
+  Akamai, NS1, Oracle and Hurricane Electric.
+- **Settings › Domains & readiness**: checks that CAA lets the chosen CA issue (issue / issuewild, RFC 8659 tree
+  climbing, read from the DNS account when the name is in its zone), that the registrar's NS match the provider, that
+  a random `_acme-challenge` test TXT can be created, seen and deleted, and whether `_acme-challenge` is CNAME-delegated.
+  **Add required records** shows the exact records, needs a second confirmation, only ever adds (never removes or
+  replaces), and is audited (`dns.fix`); without a DNS account it shows copy-paste zone lines. Optional
+  `ACR_DNS_DOH=https://dns.google/resolve` for networks that intercept port-53 DNS.
+- Settings has a section bar (Certificate sources, DNS & cloud accounts, Domains & readiness, Integrations) that other
+  modules extend with `web_settings.add_section()`. The integrations work (SMTP reports, monitoring API, central
+  revocation checks) is merged and appears as the **Integrations** section.
+- **Public vs internal names**: each certificate shows *Public name* or *Internal name* (single-label names, `.local`,
+  `.corp`, `.internal`, `.home.arpa` and other non-public suffixes, private / loopback / link-local IPs). New **Name
+  scope** filter on certificates and the expiring report, and a *Name scope* column in CSV / Excel. In the certificate
+  wizard, public CAs (Let's Encrypt and other public ACME / commercial CAs) are greyed out with the reason when a name
+  is internal, and the server refuses the combination too.
+- `/api/certs` adds `customer` and `key_type`; `/api/devices` adds `customer`, `device_type`, `manufacturer` and
+  `crypto_mode`. Existing fields are unchanged.
+
+### Changed
+- Database: new `dns_accounts` table; new columns `devices.customer`, `devices.device_type`,
+  `certificates.customer`, `issuers.enabled` (additive; existing rows become customer `Default`, enabled).
+- Route 53: `delete_values` reads the record's real TTL (Route 53 refuses a DELETE with a different TTL).
+- Every earlier page is still available under **Advanced** in the left menu (Bindings, Schedules, Approvals, Users,
+  Audit, Export all keys, API). RBAC, CSRF, audit and key-export rules are unchanged. Settings and Users only appear in
+  the menu for roles that may use them.
+
+
 ## [1.0.0-rc.1] - 2026-12-06
 
 First release candidate for 1.0. No database changes.

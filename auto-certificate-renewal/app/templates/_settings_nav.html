@@ -1,0 +1,1 @@
+<nav class="subnav" aria-label="Settings sections">{% for s in (sections or settings_sections) %}<a href="{{ s.href }}" class="{{ 'on' if (path == s.href.split('#')[0] and (s.href.split('#')[0] != '/settings' or loop.first)) or (s.id == current|default('')) }}">{% from "_macros.html" import icon %}{{ icon(s.icon) }}{{ s.title }}</a>{% endfor %}</nav>

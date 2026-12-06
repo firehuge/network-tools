@@ -1,0 +1,7 @@
+<label>Expiring within (days)<input name="within" type="number" min="0" max="3650" placeholder="30"></label>
+<label>Status<select name="status"><option value="">(any)</option>{% for s in statuses %}<option>{{ s }}</option>{% endfor %}</select></label>
+<label>Customer<input name="customer"></label><label>Device type<input name="device_type" placeholder="firewall"></label>
+<label>Manufacturer<input name="manufacturer" placeholder="Palo Alto Networks"></label><label>Issuer<input name="issuer"></label>
+<label>FIPS devices<select name="fips"><option value="">(any)</option><option value="yes">yes</option><option value="no">no</option></select></label>
+<label>Revocation<select name="revocation"><option value="">(any)</option>{% for s in rev_states %}<option>{{ s }}</option>{% endfor %}</select></label>
+<label>Search text<input name="q"></label>

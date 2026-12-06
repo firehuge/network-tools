@@ -1,6 +1,7 @@
 """Command line: `python -m app.cli <command>`. Secrets (device creds, AWS keys) are read as JSON on stdin,
 never from arguments, so they do not land in shell history or `ps` output."""
 import argparse
+import io
 import os
 import json
 import sys
@@ -101,6 +102,8 @@ def _update(args):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="acr")
     sub = p.add_subparsers(dest="cmd", required=True)
+    from .cli_integrations import add_parsers as _integ_parsers
+    _integ_parsers(sub)  # smtp / report / monitor / revcheck (optional integrations)
     a = sub.add_parser("add-issuer"); a.add_argument("name"); a.add_argument("kind", choices=["acme", "adcs", "localca", "opensslca", "vault-pki", "aws-pca", "ejbca", "keyfactor", "digicert", "sectigo", "venafi-tpp"]); a.add_argument("--settings", default="{}"); a.add_argument("--secret-stdin", action="store_true")
     a = sub.add_parser("add-cert"); a.add_argument("name"); a.add_argument("issuer"); a.add_argument("cn"); a.add_argument("--san", action="append", default=[]); a.add_argument("--key", default="ec256", help="encryption level id (see `acr levels`)"); a.add_argument("--profile", default=""); a.add_argument("--key-exception", default=None, help="reason, required for the rsa2048 baseline level")
     a = sub.add_parser("add-device"); a.add_argument("name"); a.add_argument("kind"); a.add_argument("host"); a.add_argument("--port", type=int); a.add_argument("--settings", default="{}"); a.add_argument("--creds-stdin", action="store_true")
@@ -142,6 +145,13 @@ def main(argv=None):
     a = sub.add_parser("decide", help="approve/reject/override a request as the local admin"); a.add_argument("id", type=int); a.add_argument("decision", choices=["approve", "reject", "override"]); a.add_argument("--note", default="")
     a = sub.add_parser("rollback", help="undo the last deploy of a target (rebind what was there before); needs --yes"); a.add_argument("target", type=int); a.add_argument("--yes", action="store_true")
     a = sub.add_parser("export", help="export a certificate (key formats: password on stdin, admin only, audited)"); a.add_argument("cert"); a.add_argument("--format", required=True); a.add_argument("--out", required=True); a.add_argument("--legacy", action="store_true"); a.add_argument("--version", type=int)
+    a = sub.add_parser("export-all", help="encrypted archive of every stored private key (password on stdin, or --recipient; audited)")
+    a.add_argument("--out", required=True); a.add_argument("--recipient", default="", help="X25519 public key (acr-backup-x25519:... text or file); omit to use a password on stdin")
+    a.add_argument("--force", action="store_true")
+    a = sub.add_parser("export-decrypt", help="decrypt an export-all archive offline (password on stdin, or --key for public-key mode)")
+    a.add_argument("--in", dest="src", required=True); a.add_argument("--out", required=True)
+    a.add_argument("--key", default="", help="X25519 private key PEM (public-key mode)")
+    a.add_argument("--force", action="store_true")
     a = sub.add_parser("generate-csr", help="new key kept in ACR, CSR to --out"); a.add_argument("cert"); a.add_argument("--out", required=True)
     a = sub.add_parser("import-signed", help="store a certificate signed from generate-csr"); a.add_argument("cert"); a.add_argument("file")
     a = sub.add_parser("sign-csr", help="sign a device-generated CSR with the certificate's issuer"); a.add_argument("cert"); a.add_argument("csr"); a.add_argument("--out", required=True)
@@ -168,6 +178,26 @@ def main(argv=None):
     if args.cmd == "restore":
         from .backup import restore
         print(json.dumps(restore(args.identity, args.db, args.key, args.to, args.force), indent=2)); return 0
+    if args.cmd == "export-decrypt":
+        from .export import ExportDenied, decrypt_export, write_export
+        import zipfile
+        blob = open(args.src, "rb").read()
+        pw = "" if args.key else sys.stdin.readline().rstrip("\n")
+        try:
+            hd, zdata = decrypt_export(blob, pw, args.key)
+        except ExportDenied as e:
+            print(str(e), file=sys.stderr); return 2
+        os.makedirs(args.out, mode=0o700, exist_ok=True)
+        with zipfile.ZipFile(io.BytesIO(zdata)) as z:
+            # extract file-by-file so we can set 0600 and refuse path traversal
+            for info in z.infolist():
+                name = info.filename
+                if name.endswith("/") or ".." in name.split("/") or name.startswith("/"):
+                    continue
+                dest = os.path.join(args.out, name)
+                os.makedirs(os.path.dirname(dest) or args.out, mode=0o700, exist_ok=True)
+                write_export(dest, z.read(info), args.force)
+        print(json.dumps({"written": args.out, "header": {k: hd.get(k) for k in ("kind", "mode", "created", "count", "skipped", "recipient") if k in hd}})); return 0
     if args.cmd == "update":
         return _update(args)
     cfg = config.load()
@@ -208,6 +238,22 @@ def main(argv=None):
     db = DB(cfg.db_path)
     svc = Service(db, Vault.from_settings(cfg), cfg)
     out = None
+    from .cli_integrations import CMDS as _INTEG, run as _integ_run
+    if args.cmd in _INTEG:
+        print(json.dumps(_integ_run(args, svc), indent=2, default=str)); return 0
+    if args.cmd == "export-all":
+        from .export import ExportDenied, Exporter, write_export
+        ex, prin = Exporter(svc), svc.principal("cli")
+        rec = args.recipient
+        if rec and os.path.exists(rec):
+            rec = open(rec).read()
+        pw = "" if rec else sys.stdin.readline().rstrip("\n")
+        try:
+            fname, data, _, manifest = ex.export_all(prin, password=pw, recipient=rec)
+        except ExportDenied as e:
+            print(str(e), file=sys.stderr); return 2
+        write_export(args.out, data, args.force)
+        print(json.dumps({"written": args.out, "bytes": len(data), "count": manifest["count"], "skipped": manifest["skipped"]})); return 0
     if args.cmd in ("export", "generate-csr", "import-signed", "sign-csr"):
         import os as _os
         from .export import KEY_FORMATS, Exporter
@@ -339,9 +385,9 @@ def main(argv=None):
     elif args.cmd == "decide":
         out = svc.decide(svc.principal("cli"), args.id, args.decision != "reject", args.note, override=args.decision == "override")
     elif args.cmd == "keystore-status":
-        from .vault import SECRET_COLUMNS
+        from .vault import all_secret_columns
         out = {**svc.vault.describe(), "secrets": {}}
-        for t, col in SECRET_COLUMNS:
+        for t, col in all_secret_columns(db):
             for r in db.q(f"SELECT substr({col},1,3) f, COUNT(*) n FROM {t} WHERE {col} IS NOT NULL GROUP BY f"):
                 out["secrets"][f"{t}.{col}:{r['f']}"] = r["n"]
     elif args.cmd == "keystore-rewrap":

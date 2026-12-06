@@ -48,4 +48,28 @@ The scheduler renews inside the CA's suggested window (ARI) and deploys during y
 | `acr audit-verify` | Check the hash-chained audit log |
 | `acr backup` / `acr restore` | Encrypted backups ([docs/HA.md](docs/HA.md)) |
 | `acr scan`, `acr ct-check`, `acr revocation-check` | Discovery, CT monitoring, revocation ([docs/DISCOVERY-CT-REVOCATION.md](docs/DISCOVERY-CT-REVOCATION.md)) |
+| `acr export` / `acr export-all` | One certificate, or every stored key as one encrypted archive ([below](#6-export-keys)) |
 | `acr update --check-only` | Is there a newer signed release? ([docs/UPDATING.md](docs/UPDATING.md)) |
+
+## 6. Export keys
+
+Single certificate: `acr export fw1-gui --format pkcs12 --out fw1.pfx` (password on stdin; admin only; audited).
+
+Every stored key, one archive:
+
+```sh
+# Password (12+ characters) protects the archive and every PFX
+acr export-all --out acr-keys.acrex          # password on stdin
+acr export-decrypt --in acr-keys.acrex --out ./keys
+
+# Or encrypt to an admin X25519 public key (same format as backups; no shared password)
+acr backup-keygen --private-out admin-export.pem        # keep this key offline
+# (prints acr-backup-x25519:...)
+acr export-all --out acr-keys.acrex --recipient admin-export.pub
+acr export-decrypt --in acr-keys.acrex --out ./keys --key admin-export.pem
+```
+
+The GUI **Export all keys** button on the Certificates page does the same. `key_export=deny` and FIPS-strict rules
+apply as they do for a single certificate. Certificates whose key was generated on the device are skipped and listed
+in `manifest.json`.
+

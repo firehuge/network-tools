@@ -1,6 +1,17 @@
-{% extends "base.html" %}{% block title %}Audit log{% endblock %}
-{% block body %}<h1>Audit log</h1>
-<p>{% if chain.ok %}<span class="pill ok">chain intact</span> {{ chain.rows }} entries, head <span class="mono small">{{ chain.head[:16] }}</span>{% else %}<span class="pill bad">chain broken at entry {{ chain.broken_at }}</span>{% endif %}</p>
-<table><thead><tr><th>#</th><th>When (UTC)</th><th>Who</th><th>Action</th><th>Subject</th><th>Detail</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ r.ts[:19]|replace('T',' ') }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.subject }}</td><td class="mono small">{{ r.detail[:220] }}</td></tr>{% endfor %}</tbody></table>
+{% extends "base.html" %}{% from "_macros.html" import trunc, export_buttons %}{% block title %}Audit log{% endblock %}
+{% block body %}<div class="page-h"><div><h1>Audit log</h1>
+<p class="lead">{% if chain.ok %}<span class="pill ok">chain intact</span> {{ chain.rows }} entries, head <span class="mono small">{{ chain.head[:16] }}</span>{% else %}<span class="pill bad">chain broken at entry {{ chain.broken_at }}</span>{% endif %}</p></div></div>
+<form method="get" class="filterbar card" role="search" aria-label="Filter the audit log"><div class="grid">
+<label>Search<input name="q" value="{{ af.q }}" placeholder="subject, action or user"></label>
+<label>Who<select name="actor"><option value="">Anyone</option>{% for a in actors %}<option {{ 'selected' if af.actor == a }}>{{ a }}</option>{% endfor %}</select></label>
+<label>Action<select name="action"><option value="">Any action</option>{% for a in actions %}<option {{ 'selected' if af.action == a }}>{{ a }}</option>{% endfor %}</select></label>
+<div class="filter-actions"><button class="btn">Apply</button> <a class="btn secondary" href="/audit">Clear</a></div></div></form>
+<section class="card"><div class="card-h"><h2>Newest {{ rows|length }} entries</h2><span class="muted small">The download includes every matching entry, not only the newest 300.</span></div>
+<div class="tbl-tools"><span class="grow"></span>{{ export_buttons('audit', ('?' ~ aqs) if aqs else '') }}</div>
+<div class="table-wrap"><table class="clean smart" data-table="audit"><thead><tr>
+<th data-col="id" data-opt data-prio="3" data-export="id">#</th><th data-export="ts">When (UTC)</th><th data-export="actor">Who</th><th data-export="action">Action</th>
+<th data-col="subject" data-export="subject">Subject</th><th data-col="detail" data-opt data-prio="1" data-export="detail">Detail</th></tr></thead><tbody>
+{% for r in rows %}<tr><td class="small muted">{{ r.id }}</td><td class="nowrap small">{{ r.ts[:19]|replace('T',' ') }}</td><td>{{ r.actor }}</td><td><span class="pill">{{ r.action }}</span></td>
+<td>{{ trunc(r.subject, '28ch') }}</td><td class="small">{{ trunc(r.detail[:400] if r.detail else '', '40ch', True) }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No entries match.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}

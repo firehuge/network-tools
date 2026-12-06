@@ -78,7 +78,7 @@ class Exporter:
         self.svc = svc
 
     # --- policy
-    def check_key_export(self, p, fmt, legacy=False, password=""):
+    def check_key_export(self, p, fmt, legacy=False, password="", require_password=True):
         s = self.svc
         need = "approver" if s.setting("key_export_role", "admin") == "approver" else "admin"
         from .rbac import RANK
@@ -93,7 +93,7 @@ class Exporter:
                 raise ExportDenied("legacy 3DES/SHA-1 PKCS#12 is not allowed in FIPS mode")
             if pol != "allow-fips":
                 raise ExportDenied("private key export is blocked in FIPS-strict mode (set key_export=allow-fips to permit encrypted export)")
-        if len(password or "") < 12:
+        if require_password and len(password or "") < 12:
             raise ExportDenied("export password must be at least 12 characters")
 
     # --- export
@@ -158,7 +158,85 @@ class Exporter:
                .key_cert_algorithm(pkcs12.PBES.PBESv2SHA256AndAES256CBC).hmac_hash(hashes.SHA256()).build(password.encode()))
         return pkcs12.serialize_key_and_certificates(alias.encode(), certs.load_key(b.key_pem), b.cert, b.chain or None, enc)
 
-    # --- CSR flows
+    def export_all(self, p, *, password="", recipient="", force_legacy=False) -> tuple[str, bytes, str, dict]:
+        """One encrypted archive of every certificate that has a stored key.
+
+        password mode: 12+ character password encrypts the archive (scrypt + AES-256-GCM) and the PFX files.
+        public-key mode: encrypt to an acr-backup-x25519 public key (backup.py envelope); each PFX uses a
+        random password stored inside the archive. Never uses legacy 3DES. Returns (filename, blob, mime, manifest).
+        """
+        import io, json, secrets, zipfile
+        from datetime import datetime, timezone
+        from . import backup
+        if force_legacy:
+            raise ExportDenied("bulk export never uses legacy 3DES/SHA-1 PKCS#12")
+        if bool(password) == bool(recipient):
+            raise ExportDenied("choose one protection mode: a password, or a recipient public key")
+        mode = "password" if password else "pubkey"
+        self.check_key_export(p, "export-all", legacy=False, password=password, require_password=(mode == "password"))
+        pfx_pw = password if mode == "password" else secrets.token_urlsafe(18)
+        exported, skipped = [], []
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for c in self.svc.db.q("SELECT * FROM certificates ORDER BY name"):
+                if not self.svc.can(p, "read", [c["team"]] if c["team"] else []):
+                    skipped.append({"name": c["name"], "reason": "no permission to read this certificate"})
+                    continue
+                v = self.svc.latest_version(c["id"])
+                if not v:
+                    skipped.append({"name": c["name"], "reason": "never issued"})
+                    continue
+                key_enc = v["key_enc"] or ""
+                if key_enc.startswith("device:"):
+                    skipped.append({"name": c["name"], "reason": f"key was generated on {key_enc[7:]} and never left it"})
+                    continue
+                if not key_enc:
+                    skipped.append({"name": c["name"], "reason": "no stored key"})
+                    continue
+                b = self.svc.bundle(c, v)
+                base = f"{_safe(c['name'])}-v{v['id']}"
+                files = [f"{base}.cert.pem", f"{base}.chain.pem"]
+                z.writestr(f"{base}.cert.pem", b.cert_pem)
+                z.writestr(f"{base}.chain.pem", b.chain_pem or b"")
+                entry = {"name": c["name"], "version": v["id"], "serial": v["serial"], "not_after": v["not_after"],
+                         "key_type": c["key_type"], "files": files, "pfx": True}
+                try:
+                    z.writestr(f"{base}.pfx", self._p12(b, pfx_pw, False, None))
+                    files.append(f"{base}.pfx")
+                except ValueError:
+                    # ML-DSA (and any future key PKCS#12 cannot carry): encrypted PKCS#8 instead, never plaintext
+                    z.writestr(f"{base}.key.pem", b.key_pem_encrypted(pfx_pw))
+                    files.append(f"{base}.key.pem")
+                    entry["pfx"] = False
+                    entry["key"] = "encrypted-pkcs8"
+                exported.append(entry)
+            if mode == "pubkey":
+                z.writestr("pfx-password.txt", pfx_pw + "\n")
+            manifest = {"created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "mode": mode,
+                        "count": len(exported), "skipped_count": len(skipped), "exported": exported, "skipped": skipped,
+                        "pfx_password": "the archive password" if mode == "password" else "see pfx-password.txt inside this zip"}
+            z.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
+            z.writestr("README.txt",
+                       "Auto-Certificate-Renewal bulk key export.\n"
+                       "Each certificate has a .cert.pem, a .chain.pem and a .pfx (PBES2 SHA-256 / AES-256-CBC, 100k rounds).\n"
+                       "If a key cannot go in a PFX (for example ML-DSA), an encrypted PKCS#8 .key.pem is included instead.\n"
+                       "Certificates with no stored key are listed in manifest.json under skipped.\n"
+                       "Decrypt with: acr export-decrypt --in FILE --out DIR  (password on stdin, or --key priv.pem).\n")
+        zip_bytes = buf.getvalue()
+        meta = {"count": len(exported), "skipped": len(skipped)}
+        if mode == "password":
+            blob = seal_password(zip_bytes, password, meta)
+        else:
+            pub = backup.load_public(recipient if not os.path.exists(recipient) else open(recipient).read())
+            blob = backup.seal(zip_bytes, pub, "export-all", {**meta, "mode": "pubkey"})
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        fname = f"acr-export-all-{ts}.acrex"
+        audit.record(self.svc.db, p["username"], "certs.keys_exported", "",
+                     {"count": len(exported), "skipped": len(skipped), "mode": mode,
+                      **({"recipient": backup._fpr(pub)} if mode == "pubkey" else {})})
+        return fname, blob, "application/octet-stream", manifest
+
+        # --- CSR flows
     def generate_csr(self, p, cert_ref) -> bytes:
         """Server-side key: ACR makes the key (kept encrypted as the certificate's pending key) and returns the CSR.
         Bring the signed certificate back with import_signed()."""
@@ -224,6 +302,91 @@ class Exporter:
         out = s.issuer_obj(c["issuer_id"]).issue(csr_pem, names, c["profile"], log=lambda m: None)
         audit.record(s.db, p["username"], "cert.device_csr_signed", c["name"], {"names": names, "sha256": certs.info(out.cert_pem).sha256})
         return out.cert_pem, out.chain_pem
+
+
+# --- bulk export (all stored keys) ------------------------------------------
+# Outer file: password mode is ACREX1 (scrypt + AES-256-GCM); public-key mode
+# reuses the ACRBK1 envelope in backup.py. The zip inside is never written to disk.
+
+EXPORT_MAGIC = b"ACREX1\n"
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 1
+
+
+def _safe(name: str) -> str:
+    import re
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", name)[:80] or "cert"
+
+
+def seal_password(data: bytes, password: str, meta: dict | None = None) -> bytes:
+    """Encrypt an export archive with a password: scrypt -> AES-256-GCM, header as AAD."""
+    import base64, gzip, hashlib, json
+    from datetime import datetime, timezone
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    salt, nonce = os.urandom(16), os.urandom(12)
+    key = Scrypt(salt=salt, length=32, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P).derive(password.encode())
+    header = {"v": 1, "kind": "export-all", "mode": "password", "kdf": "scrypt",
+              "n": SCRYPT_N, "r": SCRYPT_R, "p": SCRYPT_P,
+              "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+              "salt": base64.b64encode(salt).decode(), "nonce": base64.b64encode(nonce).decode(),
+              "sha256": hashlib.sha256(data).hexdigest(), "gzip": True, **(meta or {})}
+    h = json.dumps(header, sort_keys=True).encode()
+    ct = AESGCM(key).encrypt(nonce, gzip.compress(data), h)
+    return EXPORT_MAGIC + len(h).to_bytes(4, "big") + h + ct
+
+
+def header_password(blob: bytes) -> dict:
+    import json
+    if not blob.startswith(EXPORT_MAGIC):
+        raise ExportDenied("not an ACR key-export archive")
+    n = int.from_bytes(blob[len(EXPORT_MAGIC):len(EXPORT_MAGIC) + 4], "big")
+    return json.loads(blob[len(EXPORT_MAGIC) + 4:len(EXPORT_MAGIC) + 4 + n])
+
+
+def open_password(blob: bytes, password: str) -> tuple[dict, bytes]:
+    import base64, gzip, hashlib
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    hd = header_password(blob)
+    n = int.from_bytes(blob[len(EXPORT_MAGIC):len(EXPORT_MAGIC) + 4], "big")
+    h = blob[len(EXPORT_MAGIC) + 4:len(EXPORT_MAGIC) + 4 + n]
+    ct = blob[len(EXPORT_MAGIC) + 4 + n:]
+    key = Scrypt(salt=base64.b64decode(hd["salt"]), length=32, n=hd["n"], r=hd["r"], p=hd["p"]).derive(password.encode())
+    try:
+        data = AESGCM(key).decrypt(base64.b64decode(hd["nonce"]), ct, h)
+    except Exception as e:
+        raise ExportDenied("wrong password or the file is corrupt") from e
+    data = gzip.decompress(data) if hd.get("gzip") else data
+    if hashlib.sha256(data).hexdigest() != hd["sha256"]:
+        raise ExportDenied("export archive content hash mismatch")
+    return hd, data
+
+
+def decrypt_export(blob: bytes, password: str = "", private_key_path: str = "") -> tuple[dict, bytes]:
+    """Open a password (ACREX1) or public-key (ACRBK1) export archive. Returns (header, zip bytes)."""
+    from . import backup
+    if blob.startswith(EXPORT_MAGIC):
+        if not password:
+            raise ExportDenied("this archive is password-protected; pass the password")
+        return open_password(blob, password)
+    if blob.startswith(backup.MAGIC):
+        if not private_key_path:
+            raise ExportDenied("this archive is encrypted to an X25519 public key; pass the matching private key")
+        try:
+            return backup.open_blob(blob, backup.load_private(private_key_path))
+        except backup.BackupError as e:
+            raise ExportDenied(str(e)) from e
+    raise ExportDenied("not an ACR key-export archive")
+
+
+def write_export(path: str, data: bytes, force: bool = False):
+    if os.path.exists(path) and not force:
+        raise ExportDenied(f"{path} exists; use --force to overwrite")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
 
 
 def readme(c, v) -> str:

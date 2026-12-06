@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block title %}Export all keys{% endblock %}
+{% block body %}
+<p><a href="/">← Certificates</a></p>
+<h1>Export all keys</h1>
+<p class="muted">Downloads one encrypted archive with a PFX, the certificate and the chain for every certificate that has a
+stored private key. Certificates whose key never left the device, or that have no key in ACR, are listed in
+<code>manifest.json</code> and skipped. The archive is audited (who, when, how many, which mode) with no secrets in the log.
+Private keys are never written unencrypted to disk.</p>
+{% if fips %}<p><span class="pill warn">FIPS-strict</span> Private key export is {{ 'allowed (encrypted, AES-256 only)' if policy == 'allow-fips' else 'blocked by policy' }}. Legacy 3DES PKCS#12 is never used.</p>{% endif %}
+{% if policy == 'deny' %}<p><span class="pill bad">Key export disabled</span> (key_export=deny).</p>{% endif %}
+<div class="cols">
+<div class="card"><h2>Password</h2>
+<p class="small muted">The same password (12+ characters) protects the archive (scrypt + AES-256-GCM) and every PFX
+(PBES2 SHA-256 / AES-256-CBC, 100k rounds). Decrypt later with <code>acr export-decrypt --in FILE --out DIR</code>
+and the password on stdin.</p>
+<form method="post" action="/export-all"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="mode" value="password">
+<label>Password<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
+<button>Download encrypted archive</button></form>
+</div>
+<div class="card"><h2>Public key</h2>
+<p class="small muted">Encrypt to an admin X25519 public key (the same format as <code>acr backup-keygen</code>).
+No shared password. Decrypt offline with <code>acr export-decrypt --in FILE --out DIR --key priv.pem</code>.
+The PFX password is random and stored inside the archive.</p>
+<form method="post" action="/export-all"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="mode" value="pubkey">
+<label>Recipient public key<textarea name="recipient" rows="3" placeholder="acr-backup-x25519:..." required></textarea></label>
+<button>Download encrypted archive</button></form>
+</div>
+</div>
+{% endblock %}

@@ -11,3 +11,4 @@ paramiko>=3.4
 dnspython>=2.6
 pywinrm>=0.5
 pypsrp>=0.8
+openpyxl>=3.1

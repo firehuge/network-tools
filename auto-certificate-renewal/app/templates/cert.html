@@ -1,7 +1,8 @@
-{% extends "base.html" %}{% from "_macros.html" import expiry, status %}{% block title %}{{ c.name }}{% endblock %}
+{% extends "base.html" %}{% from "_macros.html" import expiry, status, icon, trunc, scope %}{% block title %}{{ c.name }}{% endblock %}
 {% block body %}
-<p><a href="/">← Certificates</a></p>
-<h1>{{ c.name }}</h1>
+<div class="page-h"><div><h1>{{ c.name }}</h1><p class="lead">{{ c.common_name }} {{ scope(c_scope[0], c_scope[1]) if c_scope }} · {{ c.issuer_label }} · customer {{ c.customer or 'Default' }}</p></div>
+<div class="page-a"><form method="post" action="/certs/{{ c.id }}/issue" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon('refresh') }}{{ 'Renew now' if c.v else 'Get it now' }}</button></form>
+<a class="btn secondary" href="/certs/new?cert={{ c.id }}">Change devices, strength or schedule</a></div></div>
 <div class="cols">
 <div class="card"><dl>
 <dt>Names</dt><dd>{{ c.common_name }}{% for s in c.sans_list if s != c.common_name %}, {{ s }}{% endfor %}</dd>
@@ -11,22 +12,22 @@
 <dt>Issued</dt><dd>{{ c.v.issued[:16]|replace('T',' ') }} UTC</dd>
 <dt>Expires</dt><dd>{{ expiry(c.v.not_after) }}</dd>
 <dt>Renews</dt><dd>{{ c.v.renew_at[:16]|replace('T',' ') }} UTC {% if c.v.ari_start %}(window from the CA via ARI){% else %}(two thirds of the lifetime){% endif %}</dd>
-<dt>SHA-256</dt><dd class="mono">{{ c.v.sha256 }}</dd>{% endif %}
+<dt>SHA-256</dt><dd>{{ trunc(c.v.sha256, "30ch", True) }}</dd>{% endif %}
 </dl>
+{% include "_revocation_badge.html" %}
 <p><a href="/certs/{{ c.id }}/export">Generate &amp; export (manual fallback)…</a></p>
-<form method="post" action="/certs/{{ c.id }}/issue"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Renew now' if c.v else 'Issue now' }}</button></form>
+<form method="post" action="/certs/{{ c.id }}/organize" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="inline-label">Customer <input name="customer" list="cust-c" value="{{ c.customer or 'Default' }}"></label><datalist id="cust-c">{% for x in customers %}<option value="{{ x }}">{% endfor %}</datalist><button class="small secondary">Save</button></form>
 </div>
 <div class="card"><h2>Installed on</h2>
-<table><thead><tr><th>Device</th><th>Where</th><th>Status</th><th>Object</th><th></th></tr></thead><tbody>
+<div class="table-wrap"><table class="clean smart" data-table="cert-targets"><thead><tr><th>Device</th><th data-col="status">Status</th><th data-col="object" data-opt data-prio="2">Object on device</th><th aria-label="Actions">Actions</th></tr></thead><tbody>
 {% for t in c.targets %}{% set b = json.loads(t.binding) %}<tr>
-<td><a href="/devices/{{ t.device_id }}">{{ t.device_name }}</a><br><span class="muted">{{ t.device_kind }}</span></td>
-<td>{% if b.type %}{{ b.type }} {{ b.name or '' }}{% else %}import only{% endif %}</td>
-<td>{{ status(t.last_status) }}{% if t.last_run %}<br><span class="muted">{{ t.last_run[:16]|replace('T',' ') }}</span>{% endif %}</td>
-<td class="mono small">{{ t.deployed_object or '-' }}</td>
+<td><a href="/devices/{{ t.device_id }}"><b>{{ t.device_name }}</b></a><span class="sub">{{ t.device_kind }} · {% if b.type %}{{ b.type }} {{ b.name or '' }}{% else %}import only{% endif %}</span></td>
+<td class="nowrap">{{ status(t.last_status) }}{% if not t.dry_run %} <span class="pill ok" title="Renewals install automatically">auto</span>{% endif %}{% if t.last_run %}<span class="sub">{{ t.last_run[:16]|replace('T',' ') }}</span>{% endif %}</td>
+<td class="small">{{ trunc(t.deployed_object, '22ch', True) }}</td>
 <td><form method="post" action="/targets/{{ t.id }}/deploy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="dry"><button class="small">Dry run</button></form>
 <form method="post" action="/targets/{{ t.id }}/deploy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="live"><button class="small warn" {% if dry_run_only %}disabled title="Safe mode is on"{% endif %} onclick="return confirm('Install on {{ t.device_name }} now?')">Install now</button></form>
 <form method="post" action="/targets/{{ t.id }}/mode" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="live" value="{{ '1' if t.dry_run else '0' }}"><button class="small link">{{ 'Turn on automatic install' if t.dry_run else 'Turn off automatic install' }}</button></form></td>
-</tr>{% else %}<tr><td colspan="5" class="muted">Not assigned to any device yet.</td></tr>{% endfor %}</tbody></table>
+</tr>{% else %}<tr><td colspan="4" class="muted">Not assigned to any device yet.</td></tr>{% endfor %}</tbody></table></div>
 <details><summary>Assign to a device</summary>
 <form method="post" action="/certs/{{ c.id }}/targets" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Device<select name="device">{% for d in devices %}<option value="{{ d.id }}">{{ d.name }} ({{ d.kind }})</option>{% endfor %}</select></label>
@@ -35,9 +36,9 @@
 {% if seen %}<h3>Seen in device inventories</h3><ul>{% for s in seen %}<li><a href="/devices/{{ s.device_id }}">{{ s.device }}</a>: {{ s.object }}{% if s.used_by %} · used by {{ s.used_by|join(', ') }}{% endif %}</li>{% endfor %}</ul>{% endif %}
 </div></div>
 <h2>Versions</h2>
-<table><thead><tr><th>#</th><th>Issued (UTC)</th><th>Valid until</th><th>Serial</th><th>SHA-256</th></tr></thead><tbody>
-{% for v in versions %}<tr><td>{{ v.id }}</td><td>{{ v.issued[:16]|replace('T',' ') }}</td><td>{{ expiry(v.not_after) }}</td><td class="mono small">{{ v.serial }}</td><td class="mono small">{{ v.sha256[:24] }}…</td></tr>
-{% else %}<tr><td colspan="5" class="muted">Not issued yet.</td></tr>{% endfor %}</tbody></table>
+<div class="table-wrap"><table class="clean smart" data-table="cert-versions"><thead><tr><th data-col="id" data-opt data-prio="3">#</th><th>Issued (UTC)</th><th>Valid until</th><th data-col="serial" data-opt data-prio="2">Serial</th><th data-col="sha" data-opt data-prio="1">SHA-256</th></tr></thead><tbody>
+{% for v in versions %}<tr><td>{{ v.id }}</td><td>{{ v.issued[:16]|replace('T',' ') }}</td><td>{{ expiry(v.not_after) }}</td><td class="small">{{ trunc(v.serial, '18ch', True) }}</td><td class="small">{{ trunc(v.sha256, '20ch', True) }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">Not issued yet.</td></tr>{% endfor %}</tbody></table></div>
 <h2>Runs</h2>
 {% for r in runs %}<details class="run"><summary>#{{ r.id }} {{ r.kind }}{% if r.dry_run %} (dry run){% endif %} · {{ r.started[:16]|replace('T',' ') }} UTC · <span class="pill {{ 'ok' if r.status in ('ok','dry-run') else ('bad' if r.status=='failed' else '') }}">{{ r.status }}</span> {{ (r.error or '')[:160] }}</summary>
 <pre>{% for s in r.steps_l %}{{ s }}
