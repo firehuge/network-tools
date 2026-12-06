@@ -114,6 +114,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     from .cli_integrations import add_parsers as _integ_parsers
     _integ_parsers(sub)  # smtp / report / monitor / revcheck (optional integrations)
+    from .cli_webcert import add_parsers as _webcert_parsers
+    _webcert_parsers(sub)  # web-cert: ACR's own web UI certificate
     a = sub.add_parser("add-issuer"); a.add_argument("name"); a.add_argument("kind", choices=["acme", "adcs", "localca", "opensslca", "vault-pki", "aws-pca", "ejbca", "keyfactor", "digicert", "sectigo", "venafi-tpp"]); a.add_argument("--settings", default="{}"); a.add_argument("--secret-stdin", action="store_true")
     a = sub.add_parser("add-cert"); a.add_argument("name"); a.add_argument("issuer"); a.add_argument("cn"); a.add_argument("--san", action="append", default=[]); a.add_argument("--key", default="ec256", help="encryption level id (see `acr levels`)"); a.add_argument("--profile", default=""); a.add_argument("--key-exception", default=None, help="reason, required for the rsa2048 baseline level")
     a = sub.add_parser("add-device"); a.add_argument("name"); a.add_argument("kind"); a.add_argument("host"); a.add_argument("--port", type=int); a.add_argument("--settings", default="{}"); a.add_argument("--creds-stdin", action="store_true")
@@ -257,6 +259,9 @@ def main(argv=None):
     from .cli_integrations import CMDS as _INTEG, run as _integ_run
     if args.cmd in _INTEG:
         print(json.dumps(_integ_run(args, svc), indent=2, default=str)); return 0
+    if args.cmd == "web-cert":
+        from .cli_webcert import run as _wc_run
+        print(json.dumps(_wc_run(args, svc), indent=2, default=str)); return 0
     if args.cmd == "export-all":
         from .export import ExportDenied, Exporter, write_export
         ex, prin = Exporter(svc), svc.principal("cli")

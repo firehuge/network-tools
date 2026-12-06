@@ -6,12 +6,32 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-06
+
+Fourth release candidate for 1.0. No database schema changes.
+
+### Added
+- **ACR can manage its own web certificate (admins only).** New **Settings › Web certificate** page: shows subject, names,
+  issuer, key type, expiry, fingerprint and policy/FIPS warnings, then a guided flow (internal, internet-facing, or both)
+  that suggests the matching source and names. Issue from any connected source (public CAs are stopped for internal names and
+  IPs), or under **Advanced** import PEM/PFX with chain, make a CSR for an outside CA and upload the signed certificate, or
+  regenerate self-signed. Key types RSA 2048/3072/4096 and P-256/P-384 (default P-384). IP addresses are supported as names.
+- **Safe swap, no root, no restart.** Validate (key match, chain, dates, usage, policy), keep the previous pair as `.bak`, write
+  atomically with mode 0600, switch the running server to the new certificate in place, verify by connecting to its own
+  HTTPS port, and roll back automatically on any failure (also at start-up if the pair is damaged). One-click manual rollback.
+- **Opt-in automatic renewal.** The web certificate becomes a managed certificate (`acr-web-ui`) with a built-in `acr-self`
+  target, so the scheduler renews it and it appears in reports, monitoring and alerts. Installing a certificate by hand turns it off.
+- **Home banner** "Replace the setup certificate" while the install-time self-signed certificate is in use and a certificate
+  source or DNS account is connected (admins only, dismissible).
+- **CLI**: `acr web-cert show|issue|import|csr|selfsign|rollback|auto-renew`.
+- Containers behind a reverse proxy (no TLS files set) and `ACR_WEB_CERT_MANAGE=off` show guidance instead. See
+  [docs/WEB-CERTIFICATE.md](docs/WEB-CERTIFICATE.md).
+
 ### Fixed
 - After an upgrade or rollback the web UI no longer keeps a previous version's CSS or JS: every
   `/static/` link in the page includes `?v=<version>-<git sha>`, versioned responses are cached
   long-term, and unversioned ones are revalidated (`Cache-Control: no-cache, must-revalidate` with
   an ETag). A hard refresh is no longer needed when the HTML and assets change together.
-
 
 ## [1.0.0-rc.3] - 2026-12-06
 

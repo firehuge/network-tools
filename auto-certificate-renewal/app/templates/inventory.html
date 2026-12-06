@@ -46,7 +46,7 @@
 <details class="card advanced-form"><summary>Advanced: add a device with raw settings (JSON)</summary>
 <form method="post" action="/devices" class="grid" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Name<input name="name" required placeholder="fw-01"></label>
-<label>Type<select name="kind">{% for k, c in kinds.items() if k != 'simulated' %}<option value="{{ k }}">{{ c.cap.label }}</option>{% endfor %}</select></label>
+<label>Type<select name="kind">{% for k, c in kinds.items() if k not in ('simulated', 'acr-self') %}<option value="{{ k }}">{{ c.cap.label }}</option>{% endfor %}</select></label>
 <label>Address<input name="host" required placeholder="192.0.2.10"></label>
 <label>Port<input name="port" placeholder="default"></label>
 <label>Customer<input name="customer" list="customers" placeholder="Default"></label>

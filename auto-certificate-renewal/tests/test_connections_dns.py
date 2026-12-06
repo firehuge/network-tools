@@ -62,7 +62,7 @@ def test_every_adapter_and_dns_provider_has_a_guide():
     from app.sources import DNS_KINDS, GUIDE_ONLY_DNS, ISSUER_KINDS
     for k, c in REGISTRY.items():
         g = conn.spec(k, c.cap.creds).guide
-        if k != "simulated":
+        if k not in ("simulated", "acr-self"):   # acr-self is built in: no device to log in to
             assert guides.guide(g, "device"), k
     for k in list(DNS_KINDS) + list(GUIDE_ONLY_DNS) + ["acme-dns"]:
         assert guides.guide(k, "dns"), k

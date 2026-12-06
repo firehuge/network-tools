@@ -1,0 +1,132 @@
+{% extends "base.html" %}{% from "_macros.html" import icon, tip, expiry, trunc %}
+{% block title %}Web certificate{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Web certificate</h1><p class="lead">The certificate people see when they open ACR in a browser. ACR installs a self-signed one at setup so the page works on day one; once a certificate source or DNS account is connected, replace it here. Admins only.</p></div></div>
+{% include "_settings_nav.html" %}
+{% if job.running %}<meta http-equiv="refresh" content="5"><div class="banner safe inline-banner" role="status">{{ icon('clock') }}<span><b>Working:</b> {{ job.what }}. This page refreshes by itself. A DNS-validated certificate can take a minute or two.</span></div>
+{% elif job.result and not result %}<div class="banner {{ 'ok' if job.result.ok else 'err' }} inline-banner" role="status">{{ icon('check' if job.result.ok else 'alert') }}<span>{{ job.result.message }}</span></div>{% endif %}
+{% if error %}<div class="banner err inline-banner" role="alert">{{ icon('alert') }}<span>{{ error }}</span></div>{% endif %}
+{% if result %}<div class="banner {{ 'ok' if result.verified else 'safe' }} inline-banner" role="status" id="applied">{{ icon('check') }}<span><b>Done.</b>
+{% if result.verified %}The server was reloaded and now presents <span class="mono">{{ result.info.sha256[:16] }}…</span> ({{ result.info.subject }}). The old certificate was kept as the previous one, so you can go back.
+{% else %}The files are in place. {{ result.note }}{% endif %}
+{% for w in result.warnings %}<br><span class="small">Note: {{ w }}</span>{% endfor %}
+<br><span class="small" id="reconnect">Checking that this page still loads over HTTPS…</span></span></div>
+<script>(function(){var el=document.getElementById('reconnect');var n=0;function t(){fetch('/healthz',{cache:'no-store'}).then(function(r){if(r.ok){el.textContent='This page reconnected over HTTPS with the new certificate. If your browser shows a warning on your next visit, it does not trust the new certificate’s issuer yet: install the issuing CA in your browser or system trust store.';}else{retry();}}).catch(retry);}function retry(){if(++n>12){el.textContent='Your browser could not reconnect. That usually means it does not trust the new certificate’s issuer yet. Open the address again and accept or trust the new certificate. The server itself is fine (it verified its own certificate), and you can roll back from this page after reconnecting.';return;}setTimeout(t,1500);}setTimeout(t,800);})();</script>
+{% endif %}
+
+{% if not st.enabled %}
+<section class="card"><div class="card-h"><h2>{{ icon('shield') }}Managed outside ACR</h2></div>
+<p>{{ st.reason }}</p>
+{% if st.why == 'proxy' %}<p class="help"><b>Reverse proxy:</b> terminate TLS on the proxy (nginx, HAProxy, a cloud load balancer, Traefik) and give it a certificate there. ACR can issue and deploy that certificate to the proxy as an ordinary device (nginx, HAProxy and others are supported adapters). ACR itself then listens on plain HTTP on a private network only. Set <code>ACR_TRUSTED_PROXIES</code> to the proxy address so client IPs and secure cookies work. See <a href="/help/guide">the guide</a> and docs/WEB-CERTIFICATE.md.</p>{% endif %}
+<p class="help">To let ACR manage its own certificate again, serve HTTPS from ACR itself (<code>ACR_TLS_CERT</code> and <code>ACR_TLS_KEY</code> set to files in a directory the service user can write) and remove <code>ACR_WEB_CERT_MANAGE=off</code>.</p></section>
+{% else %}
+
+<section class="card" id="current"><div class="card-h"><h2>{{ icon('cert') }}Current certificate</h2>
+{% if cur and cur.self_signed %}<span class="pill warn">setup certificate (self-signed)</span>{% elif cur %}<span class="pill ok">{{ 'issued by ' ~ cur.issuer_cn }}</span>{% endif %}</div>
+{% if cur_err %}<p class="why">{{ cur_err }}</p>{% elif not cur %}<p class="why">No certificate file found at the configured path.</p>{% else %}
+<div class="table-wrap"><table class="clean kvtable"><tbody>
+<tr><th>Subject</th><td>{{ cur.subject }}</td></tr>
+<tr><th>Names (SANs)</th><td>{% for s in cur.sans %}<span class="pill">{{ s }}</span> {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+<tr><th>Issuer</th><td>{{ cur.issuer }}{% if cur.chain_len %} <span class="muted small">+ {{ cur.chain_len }} chain certificate{{ '' if cur.chain_len == 1 else 's' }}</span>{% endif %}</td></tr>
+<tr><th>Key</th><td>{{ cur.key }} · signed with {{ cur.sig|upper }}</td></tr>
+<tr><th>Valid</th><td>{{ cur.not_before[:10] }} to {{ expiry(cur.not_after) }}</td></tr>
+<tr><th>SHA-256</th><td>{{ trunc(cur.sha256, '40ch', True) }}</td></tr>
+</tbody></table></div>
+{% if cur.findings %}<div class="banner safe inline-banner" role="note">{{ icon('alert') }}<span><b>Crypto policy:</b><ul class="tight">{% for f in cur.findings %}<li>{{ f }}</li>{% endfor %}</ul></span></div>{% endif %}
+<p class="help">Crypto mode: {% if fips.validated %}FIPS-validated OpenSSL is active.{% elif fips.mode == 'require' %}FIPS required.{% else %}standard OpenSSL (FIPS mode {{ fips.mode }}).{% endif %} ACR serves TLS 1.2 and 1.3 only, with SP 800-52r2 cipher suites. Key types offered below: {% for k, label in keys %}{{ label.split(' (')[0] }}{% if not loop.last %}, {% endif %}{% endfor %}.
+In FIPS environments use P-256, P-384 or RSA 3072+, and a certificate from your company CA.</p>
+{% if cur.has_bak %}<form method="post" action="/settings/web-certificate/rollback" class="inline" onsubmit="return confirm('Put the previous certificate back and reload the server?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="inline-check"><input type="checkbox" name="ack" value="1" required> Go back to the previous certificate</label> <button class="small secondary">{{ icon('refresh') }}Roll back</button></form>{% endif %}
+{% endif %}
+</section>
+
+<section class="card" id="replace"><div class="card-h"><h2>{{ icon('plus') }}Replace it</h2></div>
+<p class="help"><b>Step 1.</b> How do people reach ACR?</p>
+<div class="icards">{% for k, (t, d) in reach_info.items() %}<a class="icard link" href="/settings/web-certificate?reach={{ k }}#replace" style="{{ 'border-color:var(--acc);background:var(--acc-soft)' if reach == k }}"><span class="ic-h">{{ icon('server' if k != 'public' else 'link') }}<b>{{ t }}</b></span><span>{{ d }}</span></a>{% endfor %}</div>
+
+{% if reach %}
+<h3 class="mt">Step 2. {{ {'internal': 'Use your internal CA', 'public': 'Use a public CA (Let’s Encrypt or another ACME CA)', 'both': 'Use a public name, with internal DNS for inside'}[reach] }}</h3>
+{% if reach == 'internal' %}
+<p class="help">Your company CA (AD CS or the internal CA) can sign internal names such as <span class="mono">acr.corp.local</span> and IP addresses. Computers that trust your CA will show a clean padlock. A public CA cannot sign these names.</p>
+{% elif reach == 'public' %}
+<p class="help">A public CA signs public host names only (never an IP address or a name such as <span class="mono">.local</span>). ACR proves you own the name by adding a temporary DNS record through a connected DNS provider, so the server does <b>not</b> have to be reachable from the internet for the certificate to be issued. Check the domain first on <a href="/settings/domains">Domains &amp; readiness</a>.</p>
+<p class="help"><b>Internet-facing advice:</b> put ACR behind a reverse proxy, VPN or allow-list rather than exposing the admin UI directly. If you do that, terminate TLS on the proxy and let ACR deploy that certificate to the proxy (see docs/WEB-CERTIFICATE.md).</p>
+{% else %}
+<p class="help">One listener can present one certificate, so choose one of these:</p>
+<ul class="tight small"><li><b>Recommended: one public name for everyone.</b> Get a public certificate for a public name (below). Inside, add an internal DNS record (split-horizon) that points the same name at ACR's internal address. Everyone uses the same name and gets a clean padlock.</li>
+<li>Or keep an internal CA certificate on ACR and publish ACR through a reverse proxy that holds the public certificate (ACR can deploy to the proxy).</li></ul>
+<p class="help">Opening ACR by IP address will show a warning in this setup (no public CA signs IP addresses); always use the name.</p>
+{% endif %}
+{% if issuers %}
+<form method="post" action="/settings/web-certificate/issue" class="form-card" autocomplete="off">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reach" value="{{ reach }}">
+<label>Certificate source <span class="req">required</span></label>
+<div class="icards">{% for i in issuers %}<label class="icard"><input type="radio" name="issuer" value="{{ i.id }}" required {{ 'checked' if loop.first }}><span class="ic-h">{{ icon('cert') }}<b>{{ i.name }}</b></span><span class="muted small">{{ i.title }}{% if i.dns %} · DNS account {{ i.dns }}{% endif %}</span></label>{% endfor %}</div>
+<label>Names for the certificate <span class="req">required</span> {{ tip('Host names (and, for an internal CA, IP addresses) that people type to reach ACR. Separate with spaces or new lines. The first host name becomes the certificate name.') }}
+<textarea name="names" rows="3" required placeholder="{{ 'acr.example.com' if reach != 'internal' else 'acr.corp.example.com 10.0.0.5' }}">{{ pre.names }}</textarea>
+<small class="help">Filled in from this server{% if reach == 'internal' %} (its name and addresses){% endif %}. {% if reach == 'internal' %}IP addresses are allowed here because your own CA signs them.{% else %}Public host names only.{% endif %}</small></label>
+<label>Key type {{ tip('P-384 is the default. RSA 2048 is only allowed as a flagged exception with a written reason.') }}<select name="key_type">{% for k, t in keys %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label>
+<label>Reason (only for RSA 2048)<input name="key_exception" placeholder="why a smaller key is needed"></label>
+<label class="inline-check"><input type="checkbox" name="autorenew" value="1" checked> Renew it automatically (the normal ACR schedule, same threshold as other certificates)</label>
+<label class="inline-check"><input type="checkbox" name="ack" value="1" required> I understand the page will reconnect and browsers may need to trust the new issuer.</label>
+<button>{{ icon('check') }}Get the certificate and install it</button>
+<p class="help">The key matches, the chain, dates and key type are checked first. The old certificate is kept; if the server does not present the new one right after the swap, ACR puts the old one back by itself.</p>
+</form>
+{% else %}
+<div class="banner safe inline-banner" role="note">{{ icon('alert') }}<span>{% if reach == 'internal' %}No internal certificate source is connected yet. Add <a href="/settings/sources/new?kind=adcs">Microsoft AD CS</a> or another company CA under <a href="/settings#sources">Certificate sources</a>.{% else %}No public ACME source is connected yet. Add <a href="/settings/sources/new?kind=acme">Let's Encrypt</a> and a <a href="/settings#dns">DNS account</a> (for example Route 53 or Cloudflare) first.{% endif %} Until then you can keep the setup certificate or use the Advanced options below.</span></div>
+{% endif %}
+{% endif %}
+</section>
+
+<section class="card" id="renewal"><div class="card-h"><h2>{{ icon('clock') }}Automatic renewal</h2></div>
+{% if managed %}
+<p>This certificate is managed by ACR: <b>{{ managed.cert.name }}</b> from <b>{{ managed.cert.issuer_name }}</b> for <span class="mono">{{ managed.cert.common_name }}</span>. It appears in reports, monitoring and alerts like every other certificate.</p>
+<p>Automatic renewal is <b class="{{ 'ok-t' if managed.autorenew else 'warn-t' }}">{{ 'ON' if managed.autorenew else 'OFF' }}</b>.
+{% if managed.sched and managed.autorenew %}Next renewal: <span class="mono">{{ (managed.sched.renew_at or '')[:16]|replace('T',' ') }} UTC</span>.{% endif %}</p>
+<form method="post" action="/settings/web-certificate/autorenew" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if managed.autorenew else '1' }}"><button class="small secondary">{{ 'Turn off automatic renewal' if managed.autorenew else 'Turn on automatic renewal' }}</button></form>
+<form method="post" action="/settings/web-certificate/renew-now" class="inline" onsubmit="return confirm('Get a new certificate now and install it? The page will reconnect.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small secondary">{{ icon('refresh') }}Renew now</button></form>
+{% if dry_run %}<p class="help">The global dry-run switch protects customer devices; it does not stop this certificate. Turning renewal on here is your permission for ACR to replace its own certificate.</p>{% endif %}
+<p class="help">Renewal gets a new certificate version, swaps it in, checks that the server presents it and rolls back if not. A failure shows in the history below and raises the usual alerts.</p>
+{% else %}<p class="muted">Not set up. Get a certificate from a source in the guided steps above and tick "Renew it automatically". A certificate you import or sign yourself has no source to renew from, so it will show in the expiry warning instead.</p>{% endif %}
+</section>
+
+{% if csr %}<section class="card" id="csr-wait"><div class="card-h"><h2>{{ icon('key') }}Certificate request waiting for the signed certificate</h2></div>
+<p class="help">Created {{ csr.created[:16]|replace('T',' ') }} UTC for {{ csr.names|join(', ') }} ({{ csr.level }}). The private key stays encrypted inside ACR.</p>
+<div class="codebox"><div class="codebox-h"><span>CSR (send this to your CA)</span><button type="button" class="copy-btn" data-copy-text="{{ csr.csr }}" aria-label="Copy CSR"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div><pre>{{ csr.csr }}</pre></div>
+<form method="post" action="/settings/web-certificate/csr/upload" enctype="multipart/form-data" class="form-card"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Signed certificate with its chain (PEM, leaf first)<input type="file" name="cert_file" accept=".pem,.crt,.cer,.txt"></label><label>…or paste it<textarea name="cert_text" rows="5" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+<button>Install the signed certificate</button></form>
+<form method="post" action="/settings/web-certificate/csr/cancel" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost small">Cancel this request</button></form></section>{% endif %}
+{% if csr_text %}<section class="card"><div class="card-h"><h2>{{ icon('key') }}Your certificate request</h2></div><p class="help">Send this CSR to your CA. When you have the signed certificate, upload it in the "Certificate request waiting" box below.</p>
+<div class="codebox"><div class="codebox-h"><span>CSR</span><button type="button" class="copy-btn" data-copy-text="{{ csr_text }}" aria-label="Copy CSR"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div><pre>{{ csr_text }}</pre></div></section>{% endif %}
+
+<section class="card" id="advanced"><details class="mini"{% if error or csr_text %} open{% endif %}><summary><b>Advanced</b>: import your own certificate, make a request for an outside CA, or regenerate a self-signed one</summary>
+<h3 class="mt">Import a certificate</h3>
+<p class="help">PEM certificate + chain (leaf first) with its PEM private key, or one PFX/PKCS#12 file that has both. ACR checks that the key matches, the chain fits together and the dates are good before it changes anything.</p>
+<form method="post" action="/settings/web-certificate/import" enctype="multipart/form-data" class="form-card" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Certificate file (PEM chain, or PFX/P12)<input type="file" name="cert_file" required></label>
+<label>Private key file (PEM; leave empty for a PFX)<input type="file" name="key_file"></label>
+<label>Password (PFX, or an encrypted key)<input type="password" name="password" autocomplete="new-password"></label>
+<button class="secondary">Import and install</button></form>
+<h3 class="mt">Create a request (CSR) for an outside CA</h3>
+<form method="post" action="/settings/web-certificate/csr" class="form-card"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Names<textarea name="names" rows="2" required placeholder="acr.example.com">{{ (pre.names if pre else '') or (cur.sans|join(' ') if cur else '') }}</textarea></label>
+<label>Key type<select name="key_type">{% for k, t in keys %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label><label>Reason (only for RSA 2048)<input name="key_exception"></label>
+<button class="secondary">Create the key and CSR</button></form>
+<h3 class="mt">Regenerate a self-signed certificate</h3>
+<p class="help">A fallback when nothing else is available. Browsers will warn until the certificate is trusted by hand.</p>
+<form method="post" action="/settings/web-certificate/selfsign" class="form-card"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Names (host names and IPs)<textarea name="names" rows="2" required>{{ (cur.sans|join(' ') if cur and cur.sans else '') }}</textarea></label>
+<label>Key type<select name="key_type">{% for k, t in keys %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label><label>Reason (only for RSA 2048)<input name="key_exception"></label>
+<label>Valid for (days)<input name="days" type="number" value="397" min="1" max="825"></label>
+<label class="inline-check"><input type="checkbox" name="ack" value="1" required> Replace the current certificate with a new self-signed one</label>
+<button class="secondary">Generate and install</button></form>
+</details></section>
+
+<section class="card" id="history"><div class="card-h"><h2>{{ icon('list') }}History</h2></div>
+{% if history %}<div class="table-wrap"><table class="clean"><thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Result</th></tr></thead><tbody>
+{% for h in history %}<tr><td class="small">{{ h.ts[:16]|replace('T',' ') }}</td><td>{{ h.actor }}</td><td>{{ h.action }}</td>
+<td>{% if h.ok %}<span class="pill ok">live</span>{% elif h.rolled_back %}<span class="pill warn">failed, rolled back</span>{% else %}<span class="pill bad">failed</span>{% endif %} <span class="mono small">{{ (h.to or '')[:12] }}</span> <span class="muted small">{{ h.detail }}</span></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted">No changes yet.</p>{% endif %}</section>
+{% endif %}
+{% endblock %}

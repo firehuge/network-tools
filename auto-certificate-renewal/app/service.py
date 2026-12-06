@@ -139,7 +139,10 @@ class Service(Scheduling, RBAC, Reporting, Sources):
     def adapter(self, device_row, log):
         cls = get_adapter(device_row["kind"])
         creds = self.vault.open_json(device_row["creds_enc"]) if device_row["creds_enc"] else {}
-        return cls(device_row["host"], device_row["port"], creds, json.loads(device_row["settings"]), bool(device_row["verify_tls"]), log)
+        ad = cls(device_row["host"], device_row["port"], creds, json.loads(device_row["settings"]), bool(device_row["verify_tls"]), log)
+        if hasattr(ad, "svc"):
+            ad.svc = self  # the built-in 'acr-self' adapter (ACR's own web certificate) records history and audit through the service
+        return ad
 
     # --- issuance -----------------------------------------------------------------------------
     def latest_version(self, cert_id):
@@ -236,7 +239,9 @@ class Service(Scheduling, RBAC, Reporting, Sources):
         device_key = binding.get("key_location") == "device"
         if not v and not device_key:
             raise ValueError(f"{c['name']} has no issued version yet")
-        dry = bool(t["dry_run"] if dry_run is None else dry_run) or self.cfg.dry_run_only
+        # the global dry-run switch protects customer devices; ACR's own web certificate is changed only by an explicit
+        # admin action or the admin's opt-in to auto-renew on Settings > Web certificate, so it is exempt
+        dry = bool(t["dry_run"] if dry_run is None else dry_run) or (self.cfg.dry_run_only and d["kind"] != "acr-self")
         steps = []
         log = lambda m: steps.append(f"{now():%H:%M:%S} {m}")
         run = self.db.ex("INSERT INTO runs(kind,target_id,cert_id,started,status,dry_run) VALUES('deploy',?,?,?,'running',?)",
@@ -483,6 +488,8 @@ class Service(Scheduling, RBAC, Reporting, Sources):
         """Certificates whose renewal is due under their effective policy (any binding, or the cert itself)."""
         out = []
         for c in self.db.q("SELECT * FROM certificates WHERE enabled=1"):
+            if c["name"] == "acr-web-ui" and self.setting("webcert.autorenew", "off") != "on":
+                continue  # ACR's own web certificate renews only when the admin opted in (Settings > Web certificate)
             v = self.latest_version(c["id"])
             if not v:
                 out.append((c, "never issued"))

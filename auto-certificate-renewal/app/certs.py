@@ -81,6 +81,18 @@ def _sig_hash(key, level: str | None = None):
     return None
 
 
+def san_entries(names) -> list:
+    """GeneralNames for a SAN extension: an IP address becomes an iPAddress entry, anything else a dNSName."""
+    import ipaddress
+    out = []
+    for n in names:
+        try:
+            out.append(x509.IPAddress(ipaddress.ip_address(n.strip("[]"))))
+        except ValueError:
+            out.append(x509.DNSName(n))
+    return out
+
+
 def make_csr(key, common_name: str, sans: list[str], include_cn: bool = True, level: str | None = None) -> bytes:
     names = list(dict.fromkeys([common_name] + [s for s in sans if s]))
     b = x509.CertificateSigningRequestBuilder()
@@ -88,7 +100,7 @@ def make_csr(key, common_name: str, sans: list[str], include_cn: bool = True, le
         b = b.subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)]))
     else:
         b = b.subject_name(x509.Name([]))
-    b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), critical=False)
+    b = b.add_extension(x509.SubjectAlternativeName(san_entries(names)), critical=False)
     return b.sign(key, _sig_hash(key, level)).public_bytes(serialization.Encoding.PEM)
 
 
@@ -127,7 +139,8 @@ def info(cert_pem: bytes | str) -> CertInfo:
         cert_pem = cert_pem.encode()
     c = x509.load_pem_x509_certificate(split_pem_chain(cert_pem)[0])
     try:
-        sans = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+        san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        sans = san.get_values_for_type(x509.DNSName) + [str(i) for i in san.get_values_for_type(x509.IPAddress)]
     except x509.ExtensionNotFound:
         sans = []
     return CertInfo(serial=format(c.serial_number, "x"), sha256=c.fingerprint(hashes.SHA256()).hex(),

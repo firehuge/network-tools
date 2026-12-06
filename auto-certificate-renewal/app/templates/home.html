@@ -4,6 +4,9 @@
 <div class="page-h"><div><h1>Certificate health</h1><p class="lead">Every certificate ACR manages or found on your devices. Click a box to see the list. New here? <a href="/help/guide">Read the 5-minute guide</a>.</p></div>
 <div class="page-a"><a class="btn" href="/devices/new">{{ icon('plus') }}Add a device</a><a class="btn secondary" href="/certs/new">{{ icon('plus') }}Add a certificate</a></div></div>
 
+{% if webcert_nudge %}<div class="banner safe inline-banner" role="note" id="webcert-nudge">{{ icon('lock') }}<span><b>Replace the setup certificate.</b> This page still uses the self-signed certificate made at install, so browsers warn. A certificate source is connected now: <a href="/settings/web-certificate#replace">replace it in two steps</a>.</span>
+<form method="post" action="/settings/web-certificate/dismiss" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost small" title="Hide this reminder (the Web certificate page stays in Settings)">Dismiss</button></form></div>
+{% endif %}
 <section class="status-cards" aria-label="Status summary">
 {% for key, ic in [('healthy','check'),('expiring','clock'),('expired','x'),('attention','alert')] %}
 <a class="scard {{ status[key][1] }}" href="/reports/expiring?within=&status={{ key }}">

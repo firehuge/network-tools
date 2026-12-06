@@ -6,7 +6,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from ..certs import key_pem, load_key, new_key
+from ..certs import key_pem, load_key, new_key, san_entries
 from .base import Issued, Issuer
 
 
@@ -45,7 +45,7 @@ class LocalCaIssuer(Issuer):
              .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]))
              .issuer_name(ca.subject).public_key(csr.public_key()).serial_number(x509.random_serial_number())
              .not_valid_before(now - _dt.timedelta(minutes=5)).not_valid_after(now + life)
-             .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), critical=False)
+             .add_extension(x509.SubjectAlternativeName(san_entries(names)), critical=False)
              .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
              .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
              .add_extension(x509.KeyUsage(True, False, True, False, False, False, False, False, False), critical=True)
