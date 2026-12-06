@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Certificates{% endblock %} · Auto-Certificate-Renewal</title>
-<link rel="stylesheet" href="/static/acr.css">
+<link rel="stylesheet" href="{{ static_url('acr.css') }}">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%231d5bd8%22/%3E%3Cpath d=%22M12 19s5-2.5 5-6.5V7l-5-2-5 2v5.5c0 4 5 6.5 5 6.5z%22 fill=%22none%22 stroke=%22white%22 stroke-width=%221.8%22/%3E%3C/svg%3E">
 <script>(function(){try{var t=localStorage.getItem('acr-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script></head>
 <body class="{{ 'app' if user else 'public' }}">
@@ -61,5 +61,5 @@
 <footer>Auto-Certificate-Renewal v{{ v.version }} · build {{ v.build_date }}{% if v.git_sha != 'dev' %} ({{ v.git_sha[:7] }}){% endif %} ·
 <a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a>{% if user %} · <a href="/about#updates">Check for updates</a>{% endif %}</footer>
 </div>
-<script src="/static/acr.js"></script>
+<script src="{{ static_url('acr.js') }}"></script>
 </body></html>

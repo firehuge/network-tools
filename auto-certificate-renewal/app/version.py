@@ -29,3 +29,24 @@ LATEST_URL = os.environ.get("ACR_LATEST_URL", "https://github.com/firehuge/netwo
 def info() -> dict:
     return {"name": "Auto-Certificate-Renewal", "version": VERSION, "build_date": BUILD_DATE,
             "git_sha": GIT_SHA, "latest_url": LATEST_URL}
+
+
+def asset_v() -> str:
+    """Query-string token for /static URLs, so a new build is a new cache key."""
+    import re
+    ver = re.sub(r"[^0-9A-Za-z._-]", "", VERSION) or "dev"
+    sha = re.sub(r"[^0-9A-Za-z._-]", "", str(GIT_SHA or "dev"))[:40] or "dev"
+    return f"{ver}-{sha}"
+
+
+def static_url(name: str) -> str:
+    """Versioned /static URL used in templates (filename only)."""
+    name = os.path.basename(str(name).replace("\\", "/"))
+    return f"/static/{name}?v={asset_v()}"
+
+
+def static_cache_control(query_v: str | None) -> str:
+    """Long-cache when the query matches this build; otherwise revalidate."""
+    if query_v and query_v == asset_v():
+        return "public, max-age=31536000, immutable"
+    return "no-cache, must-revalidate"
