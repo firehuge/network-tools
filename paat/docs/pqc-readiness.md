@@ -314,3 +314,35 @@ Standalone lab PA-VM: 12.1.9, `fips-cc`, unlicensed, management NIC only. Config
 Tool fixes from this run: PAAT 0.3.3 (backup mode 0600, canonical live-config diff, honest "no software list" upgrade message), Auto-Certificate-Renewal (`install_signed` imports the CA chain before the leaf), IPSEC-Tunnel-Maker 0.5.7 (`detail-version`), MMIT (CIS 1.7.1 PQ check reads `pq-ppk`/`pq-kem`). FlowMapper 1.9.6 needed no change.
 
 What would unlock the blocked rows: a **non-FIPS** 12.1.9 VM (maintenance-mode reset to normal mode; wipes config, needs the console) for admin-TLS ML-KEM, PQC decryption and ML-DSA generation; a **VM-series license, two data NICs and a 12.1 peer** (or strongSwan 6) for a live ML-KEM tunnel and decryption traffic.
+
+## 16. Certificate encryption levels per device (2026-12-06)
+
+A tiered OpenSSL 3.5 CA (one root + issuing CA per level, generic names "Lab Tier <level> Root/Issuing CA") issued a TLS
+leaf and an IKE leaf at each level. Each was imported, bound to the firewall's management SSL/TLS profile (TLS 1.3 only,
+AES-256-GCM, SHA-384, ECDHE) and probed with OpenSSL 3.5.
+
+| Level | PAN-OS 12.1.9 FIPS-CC (PA-VM) | PAN-OS 11.1.6 non-FIPS (PA-440) | PAN-OS 11.2 (Panorama-managed PA-VM, earlier run) | OpenSSL 3.5 server |
+|---|---|---|---|---|
+| RSA-2048 / SHA-256 | ✅ import + mgmt TLS | ✅ | not retested | ✅ |
+| RSA-3072 / SHA-256 | ✅ | ✅ | not retested | ✅ |
+| RSA-4096 / SHA-384 (+ SHA-512 leaf) | ✅ | ✅ | not retested | ✅ |
+| ECDSA P-256 / SHA-256 | ✅ | ✅ | not retested | ✅ |
+| **ECDSA P-384 / SHA-384 (CNSA 1.0)** | ✅ **left bound to management** | ✅ | not retested | ✅ |
+| ECDSA P-521 / SHA-512 | ✅ import + TLS; ❌ on-box CSR ("Invalid paramerter for number of bits") | same | not retested | ✅ |
+| ML-DSA-44 / 65 / 87 | ❌ CAs import, every leaf fails "Certificate chain cannot be validated" | ❌ "Unknown certificate algorithm" (root, issuing and leaf) | ❌ same as 11.1 | ✅ TLS 1.3 + `SecP384r1MLKEM1024` / `MLKEM1024` |
+
+Findings:
+
+- **Highest level the 12.1.9 FIPS-CC box can use: ECDSA P-384 / SHA-384** (CNSA 1.0) with TLS 1.3, `TLS_AES_256_GCM_SHA384`
+  and group `secp384r1` only. TLS 1.2, AES-128-GCM and ChaCha20 are refused. FIPS-CC removes the PQC TLS options, so the
+  management plane has no ML-KEM.
+- RSA certificates are served with `rsa_pss_rsae_sha256` by default; SHA-384 and SHA-512 PSS are also accepted.
+- **P-521** works on PAN-OS but Chrome and Edge (BoringSSL) refuse P-521 server certificates. Do not use it on a GUI.
+- **ML-DSA** works end to end only on OpenSSL 3.5-based stacks. ML-DSA-87 + ML-KEM-1024 is the full CNSA 2.0 pair.
+- **Tunnels:** the 12.1.9 FIPS-CC PA-VM accepts IKEv2 cert auth with a P-384 cert, AES-256-GCM, DH 20/21 and RFC 9370
+  ML-KEM-1024 as a mandatory additional key exchange. That is the strongest it offers. Peer: strongSwan 6 (proposal
+  `aes256gcm16-prfsha384-ecp384-ke1_mlkem1024`). For ML-DSA authentication, test two strongSwan 6.1+ peers.
+- Auto-Certificate-Renewal 0.3.0-beta.9 can issue and push each level and refuses a level a device cannot use, before any
+  change (see the tool's docs/ENCRYPTION-LEVELS.md).
+
+The tunnel test (IKEv2 certificate auth, P-384, AES-256-GCM, DH 20/21, ML-KEM-1024) is configured on the 12.1.9 PA-VM and waits for a strongSwan 6 peer.

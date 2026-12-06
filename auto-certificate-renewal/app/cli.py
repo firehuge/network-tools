@@ -89,8 +89,8 @@ def _update(args):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="acr")
     sub = p.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("add-issuer"); a.add_argument("name"); a.add_argument("kind", choices=["acme", "adcs", "localca", "vault-pki", "aws-pca", "ejbca", "keyfactor", "digicert", "sectigo", "venafi-tpp"]); a.add_argument("--settings", default="{}"); a.add_argument("--secret-stdin", action="store_true")
-    a = sub.add_parser("add-cert"); a.add_argument("name"); a.add_argument("issuer"); a.add_argument("cn"); a.add_argument("--san", action="append", default=[]); a.add_argument("--key", default="ec256"); a.add_argument("--profile", default="")
+    a = sub.add_parser("add-issuer"); a.add_argument("name"); a.add_argument("kind", choices=["acme", "adcs", "localca", "opensslca", "vault-pki", "aws-pca", "ejbca", "keyfactor", "digicert", "sectigo", "venafi-tpp"]); a.add_argument("--settings", default="{}"); a.add_argument("--secret-stdin", action="store_true")
+    a = sub.add_parser("add-cert"); a.add_argument("name"); a.add_argument("issuer"); a.add_argument("cn"); a.add_argument("--san", action="append", default=[]); a.add_argument("--key", default="ec256", help="encryption level id (see `acr levels`)"); a.add_argument("--profile", default=""); a.add_argument("--key-exception", default=None, help="reason, required for the rsa2048 baseline level")
     a = sub.add_parser("add-device"); a.add_argument("name"); a.add_argument("kind"); a.add_argument("host"); a.add_argument("--port", type=int); a.add_argument("--settings", default="{}"); a.add_argument("--creds-stdin", action="store_true")
     a = sub.add_parser("set-creds"); a.add_argument("device")
     a = sub.add_parser("set-device-settings", help="merge JSON into a device's settings (null removes a key); --pem-file KEY=PATH reads a PEM into KEY")
@@ -144,6 +144,10 @@ def main(argv=None):
     a = sub.add_parser("revoke", help="revoke a certificate version at its CA; needs --yes"); a.add_argument("cert"); a.add_argument("--reason", default="unspecified"); a.add_argument("--version", type=int); a.add_argument("--mark-only", action="store_true"); a.add_argument("--yes", action="store_true")
     a = sub.add_parser("revocation-check", help="OCSP/CRL status of deployed (default) or latest versions"); a.add_argument("--latest", action="store_true")
     a = sub.add_parser("ha-status", help="this node's HA role and the peer/lease state")
+    a = sub.add_parser("levels", help="encryption levels and which device types/versions take them"); a.add_argument("--kind", action="append", default=[]); a.add_argument("--version", default=""); a.add_argument("--fips", action="store_true"); a.add_argument("--json", action="store_true")
+    a = sub.add_parser("level-test", help="issue one cert per level and deploy it to each device; prints a pass/fail matrix")
+    a.add_argument("--issuer", required=True); a.add_argument("--device", action="append", required=True); a.add_argument("--levels", default="all", help="comma list or all")
+    a.add_argument("--cn", default="level-test.lab.test"); a.add_argument("--san", action="append", default=[]); a.add_argument("--binding", default="{}"); a.add_argument("--live", action="store_true"); a.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
     if args.cmd == "backup-keygen":
         from .backup import keygen
@@ -169,6 +173,22 @@ def main(argv=None):
             raise SystemExit("set --recipient (public key text or file) and --out (or ACR_BACKUP_RECIPIENT / ACR_BACKUP_DIR)")
         files = backup(cfg, rec, args.out, args.keep, (args.only,) if args.only else ("db", "key"))
         print(json.dumps({"written": files})); return 0
+    if args.cmd == "levels":
+        from . import levels as L
+        kinds = args.kind or ["panos", "f5", "fortigate", "sshfiles"]
+        rows = L.matrix({k: {"kind": k, "version": args.version, "fips_cc": args.fips} for k in kinds})
+        if args.json:
+            print(json.dumps({"levels": {k: vars(v) for k, v in L.LEVELS.items()}, "matrix": rows}, indent=2)); return 0
+        print(f"{'level':16} {'label':38} {'bits':>4} {'FIPS':5} {'CNSA':4} " + " ".join(f"{k:10}" for k in kinds))
+        for r in rows:
+            lv = L.LEVELS[r["level"]]
+            print(f"{lv.id:16} {lv.label:38} {lv.security_bits:>4} {'yes' if lv.fips_approved else 'no':5} {lv.cnsa or '-':4} " + " ".join(f"{r[k][0]:10}" for k in kinds))
+        print()
+        for r in rows:
+            for k in kinds:
+                if r[k][0] != L.YES:
+                    print(f"  {r['level']} on {k}: {r[k][1]}")
+        return 0
     if args.cmd == "ha-status":
         from .ha import status
         print(json.dumps(status(cfg), indent=2)); return 0
@@ -203,7 +223,12 @@ def main(argv=None):
     if args.cmd == "add-issuer":
         out = svc.add_issuer(args.name, args.kind, _jarg(args.settings), _stdin_json() if args.secret_stdin else None)
     elif args.cmd == "add-cert":
-        out = svc.add_cert(args.name, args.issuer, args.cn, args.san, args.key, args.profile)
+        out = svc.add_cert(args.name, args.issuer, args.cn, args.san, args.key, args.profile, key_exception=args.key_exception)
+    elif args.cmd == "level-test":
+        from .leveltest import level_test, render
+        res = level_test(svc, args.issuer, args.device, [x.strip() for x in args.levels.split(",") if x.strip()], args.cn, args.san,
+                         _jarg(args.binding), args.live, log=lambda m: print(m, file=sys.stderr))
+        print(json.dumps(res, indent=2) if args.json else render(res)); return 0
     elif args.cmd == "add-device":
         out = svc.add_device(args.name, args.kind, args.host, args.port, _jarg(args.settings), _stdin_json() if args.creds_stdin else None)
     elif args.cmd == "set-device-settings":

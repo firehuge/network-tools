@@ -6,7 +6,28 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.9] - 2026-12-06
+
+Encryption levels: test and push certificates at every key strength, including post-quantum ML-DSA.
+
+### Added
+- **Encryption levels** (`app/levels.py`, [docs/ENCRYPTION-LEVELS.md](docs/ENCRYPTION-LEVELS.md)): `rsa2048`, `rsa3072`,
+  `rsa3072-sha384`, `rsa4096`, `rsa4096-sha512`, `ec256` (default), `ec384`, `ec521`, `mldsa44`, `mldsa65`, `mldsa87`,
+  each with key, size, hash, security bits, FIPS and CNSA flags. Key type fields now take a level id.
+- `acr levels [--kind --version --fips --json]`: what each device kind can take, with the reason.
+- Device level gate: `deploy` refuses a level the device cannot use **before any change** (for example ML-DSA on PAN-OS,
+  P-521 on browser-facing GUIs warns). `"force_level": true` on the binding overrides; dry runs log `PLAN would refuse`.
+- `opensslca` issuer: a tiered OpenSSL CA with one `openssl ca` section per level, local or on a Windows CA host over pinned
+  WinRM HTTPS (CA keys never leave the host). Profile `ike` issues IKE certificates (serverAuth + clientAuth).
+- `acr level-test`: issue one certificate per level and push it to several devices, then print a level x device matrix.
+- `acr add-cert --key-exception` for the `rsa2048` baseline.
+- ML-DSA keys and CSRs (needs `cryptography` 47+); PKCS#12 export refuses ML-DSA with a clear message.
+
 ### Fixed
+- WinRM scripts with large data (an ML-DSA-87 CSR is ~10 KB) failed with "The filename or extension is too long";
+  files are now uploaded in pieces that fit the command line.
+- `openssl ca` over WinRM failed with an empty error because PowerShell 5.1 treated openssl's stderr progress as a
+  terminating error; success is now judged by the output file and openssl's own message is returned on failure.
 - PAN-OS `install_signed` (CSR made on the firewall, signed by the CA) only imported the leaf, so PAN-OS rejected it with
   "Certificate chain cannot be validated, required CAs not found" when the issuing/root CAs were not already on the box.
   It now imports the trust-anchor CAs (root first) before the leaf, the same as the key+cert install path. Found and

@@ -12,6 +12,9 @@ def build(kind: str, name: str, settings: dict, secret: dict | None, cfg, save_s
     if kind == "localca":
         from .localca import LocalCaIssuer
         return LocalCaIssuer(name, settings, secret, cfg, save_secret)
+    if kind == "opensslca":
+        from .opensslca import OpenSslCaIssuer
+        return OpenSslCaIssuer(name, settings, secret, cfg, save_secret)
     from .inferred import INFERRED_ISSUERS
     if kind in INFERRED_ISSUERS:
         return INFERRED_ISSUERS[kind](name, settings, secret, cfg, save_secret)

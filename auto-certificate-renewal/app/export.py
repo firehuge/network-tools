@@ -168,7 +168,7 @@ class Exporter:
         key = certs.new_key(c["key_type"])
         import json
         names = [c["common_name"]] + [x for x in json.loads(c["sans"]) if x != c["common_name"]]
-        csr = certs.make_csr(key, c["common_name"], names)
+        csr = certs.make_csr(key, c["common_name"], names, level=c["key_type"])
         s.db.ex("UPDATE certificates SET pending_key_enc=? WHERE id=?", (s.vault.seal(certs.key_pem(key)), c["id"]))
         audit.record(s.db, p["username"], "cert.csr_generated", c["name"], {"names": names, "key_type": c["key_type"]})
         return csr
@@ -215,15 +215,11 @@ class Exporter:
         extra = set(names) - allowed
         if extra:
             raise ValueError(f"CSR asks for names not on this certificate: {sorted(extra)}")
-        from cryptography.hazmat.primitives.asymmetric import ec, rsa
         from .cryptopolicy import check_key_type
-        pk = csr.public_key()
-        if isinstance(pk, rsa.RSAPublicKey):
-            kt = f"rsa{pk.key_size}"
-        elif isinstance(pk, ec.EllipticCurvePublicKey):
-            kt = {"secp256r1": "ec256", "secp384r1": "ec384"}.get(pk.curve.name, pk.curve.name)
-        else:
-            kt = type(pk).__name__
+        try:
+            kt = certs.key_level(csr.public_key())
+        except ValueError as ex:
+            raise ValueError(f"device made a key ACR does not support: {ex}") from None
         check_key_type(kt)  # raises if the device made a key the policy does not allow
         out = s.issuer_obj(c["issuer_id"]).issue(csr_pem, names, c["profile"], log=lambda m: None)
         audit.record(s.db, p["username"], "cert.device_csr_signed", c["name"], {"names": names, "sha256": certs.info(out.cert_pem).sha256})

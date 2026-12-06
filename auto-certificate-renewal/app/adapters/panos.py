@@ -249,7 +249,11 @@ class PanOS(Adapter):
         else:
             bad.append(f"key type {type(k).__name__} (FIPS-CC accepts RSA or ECDSA)")
         for c in [bundle.cert, *bundle.chain]:
-            h = c.signature_hash_algorithm
+            try:
+                h = c.signature_hash_algorithm
+            except Exception:  # ML-DSA: no separate digest
+                bad.append(f"{c.subject.rfc4514_string()} is signed with a post-quantum algorithm (PAN-OS cannot validate ML-DSA signatures)")
+                continue
             if h is None or h.name not in ("sha256", "sha384", "sha512"):
                 cn = c.subject.rfc4514_string()
                 bad.append(f"{cn} signed with {h.name if h else 'no digest'} (FIPS-CC needs SHA-256 or stronger)")
@@ -343,13 +347,19 @@ class PanOS(Adapter):
         on the firewall/Panorama. Not for Panorama templates (template certs are imported, not generated)."""
         if self.panorama:
             raise AdapterError("device-side keys are not supported for Panorama template pushes; use panorama-local or the firewall")
-        if key_type.startswith("rsa"):
-            alg = f"<RSA><rsa-nbits>{int(key_type[3:])}</rsa-nbits></RSA>"
-        elif key_type in ("ec256", "ec384"):
-            alg = f"<ECDSA><ecdsa-nbits>{key_type[2:]}</ecdsa-nbits></ECDSA>"
+        from .. import levels
+        lv = levels.get(key_type)
+        if lv.family == "rsa":
+            alg = f"<RSA><rsa-nbits>{lv.size}</rsa-nbits></RSA>"
+        elif lv.family == "ec" and lv.size in (256, 384):
+            alg = f"<ECDSA><ecdsa-nbits>{lv.size}</ecdsa-nbits></ECDSA>"
+        elif lv.family == "ec":
+            raise AdapterError("PAN-OS cannot generate a P-521 key on the device ('Invalid parameter for number of bits', lab 12.1.9); "
+                               "use key_location acr (ACR makes the key) or pick ec384")
         else:
-            raise AdapterError(f"key type {key_type} cannot be generated on PAN-OS")
-        digest = "sha384" if key_type in ("ec384", "rsa3072", "rsa4096") else "sha256"
+            raise AdapterError("PAN-OS cannot generate ML-DSA keys for use (12.1.9 FIPS-CC: 'Invalid parameter for number of bits'; "
+                               "11.x: not available); pick a classical level for this device")
+        digest = lv.hash or "sha256"
         hosts = "".join(f"<member>{escape(n)}</member>" for n in names)
         self._op(f"<request><certificate><generate><certificate-name>{escape(name)}</certificate-name><name>{escape(cn)}</name>"
                  f"<algorithm>{alg}</algorithm><digest>{digest}</digest><signed-by>external</signed-by>"
@@ -364,7 +374,7 @@ class PanOS(Adapter):
     def install_signed(self, bundle):
         """Import the issuing chain (root first), then the CA-signed certificate onto the key PAN-OS generated (same
         certificate-name). The chain must come first: PAN-OS validates the chain on import, and on a FIPS-CC firewall
-        (seen on 12.1.9) a leaf whose CAs are not on the device yet is refused with "Certificate chain cannot
+        (seen on 12.1.9, RS-121) a leaf whose CAs are not on the device yet is refused with "Certificate chain cannot
         be validated, required CAs not found"."""
         cas = self._trust_anchors(bundle)
         for ca in cas:

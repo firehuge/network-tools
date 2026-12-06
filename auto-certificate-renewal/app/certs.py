@@ -11,17 +11,43 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
-KEY_TYPES = ("ec256", "ec384", "rsa3072", "rsa4096", "rsa2048")  # rsa2048: flagged exception only (cryptopolicy)
+from . import levels as _levels
+
+KEY_TYPES = tuple(_levels.LEVELS)  # level ids double as key types; rsa2048 is a flagged exception only (cryptopolicy)
+_CURVES = {256: ec.SECP256R1, 384: ec.SECP384R1, 521: ec.SECP521R1}
+
+
+def _mldsa():
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+        return mldsa
+    except ImportError:
+        raise ValueError("ML-DSA levels need a newer Python 'cryptography' package with ML-DSA support (47 or later; 51 is tested); "
+                         "upgrade it or pick a classical level") from None
 
 
 def new_key(key_type: str = "ec256"):
-    if key_type == "ec256":
-        return ec.generate_private_key(ec.SECP256R1())
-    if key_type == "ec384":
-        return ec.generate_private_key(ec.SECP384R1())
-    if key_type.startswith("rsa"):
-        return rsa.generate_private_key(public_exponent=65537, key_size=int(key_type[3:]))
-    raise ValueError(f"unknown key type {key_type}")
+    lv = _levels.get(key_type)
+    if lv.family == "ec":
+        return ec.generate_private_key(_CURVES[lv.size]())
+    if lv.family == "rsa":
+        return rsa.generate_private_key(public_exponent=65537, key_size=lv.size)
+    m = _mldsa()
+    return {44: m.MLDSA44PrivateKey, 65: m.MLDSA65PrivateKey, 87: m.MLDSA87PrivateKey}[lv.size].generate()
+
+
+def key_level(key) -> str:
+    """Base level id for a key or public key (rsa<bits>, ec<bits>, mldsa<set>)."""
+    pub = key.public_key() if hasattr(key, "public_key") else key
+    if isinstance(pub, rsa.RSAPublicKey):
+        return f"rsa{pub.key_size}"
+    if isinstance(pub, ec.EllipticCurvePublicKey):
+        return f"ec{pub.curve.key_size}"
+    n = type(pub).__name__.upper()
+    for p in ("44", "65", "87"):
+        if f"MLDSA{p}" in n:
+            return f"mldsa{p}"
+    raise ValueError(f"unsupported key type {type(pub).__name__}")
 
 
 def key_pem(key) -> bytes:
@@ -39,13 +65,23 @@ def load_key(pem: bytes):
     return serialization.load_pem_private_key(pem, password=None)
 
 
-def _sig_hash(key):
-    if isinstance(key, ec.EllipticCurvePrivateKey) and key.curve.key_size >= 384:
-        return hashes.SHA384()
-    return hashes.SHA256()
+_HASHES = {"sha256": hashes.SHA256, "sha384": hashes.SHA384, "sha512": hashes.SHA512}
 
 
-def make_csr(key, common_name: str, sans: list[str], include_cn: bool = True) -> bytes:
+def _sig_hash(key, level: str | None = None):
+    """Digest for a CSR/cert signed by `key`: the level's hash, else SHA-384 for P-384, SHA-512 for P-521,
+    SHA-256 otherwise. ML-DSA signs without a separate digest (None)."""
+    if level:
+        h = _levels.get(level).hash
+        return _HASHES[h]() if h else None
+    if isinstance(key, ec.EllipticCurvePrivateKey):
+        return hashes.SHA512() if key.curve.key_size >= 521 else hashes.SHA384() if key.curve.key_size >= 384 else hashes.SHA256()
+    if isinstance(key, rsa.RSAPrivateKey):
+        return hashes.SHA256()
+    return None
+
+
+def make_csr(key, common_name: str, sans: list[str], include_cn: bool = True, level: str | None = None) -> bytes:
     names = list(dict.fromkeys([common_name] + [s for s in sans if s]))
     b = x509.CertificateSigningRequestBuilder()
     if include_cn:
@@ -53,7 +89,7 @@ def make_csr(key, common_name: str, sans: list[str], include_cn: bool = True) ->
     else:
         b = b.subject_name(x509.Name([]))
     b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), critical=False)
-    return b.sign(key, _sig_hash(key)).public_bytes(serialization.Encoding.PEM)
+    return b.sign(key, _sig_hash(key, level)).public_bytes(serialization.Encoding.PEM)
 
 
 def split_pem_chain(pem: str | bytes) -> list[bytes]:
@@ -137,6 +173,8 @@ class Bundle:
         transient file; 100k used) + AES-256-CBC, HMAC-SHA256 MAC. legacy=True (3DES/SHA-1) only for a
         device that cannot read modern PKCS#12; callers must log that exception."""
         key = load_key(self.key_pem)
+        if not isinstance(key, (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey)):
+            raise ValueError("PKCS#12 cannot carry this key type (ML-DSA); use PEM with an encrypted PKCS#8 key")
         b = serialization.PrivateFormat.PKCS12.encryption_builder()
         if legacy:
             enc = (b.kdf_rounds(2048).key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)

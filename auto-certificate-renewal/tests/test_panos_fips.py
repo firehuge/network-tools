@@ -169,7 +169,7 @@ def test_fips_pkcs12_rejection_gets_a_pem_hint():
 
 
 def test_install_signed_imports_chain_root_first_before_the_leaf():
-    """(PAN-OS 12.1.9 FIPS-CC, live): a device-CSR leaf imported before its CAs is refused with
+    """RS-121 (PAN-OS 12.1.9 FIPS-CC, live): a device-CSR leaf imported before its CAs is refused with
     "Certificate chain cannot be validated, required CAs not found"; root, then intermediate, then the leaf works."""
     b, root, inter = _bundle()
     f = Fake("fips-cc")

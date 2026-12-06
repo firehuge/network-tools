@@ -28,7 +28,7 @@ class Simulated(Adapter):
         from .. import certs
         k = certs.new_key(key_type)
         self.st.setdefault("keys", {})[name] = k
-        return certs.make_csr(k, cn, names)
+        return certs.make_csr(k, cn, names, level=key_type)
 
     def install_signed(self, bundle):
         if bundle.name not in self.st.get("keys", {}):

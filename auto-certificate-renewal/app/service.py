@@ -16,7 +16,7 @@ import traceback
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
-from . import audit, certs, cryptopolicy
+from . import audit, certs, cryptopolicy, levels
 from .adapters import AdapterError, get as get_adapter
 from .issuers import IssuerError, PendingIssue, build as build_issuer
 from .rbac import RBAC
@@ -142,7 +142,7 @@ class Service(Scheduling, RBAC, Reporting):
             # a request that went 'pending' at the CA was made with this key: reuse it when collecting
             key = certs.load_key(self.vault.open(c["pending_key_enc"])) if c["pending_key_enc"] else certs.new_key(c["key_type"])
             names = [c["common_name"]] + [s for s in json.loads(c["sans"]) if s != c["common_name"]]
-            csr = certs.make_csr(key, c["common_name"], names)
+            csr = certs.make_csr(key, c["common_name"], names, level=c["key_type"])
             iss = self.issuer_obj(c["issuer_id"])
             out = iss.issue(csr, names, c["profile"], log=log)
             ci = certs.info(out.cert_pem)
@@ -236,6 +236,7 @@ class Service(Scheduling, RBAC, Reporting):
         try:
             ident = ad.preflight()
             log(f"preflight ok: {json.dumps(ident)}")
+            self._level_gate(c, ad, ident, binding, dry, log)
             if dry:
                 for s in ad.plan(b, binding):
                     log(f"PLAN {s}")
@@ -315,6 +316,24 @@ class Service(Scheduling, RBAC, Reporting):
                     ad.close()
                 except Exception:
                     pass
+
+    @staticmethod
+    def _level_gate(c, ad, ident, binding, dry, log):
+        """Refuse (before any change) a certificate level the device is known not to take; warn on untested levels."""
+        lvl = c["key_type"]
+        if lvl not in levels.LEVELS:
+            return
+        bf = binding.get("browser_facing")
+        if bf is None:
+            bf = any(w in json.dumps(binding).lower() for w in ("mgmt", "management", "httpd", "gui", "portal"))
+        st, why = levels.support(ad.cap.kind, lvl, {**(ident or {}), **({"fips_cc": True} if (ad.settings or {}).get("fips_cc") is True else {})}, bf)
+        log(f"level {lvl} ({levels.get(lvl).label}) on {ad.cap.kind}: {st}: {why}")
+        if st == levels.NO and not binding.get("force_level"):
+            msg = f"level {lvl} cannot be used on this device: {why} (nothing was changed; set binding force_level to try anyway)"
+            if dry:
+                log("PLAN would refuse: " + msg)
+            else:
+                raise AdapterError(msg)
 
     def rollback_target(self, target_id, actor="cli") -> dict:
         """Manual rollback of the last successful deploy: rebind what was there before (previous ACR version or the

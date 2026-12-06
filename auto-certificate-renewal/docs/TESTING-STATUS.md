@@ -54,6 +54,7 @@ Lab runs used ACR on lab-acr (Ubuntu 24.04, Python 3.12). All dates are 2026-11-
 | adcs (transport web) | Theory / docs-only | certsrv web enrollment. Web Enrollment is not installed in the lab (ESC8). |
 | acme presets (zerossl, google, buypass, sslcom, digicert) | Theory / docs-only | Directory URLs from vendor docs; EAB required check is unit-tested. Not contacted. |
 | vault-pki, aws-pca, ejbca, keyfactor, digicert, sectigo, venafi-tpp | Inferred / untested | Mocked API tests only (tests/test_inferred_issuers.py); see docs/CA-PROVIDERS.md |
+| opensslca | Simulated | Unit tests (local mode, profile/level mapping, unsafe-setting refusal, WinRM upload chunking). Live run over pinned WinRM HTTPS to a Windows Server 2025 OpenSSL 3.5.9 tiered CA: see [Encryption levels](#encryption-levels-2026-12-06). |
 | localca | Simulated | lab test CA used by the unit tests and early device runs |
 
 ## Platform features
@@ -184,3 +185,24 @@ Full new-vs-rotate matrix for every binding: [PLACEMENT.md](PLACEMENT.md).
 | GUI update notice | Simulated | unit test: off by default (no network call), daily cache when on |
 | CI release workflow | Theory / docs-only | `packaging/ci/release.yml.example`, not run |
 
+
+## Encryption levels (2026-12-06)
+
+Lab tiered CA: OpenSSL 3.5.9 on Windows Server 2025, one root + issuing CA per level. One TLS leaf and one IKE leaf per
+level, imported with the PAN-OS XML API, bound to the management SSL/TLS profile (TLS 1.3 only, AES-256-GCM, SHA-384,
+ECDHE), then probed with OpenSSL 3.5 (handshake, chain verify, TLS 1.2 refusal, cipher suites, signature algorithms).
+
+| Level | PAN-OS 12.1.9 FIPS-CC PA-VM | PAN-OS 11.1.6-h40 PA-440 (non-FIPS) |
+|---|---|---|
+| rsa2048, rsa3072, rsa4096, rsa4096-sha512 | PASS: import, mgmt TLS 1.3 `TLS_AES_256_GCM_SHA384`, verify OK; `rsa_pss_rsae_sha256/384/512` accepted | PASS (same) |
+| ec256 | PASS (`ecdsa_secp256r1_sha256`) | PASS |
+| ec384 | PASS (`ecdsa_secp384r1_sha384`); **left as the management certificate** | PASS; management restored to its previous profile afterwards |
+| ec521 | PASS for import and TLS (`ecdsa_secp521r1_sha512`); on-box key/CSR generation refuses P-521 | same |
+| mldsa44/65/87 | FAIL: CA certificates import, every leaf fails "Certificate chain cannot be validated, required CAs not found" | FAIL: "Unknown certificate algorithm" (root, issuing and leaf) |
+
+Both firewalls refused TLS 1.2, AES-128-GCM and ChaCha20 with this profile. On-box CSR generation: RSA 2048/3072/4096 and
+EC P-256/P-384 PASS on both. PAN-OS 11.2 (Panorama-managed PA-VM) refused ML-DSA in an earlier run; classical levels were
+not retested there. Reference: an OpenSSL 3.5 server negotiated every level, ML-DSA included, with TLS 1.3 and
+`SecP384r1MLKEM1024` / `MLKEM1024`.
+
+`acr levels` encodes these results; `deploy` refuses ML-DSA on PAN-OS before any change.

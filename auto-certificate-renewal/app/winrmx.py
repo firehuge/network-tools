@@ -1,4 +1,5 @@
 """WinRM over HTTPS with a pinned listener certificate (shared by the IIS adapter and the AD CS issuer)."""
+import base64
 import re
 
 from .adapters.base import tls_leaf_sha256
@@ -26,9 +27,26 @@ def run(session, script: str, what="PowerShell") -> str:
     r = session.run_ps(full)
     out = r.std_out.decode(errors="replace").strip()
     if r.status_code != 0:
-        err = " ".join(re.findall(r'<S S="Error">(.*?)</S>', r.std_err.decode(errors="replace"))).replace("_x000D__x000A_", " ")
+        raw = r.std_err.decode(errors="replace")
+        err = " ".join(re.findall(r'<S S="Error">(.*?)</S>', raw)).replace("_x000D__x000A_", " ")
+        if not err and not out:
+            err = re.sub(r"<[^>]+>|#< CLIXML", " ", raw).strip()
         raise WinRMError(f"{what}: {(err or out)[:400]}")
     return out
+
+
+# powershell -encodedcommand runs through a cmd.exe-sized command line (8191 chars). The script is UTF-16LE
+# base64-encoded (x2.67), so data bigger than a few KB (an ML-DSA CSR is ~10 KB) must be sent in pieces.
+CHUNK = 1500
+
+
+def put_file(session, path_expr: str, data: bytes, what="upload") -> None:
+    """Write data to a remote file (path_expr is a PowerShell expression) in pieces that fit the command line."""
+    b = base64.b64encode(data).decode()
+    run(session, f"[IO.File]::WriteAllBytes({path_expr}, [byte[]]@())", what)
+    for i in range(0, len(b), CHUNK):
+        run(session, f"$f=[IO.File]::Open({path_expr}, 'Append'); $x=[Convert]::FromBase64String('{b[i:i + CHUNK]}'); "
+                     f"$f.Write($x, 0, $x.Length); $f.Close()", what)
 
 
 def ps_quote(s: str) -> str:

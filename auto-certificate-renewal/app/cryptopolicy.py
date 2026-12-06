@@ -1,6 +1,7 @@
 """ACR crypto policy (NIST SP 800-57 Pt1 r5, SP 800-131A r2, SP 800-52 r2; FIPS 140-3 approved algorithms).
 
-- Key types: ECDSA P-256 (default) and P-384, RSA 3072/4096. RSA-2048 is allowed only as a flagged
+- Key types: the encryption levels in app/levels.py: ECDSA P-256 (default), P-384, P-521, RSA 3072/4096 with SHA-256/384/512,
+  ML-DSA-44/65/87 (FIPS 204). RSA-2048 is allowed only as a flagged
   per-certificate exception for a device that cannot use anything stronger (it is still 112-bit and
   acceptable through 2030 per SP 800-131A, but ACR does not choose it by default).
 - Signatures/hashes: SHA-256 or stronger (SHA-384 with P-384). SHA-1 and MD5 are flagged everywhere.
@@ -19,9 +20,12 @@ import ssl
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed25519, ed448, rsa
 
+from . import levels as _levels
+
 DEFAULT_KEY = "ec256"
-APPROVED_KEYS = ("ec256", "ec384", "rsa3072", "rsa4096")
-EXCEPTION_KEYS = ("rsa2048",)
+# Every encryption level except the baseline RSA-2048 (see app/levels.py; ML-DSA = FIPS 204, P-521 = FIPS 186-5).
+APPROVED_KEYS = tuple(k for k, lv in _levels.LEVELS.items() if lv.policy != "exception")
+EXCEPTION_KEYS = tuple(k for k, lv in _levels.LEVELS.items() if lv.policy == "exception")
 
 TLS12_CIPHERS = ":".join([
     "ECDHE-ECDSA-AES256-GCM-SHA384", "ECDHE-ECDSA-AES128-GCM-SHA256",
@@ -95,7 +99,10 @@ def assess_cert(pem: bytes | str, public: bool | None = None) -> list[str]:
         out.append("DSA key: no longer approved for signature generation (FIPS 186-5)")
     elif isinstance(k, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
         pass  # approved in FIPS 186-5
-    algo = getattr(c.signature_hash_algorithm, "name", "") or ""
+    try:
+        algo = getattr(c.signature_hash_algorithm, "name", "") or ""
+    except Exception:  # ML-DSA and other algorithms without a separate digest
+        algo = ""
     if algo in ("sha1", "md5", "md2"):
         out.append(f"signed with {algo.upper()} (disallowed, SP 800-131A)")
     now = _dt.datetime.now(_dt.timezone.utc)

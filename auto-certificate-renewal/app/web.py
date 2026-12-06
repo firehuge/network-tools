@@ -149,7 +149,7 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
             from .issuers.acme_issuer import LIVE_VERIFIED
             lbl = {"letsencrypt": "Let's Encrypt", "letsencrypt-staging": "Let's Encrypt (staging)"}.get(d, "ACME: " + d)
             return lbl if d in LIVE_VERIFIED or d.startswith("http") else lbl + " (untested)"
-        return {"adcs": "AD CS", "localca": "Lab test CA", "vault-pki": "Vault PKI (untested)", "aws-pca": "AWS Private CA (untested)",
+        return {"adcs": "AD CS", "localca": "Lab test CA", "opensslca": "OpenSSL CA (tiered levels)", "vault-pki": "Vault PKI (untested)", "aws-pca": "AWS Private CA (untested)",
                 "ejbca": "EJBCA (untested)", "keyfactor": "Keyfactor Command (untested)", "digicert": "DigiCert CertCentral (untested)",
                 "sectigo": "Sectigo SCM (untested)", "venafi-tpp": "Venafi TPP (untested)"}.get(c["issuer_kind"], c["issuer_kind"])
 

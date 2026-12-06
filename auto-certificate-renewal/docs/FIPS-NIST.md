@@ -119,3 +119,7 @@ the firewall's PAN-OS version, FIPS-CC or not.
 See Palo Alto Networks, [Change the Operational Mode to FIPS-CC Mode](https://docs.paloaltonetworks.com/ngfw/administration/certifications/change-the-operational-mode-to-fips-cc-mode)
 and [FIPS-CC Security Functions](https://docs.paloaltonetworks.com/ngfw/administration/certifications/fips-cc-security-functions).
 
+
+## Post-quantum (PQC)
+
+AES-256 and SHA-384/512 already meet CNSA 2.0. The PQC change is in key exchange (ML-KEM, FIPS 203) and signatures (ML-DSA FIPS 204, SLH-DSA FIPS 205, LMS/XMSS SP 800-208). ACR does not issue PQC certificates yet and the devices it serves cannot use them; see [PQC.md](PQC.md) for test results and the plan.
