@@ -54,7 +54,7 @@ Lab runs used ACR on lab-acr (Ubuntu 24.04, Python 3.12). All dates are 2026-11-
 | adcs (transport web) | Theory / docs-only | certsrv web enrollment. Web Enrollment is not installed in the lab (ESC8). |
 | acme presets (zerossl, google, buypass, sslcom, digicert) | Theory / docs-only | Directory URLs from vendor docs; EAB required check is unit-tested. Not contacted. |
 | vault-pki, aws-pca, ejbca, keyfactor, digicert, sectigo, venafi-tpp | Inferred / untested | Mocked API tests only (tests/test_inferred_issuers.py); see docs/CA-PROVIDERS.md |
-| opensslca | Simulated | Unit tests (local mode, profile/level mapping, unsafe-setting refusal, WinRM upload chunking). Live run over pinned WinRM HTTPS to a Windows Server 2025 OpenSSL 3.5.9 tiered CA: see [Encryption levels](#encryption-levels-2026-12-06). |
+| opensslca | Live-verified | Unit tests (local mode, profile/level mapping, unsafe-setting refusal, WinRM upload chunking). Live 2026-12-06: pinned WinRM HTTPS to Windows Server 2025 / OpenSSL 3.5.9 tiered CA; issued all eight `level-test` levels including ML-DSA-65/87, and signed IKE CSRs (ECDSA P-384 and ML-DSA-87, `openssl verify` OK). See [Encryption levels](#encryption-levels-2026-12-06). |
 | localca | Simulated | lab test CA used by the unit tests and early device runs |
 
 ## Platform features
@@ -206,3 +206,24 @@ not retested there. Reference: an OpenSSL 3.5 server negotiated every level, ML-
 `SecP384r1MLKEM1024` / `MLKEM1024`.
 
 `acr levels` encodes these results; `deploy` refuses ML-DSA on PAN-OS before any change.
+
+### ACR `level-test` live run (2026-12-06, about 1:00–1:25 AM CST)
+
+`acr level-test --live` issued each level from the `opensslca` issuer and pushed it to both firewalls on a
+non-management SSL/TLS profile (`T100-ACR-PROF`, created for the test). Management certificates were not changed
+(12.1.9 FIPS-CC stayed on `T100-MGMT` / `T100-EC384-TLS`; the PA-440 stayed on `acr-mgmt`).
+
+| Level | Issued | 12.1.9 FIPS-CC PA-VM | PA-440 11.1.6-h40 |
+|---|---|---|---|
+| rsa2048 | yes | PASS | PASS |
+| rsa3072-sha384 | yes | PASS | PASS |
+| rsa4096-sha512 | yes | PASS | PASS |
+| ec256 | yes | PASS | PASS |
+| ec521 | yes | PASS | PASS |
+| mldsa65 | yes | FAIL, refused before any change (FIPS-CC cannot validate an ML-DSA signature) | FAIL, refused before any change ("Unknown certificate algorithm") |
+| mldsa87 | yes | FAIL, same gate as mldsa65 | FAIL, same gate as mldsa65 |
+| ec384 | yes | PASS (left bound on `T100-ACR-PROF`) | PASS (left bound on `T100-ACR-PROF`) |
+
+Two earlier issuance bugs (PowerShell treating openssl stderr as a fatal error; WinRM command line too long for an
+ML-DSA-87 CSR) were fixed in 0.3.0-beta.9 and confirmed on this run. IKE peer certificates for the strongSwan 6 test
+(`ike-peer.lab.test`, P-384 and ML-DSA-87) were also signed through the same issuer and verified.
