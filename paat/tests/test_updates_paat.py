@@ -150,7 +150,7 @@ def test_cli_install_needs_admin(monkeypatch, capsys):
     assert "elevated" in capsys.readouterr().out
 
 
-def test_msi_install_hands_off_to_detached_runner(tmp_path, monkeypatch):
+def test_msi_install_hands_off_to_system_task(tmp_path, monkeypatch):
     key = Ed25519PrivateKey.generate()
     raw = key.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
     monkeypatch.setattr(updates, "PINNED_KEYS", {"test": base64.b64encode(raw).decode()})
@@ -162,10 +162,22 @@ def test_msi_install_hands_off_to_detached_runner(tmp_path, monkeypatch):
     (d / "SHA256SUMS").write_bytes(sums)
     (d / "SHA256SUMS.sig").write_bytes(base64.b64encode(key.sign(sums)))
     launched = []
-    rc = updates.install(d, "msi", run=subprocess.run, popen=lambda *a, **k: launched.append(a[0]), log=lambda *_: None)
-    assert rc == 0 and launched and launched[0][0] == "powershell"
-    runner = Path(launched[0][-1].split("'")[1]).read_text()
+    rc = updates.install(d, "msi", run=subprocess.run, launch=launched.append, log=lambda *_: None)
+    assert rc == 0 and len(launched) == 1
+    runner = launched[0].read_text()
     assert "msiexec.exe" in runner and "install.ps1" in runner and "paat-99.0.0-x64.msi" in runner
+    assert "/Delete /TN 'PAAT update'" in runner  # the one-shot task removes itself
+
+
+def test_system_task_is_created_then_run_and_errors_surface():
+    calls = []
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0 if len(calls) == 1 else 1, "", "access denied")
+    with pytest.raises(T.UpdateError, match="schtasks /Run"):
+        updates._launch_task(Path("C:/x/run-update.ps1"), run=run)
+    assert calls[0][:2] == ["schtasks.exe", "/Create"] and "SYSTEM" in calls[0] and 'run-update.ps1"' in calls[0][-1]
 
 
 def test_prerelease_install_page_starts_with_prereleases_ticked(client, no_network, monkeypatch):

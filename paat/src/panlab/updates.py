@@ -109,7 +109,20 @@ def _private_copy(src: Path) -> Path:
     return dst
 
 
-def install(from_dir: Path, kind: str, run=subprocess.run, popen=subprocess.Popen, log=print) -> int:
+UPDATE_TASK = "PAAT update"
+
+
+def _launch_task(ps1: Path, run=subprocess.run) -> None:
+    """Run ps1 once, now, as SYSTEM in a scheduled task (outlives this process and any remote session)."""
+    tr = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{ps1}"'
+    for args in (["/Create", "/TN", UPDATE_TASK, "/RU", "SYSTEM", "/RL", "HIGHEST", "/SC", "ONCE", "/ST", "00:00", "/F", "/TR", tr],
+                 ["/Run", "/TN", UPDATE_TASK]):
+        r = run(["schtasks.exe", *args], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise T.UpdateError(f"could not start the update task (schtasks {args[0]}): {(r.stderr or r.stdout).strip()}")
+
+
+def install(from_dir: Path, kind: str, run=subprocess.run, popen=subprocess.Popen, log=print, launch=None) -> int:
     s = spec()
     work = _private_copy(Path(from_dir))
     v = T.verify_dir(s, work, kind, run=run)
@@ -118,20 +131,19 @@ def install(from_dir: Path, kind: str, run=subprocess.run, popen=subprocess.Pope
         log(f"{v['version']} is not newer than the installed {s.current}: nothing to do")
         return 0
     if kind.startswith("msi"):
-        # install.ps1 stops every process under the install prefix (this CLI included), so a detached runner does it.
+        # install.ps1 stops every process under the install prefix (this CLI included), and a remote (WinRM/SSH) session
+        # kills its child processes when it ends, so a one-shot SYSTEM scheduled task does the work and then deletes itself.
         logf = work / "install.log"
         ps1 = work / "run-update.ps1"
         ps1.write_text(
-            "$ErrorActionPreference='Stop'\r\nStart-Sleep -Seconds 3\r\n"
-            f"$p = Start-Process msiexec.exe -ArgumentList '/i','\"{v['path']}\"','/qn','/norestart','/l*v','\"{work / 'msi.log'}\"' -Wait -PassThru\r\n"
-            "if ($p.ExitCode -notin 0,3010) { \"msiexec failed: $($p.ExitCode)\"; exit $p.ExitCode }\r\n"
-            f"& '{SETUP_PS1}' *>&1\r\n\"done: PAAT {v['version'] or ''}\"\r\n", encoding="utf-8")
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        with open(logf, "wb") as out:
-            popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                   f"& '{ps1}' *>&1 | Out-File -Encoding utf8 '{logf}'"], creationflags=flags, stdout=out, stderr=out,
-                  close_fds=True)
-        log(f"installing in the background (msiexec, then install.ps1). Log: {logf}. The GUI restarts in about a minute.")
+            f"$log = '{logf}'\r\n& {{\r\n  Start-Sleep -Seconds 3\r\n"
+            f"  $p = Start-Process msiexec.exe -ArgumentList '/i','\"{v['path']}\"','/qn','/norestart','/l*v','\"{work / 'msi.log'}\"' -Wait -PassThru\r\n"
+            "  if ($p.ExitCode -notin 0,3010) { \"msiexec failed: $($p.ExitCode)\"; return }\r\n"
+            f"  & '{SETUP_PS1}'\r\n  \"done: PAAT {v['version'] or ''}\"\r\n}} *>&1 | Out-File -Encoding utf8 $log\r\n"
+            f"schtasks.exe /Delete /TN '{UPDATE_TASK}' /F | Out-Null\r\n", encoding="utf-8")
+        (launch or _launch_task)(ps1)
+        log(f"installing in the background (scheduled task '{UPDATE_TASK}' as SYSTEM: msiexec, then install.ps1). "
+            f"Log: {logf}. The GUI restarts in about a minute.")
         return 0
     if kind == "source":
         import tarfile

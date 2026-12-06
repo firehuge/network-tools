@@ -36,8 +36,9 @@ The web service runs unprivileged, so installing is an administrator step:
 
 - **Windows** (elevated prompt): `"C:\Program Files\PAAT\paat.cmd" update --install` (or `--install --from <folder>`
   for a folder the GUI already downloaded). It copies the files to a private temp folder, verifies them again, then a
-  background runner does `msiexec /i … /qn` and `install.ps1` (upgrade in place; config, users and data are kept).
-  Log: `install.log` in that temp folder. The GUI is back in about a minute.
+  one-shot scheduled task **PAAT update** (runs as SYSTEM, deletes itself when done) does `msiexec /i … /qn` and
+  `install.ps1` (upgrade in place; config, users and data are kept). The task keeps going if you close the prompt or a
+  remote session. Log: `install.log` in that temp folder. The GUI is back in about a minute.
 - **Linux**: `sudo paat update --install` verifies, unpacks and runs `install.sh` (upgrade in place).
 - **Container**: on the host, unpack the verified tarball and run `docker compose up -d --build`.
 
