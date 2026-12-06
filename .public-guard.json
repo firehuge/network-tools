@@ -84,6 +84,16 @@
     "crowdstrike-firewall-log-viewer/tests/test_ui.mjs",
     "paat/packaging/build-msi.sh",
     "paat/packaging/windows/paat.wxs",
-    "paat/docs/user-manual/install-windows.md"
+    "paat/docs/user-manual/install-windows.md",
+    "auto-certificate-renewal/app/toolupdate.py",
+    "auto-certificate-renewal/tests/test_toolupdate.py",
+    "auto-certificate-renewal/tests/test_update_button.py",
+    "paat/docs/user-manual/updating.md",
+    "paat/packaging/release.sh",
+    "paat/src/panlab/toolupdate.py",
+    "paat/src/panlab/updates.py",
+    "paat/src/panlab/web/update_routes.py",
+    "paat/tests/test_toolupdate.py",
+    "paat/tests/test_updates_paat.py"
   ]
 }
