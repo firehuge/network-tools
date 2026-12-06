@@ -35,7 +35,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import toolupdate as T, update as U
+from . import toolupdate as T, update as U, version as V
 
 HELPER_ROOT = Path("/usr/local/lib/acr-update-helper")
 CONF_DIR = Path("/etc/acr-update-helper")
@@ -664,6 +664,11 @@ sys.exit(main(sys.argv[1:]))
 '''
 
 
+def _doc_url():
+    u = V.LATEST_URL
+    return u if re.fullmatch(r"https://[\w./~%-]+", u or "") else "https://github.com/"
+
+
 def unit_files(c: Conf, python: str) -> dict[str, str]:
     name = f"acr-update-helper-{c.instance}"
     run = f"{python} -I -B {helper_dir(c.instance)}/run.py run {c.instance}"
@@ -671,7 +676,7 @@ def unit_files(c: Conf, python: str) -> dict[str, str]:
     return {
         f"{name}.service": f"""[Unit]
 Description=ACR GUI install helper ({c.instance}): installs an admin-requested, signed ACR release
-Documentation=https://github.com/firehuge/network-tools/tree/main/auto-certificate-renewal
+Documentation={_doc_url()}
 After=network-online.target
 StartLimitIntervalSec=0
 # Runs as root only to install. It reads one strict request file and re-verifies the signed release itself.
