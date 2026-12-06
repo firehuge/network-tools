@@ -63,11 +63,19 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
         raise SystemExit("ACR_FIPS_MODE=require but the kernel/OpenSSL FIPS provider is not active (see docs/DESIGN.md, FIPS)")
     app = FastAPI(title="Auto-Certificate-Renewal", version=version.VERSION, docs_url="/api/docs", redoc_url=None)
     app.add_middleware(SessionMiddleware, secret_key=session_secret, same_site="strict", https_only=cfg.secure_cookies, max_age=8 * 3600)
+
+    @app.middleware("http")
+    async def _static_cache(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = version.static_cache_control(request.query_params.get("v"))
+        return response
+
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
     app.state.svc, app.state.cfg = svc, cfg
     app.state.fips, app.state.selftest = fips, selftest
     from . import update as _upd
-    TEMPLATES.env.globals.update(v=version.info(), days_left=days_left, json=json, dry_run_only=cfg.dry_run_only)
+    TEMPLATES.env.globals.update(v=version.info(), days_left=days_left, json=json, dry_run_only=cfg.dry_run_only, static_url=version.static_url)
 
     def user(request: Request):
         auth = request.headers.get("authorization", "")

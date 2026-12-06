@@ -6,6 +6,13 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Fixed
+- After an upgrade or rollback the web UI no longer keeps a previous version's CSS or JS: every
+  `/static/` link in the page includes `?v=<version>-<git sha>`, versioned responses are cached
+  long-term, and unversioned ones are revalidated (`Cache-Control: no-cache, must-revalidate` with
+  an ETag). A hard refresh is no longer needed when the HTML and assets change together.
+
+
 ## [1.0.0-rc.3] - 2026-12-06
 
 Third release candidate for 1.0. No database schema changes.
