@@ -66,7 +66,7 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     app.state.svc, app.state.cfg = svc, cfg
     app.state.fips, app.state.selftest = fips, selftest
     from . import update as _upd
-    TEMPLATES.env.globals.update(update_notice=lambda: _upd.cached_notice(cfg), v=version.info(), days_left=days_left, json=json, dry_run_only=cfg.dry_run_only)
+    TEMPLATES.env.globals.update(v=version.info(), days_left=days_left, json=json, dry_run_only=cfg.dry_run_only)
 
     def user(request: Request):
         auth = request.headers.get("authorization", "")
@@ -215,9 +215,27 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
 
     @app.get("/about", response_class=HTMLResponse)
     def about(request: Request, u=Depends(user)):
+        return page(request, "about.html", upd=None, upd_pre=False, **_about_ctx())
+
+    # ---------- "Check for updates" (admins; only when clicked: no background check, no telemetry) ----------
+    def _about_ctx():
         from .cryptopolicy import APPROVED_KEYS, CABF_SCHEDULE, EXCEPTION_KEYS, TLS12_CIPHERS  # gitleaks:allow (import names, not a secret)
-        return page(request, "about.html", kinds=REGISTRY, fips=app.state.fips, selftest=app.state.selftest,
+        return dict(kinds=REGISTRY, fips=app.state.fips, selftest=app.state.selftest,
                     policy={"key_types": APPROVED_KEYS, "exception": EXCEPTION_KEYS, "ciphers": TLS12_CIPHERS.split(":"), "cabf": CABF_SCHEDULE})
+
+    @app.post("/about/updates", response_class=HTMLResponse)
+    async def about_updates(request: Request, csrf: str = Form(""), pre: str = Form(""), action: str = Form("check"), u=Depends(user)):
+        csrf_ok(request, csrf)
+        guard(u, "settings")
+        from fastapi.concurrency import run_in_threadpool
+        from . import toolupdate as _tu
+        if action == "download":
+            r = await run_in_threadpool(lambda: _upd.gui_download(cfg, pre=bool(pre)))
+        else:
+            r = await run_in_threadpool(lambda: _upd.gui_check(pre=bool(pre)))
+        audit.record(db, u, "update.check" if action != "download" else "update.download", "",
+                     {"status": r.get("status"), "latest": (r.get("latest") or {}).get("version")})
+        return page(request, "about.html", upd=r, upd_html=_tu.render_html(r), upd_pre=bool(pre), **_about_ctx())
 
     # ---------- actions (forms) ----------
     def bg(fn, *a, **k):
@@ -352,17 +370,6 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     web_sched.register(app, svc, page, user, csrf_ok)
     from . import web_export
     web_export.register(app, svc, page, user, csrf_ok)
-
-    # ---------- optional update notice (ACR_UPDATE_CHECK=true; read-only, never installs) ----------
-    if _upd.notice_enabled() and start_scheduler is not False:
-        def upd_loop():
-            while True:
-                try:
-                    _upd.check_for_notice(cfg)
-                except Exception as e:
-                    print(f"ACR update check error: {type(e).__name__}")
-                time.sleep(3600)
-        threading.Thread(target=upd_loop, daemon=True, name="acr-update-check").start()
 
     # ---------- scheduler ----------
     if (cfg.scheduler_enabled if start_scheduler is None else start_scheduler):

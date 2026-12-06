@@ -26,8 +26,9 @@ The MSI puts the package in `C:\Program Files\PAAT Setup`. A short PowerShell st
 | Node.js 18+ (optional) | Only for flow tracing. If `node.exe` is on the PATH, the installer sets `PAAT_NODE`. |
 | An elevated PowerShell | Administrator rights are needed for the task, the firewall rule and the folder permissions. |
 
-PAAT never checks the network for updates. The GUI footer shows the version, the build date and a
-**Get the latest version** link to <https://github.com/firehuge/network-tools/tree/main/paat>.
+PAAT never checks the network for updates on its own. The GUI footer shows the version, the build date and a
+**Get the latest version** link to <https://github.com/firehuge/network-tools/tree/main/paat>. From 0.4.0, admins can
+click **Check for updates** to look for, download and verify a newer signed MSI ([Updating PAAT](updating.md)).
 
 ## Install
 

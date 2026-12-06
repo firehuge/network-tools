@@ -8,7 +8,6 @@
 {% if user %}<nav><a href="/">Certificates</a><a href="/bindings">Bindings</a><a href="/devices">Devices</a><a href="/policies">Schedules &amp; groups</a><a href="/approvals">Approvals</a><a href="/users">Users</a><a href="/audit">Audit log</a><a href="/about">About</a>
 <form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form></nav>{% endif %}<button type="button" class="theme-toggle" id="acr-theme" aria-label="Switch light or dark mode">◐ Theme</button></header>
 {% if dry_run_only and user %}<div class="banner">Safe mode: every deploy is a dry run (ACR_DRY_RUN_ONLY=true). Devices are read, never changed.</div>{% endif %}
-{% if user %}{% set un = update_notice() %}{% if un %}<div class="banner">Update available: v{{ un.latest }} (installed v{{ un.current }}). <a href="{{ un.url }}" target="_blank" rel="noopener">Release notes</a> · install with <code>sudo acr update</code> (see UPDATING.md). ACR never installs updates by itself.</div>{% endif %}{% endif %}
 <main>{% block body %}{% endblock %}</main>
 <footer>Auto-Certificate-Renewal v{{ v.version }} · build {{ v.build_date }}{% if v.git_sha != 'dev' %} ({{ v.git_sha[:7] }}){% endif %} ·
 <a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a></footer>

@@ -23,6 +23,7 @@ see [Users and permissions](users-and-permissions.md).
 ## Install and run
 
 - See `INSTALL.md` in the PAAT folder for server and container installs.
+- [Install on Windows (MSI)](install-windows.md) · [Updating PAAT](updating.md): the click-only **Check for updates** button and `paat update` (signed, verified downloads; offline `--from`).
 
 ## Features
 

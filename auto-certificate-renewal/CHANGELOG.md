@@ -6,6 +6,24 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.10] - 2026-12-06
+
+Click-to-update: a **Check for updates** button that only runs when an admin clicks it.
+
+### Added
+- About page > **Updates** (admins, CSRF-protected): asks GitHub Releases for the newest `acr-v*` release, shows its
+  release notes, and **Download and verify** saves the package for this install type in `<data>/updates/gui-<version>/`
+  only if the Ed25519-signed `SHA256SUMS` verifies against the pinned key and the package matches it. Installing stays
+  `acr update` (backup, migrate, health check, automatic rollback). Every click is in the audit log.
+- MSI updates also check Authenticode on Windows: intact signature and the pinned ACR release certificate as signer.
+- `acr update --pre` (pre-releases are opt-in; a beta install already sees betas), release notes in `acr update --check-only`,
+  and a clear offline / air-gapped message with the **Get the latest version** link.
+- `ACR_UPDATE_PROXY` for the check and downloads (otherwise `HTTPS_PROXY` / `NO_PROXY`), `ACR_UPDATE_DISABLED=true`.
+- The release lookup, signature and checksum code is now the shared `app/toolupdate.py` module, identical in PAAT and the other app tools.
+
+### Removed
+- The optional daily "update available" notice (`ACR_UPDATE_CHECK`) and its background thread: no background checks at all.
+
 ## [0.3.0-beta.9] - 2026-12-06
 
 Encryption levels: test and push certificates at every key strength, including post-quantum ML-DSA.

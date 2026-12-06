@@ -961,6 +961,8 @@ def build_parser() -> argparse.ArgumentParser:
     ft.add_argument("--refresh-live", action="store_true", help="Refresh the live snapshot first (rate-limited)")
     ft.add_argument("--live-check", action="store_true", help="Confirm each hop against live policy-match, FIB, and traffic logs")
     ft.set_defaults(func=_cmd_flowtrace)
+    from panlab import updates as _updates
+    _updates.add_parser(sub)
     return parser
 
 

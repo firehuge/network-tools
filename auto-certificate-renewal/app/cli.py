@@ -34,6 +34,8 @@ def _update(args):
     from pathlib import Path
     from . import update as U, version
     cfg = config.load()
+    if getattr(args, "pre", False):
+        os.environ["ACR_UPDATE_PRERELEASE"] = "true"
     kind = args.kind or U.detect_kind()
     cur = version.VERSION
     print(f"installed: {cur} ({kind})")
@@ -52,6 +54,8 @@ def _update(args):
             rel_ver = rel["version"]
         avail = U.newer(rel_ver, cur)
         print(f"latest: {rel_ver}" + ("  (update available)" if avail else "  (up to date)"))
+        if avail and not args.from_dir:
+            print((rel.get("notes") or "(no release notes)")[:4000] + f"\n{rel.get('url', '')}")
         if args.check_only:
             return 10 if avail else 0
         if kind == "container":
@@ -82,6 +86,8 @@ def _update(args):
         r = up.apply(new, cur, old, work, allow_downgrade=args.allow_downgrade)
         print(json.dumps(r, indent=2))
         return 0 if r["status"] == "updated" else 1
+    except U.T.OfflineError as e:
+        print(U.T.offline_message(U.spec(), str(e))); return 2
     except U.UpdateError as e:
         print(f"update refused: {e}"); return 2
 
@@ -102,6 +108,7 @@ def main(argv=None):
     a = sub.add_parser("preflight"); a.add_argument("device")
     a = sub.add_parser("update", help="check for / install a signed ACR release (never automatic)")
     a.add_argument("--check-only", action="store_true"); a.add_argument("--version", dest="pin", help="install this exact version")
+    a.add_argument("--pre", action="store_true", help="include pre-releases (a beta install already does)")
     a.add_argument("--from", dest="from_dir", help="offline: directory with release.json, SHA256SUMS, SHA256SUMS.sig and the package")
     a.add_argument("--rollback-from", help="offline: directory with the currently installed release (for rollback)")
     a.add_argument("--yes", action="store_true", help="do not ask for confirmation"); a.add_argument("--allow-downgrade", action="store_true")

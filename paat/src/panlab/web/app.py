@@ -1739,6 +1739,7 @@ from panlab.web.edl_routes import router as _edl_router  # noqa: E402
 from panlab.web.flowmapper_routes import router as _flow_router  # noqa: E402
 from panlab.web.search_routes import router as _search_router  # noqa: E402
 from panlab.web.approval_routes import router as _approval_router  # noqa: E402
+from panlab.web.update_routes import router as _update_router  # noqa: E402
 from panlab.web.api_v1 import router as _api_v1_router  # noqa: E402
 from panlab.web.help_routes import router as _help_router  # noqa: E402
 
@@ -1752,4 +1753,5 @@ app.include_router(_edl_router)
 app.include_router(_flow_router)
 app.include_router(_search_router)
 app.include_router(_approval_router)
+app.include_router(_update_router)
 app.include_router(_api_v1_router)

@@ -174,19 +174,41 @@ def test_release_selection(monkeypatch):
         U.latest(rels, "0.1.0", pin="9.9.9")
 
 
-def test_notice_off_by_default_and_cached(tmp_path, monkeypatch):
-    cfg = types.SimpleNamespace(data_dir=tmp_path)
-    monkeypatch.delenv("ACR_UPDATE_CHECK", raising=False)
-    assert U.check_for_notice(cfg, http_get=lambda *a: pytest.fail("must not call out")) is None
-    monkeypatch.setenv("ACR_UPDATE_CHECK", "true")
-    monkeypatch.setattr(U.version, "VERSION", "0.3.0-beta.1")
-    calls = []
-    def get(url, accept=None):
-        calls.append(url); return json.dumps(REL).encode()
-    c = U.check_for_notice(cfg, http_get=get, now=1000)
-    assert c["available"] and c["latest"] == "0.3.0-beta.2"
-    U.check_for_notice(cfg, http_get=get, now=2000)                         # within 24 h: cached
-    assert len(calls) == 1 and U.cached_notice(cfg)["latest"] == "0.3.0-beta.2"
+def test_no_background_check_left():
+    """The old daily notice is gone: nothing in ACR reaches GitHub unless a person clicks or runs acr update."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app"
+    src = "".join(p.read_text() for p in root.rglob("*.py"))
+    assert "check_for_notice" not in src and "ACR_UPDATE_CHECK" not in src and "acr-update-check" not in src
+
+
+def test_msi_verify_runs_authenticode(tmp_path, monkeypatch):
+    k, pub = _key()
+    d = tmp_path / "rel"; d.mkdir()
+    art = d / "auto-certificate-renewal-9.0.0-x64.msi"; art.write_bytes(b"msi")
+    (d / "release.json").write_text(json.dumps({"name": "auto-certificate-renewal", "version": "9.0.0"}))
+    sums = "".join(f"{hashlib.sha256((d / n).read_bytes()).hexdigest()}  {n}\n" for n in sorted([art.name, "release.json"]))
+    (d / "SHA256SUMS").write_text(sums); (d / "SHA256SUMS.sig").write_text(base64.b64encode(k.sign(sums.encode())).decode())
+    seen = []
+    def fake(spec, path, run=None, is_windows=None):
+        seen.append(path.name)
+        raise U.UpdateError("Authenticode check failed (HashMismatch): refusing to install")
+    monkeypatch.setattr(U.T, "authenticode_check", fake)
+    up = U.Updater(types.SimpleNamespace(data_dir=tmp_path), "msi", keys={"t": pub}, log=lambda *_: None)
+    with pytest.raises(U.UpdateError, match="Authenticode"):
+        up.verify_dir(d)
+    assert seen == [art.name]
+
+
+def test_cli_offline_message(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ACR_DATA_DIR", str(tmp_path / "d"))
+    def refuse(self, req, timeout=None):
+        raise U.T.urllib.error.URLError(OSError(101, "Network is unreachable"))
+    monkeypatch.setattr(U.T.urllib.request.OpenerDirector, "open", refuse)
+    from app import cli
+    assert cli.main(["update", "--check-only", "--kind", "deb"]) == 2
+    out = capsys.readouterr().out
+    assert "offline or air-gapped" in out and "network-tools" in out
 
 
 def test_cli_check_only_offline(tmp_path, monkeypatch):

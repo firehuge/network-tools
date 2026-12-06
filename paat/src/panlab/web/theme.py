@@ -32,6 +32,7 @@ NAV: list[tuple[str, str, tuple[str, ...], tuple[str, ...], str, str]] = [
 ADMIN: list[tuple[str, str, str, tuple[str, ...], str]] = [
     ("Users", "/users", "user_admin", ("/users",), "users"),
     ("Backup destinations", "/admin/backup-destinations", "backup_admin", ("/admin/backup-destinations",), "cloud"),
+    ("Updates", "/admin/updates", "user_admin", ("/admin/updates",), "refresh"),
 ]
 GROUPS = ("Change requests", "Operations")
 
@@ -68,6 +69,7 @@ SECTION_HREF = {"Upload FCRs": "/", "Decommission": "/decom", "Saved change sets
 # 24x24 stroke icons (drawn for PAAT; no icon font, no CDN)
 _ICON_PATHS = {
     "home": "<path d='M3 11l9-8 9 8'/><path d='M5 10v10h5v-6h4v6h5V10'/>",
+    "refresh": "<path d='M20 11a8 8 0 1 0-2.3 5.7'/><path d='M20 4v7h-7'/>",
     "upload": "<path d='M12 15V4'/><path d='M7 9l5-5 5 5'/><path d='M4 15v5h16v-5'/>",
     "route": "<circle cx='5' cy='6' r='2'/><path d='M7 6h7a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h7'/><path d='M16 15l3 3-3 3'/>",
     "layers": "<path d='M12 3l9 5-9 5-9-5 9-5z'/><path d='M3 13l9 5 9-5'/>",
@@ -199,6 +201,11 @@ def _latest_link() -> str:
             "Get the latest version</a>")
 
 
+def _update_link(user) -> str:
+    """Admins get a "Check for updates" link next to the version (it only checks when clicked)."""
+    return "<a href='/admin/updates'>Check for updates</a>" if user and _can(user, "user_admin") else ""
+
+
 def _legal_link() -> str:
     return (f"<a href='{LEGAL_URL}' rel='noopener noreferrer' target='_blank'>Legal</a>")
 
@@ -231,7 +238,7 @@ def sidebar(user, path: str, push: bool, version: str) -> str:
         sec.append(f"<div class='navsec admin'><div class='navhead'>Administration</div>{items}</div>")
     help_cur = path == "/help" or path.startswith("/help/")
     foot = (f"<div class='sidefoot'>{_navlink('Help & SOP', '/help', help_cur, 'help')}"
-            f"<div class='ver'>{brand.NAME} {_version_stamp(version)}</div></div>")
+            f"<div class='ver'>{brand.NAME} {_version_stamp(version, _update_link(user))}</div></div>")
     return ("<aside class='sidebar' id='pl-sidebar' aria-label='Main navigation'>"
             "<a class='brand' href='/home' title='Home'>" + LOGO +
             f"<span><b>{brand.NAME}</b><small>{e(brand.TAGLINE)}</small></span></a>"

@@ -69,8 +69,9 @@ LICENSE  NOTICE  LEGAL.md  THIRD_PARTY_NOTICES.md  SECURITY.md  CONTRIBUTING.md
 ## Quick start
 
 - **Single-page tools:** download the `.html` file from the tool's folder and open it in a current browser. No install. Each page's footer shows the version and build date, and a **Get the latest version** link back to this repository, so a copy that was passed around can be checked against the current file.
-- **PAAT:** `cd paat && sudo ./install.sh` on Ubuntu 22.04/24.04 or Rocky/RHEL 9, or `docker compose up -d --build`. See [paat/INSTALL.md](paat/INSTALL.md). The same version stamp and link appear in the PAAT footer.
-- **Auto-Certificate-Renewal (beta):** install the signed DEB/RPM/MSI from a release, run `sudo ./deploy/linux/install.sh`, or use the container. See [auto-certificate-renewal/INSTALL.md](auto-certificate-renewal/INSTALL.md). The GUI footer shows the version, build date and **Get the latest version** link; `sudo acr update` installs a newer signed release with backup and automatic rollback ([UPDATING.md](auto-certificate-renewal/docs/UPDATING.md)).
+- **PAAT:** `cd paat && sudo ./install.sh` on Ubuntu 22.04/24.04 or Rocky/RHEL 9, or `docker compose up -d --build`. See [paat/INSTALL.md](paat/INSTALL.md). The same version stamp and link appear in the PAAT footer, and admins get a **Check for updates** page ([updating.md](paat/docs/user-manual/updating.md)).
+- **Auto-Certificate-Renewal (beta):** install the signed DEB/RPM/MSI from a release, run `sudo ./deploy/linux/install.sh`, or use the container. See [auto-certificate-renewal/INSTALL.md](auto-certificate-renewal/INSTALL.md). The GUI footer shows the version, build date and **Get the latest version** link; `sudo acr update` installs a newer signed release with backup and automatic rollback, and the About page has a **Check for updates** button ([UPDATING.md](auto-certificate-renewal/docs/UPDATING.md)).
+- **Updates:** the app tools only look for updates when you click **Check for updates** (no background checks, no telemetry), and they verify the signed checksums before using a download. The single-page HTML tools never go online.
 
 
 ## License

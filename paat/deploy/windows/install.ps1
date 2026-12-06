@@ -8,7 +8,7 @@
   a session key, the first admin user, a self-signed HTTPS certificate, and a scheduled task "PAAT" that runs the
   web GUI (uvicorn) as NT AUTHORITY\LOCAL SERVICE at startup. Re-running it upgrades the code and keeps data.
   Needs Python 3.10+ installed for all users (python.org installer). Python packages come from PyPI, or from the
-  bundled wheels\ folder of an offline MSI (-Wheelhouse). PAAT itself never checks the network for updates.
+  bundled wheels\ folder of an offline MSI (-Wheelhouse). PAAT checks for updates only when an admin clicks Check for updates (docs/user-manual/updating.md).
 .EXAMPLE
   .\deploy\windows\install.ps1                                  # system install (elevated), https://<host>:8443
   .\deploy\windows\install.ps1 -AdminPasswordFile C:\secure\pw.txt   # first admin password from a file

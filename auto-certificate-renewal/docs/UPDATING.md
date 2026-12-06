@@ -105,7 +105,7 @@ too (back it up first). MSIs before 0.3.0-beta.8 did not do this: run `install.p
 ## 5. Staged rollout for MSPs and larger sites
 
 1. **Pin** the version on every tenant (packages: an apt/dnf repo that you control, or a version lock; containers: tags). Leave the
-   GUI notice off (`ACR_UPDATE_CHECK` unset) on tenant systems, or turn it on only where admins want it.
+   button off on tenant systems if you want (`ACR_UPDATE_DISABLED=true`).
 2. **Canary**: update one internal or lab instance first with `acr update --version X`. Let it run at least one scheduler cycle
    (a renewal plus a deploy on a test binding), then check `/metrics` and the audit log (`acr audit-verify`).
 3. **Ring 1** (about 10%): low-risk tenants, in their maintenance windows. Watch for 48 hours. **Ring 2**: everyone else.
@@ -115,12 +115,24 @@ too (back it up first). MSIs before 0.3.0-beta.8 did not do this: run `install.p
    JSON output and the `<data>/updates/<timestamp>` directory.
 6. Keep the previous release directory until the next upgrade. It is your rollback copy.
 
-## Optional "update available" notice (off by default)
+## "Check for updates" button (only when clicked)
 
-`ACR_UPDATE_CHECK=true` makes ACR ask the public releases API at most once a day (through the proxy if one is configured)
-and shows a banner to signed-in users when a newer version exists. It only reads. Installing is always `acr update`.
-Pre-releases are offered only to installs that are already on a pre-release (or with `ACR_UPDATE_PRERELEASE=true`).
-The footer always shows the version, the build date and a **Get the latest version** link to the public folder.
+About > **Updates** (admins). ACR never checks on its own: no background or scheduled check, no telemetry.
+
+1. **Check for updates** sends one GET to the GitHub Releases API (`network-tools` repository, `acr-v*` tags) and shows the
+   newest release with its notes. Pre-releases are opt-in (tick **Include pre-releases**, `acr update --pre` or
+   `ACR_UPDATE_PRERELEASE=true`); an install that is already a beta sees betas.
+2. **Download and verify** fetches `SHA256SUMS`, `SHA256SUMS.sig` and the one package for this install type into
+   `<data>/updates/gui-<version>/`. It is kept only if the signature verifies against a pinned key and the package's SHA-256
+   matches (a mismatch is refused and deleted). On Windows the MSI's Authenticode signature must be intact and from the
+   pinned ACR release certificate.
+3. Install with `acr update --version <v>` (root or elevated), which verifies again and does the backup, migration, health
+   check and rollback above.
+
+Offline or air-gapped: the check says so and shows **Get the latest version**; use `acr update --from DIR`. Proxy:
+`ACR_UPDATE_PROXY` (otherwise `HTTPS_PROXY` / `NO_PROXY`). `ACR_UPDATE_DISABLED=true` turns the button off. The footer
+always shows the version, the build date and a **Get the latest version** link to the public folder. The update code is the
+shared `app/toolupdate.py` module (identical in PAAT and the other app tools).
 
 ## Release signing keys
 

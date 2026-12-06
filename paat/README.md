@@ -42,7 +42,9 @@ Every PAAT page footer shows the product name, version and build date, and a
 
 https://github.com/firehuge/network-tools/tree/main/paat
 
-The link is a plain address. The app does not check for updates by itself.
+The link is a plain address. The app does not check for updates by itself. From 0.4.0, admins can click
+**Check for updates** (Administration > Updates) or run `paat update`: one request to GitHub Releases, then a download that
+is kept only if its signed checksums verify. See [docs/user-manual/updating.md](docs/user-manual/updating.md).
 
 
 ## Blank by design

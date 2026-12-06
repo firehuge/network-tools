@@ -2,6 +2,14 @@
 {% block body %}<h1>About</h1>
 <div class="card"><p><b>Auto-Certificate-Renewal</b> v{{ v.version }} · build {{ v.build_date }} · commit {{ v.git_sha }}</p>
 <p><a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a> · <a href="/api/docs">API reference</a></p></div>
+<h2 id="updates">Updates</h2>
+<div class="card"><p class="muted small">ACR never checks by itself. <b>Check for updates</b> asks GitHub Releases (network-tools repository, <code>acr-v*</code> tags) once, now.
+Downloads are kept only if the signed SHA256SUMS verifies against the release key built into ACR and the package matches it (and, on Windows, the MSI's Authenticode signer is the pinned ACR certificate).
+Offline or air-gapped: use <b>Get the latest version</b>, then <code>acr update --from &lt;folder&gt;</code>. Proxy: <code>ACR_UPDATE_PROXY</code> or <code>HTTPS_PROXY</code>. Admins only.</p>
+<form method="post" action="/about/updates#updates"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="check">
+<label><input type="checkbox" name="pre" value="1"{% if upd_pre %} checked{% endif %}> Include pre-releases</label> <button type="submit">Check for updates</button></form>
+{% if upd %}<div class="upd">{{ upd_html|safe }}</div>
+{% if upd.status == 'update-available' and upd.signed %}<form method="post" action="/about/updates#updates"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if upd_pre else '' }}"><button type="submit">Download and verify</button> <span class="muted small">Saves it on this server; install with <code>acr update</code>.</span></form>{% endif %}{% endif %}</div>
 <h2>Cryptography</h2>
 <div class="card"><dl>
 <dt>Self-test</dt><dd>{% if selftest.ok %}<span class="pill ok">passed</span>{% else %}<span class="pill bad">FAILED</span>{% endif %} {{ selftest.ran }} UTC ·

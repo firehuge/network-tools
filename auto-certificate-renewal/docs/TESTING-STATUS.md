@@ -182,7 +182,7 @@ Full new-vs-rotate matrix for every binding: [PLACEMENT.md](PLACEMENT.md).
 | `acr update` RPM kind | Live-verified | 2026-11-30 11:50 CST, Rocky Linux 9 container, same online release: 0.3.0-beta.0 → 0.3.0-beta.1 via `dnf install`, migrate, `/healthz` 0.3.0-beta.1, `rpm -K` digests + signatures OK with the published release GPG key |
 | `acr update` MSI / source kinds | Simulated (code path) | MSI and source kinds not run on a real host |
 | Release build (`packaging/release.sh`) | Live-verified | 0.3.0-beta.1 built 2026-11-30 from the public network-tools tree with the production keys: DEB, RPM, MSI (msitools/osslsigncode, Authenticode verify OK), source tarball, release.json, SHA256SUMS + Ed25519 .sig + GPG .asc; artifact contents scanned (0 hits, gitleaks clean). Image step not run |
-| GUI update notice | Simulated | unit test: off by default (no network call), daily cache when on |
+| GUI Check for updates button | Unit-tested; live check in RS-101 | only on click (no background check), admin + CSRF, offline message, signed download, hash-mismatch refusal, Authenticode on MSI |
 | CI release workflow | Theory / docs-only | `packaging/ci/release.yml.example`, not run |
 
 

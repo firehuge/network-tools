@@ -1,7 +1,8 @@
 """`acr update`: signed, operator-started upgrades with backup, health check and automatic rollback.
 
-Nothing here runs on its own. The optional GUI notice (ACR_UPDATE_CHECK=true, off by default) only *reads* the public
-GitHub releases API and caches the answer. It never downloads or installs anything.
+Nothing here runs on its own: no background or scheduled checks, no telemetry. The GUI "Check for updates" button
+(About page, admins) and `acr update` only reach GitHub when a person asks. The release lookup, signature and checksum
+code is the shared app/toolupdate.py module (the same file in PAAT and the other app tools).
 
 Release layout (one GitHub release per version, tag `acr-v<semver>` in the public network-tools repo):
   release.json                 {"name": "auto-certificate-renewal", "version": "0.3.0-beta.1", ...}
@@ -31,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import version
+from . import toolupdate as T, version
 
 PACKAGE = "auto-certificate-renewal"
 # Pinned release-signing keys (Ed25519, raw public key, base64). Rotation (docs/UPDATING.md): add the new key here in a
@@ -48,134 +49,65 @@ TAG_PREFIX = "acr-v"
 KINDS = ("deb", "rpm", "msi", "source", "container")
 
 
-class UpdateError(Exception):
-    pass
+UpdateError = T.UpdateError  # one exception type for the shared module and ACR's installer
+ASSETS = {"deb": r"auto-certificate-renewal_[0-9][^/]*_all\.deb", "rpm": r"auto-certificate-renewal-[0-9][^/]*\.noarch\.rpm",
+          "msi": r"auto-certificate-renewal-[0-9][^/]*-x64\.msi", "source": r"acr-src-[0-9][^/]*\.tar\.gz"}
+# CN=Auto-Certificate-Renewal release signing (self-signed), O=network-tools; valid to 2029-11-29 (packaging/keys/acr-release-codesign.crt)
+CODESIGN_SHA256 = ("898500BC7CD20DF50BD600964A21783F64A31C64461AF408B5A877AC1DCCB3DF",)
 
 
-# ---------- versions ----------
-_SEMVER = re.compile(r"^(?:acr-)?v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+def spec(repo: str = "", current: str | None = None) -> T.ToolSpec:
+    """ACR's settings for the shared click-to-update module (app/toolupdate.py)."""
+    upd = "acr update"
+    return T.ToolSpec(
+        name=PACKAGE, display="Auto-Certificate-Renewal", tag_prefix=TAG_PREFIX,
+        current=current or version.VERSION, env="ACR", latest_url=version.LATEST_URL, cli=upd, assets=ASSETS,
+        pinned_keys=PINNED_KEYS, revoked_keys=REVOKED_KEYS, codesign_sha256=CODESIGN_SHA256, repo=repo,
+        steps={k: [f"sudo {upd} --version {{version}}   (re-verifies; backup, install, migrate, health check, automatic rollback)",
+                   f"offline: sudo {upd} --from \"{{dir}}\" --rollback-from <folder with the installed release>"]
+               for k in ("deb", "rpm", "source")} | {
+            "msi": [f"{upd} --version {{version}}   (elevated prompt; same checks, backup and rollback)",
+                    f"offline: {upd} --from \"{{dir}}\" --rollback-from <folder with the installed release>"],
+            "container": ["acr backup, then pull or load the new image tag and recreate the container (docs/UPDATING.md)"]})
 
 
-def parse_version(v: str):
-    m = _SEMVER.match(v.strip())
-    if not m:
-        raise UpdateError(f"not a semantic version: {v!r}")
-    pre = m.group(4)
-    # semver precedence: a release sorts after its pre-releases; numeric identifiers compare numerically
-    pre_key = (1,) if pre is None else (0,) + tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
-    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), pre_key)
+# ---------- versions, signatures, checksums: the shared module ----------
+parse_version = T.parse_version
+is_prerelease = T.is_prerelease
+newer = T.newer
+parse_sums = T.parse_sums
+sha256_file = T.sha256_file
 
 
-def is_prerelease(v: str) -> bool:
-    return parse_version(v)[3] != (1,)
-
-
-def newer(a: str, b: str) -> bool:
-    """True if version a is newer than version b."""
-    return parse_version(a) > parse_version(b)
-
-
-# ---------- signatures ----------
 def trusted_keys() -> dict[str, bytes]:
-    keys = {k: base64.b64decode(v) for k, v in PINNED_KEYS.items()}
-    f = os.environ.get("ACR_UPDATE_PUBKEYS_FILE", "")
-    if f:
-        for i, line in enumerate(open(f, encoding="utf-8")):
-            line = line.split("#", 1)[0].strip()
-            if line:
-                keys[f"file:{i + 1}"] = base64.b64decode(line)
-    revoked = {base64.b64decode(v) for v in REVOKED_KEYS.values()}
-    return {k: v for k, v in keys.items() if v not in revoked}
+    return T.trusted_keys(spec())
 
 
 def verify_sums(sums: bytes, sig: bytes, keys: dict[str, bytes] | None = None) -> str:
     """Return the id of the key that signed SHA256SUMS, or raise UpdateError."""
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    try:
-        sigs = [base64.b64decode(l, validate=True) for l in sig.decode("ascii").split() if l]
-    except Exception as e:
-        raise UpdateError("SHA256SUMS.sig is not base64") from e
-    if not sigs:
-        raise UpdateError("SHA256SUMS.sig is empty")
-    for kid, pub in (keys if keys is not None else trusted_keys()).items():
-        for raw in sigs:
-            try:
-                Ed25519PublicKey.from_public_bytes(pub).verify(raw, sums)
-                return kid
-            except InvalidSignature:
-                continue
-    raise UpdateError("SHA256SUMS signature does not verify against any pinned release key: refusing to update")
-
-
-def parse_sums(sums: bytes) -> dict[str, str]:
-    out = {}
-    for line in sums.decode().splitlines():
-        m = re.match(r"^([0-9a-f]{64})\s+\*?(\S+)$", line.strip())
-        if m:
-            out[os.path.basename(m.group(2))] = m.group(1)
-    if not out:
-        raise UpdateError("SHA256SUMS lists no files")
-    return out
-
-
-def sha256_file(p) -> str:
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return T.verify_sums(sums, sig, keys if keys is not None else trusted_keys())
 
 
 def pick_asset(names, kind: str) -> str:
-    rules = {"deb": lambda n: n.endswith("_all.deb"), "rpm": lambda n: n.endswith(".noarch.rpm"),
-             "msi": lambda n: n.endswith("-x64.msi"), "source": lambda n: n.startswith("acr-src-") and n.endswith(".tar.gz")}
-    if kind not in rules:
+    if kind not in ASSETS:
         raise UpdateError(f"no package for install kind {kind!r}")
-    hits = sorted(n for n in names if n.startswith((PACKAGE, "acr-src-")) and rules[kind](n))
-    if len(hits) != 1:
-        raise UpdateError(f"release has {len(hits)} {kind} artifacts (need exactly 1)")
-    return hits[0]
+    return T.pick_asset(spec(), names, kind)
 
 
 # ---------- release sources ----------
-def _http_get(url: str, accept="application/octet-stream") -> bytes:
-    import httpx  # honours HTTPS_PROXY / NO_PROXY (trust_env)
-    headers = {"Accept": accept, "User-Agent": f"acr/{version.VERSION}"}
-    with httpx.Client(timeout=60, follow_redirects=True) as c:
-        r = c.get(url, headers=headers)
-        r.raise_for_status()
-        return r.content
+def _http_get(url: str, accept="application/octet-stream", sink=None) -> bytes:
+    # urllib via the shared module: ACR_UPDATE_PROXY, else HTTPS_PROXY / NO_PROXY; HTTPS only; offline -> OfflineError
+    return T.make_http_get(spec(), timeout=60)(url, accept, sink)
 
 
 def list_releases(repo=None, http_get=_http_get) -> list[dict]:
-    repo = repo or os.environ.get("ACR_UPDATE_REPO", DEFAULT_REPO)
-    data = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases?per_page=50", "application/vnd.github+json"))
-    out = []
-    for r in data:
-        tag = r.get("tag_name", "")
-        if r.get("draft") or not tag.startswith(TAG_PREFIX):
-            continue
-        try:
-            parse_version(tag)
-        except UpdateError:
-            continue
-        out.append({"version": tag[len(TAG_PREFIX):], "tag": tag, "url": r.get("html_url", ""),
-                    "assets": {a["name"]: a["browser_download_url"] for a in r.get("assets", [])}})
-    return sorted(out, key=lambda r: parse_version(r["version"]), reverse=True)
+    rels = T.list_releases(spec(repo or ""), http_get)
+    return [{**r, "assets": {n: a["url"] for n, a in r["assets"].items()}} for r in rels]
 
 
 def latest(releases, current: str, pin: str | None = None) -> dict | None:
-    if pin:
-        for r in releases:
-            if parse_version(r["version"]) == parse_version(pin):
-                return r
-        raise UpdateError(f"release {pin} not found")
-    allow_pre = is_prerelease(current) or os.environ.get("ACR_UPDATE_PRERELEASE", "false").lower() == "true"
-    for r in releases:
-        if allow_pre or not is_prerelease(r["version"]):
-            return r
-    return None
+    pre = T.include_pre(spec(current=current))
+    return T.pick_latest(releases, pre, pin)
 
 
 # ---------- install kind ----------
@@ -246,6 +178,8 @@ class Updater:
                 raise UpdateError(f"{name} missing from {d}")
             if sha256_file(d / name) != sums[name]:
                 raise UpdateError(f"{name}: SHA-256 does not match the signed SHA256SUMS (corrupt or tampered)")
+        if art.lower().endswith(".msi"):
+            self.log(f"update: {T.authenticode_check(spec(), d / art, self.run)}")
         meta = json.loads((d / "release.json").read_text())
         if meta.get("name") != PACKAGE:
             raise UpdateError("release.json is not an auto-certificate-renewal release")
@@ -408,45 +342,27 @@ def _local_health(expected: str) -> bool:
     return r.status_code == 200 and r.json().get("version") == expected
 
 
-# ---------- optional GUI notice (off by default) ----------
-def notice_enabled() -> bool:
-    return os.environ.get("ACR_UPDATE_CHECK", "false").lower() == "true"
+# ---------- "Check for updates" button (runs only when an admin clicks) ----------
+def gui_check(pre=None, http_get=None) -> dict:
+    r = T.check(spec(), pre=pre, http_get=http_get)
+    r["kind"] = detect_kind()
+    return r
 
 
-def _cache_path(cfg) -> Path:
-    return Path(getattr(cfg, "data_dir", os.environ.get("ACR_DATA_DIR", "./data"))) / "update-check.json"
-
-
-def check_for_notice(cfg, http_get=_http_get, now=None) -> dict | None:
-    """At most once a day: ask the public releases API whether a newer version exists; cache the answer."""
-    if not notice_enabled():
-        return None
-    now = now or time.time()
-    p = _cache_path(cfg)
+def gui_download(cfg, pre=None, http_get=None, run=subprocess.run) -> dict:
+    """Check, then download + verify the newest package for this install type into <data>/updates/gui-<version>/.
+    Installing stays `acr update` (root/elevated: backup, migrate, health check, rollback)."""
+    r = gui_check(pre=pre, http_get=http_get)
+    if r["status"] != "update-available":
+        return r
+    if r["kind"] == "container":
+        return {**r, "status": "refused", "message": "Container install: pull or load the new image tag instead (docs/UPDATING.md)."}
+    rel = r["latest"]
+    dest = Path(getattr(cfg, "data_dir", os.environ.get("ACR_DATA_DIR", "./data"))) / "updates" / f"gui-{rel['version']}"
     try:
-        c = json.loads(p.read_text())
-        if now - c.get("checked", 0) < 86400:
-            return c
-    except (OSError, ValueError):
-        pass
-    try:
-        rel = latest(list_releases(http_get=http_get), version.VERSION)
-        c = {"checked": now, "current": version.VERSION, "latest": rel and rel["version"], "url": rel and rel["url"],
-             "available": bool(rel and newer(rel["version"], version.VERSION))}
-    except Exception as e:
-        c = {"checked": now, "current": version.VERSION, "error": type(e).__name__, "available": False}
-    try:
-        p.write_text(json.dumps(c))
-    except OSError:
-        pass
-    return c
-
-
-def cached_notice(cfg) -> dict | None:
-    if not notice_enabled():
-        return None
-    try:
-        c = json.loads(_cache_path(cfg).read_text())
-        return c if c.get("available") and c.get("current") == version.VERSION else None
-    except (OSError, ValueError):
-        return None
+        v = T.download(spec(), rel, r["kind"], dest, http_get=http_get, run=run)
+    except T.UpdateError as e:
+        return {**r, "status": "refused", "message": f"Download refused: {e}"}
+    return {**r, "status": "downloaded", "verified": v,
+            "message": f"Auto-Certificate-Renewal {rel['version']} downloaded and verified (signature {v['key_id']}, "
+                       "SHA-256 match). Install it with the command below."}

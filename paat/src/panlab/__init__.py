@@ -12,8 +12,8 @@ for _k, _v in list(_os.environ.items()):
     if _k.startswith("PAAT_"):
         _os.environ.setdefault("PANLAB_" + _k[5:], _v)
 
-__version__ = "0.3.3"
-__build_date__ = "2026-12-05"
+__version__ = "0.4.0"
+__build_date__ = "2026-12-06"
 
 PANORAMA_NOT_IMPLEMENTED = (
     "Panorama device_group targets in a single request YAML are "
