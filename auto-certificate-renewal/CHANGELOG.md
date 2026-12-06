@@ -6,6 +6,13 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.11] - 2026-12-06
+
+Found in the live update test on a fresh Windows Server:
+
+- **Update check on a fresh Windows server.** Python could fail with `CERTIFICATE_VERIFY_FAILED` because Windows adds a public root to its certificate store only when its own TLS stack first meets it. On Windows the check now makes one HEAD request to the same host through PowerShell (Windows' own stack) and retries once; nothing extra is trusted. The error message now explains certificate failures and names `ACR_UPDATE_CAFILE` (extra trusted root, for example a TLS-inspecting proxy).
+- **`install.ps1 -Python "C:\Program Files\Python312\python.exe"`** failed because the path was split at the space. Existing paths are used as given; launcher forms such as `py -3.12` still work.
+
 ## [0.3.0-beta.10] - 2026-12-06
 
 Click-to-update: a **Check for updates** button that only runs when an admin clicks it.

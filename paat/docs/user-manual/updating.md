@@ -66,3 +66,9 @@ on another machine, copy them over, and run `paat update --from <folder>` (verif
 both MSIs, the source tarball, `release.json`, `SHA256SUMS` and `SHA256SUMS.sig`, and checks the signature against the
 pinned key. Attach every file to a `paat-v<version>` release in `firehuge/network-tools`. The update code is the shared
 `toolupdate.py` module, kept identical in every app tool (PAAT, Auto-Certificate-Renewal, ...).
+
+## Certificate errors on a fresh Windows server
+
+If the check reports `CERTIFICATE_VERIFY_FAILED`, PAAT first asks Windows' own TLS stack (PowerShell) to reach the same host once and
+retries (Windows only adds a public root certificate to its store the first time it meets it). Nothing extra is trusted by that step.
+Behind a TLS-inspecting proxy, set `PAAT_UPDATE_CAFILE` to the PEM file of the proxy's root.

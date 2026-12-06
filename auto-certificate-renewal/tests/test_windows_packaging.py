@@ -45,3 +45,9 @@ def test_json_arg_accepts_file(tmp_path):
         cli._jarg("{days:30}")  # what PowerShell 5.1 delivers for '{"days":30}'
     assert "@file.json" in str(e.value)
     json.dumps(cli._jarg("[]"))
+
+
+def test_install_ps1_python_path_with_spaces_is_not_split():
+    # lab find: -Python "C:\Program Files\Python312\python.exe" was split at the space and Python was "not found"
+    assert "Test-Path -LiteralPath $c -PathType Leaf" in PS1
+    assert "& $exe @arg -c" in PS1 and "& $exe $arg -c" not in PS1

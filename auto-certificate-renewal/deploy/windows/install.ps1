@@ -53,8 +53,9 @@ if ($Python) { $cands += $Python }
 $cands += @('py -3.13', 'py -3.12', 'py -3.11', 'python')
 $py = $null
 foreach ($c in $cands) {
-  $exe, $arg = $c.Split(' ', 2)
-  try { $v = & $exe $arg -c 'import sys;print(sys.version_info>=(3,11))' 2>$null; if ($v -eq 'True') { $py = (& $exe $arg -c 'import sys;print(sys.executable)'); break } } catch {}
+  # -Python may be a path with spaces (C:\Program Files\Python312\python.exe): only split launcher forms like 'py -3.12'
+  if (Test-Path -LiteralPath $c -PathType Leaf) { $exe = $c; $arg = @() } else { $exe, $rest = $c.Split(' ', 2); $arg = @($rest | Where-Object { $_ }) }
+  try { $v = & $exe @arg -c 'import sys;print(sys.version_info>=(3,11))' 2>$null; if ($v -eq 'True') { $py = (& $exe @arg -c 'import sys;print(sys.executable)'); break } } catch {}
 }
 if (-not $py) { throw 'Python 3.11+ not found. Install it from python.org (for all users) and re-run, or pass -Python <path>.' }
 Say "python: $py"

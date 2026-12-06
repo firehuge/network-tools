@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import socket
+import ssl
 import urllib.error
 
 import pytest
@@ -116,6 +117,44 @@ def test_offline_fails_gracefully_with_latest_link(kit, monkeypatch):
     assert r["status"] == "offline"
     assert kit["spec"].latest_url in r["message"] and "--from" in r["message"]
     assert "Get the latest version" in T.render_html(r)
+
+
+def _cert_failure():
+    return urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed: unable to get local issuer certificate"))
+
+
+def test_windows_root_store_warmup_then_one_retry(kit, monkeypatch):
+    # lab find: Python failed on a fresh Windows Server (root not in the store yet) while curl.exe/schannel worked
+    calls, warmed = [], []
+
+    def opener_open(self, req, timeout=None):
+        calls.append(req.full_url)
+        if not warmed:
+            raise _cert_failure()
+        raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)  # reached the server after the warm-up
+    monkeypatch.setattr(T.urllib.request.OpenerDirector, "open", opener_open)
+    monkeypatch.setattr(T, "_is_windows", lambda: True)
+    monkeypatch.setattr(T, "_warm_windows_roots", lambda url, proxy="": warmed.append(url))
+    r = T.check(kit["spec"])
+    assert len(warmed) == 1 and len(calls) == 2 and "api.github.com" in warmed[0]
+    assert r["status"] == "error" and "not found" in r["message"]  # got past TLS
+
+
+def test_cert_error_is_not_retried_off_windows_and_gives_a_hint(kit, monkeypatch):
+    monkeypatch.setattr(T.urllib.request.OpenerDirector, "open", lambda self, req, timeout=None: (_ for _ in ()).throw(_cert_failure()))
+    monkeypatch.setattr(T, "_is_windows", lambda: False)
+    monkeypatch.setattr(T, "_warm_windows_roots", lambda *a, **k: pytest.fail("must not run off Windows"))
+    r = T.check(kit["spec"])
+    assert r["status"] == "offline" and "DEMO_UPDATE_CAFILE" in r["message"]
+
+
+def test_windows_warmup_only_once_per_host(kit, monkeypatch):
+    n = []
+    monkeypatch.setattr(T.urllib.request.OpenerDirector, "open", lambda self, req, timeout=None: (_ for _ in ()).throw(_cert_failure()))
+    monkeypatch.setattr(T, "_is_windows", lambda: True)
+    monkeypatch.setattr(T, "_warm_windows_roots", lambda url, proxy="": n.append(url))
+    r = T.check(kit["spec"])
+    assert len(n) == 1 and r["status"] == "offline"
 
 
 def test_disabled_makes_no_request(kit, monkeypatch):

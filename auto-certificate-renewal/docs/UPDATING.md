@@ -170,3 +170,9 @@ release environment with required reviewers (`packaging/ci/release.yml.example`)
 
 Sites that build their own releases keep using `ACR_UPDATE_PUBKEYS_FILE` and `ACR_UPDATE_REPO`.
 The workflow template is `packaging/ci/release.yml.example`. Copy it to `.github/workflows/` yourself.
+
+## Certificate errors on a fresh Windows server
+
+If the check reports `CERTIFICATE_VERIFY_FAILED`, ACR first asks Windows' own TLS stack (PowerShell) to reach the same host once and
+retries (Windows only adds a public root certificate to its store the first time it meets it). Nothing extra is trusted by that step.
+Behind a TLS-inspecting proxy, set `ACR_UPDATE_CAFILE` to the PEM file of the proxy's root.

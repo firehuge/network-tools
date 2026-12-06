@@ -18,6 +18,7 @@ Rules (owner decision, 2026-12-06):
 Settings (environment, <ENV> = the tool's prefix, e.g. PAAT, ACR):
   <ENV>_UPDATE_REPO           owner/repo (default firehuge/network-tools)
   <ENV>_UPDATE_PROXY          https://proxy:3128 (otherwise HTTPS_PROXY / NO_PROXY are honoured)
+  <ENV>_UPDATE_CAFILE         PEM file with an extra trusted root (TLS-inspecting proxy)
   <ENV>_UPDATE_PRERELEASE     true = include pre-releases by default
   <ENV>_UPDATE_TOKEN_FILE     optional file with a GitHub token (only for a private mirror; never needed for the public repo)
   <ENV>_UPDATE_API            API base (default https://api.github.com; for an internal mirror)
@@ -36,13 +37,14 @@ import re
 import socket
 import ssl
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SHARED_VERSION = "1.0.0"
+SHARED_VERSION = "1.1.0"
 DEFAULT_REPO = "firehuge/network-tools"
 DEFAULT_API = "https://api.github.com"
 MAX_ASSET_BYTES = 600 * 1024 * 1024
@@ -253,7 +255,35 @@ def _host_ok(url: str) -> bool:
 def _opener(spec: ToolSpec):
     proxy = spec.setting("PROXY")
     handlers = [urllib.request.ProxyHandler({"https": proxy, "http": proxy})] if proxy else []
-    return urllib.request.build_opener(*handlers, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    cafile = spec.setting("CAFILE")  # optional extra trust (a corporate TLS-inspection root, or a pinned bundle)
+    ctx = ssl.create_default_context(cafile=cafile or None)
+    return urllib.request.build_opener(*handlers, urllib.request.HTTPSHandler(context=ctx))
+
+
+def _is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def _is_cert_error(e: BaseException) -> bool:
+    r = getattr(e, "reason", e)
+    return isinstance(r, ssl.SSLCertVerificationError) or isinstance(e, ssl.SSLCertVerificationError)
+
+
+def _warm_windows_roots(url: str, proxy: str = "") -> None:
+    """Windows loads a public root certificate into the machine store only the first time its own TLS stack meets it, so
+    Python can fail on a fresh server that curl.exe or a browser would accept. One HEAD request through Windows' own
+    stack (PowerShell) to the same host fixes that; the retry then verifies normally. Not a bypass: nothing is trusted
+    that the Windows chain engine does not already trust."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if not host or not re.fullmatch(r"[A-Za-z0-9.-]+", host):
+        return
+    cmd = f"Invoke-WebRequest -UseBasicParsing -Method Head -TimeoutSec 20 'https://{host}/' | Out-Null"
+    if proxy and re.fullmatch(r"https?://[A-Za-z0-9._:@/-]+", proxy):
+        cmd = cmd.replace("-TimeoutSec 20", f"-TimeoutSec 20 -Proxy '{proxy}'")
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=45)
+    except Exception:
+        pass
 
 
 def _token(spec: ToolSpec) -> str:
@@ -270,8 +300,25 @@ def make_http_get(spec: ToolSpec, timeout: float = 20):
     """Returns get(url, accept, sink=None) -> bytes (or streams into the open file `sink` and returns b'')."""
     op = _opener(spec)
     api_host = urllib.parse.urlsplit(spec.setting("API", DEFAULT_API)).hostname
+    warmed: set = set()
 
     def get(url: str, accept: str = "application/octet-stream", sink=None) -> bytes:
+        nonlocal op
+        try:
+            return _get_once(url, accept, sink)
+        except OfflineError as e:
+            host = urllib.parse.urlsplit(url).hostname
+            if getattr(e, "cert_error", False) and _is_windows() and host not in warmed:
+                warmed.add(host)
+                if sink is not None:
+                    sink.seek(0)
+                    sink.truncate()
+                _warm_windows_roots(url, spec.setting("PROXY"))
+                op = _opener(spec)  # a new context re-reads the Windows certificate store
+                return _get_once(url, accept, sink)
+            raise
+
+    def _get_once(url: str, accept: str, sink) -> bytes:
         if not _host_ok(url):
             raise UpdateError(f"refusing a non-HTTPS URL: {url}")
         req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": f"{spec.name}/{spec.current}",
@@ -301,7 +348,12 @@ def make_http_get(spec: ToolSpec, timeout: float = 20):
             raise UpdateError(f"GitHub answered HTTP {e.code}") from None
         except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, ssl.SSLError, OSError) as e:
             reason = getattr(e, "reason", e)
-            raise OfflineError(f"could not reach GitHub ({reason})") from None
+            cert = _is_cert_error(e)
+            hint = (f" The TLS certificate chain could not be verified: check the clock and any TLS-inspecting proxy; to trust an extra "
+                    f"root set {spec.env}_UPDATE_CAFILE to its PEM file.") if cert else ""
+            err = OfflineError(f"could not reach GitHub ({reason}).{hint}" if cert else f"could not reach GitHub ({reason})")
+            err.cert_error = cert
+            raise err from None
     return get
 
 
