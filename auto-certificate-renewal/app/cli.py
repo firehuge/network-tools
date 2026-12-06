@@ -34,6 +34,16 @@ def _update(args):
     import time as _t
     from pathlib import Path
     from . import update as U, version
+    if args.enable_gui_install or args.disable_gui_install or args.gui_install_status:
+        from . import install_helper as H
+        try:
+            if args.enable_gui_install:
+                return H.enable(args.instance, args.service_unit, args.health_url, args.from_dir)
+            if args.disable_gui_install:
+                return H.disable(args.instance)
+            return H.status_cmd()
+        except (H.HelperError, U.UpdateError) as e:
+            print(f"GUI install helper: {e}"); return 2
     cfg = config.load()
     if getattr(args, "pre", False):
         os.environ["ACR_UPDATE_PRERELEASE"] = "true"
@@ -122,7 +132,13 @@ def main(argv=None):
     a.add_argument("--rollback-from", help="offline: directory with the currently installed release (for rollback)")
     a.add_argument("--yes", action="store_true", help="do not ask for confirmation"); a.add_argument("--allow-downgrade", action="store_true")
     a.add_argument("--force", action="store_true", help="continue without a verified copy of the installed version (no code rollback)")
-    a.add_argument("--kind", choices=["deb", "rpm", "msi", "source", "container"], help="override install-type detection")
+    a.add_argument("--kind", choices=["deb", "rpm", "msi", "source", "checkout", "container"], help="override install-type detection")
+    a.add_argument("--enable-gui-install", action="store_true", help="once, as root: turn on the GUI Install button (root helper, systemd)")
+    a.add_argument("--disable-gui-install", action="store_true", help="as root: turn the GUI Install button off again")
+    a.add_argument("--gui-install-status", action="store_true", help="show the GUI install helper state")
+    a.add_argument("--instance", help="helper instance name (default: from the service unit)")
+    a.add_argument("--service-unit", help="systemd unit that runs this ACR (default: acr.service, or detected for a checkout)")
+    a.add_argument("--health-url", help="local /healthz URL (default: from the unit's ACR_PORT / ACR_TLS_CERT)")
     sub.add_parser("migrate", help="apply database migrations and check integrity (used by acr update)")
     sub.add_parser("run-once"); sub.add_parser("audit-verify"); sub.add_parser("list")
     a = sub.add_parser("check-issuer"); a.add_argument("issuer")

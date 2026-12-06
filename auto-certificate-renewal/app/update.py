@@ -46,12 +46,15 @@ REVOKED_KEYS = {
 }
 DEFAULT_REPO = "firehuge/network-tools"
 TAG_PREFIX = "acr-v"
-KINDS = ("deb", "rpm", "msi", "source", "container")
+KINDS = ("deb", "rpm", "msi", "source", "checkout", "container")
+# "checkout": a git/source tree run in place by its own systemd unit (code and venv owned by the service user, e.g. a
+# lab box). Only the GUI install helper uses it (app/install_helper.py); it is never auto-detected.
 
 
 UpdateError = T.UpdateError  # one exception type for the shared module and ACR's installer
 ASSETS = {"deb": r"auto-certificate-renewal_[0-9][^/]*_all\.deb", "rpm": r"auto-certificate-renewal-[0-9][^/]*\.noarch\.rpm",
           "msi": r"auto-certificate-renewal-[0-9][^/]*-x64\.msi", "source": r"acr-src-[0-9][^/]*\.tar\.gz"}
+ASSETS["checkout"] = ASSETS["source"]  # a checkout is updated from the source tarball
 # CN=Auto-Certificate-Renewal release signing (self-signed), O=network-tools; valid to 2029-11-29 (packaging/keys/acr-release-codesign.crt)
 CODESIGN_SHA256 = ("898500BC7CD20DF50BD600964A21783F64A31C64461AF408B5A877AC1DCCB3DF",)
 
@@ -65,7 +68,7 @@ def spec(repo: str = "", current: str | None = None) -> T.ToolSpec:
         pinned_keys=PINNED_KEYS, revoked_keys=REVOKED_KEYS, codesign_sha256=CODESIGN_SHA256, repo=repo,
         steps={k: [f"sudo {upd} --version {{version}}   (re-verifies; backup, install, migrate, health check, automatic rollback)",
                    f"offline: sudo {upd} --from \"{{dir}}\" --rollback-from <folder with the installed release>"]
-               for k in ("deb", "rpm", "source")} | {
+               for k in ("deb", "rpm", "source", "checkout")} | {
             "msi": [f"{upd} --version {{version}}   (elevated prompt; same checks, backup and rollback)",
                     f"offline: {upd} --from \"{{dir}}\" --rollback-from <folder with the installed release>"],
             "container": ["acr backup, then pull or load the new image tag and recreate the container (docs/UPDATING.md)"]})
@@ -196,15 +199,19 @@ class Updater:
         os.chmod(to, 0o700)
         out = {"dir": str(to)}
         if db_path.exists():
-            src, dst = sqlite3.connect(str(db_path)), sqlite3.connect(str(to / "acr.db"))
+            _check_owned_regular(db_path)
+            src, dst = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True), sqlite3.connect(str(to / "acr.db"))
             with dst:
                 src.backup(dst)
             src.close(); dst.close()
+            for side in ("-wal", "-shm"):  # root opening the DB must not leave files the service cannot write
+                _same_owner_link(Path(str(db_path) + side), db_path)
             os.chmod(to / "acr.db", 0o600)
             out["db"] = str(to / "acr.db")
         key = os.environ.get("ACR_MASTER_KEY_FILE") or str(data / "master.key")
         if os.path.isfile(key):
-            shutil.copy2(key, to / "master.key"); os.chmod(to / "master.key", 0o600)
+            _check_owned_regular(Path(key))
+            shutil.copy2(key, to / "master.key", follow_symlinks=False); os.chmod(to / "master.key", 0o600)
             out["key"] = str(to / "master.key")
         rec = os.environ.get("ACR_BACKUP_RECIPIENT", "")
         if rec:  # also an encrypted, off-host-ready backup when configured
@@ -216,6 +223,16 @@ class Updater:
     def restore_snapshot(self, snap: dict):
         data = Path(getattr(self.cfg, "data_dir", os.environ.get("ACR_DATA_DIR", "./data")))
         db_path = Path(getattr(self.cfg, "db_path", data / "acr.db"))
+        if os.environ.get("ACR_SERVICE_USER") and hasattr(os, "geteuid") and os.geteuid() == 0:
+            # GUI install helper: write into the service user's data dir AS that user (root never follows its symlinks)
+            dst_key = os.environ.get("ACR_MASTER_KEY_FILE") or str(data / "master.key")
+            script = 'set -e; umask 077; t="$1.restore.$$"; cat > "$t"; mv -f "$t" "$1"; rm -f "$1-wal" "$1-shm"'
+            for src, dst in ((snap.get("db"), db_path), (snap.get("key"), dst_key)):
+                if src:
+                    with open(src, "rb") as f:
+                        self._sh(self._as_user() + ["sh", "-c", script, "acr-restore", str(dst)], f"restore {Path(dst).name} (as service user)", stdin=f)
+            self.log("update: database and vault key restored from the pre-update backup")
+            return
         if snap.get("db"):
             tmp = db_path.with_suffix(".restore")
             shutil.copy2(snap["db"], tmp); _same_owner(tmp, db_path); os.replace(tmp, db_path)
@@ -227,9 +244,10 @@ class Updater:
         self.log("update: database and vault key restored from the pre-update backup")
 
     # -- install / service --
-    def _sh(self, cmd, what, timeout=900):
+    def _sh(self, cmd, what, timeout=900, stdin=None):
         self.log(f"update: {what}: {' '.join(map(str, cmd))[:200]}")
-        r = self.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout)
+        kw = {"stdin": stdin} if stdin is not None else {}
+        r = self.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout, **kw)
         if r.returncode != 0:
             raise UpdateError(f"{what} failed (rc {r.returncode}): {(r.stderr or r.stdout or '')[-600:]}")
         return r
@@ -250,14 +268,64 @@ class Updater:
             roots = [p for p in work.iterdir() if p.is_dir()]
             root = roots[0] if len(roots) == 1 and (roots[0] / "deploy").exists() else work
             self._sh([str(root / "deploy" / "linux" / "install.sh")] + os.environ.get("ACR_INSTALL_ARGS", "").split(), "install.sh")
+        elif self.kind == "checkout":
+            self._install_checkout(art)
         else:
             raise UpdateError(f"cannot install for kind {self.kind}")
+
+    # -- "checkout" layout: everything that touches the service user's files runs AS that user (runuser), so root never
+    #    writes into a directory the web app could have filled with symlinks. Root only reads the verified tarball.
+    def _as_user(self):
+        user = os.environ.get("ACR_SERVICE_USER", "")
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user):
+            raise UpdateError("ACR_SERVICE_USER is not set to a valid user name")
+        return ["runuser", "-u", user, "--"]
+
+    def _install_checkout(self, art: Path):
+        code = os.environ.get("ACR_CODE_DIR", "")
+        if not code or not os.path.isabs(code):
+            raise UpdateError("ACR_CODE_DIR is not set")
+        py = os.environ.get("ACR_SERVICE_PYTHON", "")
+        script = ('set -e; umask 022; cd "$1"; rm -rf app.prev; if [ -d app ]; then mv app app.prev; fi; '
+                  'tar -xzf - --strip-components=1 --no-same-owner --no-same-permissions; rm -rf app.prev; '
+                  'find app -name __pycache__ -prune -exec rm -rf {} +; '
+                  'if [ -n "$2" ]; then "$2" -m pip install -q --disable-pip-version-check -r requirements.txt; fi')
+        with open(art, "rb") as f:
+            self._sh(self._as_user() + ["sh", "-c", script, "acr-install", code, py], "install source tree (as service user)", stdin=f)
+        self._write_version_dropin(art)
+
+    def _write_version_dropin(self, art: Path):
+        """Keep ACR_BUILD_DATE / ACR_GIT_SHA in the unit's drop-in in step with the code (read from the verified tarball)."""
+        dropin = os.environ.get("ACR_VERSION_DROPIN", "")
+        if not dropin:
+            return
+        info = {}
+        with tarfile.open(art) as t:
+            for m in t.getmembers():
+                if m.isfile() and m.name.count("/") == 1 and m.name.endswith("/BUILD_INFO") and m.size < 4096:
+                    for line in t.extractfile(m).read().decode("utf-8", "replace").splitlines():
+                        k, _, v = line.partition("=")
+                        info[k.strip()] = v.strip()
+        date, sha = info.get("ACR_BUILD_DATE", ""), info.get("ACR_GIT_SHA", "")
+        if not (re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and re.fullmatch(r"[0-9a-f]{7,40}", sha)):
+            self.log("update: no BUILD_INFO in the package: version drop-in left as it is"); return
+        p = Path(dropin)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"[Service]\nEnvironment=ACR_GIT_SHA={sha}\nEnvironment=ACR_BUILD_DATE={date}\n")
+        self._sh(["systemctl", "daemon-reload"], "systemd daemon-reload")
 
     def acr_cmd(self):
         w = Path(self.prefix) / "acr"
         return [str(w)] if w.exists() and os.name != "nt" else [sys.executable, "-m", "app.cli"]
 
     def migrate(self):
+        if self.kind == "checkout":
+            data = os.environ.get("ACR_DATA_DIR", "")
+            script = ('cd "$1" && set -a && if [ -f .env ]; then . ./.env; fi; set +a; '
+                      'export ACR_DATA_DIR="$3"; exec "$2" -m app.cli migrate')
+            py = os.environ.get("ACR_SERVICE_PYTHON", "") or "python3"
+            self._sh(self._as_user() + ["sh", "-c", script, "acr-migrate", os.environ.get("ACR_CODE_DIR", ""), py, data], "migrate (as service user)")
+            return
         self._sh(self.acr_cmd() + ["migrate"], "migrate")
 
     def restart(self):
@@ -267,7 +335,10 @@ class Updater:
         elif os.name == "nt":
             self._sh(["powershell", "-NoProfile", "-Command", "Stop-ScheduledTask 'Auto-Certificate-Renewal'; Start-ScheduledTask 'Auto-Certificate-Renewal'"], "restart task")
         elif shutil.which("systemctl") and Path("/run/systemd/system").exists() and os.environ.get("ACR_UPDATE_NO_RESTART") != "1":
-            self._sh(["systemctl", "restart", "acr.service"], "restart service")
+            unit = os.environ.get("ACR_SERVICE_UNIT", "") or "acr.service"
+            if not re.fullmatch(r"[A-Za-z0-9@_.:-]{1,100}\.service", unit):
+                raise UpdateError(f"ACR_SERVICE_UNIT {unit!r} is not a service unit name")
+            self._sh(["systemctl", "restart", unit], "restart service")
         else:
             self.log("update: no systemd: restart ACR yourself")
 
@@ -334,7 +405,36 @@ def _same_owner(path: Path, like: Path):
         pass
 
 
+def _check_owned_regular(p: Path):
+    """When root backs up for a service user: refuse symlinks, hard links and files not owned by that user."""
+    user = os.environ.get("ACR_SERVICE_USER")
+    if not user or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    import pwd
+    st = os.lstat(p)
+    import stat as _st
+    if not _st.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != pwd.getpwnam(user).pw_uid:
+        raise UpdateError(f"{p.name} is not a plain file owned by {user}: refusing to back it up as root")
+
+
+def _same_owner_link(path: Path, like: Path):
+    try:
+        st, lst = like.lstat(), path.lstat()
+        if hasattr(os, "geteuid") and os.geteuid() == 0 and lst.st_uid == 0 and st.st_uid != 0:
+            os.lchown(path, st.st_uid, st.st_gid)
+    except (FileNotFoundError, OSError):
+        pass
+
+
 def _local_health(expected: str) -> bool:
+    url = os.environ.get("ACR_HEALTH_URL", "")
+    if url:  # the GUI install helper (stdlib only: it may run on the system Python)
+        import ssl as _ssl
+        import urllib.request as _ur
+        ctx = _ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = _ssl.CERT_NONE  # 127.0.0.1 self-check
+        opener = _ur.build_opener(_ur.ProxyHandler({}), _ur.HTTPSHandler(context=ctx))
+        with opener.open(url, timeout=5) as r:
+            return r.status == 200 and json.loads(r.read(65536)).get("version") == expected
     import httpx
     port = os.environ.get("ACR_PORT", "8443")
     scheme = "https" if os.environ.get("ACR_TLS_CERT") else "http"
@@ -363,6 +463,23 @@ def gui_download(cfg, pre=None, http_get=None, run=subprocess.run) -> dict:
         v = T.download(spec(), rel, r["kind"], dest, http_get=http_get, run=run)
     except T.UpdateError as e:
         return {**r, "status": "refused", "message": f"Download refused: {e}"}
+    rb_note = ""
+    cur = version.VERSION
+    prev = next((x for x in (r.get("releases") or []) if T.parse_version(x["version"]) == T.parse_version(cur)), None)
+    if prev is None:
+        try:
+            prev = next((x for x in T.list_releases(spec(), http_get or T.make_http_get(spec(), timeout=60))
+                         if T.parse_version(x["version"]) == T.parse_version(cur)), None)
+        except T.UpdateError:
+            prev = None
+    if prev is not None:  # code rollback copy for the GUI Install button (the helper re-verifies it)
+        try:
+            T.download(spec(), prev, r["kind"], dest / "rollback", http_get=http_get, run=run)
+            rb_note = f" A verified copy of the installed {cur} is kept for rollback."
+        except T.UpdateError as e:
+            rb_note = f" No rollback copy of {cur}: {e}"
+    else:
+        rb_note = f" No published release matches the installed {cur}, so there is no code rollback copy."
     return {**r, "status": "downloaded", "verified": v,
             "message": f"Auto-Certificate-Renewal {rel['version']} downloaded and verified (signature {v['key_id']}, "
-                       "SHA-256 match). Install it with the command below."}
+                       "SHA-256 match)." + rb_note}

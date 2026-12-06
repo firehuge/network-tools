@@ -126,13 +126,75 @@ About > **Updates** (admins). ACR never checks on its own: no background or sche
    `<data>/updates/gui-<version>/`. It is kept only if the signature verifies against a pinned key and the package's SHA-256
    matches (a mismatch is refused and deleted). On Windows the MSI's Authenticode signature must be intact and from the
    pinned ACR release certificate.
-3. Install with `acr update --version <v>` (root or elevated), which verifies again and does the backup, migration, health
-   check and rollback above.
+   It also keeps a verified copy of the version you run now in `gui-<version>/rollback/`, for code rollback.
+3. Install: with the **Install** button (below, Linux, opt-in) or with `acr update --version <v>` (root or elevated). Both
+   verify again and do the backup, migration, health check and rollback above.
 
 Offline or air-gapped: the check says so and shows **Get the latest version**; use `acr update --from DIR`. Proxy:
 `ACR_UPDATE_PROXY` (otherwise `HTTPS_PROXY` / `NO_PROXY`). `ACR_UPDATE_DISABLED=true` turns the button off. The footer
 always shows the version, the build date and a **Get the latest version** link to the public folder. The update code is the
 shared `app/toolupdate.py` module (identical in PAAT and the other app tools).
+
+## GUI "Install" button (Linux, opt-in)
+
+Off until an administrator turns it on **once** on the server. Until then the page shows the `sudo acr update` command and
+how to enable the button.
+
+```sh
+sudo acr update --enable-gui-install        # package (DEB/RPM) or source install (/opt/acr)
+sudo acr update --gui-install-status        # state, pending install, last result
+sudo acr update --disable-gui-install       # off again (history is kept)
+# a git/source checkout run by its own systemd unit (code owned by the service user), from the checkout:
+cd /path/to/acr && sudo .venv/bin/python -m app.cli update --enable-gui-install [--service-unit NAME.service]
+```
+
+**Using it.** About & updates > **Check for updates** > **Download and verify**, then in **Install**:
+
+![Install: acknowledgement, then Install now or at a time (synthetic data)](images/gui-about-install.png)
+
+1. Tick the acknowledgement. Installing restarts ACR, so the web UI and API are down briefly (usually under a minute). Anything
+   due runs when ACR is back. A backup of the database and vault key is taken first, migrations run, and a failed health
+   check restores the previous version and the backup automatically.
+2. Choose **Install now**, or **Install at** a date and time. The time is the server's local time, and the zone is named next
+   to the field. Only one install can be pending. A scheduled install shows a **Cancel** button until it starts. It starts
+   within a few seconds of the chosen minute.
+![A scheduled install with its Cancel button (synthetic data)](images/gui-about-install-scheduled.png)
+
+3. After the restart the page shows the **last result** (updated / rolled back / refused, with the error and the backup
+   folder). Every step is in the audit log: `update.install.request`, `.schedule` and `.cancel` (the admin), then `.scheduled`,
+   `.start`, `.success`, `.failure`, `.rollback`, `.rejected` and `.cancelled` from the `acr-update-helper` actor.
+
+![Last result after the restart (synthetic data)](images/gui-about-install-result.png)
+![Button off: the page shows the sudo command and how to enable it (synthetic data)](images/gui-about-install-off.png)
+
+**How the privilege boundary works.** The web service never runs as root and gets no new rights. Treat it as if it could be
+compromised. The most it can do is ask for a **genuinely signed, newer** release to be installed, now or later, or cancel
+that request.
+
+- The web app writes one file, `<data>/update-requests/install.json`, holding exactly `{"version": "<semver>", "at": <epoch>}`.
+  No paths, commands or options. Anything else is rejected and logged.
+- `--enable-gui-install` writes root-owned units `acr-update-helper-<instance>.path` / `.service` / `.timer`, settings in
+  `/etc/acr-update-helper/<instance>.env`, state in `/var/lib/acr-update-helper/<instance>/`, and a root-owned copy of the
+  helper code in `/usr/local/lib/acr-update-helper/<instance>/`. For a checkout the service user could edit, that copy comes
+  from the **signed release** of the installed version (downloaded and verified, or `--from DIR`), not from the checkout.
+  The `.path` unit starts the helper when the request folder changes. The `.timer` (once a minute) runs only while an install
+  is scheduled. The `.service` also runs once at boot to pick up a schedule again.
+- The helper opens the request and the download folder without following symlinks. It copies only `SHA256SUMS`,
+  `SHA256SUMS.sig`, `release.json` and the one package into a root-only work folder, then re-verifies the copies there: the
+  Ed25519 signature against the pinned keys (an `ACR_UPDATE_PUBKEYS_FILE` only if it is root-owned and not writable by
+  others), the SHA-256 of `release.json` and the package, and the release name and version.
+- It refuses anything that is not newer than both the installed code and the last version it recorded itself (so a
+  rewritten `version.py` cannot turn a request into a downgrade). It also needs a verified copy of the installed version for
+  code rollback. Then it runs the same `Updater` path as `acr update`: backup, install, migrate, restart, health check,
+  automatic rollback.
+- Its settings come only from its own root-owned file, never from the service's `.env`. In a checkout, everything that writes
+  into the service user's files (unpacking the tree, `pip install`, `acr migrate`, restoring the backup) runs **as that
+  user** through `runuser`. Root only reads.
+
+**Windows (MSI): CLI only.** A SYSTEM scheduled task could run the same helper, but the MSI upgrade replaces the Python
+runtime, the code and the scheduled task that the helper would itself run from, in the middle of the upgrade. That has not
+been live-tested to the same standard. Keep using an elevated `acr update`, which already does backup, health check and
+rollback. **Containers**: unchanged. Back up, pull or load the new image tag, and recreate the container (section 3).
 
 ## Release signing keys
 

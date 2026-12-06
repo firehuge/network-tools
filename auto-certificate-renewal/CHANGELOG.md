@@ -6,6 +6,30 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-06
+
+Third release candidate for 1.0. No database schema changes.
+
+### Added
+- **Install button on About & updates (Linux, opt-in).** After **Download and verify**, admins tick an acknowledgement
+  (restart with brief downtime, backup first, migrations, automatic rollback on a failed health check). Then they choose
+  **Install now** or **Install at** a date and time in the server's time zone. A scheduled install can be cancelled until it
+  starts, and only one can be pending. The last result is shown after the restart. Request, schedule, cancel, start,
+  success, failure and rollback are all written to the audit log.
+- **Root-owned install helper** (`app/install_helper.py`; systemd `.path` + `.service`, plus a `.timer` only while an install is
+  scheduled). It ships with DEB, RPM and source installs and stays off until `sudo acr update --enable-gui-install`
+  (`--disable-gui-install`, `--gui-install-status`). The web app stays non-root and can only write a strict
+  `{"version", "at"}` request. The helper re-verifies the Ed25519-signed `SHA256SUMS` and the package hashes from its own
+  root-only copy, refuses downgrades and unsigned or tampered packages, ignores symlinks, and runs the normal `acr update`
+  path (backup, install, migrate, health check, rollback). Also supports a source checkout run by its own systemd unit:
+  writes into the service user's files run as that user, and the helper code comes from the signed release.
+- **Download and verify** also keeps a verified copy of the installed version (`gui-<v>/rollback/`) for code rollback.
+
+### Notes
+- Windows MSI keeps the elevated `acr update` (the MSI upgrade replaces the runtime the helper would run from). Containers keep
+  the pull-and-recreate steps. See [docs/UPDATING.md](docs/UPDATING.md#gui-install-button-linux-opt-in).
+- Updates are still only user-clicked: no background or scheduled update checks.
+
 ## [1.0.0-rc.2] - 2026-12-06
 
 Second release candidate for 1.0. Additive database changes only: new `dns_accounts` table and new columns

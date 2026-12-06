@@ -249,3 +249,4 @@ details.guide>p{margin:6px 14px 12px}
 .pill.scope-int{background:color-mix(in srgb,#7c3aed 14%,transparent);color:#6d28d9}.pill.scope-ext{background:color-mix(in srgb,#0891b2 12%,transparent);color:#0e7490}
 [data-theme=dark] .pill.scope-int{color:#c4b5fd}[data-theme=dark] .pill.scope-ext{color:#67e8f9}
 .icard.blocked{opacity:.55}.icard .why{color:var(--bad,#b91c1c);font-size:13px}
+.install-form .inline-label{font-weight:500}.install-form .ack{align-items:flex-start;max-width:880px}.install-form .ack input{margin-top:3px}.install-form .when{display:flex;flex-direction:column;gap:2px;margin-bottom:var(--s3)}.install-form .when input[type=datetime-local]{width:auto;margin-left:6px}

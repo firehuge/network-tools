@@ -256,13 +256,119 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     def about(request: Request, u=Depends(user)):
         from . import toolupdate as _tu
         # pre-ticked on a pre-release install (it already follows pre-releases)
-        return page(request, "about.html", crumbs=[("About & updates", None)], upd=None, upd_pre=_tu.include_pre(_upd.spec()), **_about_ctx())
+        return page(request, "about.html", crumbs=[("About & updates", None)], upd=None, upd_pre=_tu.include_pre(_upd.spec()), **_about_ctx(), **_install_ctx())
 
     # ---------- "Check for updates" (admins; only when clicked: no background check, no telemetry) ----------
     def _about_ctx():
         from .cryptopolicy import APPROVED_KEYS, CABF_SCHEDULE, EXCEPTION_KEYS, TLS12_CIPHERS  # gitleaks:allow (import names, not a secret)
         return dict(kinds=REGISTRY, fips=app.state.fips, selftest=app.state.selftest,
                     policy={"key_types": APPROVED_KEYS, "exception": EXCEPTION_KEYS, "ciphers": TLS12_CIPHERS.split(":"), "cabf": CABF_SCHEDULE})
+
+    # ---------- GUI "Install" (admins): writes one request file for the root install helper (app/install_helper.py) ----------
+    def _ingest_helper_events():
+        """Copy the root helper's events (start / success / failure / rollback ...) into the hash-chained audit log."""
+        from . import install_helper as _ih
+        h = _ih.find_instance(cfg.data_dir)
+        if not h:
+            return None
+        key = f"update_helper_last_event:{h.get('instance', '')}"
+        row = db.q("SELECT v FROM settings_kv WHERE k=?", (key,), one=True)
+        last = int(row["v"]) if row and str(row["v"]).isdigit() else 0
+        evs = _ih.read_events(h["state_dir"], last)
+        for e in evs[:500]:
+            detail = {k: v for k, v in e.items() if k not in ("id", "event")}
+            audit.record(db, "acr-update-helper", f"update.install.{str(e.get('event', ''))[:20]}", str(e.get("version") or ""), detail)
+            last = e["id"]
+        if evs:
+            db.ex("INSERT INTO settings_kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, str(last)))
+        return h
+
+    def _install_ctx(err=None, note=None):
+        from . import install_helper as _ih
+        try:
+            h = _ingest_helper_events()
+        except Exception:  # never break the About page over the history copy
+            h = _ih.find_instance(cfg.data_dir)
+        kind = (h or {}).get("kind") or _upd.detect_kind()
+        supported = kind in ("deb", "rpm", "source", "checkout")
+        ready = _ih.ready_download(cfg.data_dir, version.VERSION, kind) if supported else None
+        st = _ih.read_status(h["state_dir"]) if h else {}
+        pend = _ih.read_pending(cfg.data_dir)
+        import datetime as _dt
+        soon = (_dt.datetime.now() + _dt.timedelta(hours=1)).replace(second=0, microsecond=0)
+        return {"inst": {"enabled": bool(h and h.get("enabled")), "kind": kind, "supported": supported, "ready": ready,
+                         "pending": pend, "pending_local": _ih.fmt_local(pend["at"]) if pend else "",
+                         "pending_due": bool(pend and pend["at"] <= time.time() + 5),
+                         "retry_warn": bool(ready and st.get("last") and st["last"].get("version") == ready.get("version")
+                                            and st["last"].get("status") != "updated"),
+                         "state": st.get("state", "idle"), "last": st.get("last"),
+                         "last_local": _ih.fmt_local(st["last"]["finished"]) if st.get("last") else "",
+                         "zone": _ih.local_zone(), "ack": _ih.ACK_TEXT, "default_at": soon.strftime("%Y-%m-%dT%H:%M"),
+                         "min_at": _dt.datetime.now().strftime("%Y-%m-%dT%H:%M"),
+                         "cli": f"sudo acr update --version {ready['version']}" if ready else "sudo acr update",
+                         "enable_cmd": "sudo acr update --enable-gui-install" if kind != "source" or os.path.exists("/usr/local/bin/acr")
+                         else f"cd {Path(__file__).resolve().parent.parent} && sudo .venv/bin/python -m app.cli update --enable-gui-install",
+                         "err": err, "note": note}}
+
+    @app.post("/about/install", response_class=HTMLResponse)
+    def about_install(request: Request, csrf: str = Form(""), action: str = Form("install"), ack: str = Form(""),
+                      when: str = Form("now"), at: str = Form(""), version_: str = Form("", alias="version"), u=Depends(user)):
+        csrf_ok(request, csrf)
+        guard(u, "settings")
+        from . import install_helper as _ih
+        from . import toolupdate as _tu
+        h = _ih.find_instance(cfg.data_dir)
+
+        def back(err=None, note=None, code=200):
+            r = page(request, "about.html", crumbs=[("About & updates", None)], upd=None, upd_pre=_tu.include_pre(_upd.spec()),
+                     **_about_ctx(), **_install_ctx(err, note))
+            r.status_code = code
+            return r
+        if action == "cancel":
+            p = _ih.read_pending(cfg.data_dir)
+            if _ih.cancel_request(cfg.data_dir):
+                audit.record(db, u, "update.install.cancel", (p or {}).get("version", ""), {"at": (p or {}).get("at")})
+                return back(note="Scheduled install cancelled.")
+            return back(err="Nothing to cancel (it may already be running).", code=409)
+        if not h or not h.get("enabled"):
+            return back(err="The GUI install helper is not enabled on this server. Use the command shown, or enable it once.", code=409)
+        if ack != "yes":
+            return back(err="Tick the acknowledgement first.", code=400)
+        ctx = _install_ctx()["inst"]
+        ready = ctx["ready"]
+        if not ready or not ready.get("ok") or ready["version"] != version_:
+            return back(err="No verified download of that version: click Download and verify first.", code=409)
+        if not ready.get("rollback_ok"):
+            return back(err=f"No verified copy of the installed {version.VERSION} for rollback, so the button cannot install. "
+                            f"Use: {ctx['cli']}", code=409)
+        if ctx["state"] == "running":
+            return back(err="An install is already running.", code=409)
+        now = int(time.time())
+        if when == "later":
+            try:
+                ts = int(time.mktime(time.strptime(at.strip(), "%Y-%m-%dT%H:%M")))
+            except (ValueError, OverflowError):
+                return back(err="Pick a date and time for the scheduled install.", code=400)
+            if ts < now + 60:
+                return back(err="Pick a time at least a minute from now (or choose Install now).", code=400)
+            if ts > now + 365 * 86400:
+                return back(err="Pick a time within the next year.", code=400)
+        else:
+            ts = now
+        try:
+            _ih.write_request(cfg.data_dir, version_, ts)
+        except _ih.HelperError as e:
+            return back(err=str(e), code=409)
+        if when == "later":
+            audit.record(db, u, "update.install.schedule", version_, {"at": ts, "at_local": _ih.fmt_local(ts), "acknowledged": True})
+            return back(note=f"Install of {version_} scheduled for {_ih.fmt_local(ts)}. You can cancel it until it starts.")
+        audit.record(db, u, "update.install.request", version_, {"at": ts, "acknowledged": True})
+        return back(note=f"Installing {version_} now. ACR restarts in a moment; reload this page in a minute to see the result.")
+
+    try:
+        _ingest_helper_events()  # after a GUI install restarted ACR: the helper's result lands in the audit log right away
+    except Exception:
+        pass
 
     @app.post("/about/updates", response_class=HTMLResponse)
     async def about_updates(request: Request, csrf: str = Form(""), pre: str = Form(""), action: str = Form("check"), u=Depends(user)):
@@ -276,7 +382,7 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
             r = await run_in_threadpool(lambda: _upd.gui_check(pre=bool(pre)))
         audit.record(db, u, "update.check" if action != "download" else "update.download", "",
                      {"status": r.get("status"), "latest": (r.get("latest") or {}).get("version")})
-        return page(request, "about.html", upd=r, upd_html=_tu.render_html(r), upd_pre=bool(pre), **_about_ctx())
+        return page(request, "about.html", upd=r, upd_html=_tu.render_html(r), upd_pre=bool(pre), **_about_ctx(), **_install_ctx())
 
     # ---------- actions (forms) ----------
     @app.post("/certs/{cid}/issue")

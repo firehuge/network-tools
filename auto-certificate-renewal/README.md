@@ -1,4 +1,4 @@
-# Auto-Certificate-Renewal (ACR) · 1.0.0-rc.2
+# Auto-Certificate-Renewal (ACR) · 1.0.0-rc.3
 
 ACR is one small server that gets TLS certificates from your certificate authority, installs them on your firewalls,
 load balancers, routers and web servers, checks that each device is really serving the new certificate, and renews them
@@ -98,8 +98,12 @@ Runs on Ubuntu / Debian, RHEL / Rocky / Alma 8+, Docker / Podman, or Windows (th
 
 Before you install, read [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) (accounts, permissions, DNS) and
 [docs/FIREWALL-REQUIREMENTS.md](docs/FIREWALL-REQUIREMENTS.md) (every network flow). Updating later: `sudo acr update`
-installs the next signed release with a backup and automatic rollback. Every page footer shows the version, build date
+installs the next signed release with a backup and automatic rollback. On Linux you can also turn on a one-click
+**Install** button (now or at a set time) once with `sudo acr update --enable-gui-install`
+([docs/UPDATING.md](docs/UPDATING.md#gui-install-button-linux-opt-in)). Every page footer shows the version, build date
 and a **Get the latest version** link.
+
+![About & updates: Install now or at a set time, after an acknowledgement (synthetic example data)](docs/images/gui-about-install.png)
 
 ## Documentation
 
