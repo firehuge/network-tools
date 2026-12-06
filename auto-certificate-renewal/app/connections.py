@@ -99,6 +99,8 @@ def spec(kind: str, creds: list[str] | tuple = ()) -> Spec:
                     no_token="SSH login; no token needed.", guide="ssh")
     if kind == "simulated":
         return Spec(api=Method(OPTIONAL, "Test double: nothing to connect to."))
+    if kind == "acr-self":
+        return Spec(api=Method(OPTIONAL, "Built in: ACR changes its own web certificate on this server; nothing to connect to."))
     return Spec(api=Method(REQUIRED, "Vendor API (built from public docs).", 443, tuple(creds) or ("username", "password"), ("password",)),
                 no_token="Not available for this device type yet. Use the manual guide.", guide="generic-api")
 

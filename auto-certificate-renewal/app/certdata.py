@@ -36,7 +36,7 @@ _TYPE = {
     "ftd": "firewall", "pfsense": "firewall", "checkpoint": "firewall", "junos-srx": "firewall", "f5": "load balancer", "netscaler": "load balancer",
     "haproxy": "load balancer", "cisco-iosxe": "router/switch", "vyos": "router/switch", "mikrotik": "router/switch", "aruba-cx": "router/switch",
     "cisco-aci": "router/switch", "unifi": "router/switch", "iis": "server", "ssh-files": "server", "nginx": "server", "apache": "server",
-    "tomcat": "server", "kubernetes": "server", "vcenter": "hypervisor", "esxi": "hypervisor", "netapp-ontap": "storage", "idrac": "bmc", "ilo": "bmc",
+    "tomcat": "server", "acr-self": "server", "kubernetes": "server", "vcenter": "hypervisor", "esxi": "hypervisor", "netapp-ontap": "storage", "idrac": "bmc", "ilo": "bmc",
     "simulated": "simulated",
 }
 

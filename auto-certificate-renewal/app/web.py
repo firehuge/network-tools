@@ -210,6 +210,8 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     from . import web_settings
     web_settings.register(app, svc, page, user, csrf_ok, guard)
     web_settings.register_domains(app, svc, page, user, csrf_ok, guard)
+    from . import web_webcert
+    web_webcert.register(app, svc, page, user, csrf_ok, guard)  # Settings > Web certificate (ACR's own HTTPS certificate)
     TEMPLATES.env.globals["settings_sections"] = web_settings.SECTIONS  # Settings section bar on pages registered elsewhere (Integrations)
     from . import web_conn
     web_conn.register(app, svc, page, user, csrf_ok, guard)

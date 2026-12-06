@@ -10,9 +10,10 @@ from .pfsense import PfSense
 from .simulated import Simulated
 from .sshfiles import Apache, Nginx, SshFiles, UniFi
 from .vyos import VyOS
+from .acrself import AcrSelf
 from .inferred import INFERRED
 
-REGISTRY = {c.cap.kind: c for c in (PanOS, FortiGate, BigIP, IosXE, FTD, PfSense, VyOS, RouterOS, SshFiles, Nginx, Apache, UniFi, IIS, Simulated, *INFERRED)}
+REGISTRY = {c.cap.kind: c for c in (PanOS, FortiGate, BigIP, IosXE, FTD, PfSense, VyOS, RouterOS, SshFiles, Nginx, Apache, UniFi, IIS, Simulated, AcrSelf, *INFERRED)}
 
 
 def get(kind):

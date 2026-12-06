@@ -56,6 +56,7 @@ CATALOG: dict[str, Vendor] = {
     "tomcat": Vendor("Apache", "Web server", "AP", "#c92037", "", "Tomcat / Java keystores (SSH)."),
     "iis": Vendor("Microsoft", "Web server", "MS", "#0078d4", "", "Windows IIS web servers (WinRM)."),
     "ssh-files": Vendor("Linux", "Linux server", "LX", "#4b5563", "", "Any Linux server that reads PEM files."),
+    "acr-self": Vendor("ACR", "Server", "AC", "#0f766e", "", "ACR's own web UI certificate (built in, set up under Settings > Web certificate)."),
     "unifi": Vendor("Ubiquiti", "Router", "UB", "#006fff", "", "UniFi OS consoles (simulated only)."),
     "vcenter": Vendor("VMware", "Virtualization", "VM", "#607078", "", "vCenter Server."),
     "esxi": Vendor("VMware", "Virtualization", "VM", "#607078", "", "ESXi hosts."),

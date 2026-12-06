@@ -115,8 +115,13 @@ def register(app, svc, page, user, csrf_ok, guard, cert_rows, device_rows, issue
         upcoming = sorted([c for c in cert_rows() if c["v"]], key=lambda c: c["v"]["renew_at"] or "9999")[:8]
         steps = checklist()
         show_steps = svc.setting("getting_started", "show") != "hidden" and not all(s["done"] for s in steps)
+        from . import webcert as _wc
+        nudge = None
+        pr = svc.principal(request.session.get("user")) if request.session.get("user") else None
+        if pr and svc.can(pr, "settings"):
+            nudge = _wc.nudge(svc)  # install-time self-signed web certificate + a source/DNS account exists: suggest replacing it
         return page(request, "home.html", counts=inv.summary(items), status=inv.STATUS, soon=sd, devices=devices,
-                    upcoming=upcoming, recent=recent, steps=steps, show_steps=show_steps,
+                    upcoming=upcoming, recent=recent, steps=steps, show_steps=show_steps, webcert_nudge=nudge,
                     certs=cert_rows(), crumbs=[("Home", None)])
 
     @app.post("/getting-started")
@@ -145,6 +150,8 @@ def register(app, svc, page, user, csrf_ok, guard, cert_rows, device_rows, issue
         from . import connections as _conn, guides as _guides
         groups, conn_map = {}, {}
         for k, c in REGISTRY.items():
+            if k == "acr-self":
+                continue  # built in: ACR's own web certificate is set up under Settings > Web certificate
             v = inv.vendor(k, c.cap.label)
             conn_map[k] = _conn.as_json(k, c.cap.creds)
             groups.setdefault(v.device_type, []).append({"kind": k, "label": c.cap.label, "v": v, "status": c.cap.status,

@@ -1,7 +1,7 @@
 """Version shown in the UI and API. BUILD_DATE and GIT_SHA are stamped at image build time."""
 import os
 
-VERSION = "1.0.0-rc.3"
+VERSION = "1.0.0-rc.4"
 
 
 def _build_date():
