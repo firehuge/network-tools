@@ -45,3 +45,16 @@ def test_write_backup_uses_sanitized_host(tmp_path) -> None:
     assert path.name.startswith("running-203.0.113.3-")
     assert path.suffix == ".xml"
     assert path.read_text(encoding="utf-8").startswith("<?xml")
+
+
+def test_write_backup_is_owner_only(tmp_path):
+    """running-config backups hold password hashes, so they are written 0600."""
+    import os
+    import stat
+
+    from panlab.backup import write_backup
+
+    p = write_backup('<?xml version="1.0"?>\n<config/>\n', dest_dir=tmp_path, host="192.0.2.1")
+    if os.name == "posix":
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert p.read_text(encoding="utf-8").startswith("<?xml")

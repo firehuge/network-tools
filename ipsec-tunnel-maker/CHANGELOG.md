@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.7 - 2026-12-05
+- Fixed: an imported PAN-OS or Panorama XML backup now reports its full software version from `detail-version` (for example 12.1.9) instead of the train-level `version` attribute (12.1.0). The old value made the Panorama-older-than-firewall check raise a false error when Panorama and the firewall were on the same train. Found while testing a PAN-OS 12.1.9 lab firewall.
+
 ## 0.5.6 - 2026-12-01
 Thanks to community feedback for reporting drag-and-drop problems in Firefox in sibling tools; fixed here too.
 - Fixed: a file dropped anywhere other than the exact drop box made Firefox open the file instead of loading it. A dropped file is now accepted anywhere on the page, and the drop box highlights while you drag.

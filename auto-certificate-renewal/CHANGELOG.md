@@ -6,6 +6,12 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Fixed
+- PAN-OS `install_signed` (CSR made on the firewall, signed by the CA) only imported the leaf, so PAN-OS rejected it with
+  "Certificate chain cannot be validated, required CAs not found" when the issuing/root CAs were not already on the box.
+  It now imports the trust-anchor CAs (root first) before the leaf, the same as the key+cert install path. Found and
+  verified on a live PAN-OS 12.1.9 FIPS-CC PA-VM. (`tests/test_panos_fips.py`)
+
 ## [0.3.0-beta.8] - 2026-12-05
 
 Windows MSI fixes from the first real install (Windows Server 2025, signed 0.3.0-beta.7 MSI).

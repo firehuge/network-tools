@@ -228,6 +228,11 @@ def recommend(current: str, items: Iterable[Available], preferred: Iterable[str]
     elif cap is not None and full_train and full_train.v > cap:
         rec.why = (f"{current} is already the newest release this firewall may run: its Panorama is on {ceiling}, and a firewall cannot be "
                    f"newer than its Panorama. The {cur.train} train offers up to {full_train.version}; upgrade Panorama first to go there.")
+    elif not items and not full_train:
+        # Nothing offered at all (unlicensed/no support entitlement, or the update server is unreachable): do not
+        # claim the device is current, say the list is missing (seen on an unlicensed 12.1.9 PA-VM).
+        rec.why = (f"No software version list is available on this device, so PAAT cannot tell whether {current} is the "
+                   "newest release. Check the support license and the update-server connection, then refresh.")
     else:
         rec.why = f"{current} is already the newest release in the {cur.train} train that this device can see."
     return rec

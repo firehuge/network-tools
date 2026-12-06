@@ -362,17 +362,17 @@ class PanOS(Adapter):
         return csr.strip().encode() + b"\n"
 
     def install_signed(self, bundle):
-        """Import the CA-signed certificate onto the key PAN-OS generated (same certificate-name), then the chain."""
+        """Import the issuing chain (root first), then the CA-signed certificate onto the key PAN-OS generated (same
+        certificate-name). The chain must come first: PAN-OS validates the chain on import, and on a FIPS-CC firewall
+        (seen on 12.1.9) a leaf whose CAs are not on the device yet is refused with "Certificate chain cannot
+        be validated, required CAs not found"."""
+        cas = self._trust_anchors(bundle)
+        for ca in cas:
+            self._import_ca(ca)
+        self._last_ca_names = [self._ca_name(ca) for ca in cas]
         params = {"type": "import", "category": "certificate", "certificate-name": bundle.name, "format": "pem"}
         self._api(params, files={"file": (f"{bundle.name}.pem", bundle.cert_pem, "application/x-pem-file")})
         self.log(f"panos: imported signed certificate onto device key {bundle.name}")
-        for ca in bundle.chain:
-            ca_name = f"acr-ca-{ca.fingerprint(hashes.SHA256()).hex()[:12]}"
-            if self._cert_entry(ca_name) is None:
-                from cryptography.hazmat.primitives import serialization
-                self._api({"type": "import", "category": "certificate", "certificate-name": ca_name, "format": "pem"},
-                          files={"file": (f"{ca_name}.pem", ca.public_bytes(serialization.Encoding.PEM), "application/x-pem-file")})
-                self.log(f"panos: imported intermediate {ca_name}")
 
     def installed_ok(self, bundle):
         self._last_bundle = bundle

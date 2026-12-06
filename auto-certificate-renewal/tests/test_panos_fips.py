@@ -166,3 +166,15 @@ def test_fips_pkcs12_rejection_gets_a_pem_hint():
             return super().api(params, files, check)
     with pytest.raises(AdapterError, match="no PKCS#12 import"):
         mk(Rej("fips-cc"), import_format="pkcs12").install(b)
+
+
+def test_install_signed_imports_chain_root_first_before_the_leaf():
+    """(PAN-OS 12.1.9 FIPS-CC, live): a device-CSR leaf imported before its CAs is refused with
+    "Certificate chain cannot be validated, required CAs not found"; root, then intermediate, then the leaf works."""
+    b, root, inter = _bundle()
+    f = Fake("fips-cc")
+    mk(f).install_signed(b)
+    names = [p["certificate-name"] for p, _ in f.calls]
+    assert [p["category"] for p, _ in f.calls] == ["certificate", "certificate", "certificate"]
+    assert f.calls[0][1]["file"][1] == _pem(root) and f.calls[1][1]["file"][1] == _pem(inter)
+    assert names[-1] == b.name and names[0].startswith("acr-ca-") and names[1].startswith("acr-ca-")

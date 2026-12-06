@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -62,7 +63,14 @@ def write_backup(xml: str, dest_dir: Path | str | None = None, host: str = "devi
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     path = folder / f"running-{_safe_host(host)}-{stamp}.xml"
-    path.write_text(xml, encoding="utf-8")
+    # Owner-only: a running config holds admin password hashes and encrypted secrets (same as the live snapshots).
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(xml)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:  # pragma: no cover - e.g. some Windows filesystems
+        pass
     return path
 
 

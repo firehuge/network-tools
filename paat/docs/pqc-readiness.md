@@ -285,12 +285,32 @@ Test objects (`rs95-pq-*` cipher rules/groups, client/server-ssl profiles, pool,
 
 ## 14. Updated matrix and next steps
 
-| Capability | PAN-OS 11.1 | PAN-OS 11.2.16-h3 (lab) | PAN-OS 12.1.2+ (docs) | F5 17.5.1 PR11 (lab) |
-| --- | --- | --- | --- | --- |
-| IKEv2 RFC 8784 PPK | yes (tested) | yes (tested) | yes | no |
-| IKEv2 RFC 9370 ML-KEM | no | **yes** (config + fallback tested; KEM-to-KEM pending a peer) | yes | no |
-| TLS ML-KEM, management | no | no (tested) | yes | no (mgmt TLS 1.2) |
-| TLS ML-KEM, data plane | no (decryption strips it) | no | yes (decryption) | **yes, client + server side (tested)** |
-| ML-DSA/SLH-DSA cert import | refused | refused | generate for testing only | stored but unusable |
+| Capability | PAN-OS 11.1 | PAN-OS 11.2.16-h3 (lab) | PAN-OS 12.1.2+ (docs) | PAN-OS 12.1.9 FIPS-CC (lab) | F5 17.5.1 PR11 (lab) |
+| --- | --- | --- | --- | --- | --- |
+| IKEv2 RFC 8784 PPK | yes (tested) | yes (tested) | yes | yes (schema) | no |
+| IKEv2 RFC 9370 ML-KEM | no | **yes** (config + fallback tested; KEM-to-KEM pending a peer) | yes | **config yes** (ML-KEM-768/1024 AKE; live SA needs data NICs) | no |
+| TLS ML-KEM, management | no | no (tested) | yes | **no** (FIPS-CC: knob absent; tested) | no (mgmt TLS 1.2) |
+| TLS ML-KEM, data plane | no (decryption strips it) | no | yes (decryption) | **no** (FIPS-CC: decryption PQC knobs absent) | **yes, client + server side (tested)** |
+| ML-DSA/SLH-DSA cert import | refused | refused | generate for testing only | CA import yes (`mldsa87`); ML-DSA-signed leaf refused; generate refused | stored but unusable |
 
 Next: (1) the PA-440 to 12.1.10-h4 (steps in section 9), then an RFC 9370 ML-KEM-1024 + PPK tunnel PA-440 ↔ PA-VM; (2) grow the Panorama disk to 224 GB and RAM, then Panorama → 12.1.10-h4 → PA-VM 12.1.10-h4 for admin-TLS/decryption PQC and ML-DSA generation tests; (3) a Linux VM with root for a strongSwan 6 peer; (4) the F5 hybrid-TLS profile pattern can be used on lab VIPs now.
+
+## 15. PAN-OS 12.1.9 FIPS-CC PA-VM (2026-12-05)
+
+Standalone lab PA-VM: 12.1.9, `fips-cc`, unlicensed, management NIC only. Configured locally over the XML API (an 11.2 Panorama cannot manage 12.1).
+
+| Test | Result | Evidence |
+| --- | --- | --- |
+| Admin TLS with ML-KEM | **Blocked (FIPS-CC)** | `ssl-tls-service-profile/protocol-settings/post-quantum-cryptography` is "unexpected here". OpenSSL 3.5.9 probe: only `secp384r1` accepted; all ML-KEM hybrids/pure ML-KEM and X25519 refused. |
+| ML-DSA key generation | **Fail** | `<algorithm><ML-DSA><ml-dsa-nbits>N</ml-dsa-nbits></ML-DSA>` → "Invalid paramerter for number of bits" for every N tried; `SLH-DSA` "unexpected here". |
+| ML-DSA CA import | **Pass** | PQC-Root-CA and PQC-Issuing-CA (ML-DSA-87) imported and committed, stored as algorithm `mldsa87`. |
+| ML-DSA-signed leaf import | **Fail** | EC P-384 leaf (firewall CSR, signed on the PQC CA with OpenSSL 3.5.9), ML-DSA-65 and SLH-DSA leaves: "Certificate chain cannot be validated, required CAs not found". PAN-OS stores ML-DSA CAs but cannot verify ML-DSA signatures here. |
+| PQC decryption profile | **Blocked (FIPS-CC)** | `ssl-protocol-settings/keyxchg-algo-pqc-*` "unexpected here". |
+| IKEv2 RFC 9370 ML-KEM config | **Pass** | IKE crypto AKE-1 `ml-kem-768`/`none`, AKE-2 `ml-kem-1024`/`none`; IPsec crypto AKE-1 `ml-kem-768` (single value); gateway `pq-kem` enable, `negotiation-mode preferred`, `block-vulnerable-cipher`. ikemgr shows `pq_ake1 ML-KEM-768,NONE`, `pq_ake2 ML-KEM-1024,NONE`. |
+| IKEv2 ML-KEM live SA | **Blocked** | No data-plane interfaces and no license; `test vpn ike-sa` made no SA. |
+
+12.1 schema notes for tools: IKE gateway `protocol/ikev2/pq-kem {enable, negotiation-mode preferred|mandatory, block-vulnerable-cipher}`, `pq-ppk`, `pq-qkd`, `ike-transform-profiles`; IKE crypto `ake/enabled` and `ake-1`..`ake-7` member lists; IPsec crypto `ake/ake-1` single value (`ml-kem-512/768/1024`, `kyber`, `bike`, `frodokem`, `hqc`, `ntruprime`, `classic-mceliece`, `none`). Config root `version` is `12.1.0`; use `detail-version` (12.1.9) for display.
+
+Tool fixes from this run: PAAT 0.3.3 (backup mode 0600, canonical live-config diff, honest "no software list" upgrade message), Auto-Certificate-Renewal (`install_signed` imports the CA chain before the leaf), IPSEC-Tunnel-Maker 0.5.7 (`detail-version`), MMIT (CIS 1.7.1 PQ check reads `pq-ppk`/`pq-kem`). FlowMapper 1.9.6 needed no change.
+
+What would unlock the blocked rows: a **non-FIPS** 12.1.9 VM (maintenance-mode reset to normal mode; wipes config, needs the console) for admin-TLS ML-KEM, PQC decryption and ML-DSA generation; a **VM-series license, two data NICs and a 12.1 peer** (or strongSwan 6) for a live ML-KEM tunnel and decryption traffic.

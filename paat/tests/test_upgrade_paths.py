@@ -304,3 +304,12 @@ def test_gui_shows_path_destinations_and_backup_download(tmp_path, monkeypatch, 
     r = c.get(run)
     assert "Backed up to: this server (customer backup folder), Lab S3 (S3)." in r.text
     assert "No off-box backup destination" not in r.text
+
+
+def test_recommend_without_version_list_says_so():
+    """an unlicensed 12.1.9 PA-VM offers no versions; do not claim it is on the newest release."""
+    from panlab.upgrade.versions import recommend
+
+    rec = recommend("12.1.9", [])
+    assert rec.version is None
+    assert "No software version list" in rec.why

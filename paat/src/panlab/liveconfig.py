@@ -146,6 +146,24 @@ def _config_xml(elem: ET.Element | None, raw: str | bytes | None = None) -> str:
     return text if text.endswith("\n") else text + "\n"
 
 
+def _canon_config(text: str) -> str:
+    """Whitespace-insensitive form of a config document. PAN-OS 12.1 returns the running export minified and
+    ``show config candidate`` pretty-printed, so a plain string compare reported every candidate as changed."""
+    body = (text or "").strip()
+    if body.startswith("<?xml"):
+        body = body.split("?>", 1)[-1]
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return re.sub(r">\s+<", "><", body.strip())
+    for el in root.iter():
+        if el.text is not None and not el.text.strip():
+            el.text = None
+        if el.tail is not None and not el.tail.strip():
+            el.tail = None
+    return ET.tostring(root, encoding="unicode")
+
+
 def _text(elem: ET.Element | None) -> str:
     if elem is None:
         return ""
@@ -490,7 +508,7 @@ def refresh_snapshot(profile: Profile, *, force: bool = False) -> LiveSnapshot:
             pending[t.name] = pend
         try:
             candidate = _op_config(dev, "candidate")
-            differs = bool(running) and candidate != running
+            differs = bool(running) and _canon_config(candidate) != _canon_config(running)
             add_file(f"{_safe(t.name)}-candidate.xml", candidate, role="candidate", target=t.name, differs=differs, target_type=t.type)
             if differs:
                 pending.setdefault(t.name, True)

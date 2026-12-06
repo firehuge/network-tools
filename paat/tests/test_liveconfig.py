@@ -143,3 +143,14 @@ def test_no_secrets_in_profile_yaml():
         data = yaml.safe_load(raw)
         for t in data.get("targets") or []:
             assert "api_key" not in t and "api_key_ro" not in t and "password" not in t
+
+
+def test_canon_config_ignores_pretty_print():
+    """PAN-OS 12.1 exports running minified and shows candidate pretty-printed."""
+    from panlab.liveconfig import _canon_config
+
+    mini = '<?xml version="1.0"?>\n<config version="12.1.0"><devices><entry name="localhost.localdomain"><a>1</a></entry></devices></config>\n'
+    pretty = ('<?xml version="1.0"?>\n<config version="12.1.0">\n  <devices>\n    <entry name="localhost.localdomain">\n'
+              '      <a>1</a>\n    </entry>\n  </devices>\n</config>\n')
+    assert _canon_config(mini) == _canon_config(pretty)
+    assert _canon_config(mini) != _canon_config(pretty.replace("<a>1</a>", "<a>2</a>"))

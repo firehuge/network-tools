@@ -8,8 +8,8 @@
   else root.ITM = ITM; // the browser build loads vendors.js, panmgmt.js and cloud.js after this file; each installs itself on window.ITM
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  const VERSION = "0.5.6";
-  const BUILD_DATE = "2026-12-01"; // bump with VERSION when cutting a build
+  const VERSION = "0.5.7";
+  const BUILD_DATE = "2026-12-05"; // bump with VERSION when cutting a build
   // The one place the "Get the latest version" link lives (placeholder until the public mirror is approved).
   const LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/ipsec-tunnel-maker";
   const PSK_PLACEHOLDER = "<PSK>";
@@ -1649,7 +1649,7 @@
     if (!cfg) throw new Error("Not a PAN-OS configuration (no <config> element)");
     const dev = path(cfg, "devices");
     const local = entries(dev).find((e) => e.attrs.name === "localhost.localdomain") || entries(dev)[0];
-    const res = { kind: "panos", name: "PAN-OS config", version: (cfg.attrs && cfg.attrs.version) || "", interfaces: [], zones: [], vrs: [], vsys: [], templates: [], templateStacks: [], deviceGroups: [], addresses: [], hostname: "" };
+    const res = { kind: "panos", name: "PAN-OS config", version: (cfg.attrs && (cfg.attrs["detail-version"] || cfg.attrs.version)) || "", interfaces: [], zones: [], vrs: [], vsys: [], templates: [], templateStacks: [], deviceGroups: [], addresses: [], hostname: "" };
     if (!local) return res;
     const hn = path(local, "deviceconfig", "system", "hostname");
     if (hn) res.hostname = res.name = hn.text.trim();

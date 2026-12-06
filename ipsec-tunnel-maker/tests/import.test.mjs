@@ -36,3 +36,8 @@ test("Panorama XML: templates, stacks, device groups", () => {
   assert.ok(r.addresses.some((a) => a.cidr === "10.40.0.0/16"));
 });
 test("unknown file is rejected", () => { assert.throws(() => I.importBackup("x.txt", "hello")); });
+test("PAN-OS 12.1 XML: version comes from detail-version (12.1.9), not the train attribute (12.1.0)", () => {
+  const x = '<?xml version="1.0"?>\n<config version="12.1.0" urldb="paloaltonetworks" detail-version="12.1.9"><devices><entry name="localhost.localdomain"><deviceconfig><system><hostname>EXAMPLE-121</hostname></system></deviceconfig></entry></devices></config>';
+  const r = I.importBackup("x.xml", x);
+  assert.equal(r.kind, "panos"); assert.equal(r.version, "12.1.9");
+});
