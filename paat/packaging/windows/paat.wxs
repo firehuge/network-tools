@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WiX 3 source for the PAAT MSI. Built by packaging/build-msi.sh with wixl (msitools) or WiX 3 candle/light.
+     Same model as the Auto-Certificate-Renewal MSI: the MSI lays down the package tree in
+     C:\Program Files\PAAT Setup, then deploy\windows\install.ps1 (in that tree) creates the runtime in
+     C:\Program Files\PAAT (code copy + venv), the data folder C:\ProgramData\PAAT and the "PAAT" scheduled task.
+     UpgradeCode must never change: it links upgrades.
+     Uninstall (msiexec /x, not an upgrade) runs install.ps1 -Uninstall first: stops and removes the PAAT task, its
+     processes, the "PAAT web GUI" firewall rule and C:\Program Files\PAAT. Data is kept unless PURGE=1.
+     AllowSameVersionUpgrades lets a rebuild of the same numeric version replace the older one (no side-by-side). -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="PAAT - Policy Automation and Analysis Tool" Language="1033" Version="$(var.Version)"
+           Manufacturer="network-tools" UpgradeCode="ADF42320-4953-437B-A5DE-B426BB36702A">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="PAAT $(var.Version)" Comments="Run deploy\windows\install.ps1 after install" />
+    <Media Id="1" Cabinet="paat.cab" EmbedCab="yes" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer PAAT is already installed." />
+    <Property Id="ARPCOMMENTS" Value="Version $(var.FullVersion), build $(var.BuildDate). Get the latest version: https://github.com/firehuge/network-tools/tree/main/paat" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/firehuge/network-tools/tree/main/paat" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/firehuge/network-tools/tree/main/paat" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/firehuge/network-tools/tree/main/paat" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="PURGE" Secure="yes" />
+    <CustomAction Id="PaatSetPs" Property="PAATPS" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" />
+    <CustomAction Id="PaatUninstall" Property="PAATPS" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]deploy\windows\install.ps1&quot; -Uninstall" />
+    <CustomAction Id="PaatUninstallPurge" Property="PAATPS" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]deploy\windows\install.ps1&quot; -Uninstall -Purge" />
+    <InstallExecuteSequence>
+      <Custom Action="PaatSetPs" Before="InstallInitialize">REMOVE="ALL"</Custom>
+      <Custom Action="PaatUninstall" After="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PURGE="1"</Custom>
+      <Custom Action="PaatUninstallPurge" After="PaatUninstall">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND PURGE="1"</Custom>
+    </InstallExecuteSequence>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="PAAT Setup" />
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Level="1" Title="PAAT">
+      <ComponentGroupRef Id="CG.src" />
+    </Feature>
+  </Product>
+</Wix>

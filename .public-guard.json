@@ -81,6 +81,9 @@
     "crowdstrike-firewall-log-viewer/crowdstrike-firewall-log-viewer.html",
     "crowdstrike-firewall-log-viewer/src/template.html",
     "crowdstrike-firewall-log-viewer/tests/test_latest_version.mjs",
-    "crowdstrike-firewall-log-viewer/tests/test_ui.mjs"
+    "crowdstrike-firewall-log-viewer/tests/test_ui.mjs",
+    "paat/packaging/build-msi.sh",
+    "paat/packaging/windows/paat.wxs",
+    "paat/docs/user-manual/install-windows.md"
   ]
 }

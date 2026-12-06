@@ -1,6 +1,7 @@
 # Install PAAT
 
-PAAT runs on a Linux server (Ubuntu 22.04/24.04 or Rocky/RHEL 9) or as a container (Docker or Podman).
+PAAT runs on a Linux server (Ubuntu 22.04/24.04 or Rocky/RHEL 9), as a container (Docker or Podman), or on Windows Server
+2019/2022/2025 from the signed MSI ([docs/user-manual/install-windows.md](docs/user-manual/install-windows.md)).
 Both start as a **blank system**.
 
 ## Your data is not included

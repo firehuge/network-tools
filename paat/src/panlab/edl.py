@@ -32,7 +32,11 @@ limits follow "External Dynamic List" (PAN-OS 11.1 admin guide); see docs/user-m
 from __future__ import annotations
 
 import csv
-import fcntl
+try:
+    import fcntl  # POSIX
+except ImportError:  # Windows (MSI install): msvcrt byte-range lock instead
+    fcntl = None
+    import msvcrt
 import hashlib
 import io
 import ipaddress
@@ -492,10 +496,17 @@ def _locked(profile: Profile, lid: str):
     d.mkdir(parents=True, exist_ok=True)
     fd = os.open(d / ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        else:
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # retries for ~10 s, then OSError
         yield d
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        else:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
         os.close(fd)
 
 
