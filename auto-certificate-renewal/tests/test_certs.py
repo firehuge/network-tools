@@ -29,3 +29,14 @@ def test_rsa_and_object_name():
     assert certs.new_key("rsa3072").key_size == 3072
     n = object_name("acr", "PA440 mgmt cert with a very long label")
     assert n.startswith("acr-pa440-mgmt") and len(n) <= 31
+
+
+def test_localca_minutes_for_short_lived_soak_certs(cfg):
+    from app.issuers.localca import LocalCaIssuer
+    from app import certs as C
+    iss = LocalCaIssuer("lab", {"days": 30, "minutes": 40}, {}, cfg, lambda s: None)
+    key = C.new_key("ec256")
+    out = iss.issue(C.make_csr(key, "soak.example.test", ["soak.example.test"]), ["soak.example.test"])
+    ci = C.info(out.cert_pem)
+    life = (ci.not_after - ci.not_before).total_seconds() / 60
+    assert 44 <= life <= 46  # 40 minutes + 5 minutes backdated not_before

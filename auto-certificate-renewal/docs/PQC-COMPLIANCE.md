@@ -45,6 +45,8 @@ A cell with no (L) or (D) is not applicable.
 
 The other lab peers (C8000V, FTDv, VyOS, pfSense, CHR) could not be probed: their management ports were not reachable from the test server, and we did not log in or change anything on them.
 
+**ML-DSA certificates on those peers (ACR `level-test`, 2026-12-06 ~3:10–3:55 AM CST, install-only):** ❌ **(L)** on all of them. VyOS 2026.11 rolling refused the ML-DSA key ("Invalid private key on certificate"); for C8000V IOS XE 17.18.05, FTDv 7.4.2, pfSense 2.9.2 and CHR 7.24 ACR refused before sending, because their import formats (PKCS#12 / traditional PEM) cannot carry an ML-DSA key. BIG-IP 17.5.1 also refused P-521. Classical levels: [TESTING-STATUS.md](TESTING-STATUS.md#acr-level-test-live-run-on-f5-cisco-pfsense-vyos-and-mikrotik-2026-12-06-about-310355-am-cst).
+
 ## Matrix 2: before, now, next
 
 | Component | Before (2026-12-03 morning) | Now | Needed next to meet PQC standards | Evidence |

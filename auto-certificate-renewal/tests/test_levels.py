@@ -168,3 +168,18 @@ def test_winrm_put_file_chunks_fit_the_command_line():
     assert all(len(b64.b64encode(x.encode("utf-16-le"))) + 30 < 8191 for x in s.scripts)
     joined = "".join(x.split("FromBase64String('")[1].split("')")[0] for x in s.scripts[1:])
     assert b64.b64decode(joined) == data
+
+
+def test_device_rules_from_the_2026_12_06_level_test():
+    S = levels.support
+    # Cisco IOS XE: RSA only (ECDSA PKCS#12 refused by the device; ML-DSA cannot go in PKCS#12)
+    assert S("cisco-iosxe", "rsa4096-sha512")[0] == levels.YES
+    for lid in ("ec256", "ec384", "ec521", "mldsa65"):
+        assert S("cisco-iosxe", lid)[0] == levels.NO
+    # F5: P-521 refused in an SSL profile, ML-DSA refused
+    assert S("f5", "ec384")[0] == levels.YES and S("f5", "ec521")[0] == levels.NO and S("f5", "mldsa87")[0] == levels.NO
+    # FTD / pfSense / MikroTik / VyOS: every classical level incl. P-521 passed; ML-DSA refused before any change
+    for kind in ("ftd", "pfsense", "mikrotik", "vyos"):
+        assert S(kind, "ec521")[0] == levels.YES and S(kind, "rsa2048")[0] == levels.YES
+        st, why = S(kind, "mldsa44")
+        assert st == levels.NO and why

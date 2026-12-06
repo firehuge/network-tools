@@ -38,12 +38,12 @@ cannot issue or verify them.
 
 See [TESTING-STATUS.md](TESTING-STATUS.md#encryption-levels-2026-12-06) for the dates, versions and evidence.
 
-| Level | PAN-OS 11.1 / 11.2 | PAN-OS 12.1 FIPS-CC | F5 BIG-IP | Linux (nginx/apache, OpenSSL 3.5) |
-|---|---|---|---|---|
-| RSA 2048-4096, any hash | yes | yes | yes | yes |
-| ECDSA P-256 / P-384 | yes | yes | yes | yes |
-| ECDSA P-521 | yes (import; on-box CSR refuses P-521) | yes (import; on-box CSR refuses P-521) | not tested | yes |
-| ML-DSA-44/65/87 | **no**: "Unknown certificate algorithm" | **no**: CA imports, leaf fails "chain cannot be validated" | **no** | yes (clients need OpenSSL 3.5+) |
+| Level | PAN-OS 11.1 / 11.2 | PAN-OS 12.1 FIPS-CC | F5 BIG-IP 17.5 | Cisco IOS XE 17.18 | Cisco FTD 7.4 | pfSense 2.9 / VyOS / MikroTik 7.24 | Linux (nginx/apache, OpenSSL 3.5) |
+|---|---|---|---|---|---|---|---|
+| RSA 2048-4096, any hash | yes | yes | yes | yes | yes | yes | yes |
+| ECDSA P-256 / P-384 | yes | yes | yes | **no**: ECDSA PKCS#12 import refused | yes | yes | yes |
+| ECDSA P-521 | yes (import; on-box CSR refuses P-521) | yes (import; on-box CSR refuses P-521) | **no**: "unsupported named curve" | **no** | yes | yes | yes |
+| ML-DSA-44/65/87 | **no**: "Unknown certificate algorithm" | **no**: CA imports, leaf fails "chain cannot be validated" | **no** | **no** (PKCS#12 cannot carry it) | **no** (ACR has no import format for it) | **no** (VyOS: "Invalid private key"; pfSense / MikroTik: no import format) | yes (clients need OpenSSL 3.5+) |
 
 PAN-OS management TLS with ACR's strongest profile (TLS 1.3 only, AES-256-GCM, SHA-384, ECDHE) served every classical
 level; TLS 1.2, AES-128-GCM and ChaCha20 were refused. For post-quantum protection on firewalls today, use `ec384`

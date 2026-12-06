@@ -81,7 +81,13 @@ def _update(args):
             print("refusing: no verified copy of the installed version for a code rollback (use --rollback-from DIR, or --force)")
             return 2
         if not args.yes:
-            if input(f"Upgrade {cur} -> {new.version} now? A backup is taken first. [y/N] ").strip().lower() != "y":
+            if not (sys.stdin and sys.stdin.isatty()):
+                print(f"Upgrade {cur} -> {new.version} needs confirmation: no terminal to ask on, re-run with --yes"); return 2
+            try:
+                answer = input(f"Upgrade {cur} -> {new.version} now? A backup is taken first. [y/N] ")
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if answer.strip().lower() != "y":
                 print("cancelled"); return 1
         r = up.apply(new, cur, old, work, allow_downgrade=args.allow_downgrade)
         print(json.dumps(r, indent=2))

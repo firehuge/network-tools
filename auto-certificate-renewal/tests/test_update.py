@@ -260,3 +260,21 @@ def test_sign_release_cli_passphrase_and_append(tmp_path):
     subprocess.run(cli + ["--append", str(sums)], check=True, capture_output=True)
     sig = (tmp_path / "SHA256SUMS.sig").read_bytes()
     assert len(sig.split()) == 2 and U.verify_sums(sums.read_bytes(), sig, {"t": pub}) == "t"
+
+
+def test_cli_update_without_terminal_asks_for_yes(tmp_path, monkeypatch, capsys):
+    """No TTY (service, CI, remote shell): no traceback, a clear hint to re-run with --yes, nothing applied."""
+    import io, os
+    k, pub = _key()
+    make_release(tmp_path / "rel", "99.0.0", k)
+    kf = tmp_path / "keys"; kf.write_text(base64.b64encode(pub).decode())
+    monkeypatch.setenv("ACR_UPDATE_PUBKEYS_FILE", str(kf))
+    monkeypatch.setenv("ACR_DATA_DIR", str(tmp_path / "d"))
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    applied = []
+    monkeypatch.setattr(U.Updater, "apply", lambda *a, **kw: applied.append(1), raising=False)
+    from app import cli
+    rc = cli.main(["update", "--kind", "deb", "--from", str(tmp_path / "rel"), "--force"])
+    out = capsys.readouterr().out
+    assert rc == 2 and "--yes" in out and "Traceback" not in out and not applied
