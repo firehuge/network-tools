@@ -6,6 +6,28 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-06
+
+First release candidate for 1.0. No database changes.
+
+### Fixed
+- `acr update` without a terminal (service, scheduled task, remote shell) no longer ends in a Python traceback at the
+  confirmation prompt. It stops with "re-run with --yes" (exit 2) and changes nothing.
+
+### Changed
+- Encryption-level rules from a live `acr level-test` on F5, Cisco, pfSense, VyOS and MikroTik: Cisco IOS XE takes RSA
+  only (it refuses ECDSA PKCS#12), BIG-IP refuses P-521, FTD / pfSense / VyOS / MikroTik take P-521, and ML-DSA is
+  refused before any change on all six. `deploy` now stops with the reason instead of failing part way.
+- README rewritten for first-time visitors: what ACR does, the CA/Browser Forum 200 → 100 → 47-day schedule (with
+  sources), supported devices with tested / inferred labels, quick start, screenshots (synthetic data).
+- TESTING-STATUS: 1.0 readiness audit (advertised vs proven), the level-test matrix and the unattended renewal soak.
+  Windows packaging is tested on Windows Server 2025 (Windows 10/11 not tested).
+- The MSI is Authenticode-timestamped, so its signature stays valid after the signing certificate expires.
+
+### Added
+- Lab CA (`localca`) `minutes` setting for short-lived test certificates, used by the unattended renewal soak.
+- `SECURITY.md`: how to report a vulnerability.
+
 ## [0.3.0-beta.12] - 2026-12-06
 
 - **Windows upgrade now restarts the server.** Re-running `install.ps1` (what `acr update` and the MSI upgrade steps do) left the old web server running, so the old version kept answering. It now stops the server (`-m app.main`, never the CLI that runs `acr update`) before replacing the code.

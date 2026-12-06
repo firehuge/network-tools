@@ -86,8 +86,28 @@ def support(kind: str, level_id: str, facts: dict | None = None, browser_facing:
         if lv.pqc:
             return NO, "BIG-IP 17.5 stores an ML-DSA file as RSA key size 0 and cannot use it (lab: 17.5.1)."
         if lv.family == "ec" and lv.size == 521:
-            return UNKNOWN, "BIG-IP: P-521 not lab-tested; ACR's on-box key generation offers P-256/P-384 only."
+            return NO, ("BIG-IP refuses P-521 in an SSL profile: 'SSL profile ... has an unsupported named curve' "
+                        "(lab: 17.5.1, rolled back automatically). Use ec384.")
         return YES, "lab: RSA and ECDSA P-256/P-384 import and bind (17.5.1)"
+    if kind == "cisco-iosxe":
+        if lv.pqc:
+            return NO, ("ACR imports IOS XE certificates as PKCS#12, which cannot carry an ML-DSA key (lab 2026-12-06, "
+                        "refused before any change); IOS XE ML-DSA support is not documented.")
+        if lv.family == "ec":
+            return NO, ("IOS XE refuses the ECDSA PKCS#12 import ('Enter the base 64 encoded pkcs12' then fails; lab: "
+                        "C8000V 17.18.05, P-256/384/521). Use rsa3072 or rsa4096.")
+        return YES, "lab: RSA 2048-4096 PKCS#12 import into a trustpoint (C8000V 17.18.05)"
+    if kind == "vyos":
+        if lv.pqc:
+            return NO, ("VyOS refuses the ML-DSA private key ('Invalid private key on certificate', commit failed; "
+                        "lab: 2026.11 rolling).")
+        return YES, "lab: RSA 2048-4096 and ECDSA P-256/384/521 import (2026.11 rolling)"
+    if kind in ("ftd", "pfsense", "mikrotik"):
+        if lv.pqc:
+            return NO, (f"{kind}: ACR cannot package an ML-DSA key for this device's import format (PKCS#12 / "
+                        "traditional PEM), so it refuses before any change (lab 2026-12-06). Device support not documented.")
+        lab = {"ftd": "FTDv 7.4.2 (FDM)", "pfsense": "pfSense 2.9.2", "mikrotik": "CHR RouterOS 7.24"}[kind]
+        return YES, f"lab: RSA 2048-4096 and ECDSA P-256/384/521 import ({lab})"
     if kind in ("sshfiles", "simulated"):
         if lv.pqc:
             return WARN, "needs OpenSSL 3.5+ (or another ML-DSA stack) on the server and on every client that connects"

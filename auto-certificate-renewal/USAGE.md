@@ -1,4 +1,4 @@
-# Using Auto-Certificate-Renewal (beta)
+# Using Auto-Certificate-Renewal
 
 Everything below works from the web UI too: Certificates, Devices, Bindings, Schedules, Approvals. The CLI reads
 secrets (device credentials, keys) as JSON on stdin, never from arguments.

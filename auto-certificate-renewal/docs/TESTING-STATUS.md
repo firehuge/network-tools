@@ -8,7 +8,27 @@ adapter or issuer exists in the code but is missing here, or if its code status 
 - **Theory / docs-only**: written from vendor documentation. Not run against anything yet.
 - **Inferred / untested**: written from vendor documentation only (see the citations in each adapter and in ADAPTERS.md). Mocked-HTTP unit tests check that ACR sends the documented calls. Never run against a real device.
 
-Lab runs used ACR on lab-acr (Ubuntu 24.04, Python 3.12). All dates are 2026-11-30 (US Central).
+Lab runs used ACR on the lab Linux server (Ubuntu 24.04, Python 3.12) unless a row says otherwise. Dates are US Central.
+Windows packaging was tested on **Windows Server 2025** only; Windows 10/11 desktop installs were not tested.
+
+## 1.0 readiness: advertised vs proven (audit 2026-12-06)
+
+Every feature named in the README was checked against the rows below. What is advertised but not live-proven:
+
+| Advertised | Proof today | Label used in the README / docs |
+|---|---|---|
+| Unattended scheduled renewal (renew, install, verify with nobody watching) | Before 1.0.0-rc.1 only unit tests and hand-run `renew-now`. 24 h soak started 2026-12-06 03:08 CST, see [Unattended renewal soak](#unattended-renewal-soak) | soak results decide 1.0.0 |
+| 12 device kinds marked live-verified | each was deployed, verified and rolled back live (rows below). Soak covers PA-440, 12.1 PA-VM, FortiGate, IIS, nginx, Apache, F5, C8000V, FTDv, pfSense, VyOS and CHR | live-verified; soak-tested once the soak passes |
+| Cisco ACI | APIC simulator only, no leaf switches | "live-verified on the simulator" |
+| 15 inferred adapters, 7 inferred issuers, 5 ACME presets | mocked tests only | inferred |
+| Linux DEB / RPM packages and the installer script | containers (Ubuntu 24.04, Rocky 8/9) and a user-mode install on the lab server; no packaged install on a real systemd host | simulated (containers) |
+| Windows MSI + install.ps1 | live on Windows Server 2025 (install, upgrade in place, purge uninstall) | "tested on Windows Server 2025"; Windows 10/11 not tested |
+| `acr update` | live online for DEB and RPM in containers; MSI and source kinds code path only | as rows below |
+| Web GUI | TestClient tests and rendered pages; README screenshots are synthetic data | simulated |
+| Container image, Podman Quadlet, CI workflow | built and run rootless (image only); Quadlet and CI not run | simulated / theory |
+| FIPS provider mode, HA promotion, PAN-OS / BIG-IP / FortiGate HA pairs | unit tests or docs; no FIPS OS or HA pair in the lab | simulated / theory |
+| Encryption levels per device | `level-test` live on PAN-OS (11.1, 12.1 FIPS-CC), F5, C8000V, FTDv, pfSense, VyOS, CHR (2026-12-06) | [Encryption levels](#encryption-levels-2026-12-06) |
+| MSI Authenticode timestamp | not tested before rc.1 (build host could not reach a TSA) | see Installers |
 
 ## Device adapters
 
@@ -55,7 +75,7 @@ Lab runs used ACR on lab-acr (Ubuntu 24.04, Python 3.12). All dates are 2026-11-
 | acme presets (zerossl, google, buypass, sslcom, digicert) | Theory / docs-only | Directory URLs from vendor docs; EAB required check is unit-tested. Not contacted. |
 | vault-pki, aws-pca, ejbca, keyfactor, digicert, sectigo, venafi-tpp | Inferred / untested | Mocked API tests only (tests/test_inferred_issuers.py); see docs/CA-PROVIDERS.md |
 | opensslca | Live-verified | Unit tests (local mode, profile/level mapping, unsafe-setting refusal, WinRM upload chunking). Live 2026-12-06: pinned WinRM HTTPS to Windows Server 2025 / OpenSSL 3.5.9 tiered CA; issued all eight `level-test` levels including ML-DSA-65/87, and signed IKE CSRs (ECDSA P-384 and ML-DSA-87, `openssl verify` OK). See [Encryption levels](#encryption-levels-2026-12-06). |
-| localca | Simulated | lab test CA used by the unit tests and early device runs |
+| localca | Simulated | lab test CA used by the unit tests and early device runs; 1.0.0-rc.1 adds a `minutes` setting, used for the 45-minute certificates of the [unattended renewal soak](#unattended-renewal-soak) |
 
 ## Platform features
 
@@ -227,3 +247,62 @@ non-management SSL/TLS profile (`T100-ACR-PROF`, created for the test). Manageme
 Two earlier issuance bugs (PowerShell treating openssl stderr as a fatal error; WinRM command line too long for an
 ML-DSA-87 CSR) were fixed in 0.3.0-beta.9 and confirmed on this run. IKE peer certificates for the strongSwan 6 test
 (`ike-peer.lab.test`, P-384 and ML-DSA-87) were also signed through the same issuer and verified.
+
+### ACR `level-test` live run on F5, Cisco, pfSense, VyOS and MikroTik (2026-12-06, about 3:10–3:55 AM CST)
+
+ACR 1.0.0-rc.1 `acr level-test --live`, issuer: the same tiered OpenSSL CA (one root + issuing CA per level). F5 used a
+new client-ssl profile `acr-lvtest-clientssl` (no virtual server); the other devices were install-only (certificate
+store / trustpoint, no service binding), so no management certificate changed. ec256 ran last and stays installed.
+
+| Level | F5 BIG-IP 17.5.1 | Cisco C8000V IOS XE 17.18.05 | Cisco FTDv 7.4.2 (FDM) | pfSense 2.9.2 | VyOS 2026.11 rolling | MikroTik CHR 7.24 |
+|---|---|---|---|---|---|---|
+| rsa2048 | PASS | PASS | PASS (re-run; first try clashed with a soak deploy: "Failed to start deployment job") | PASS | PASS | PASS |
+| rsa3072 | PASS | PASS | PASS (re-run, same clash) | PASS | PASS | PASS |
+| rsa3072-sha384 | PASS | PASS | PASS | PASS | PASS | PASS |
+| rsa4096 | PASS | PASS | PASS | PASS | PASS | PASS |
+| rsa4096-sha512 | PASS | PASS | PASS | PASS | PASS | PASS |
+| ec256 | PASS | FAIL: device refuses the ECDSA PKCS#12 import | PASS | PASS | PASS | PASS |
+| ec384 | PASS | FAIL: same | PASS | PASS | PASS | PASS |
+| ec521 | FAIL: "SSL profile has an unsupported named curve", rolled back | FAIL: same as ec256 | PASS | PASS | PASS | PASS |
+| mldsa44 / 65 / 87 | FAIL: refused before any change (BIG-IP cannot use ML-DSA, earlier lab run) | FAIL: ACR refused before sending (PKCS#12 cannot carry an ML-DSA key) | FAIL: ACR refused before sending (import format cannot carry ML-DSA) | FAIL: same as FTD | FAIL: **device refused** "Invalid private key on certificate", commit failed (nothing changed) | FAIL: same as FTD |
+
+Every level was issued (11 of 11, ML-DSA included). `levels.py` was updated from this run: IOS XE is RSA only, BIG-IP
+refuses P-521, FTD / pfSense / VyOS / MikroTik take P-521, and ML-DSA is refused up front on all six kinds. For ML-DSA on
+FTD, pfSense and MikroTik the device was never asked: ACR has no import format that carries an ML-DSA key for them.
+
+## Unattended renewal soak
+
+**Status: running (started 2026-12-06 03:08 CST, ends 2026-12-07 03:08 CST). 1.0.0 waits for the result.**
+
+ACR 1.0.0-rc.1 runs as its own systemd service on the lab Linux server with the built-in scheduler on (pass every 120 s),
+separate from the lab's everyday ACR instance. A lab CA issues 45-minute certificates (`localca` `minutes: 40` plus the
+5-minute back-dated start), so each certificate renews at two-thirds of its lifetime, about every 25-27 minutes: roughly
+50+ renew → install → verify cycles per target in 24 hours. Nobody runs a command during the soak.
+
+- **Interruptions:** `systemctl restart` at +8 h (2026-12-06 11:08 CST) and a `kill -9` of the service at +16 h
+  (2026-12-06 19:08 CST); systemd brings it back (`Restart=always`).
+- **Checks:** every 10 minutes a monitor writes a per-target table (successful deploy+verify runs, failures, the
+  last error, whether the deployed certificate is still valid) and, for nginx, Apache and IIS, compares the certificate
+  the live listener serves with the one ACR deployed. Every run goes to an append-only events log.
+- **Pass rule:** each target that was in the soak from the first hour completes 50 or more deploy+verify cycles, no
+  check ever finds an expired deployed certificate, and the final state is `ok`.
+- **Non-management slots only:** nothing touches management certificates.
+
+| Target | Device / version | Slot used | Verify |
+|---|---|---|---|
+| PA-440 | PAN-OS 11.1.6-h40 | new SSL/TLS profile `acr-soak-profile` (partial commit) | read-back + management check |
+| PA-VM | PAN-OS 12.1.9, FIPS-CC | new SSL/TLS profile `acr-soak-profile` | read-back + management check |
+| FortiGate 61E | FortiOS 7.4.9, FIPS-CC | new SSL inspection profile `acr-soak-profile` | read-back |
+| IIS | IIS 10, Windows Server 2025 | SNI binding on a test site (JEA endpoint) | served certificate |
+| nginx / Apache | Ubuntu 24.04 | PEM files, test vhosts on 9443 / 9444 | served certificate |
+| F5 BIG-IP | 17.5.1 | new client-ssl profile `acr-soak-clientssl` (no VIP) | read-back |
+| Cisco C8000V | IOS XE 17.18 | trustpoint only (RSA-3072; ECDSA PKCS#12 is refused by this build) | read-back |
+| Cisco FTDv | FTD 7.4.2 (FDM) | internal certificate only | read-back |
+| pfSense | 2.9.2 | certificate manager only (the web GUI is management) | read-back |
+| VyOS | 2026.11 rolling | PKI only (the HTTPS API is management) | read-back |
+| MikroTik CHR | RouterOS 7.24 | certificate store only | read-back |
+
+Not soak-tested (tested earlier, see the rows above): Panorama template push, Cisco ACI (APIC simulator, not in the soak), and
+every management-certificate binding.
+
+Results: added here when the soak ends.
