@@ -6,6 +6,28 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.8] - 2026-12-05
+
+Windows MSI fixes from the first real install (Windows Server 2025, signed 0.3.0-beta.7 MSI).
+
+### Fixed
+- `install.ps1` aborted on every host without git (`git` CommandNotFoundException under `-ErrorAction Stop`), so the
+  MSI install could not finish. The build stamp now comes from `BUILD_INFO` (shipped in the MSI, packages and source
+  tarball); git is only used when present.
+- `msiexec /x` left the scheduled task and web server running, the `ACR HTTPS` firewall rule, and
+  `C:\Program Files\ACR` (code + venv). Uninstall now runs `install.ps1 -Uninstall` first (stops the task and its
+  python.exe, removes the firewall rule and the code). Data in `C:\ProgramData\ACR` is kept unless `PURGE=1`
+  (`msiexec /x <msi> /qn PURGE=1`). Major upgrades do not run it.
+- Betas of the same x.y.z (MSI ProductVersion is numeric, e.g. 0.3.0) installed side by side. A newer MSI now replaces
+  the older one (`AllowSameVersionUpgrades`).
+- `install.ps1 -Uninstall` now uses the `-Prefix`/`-Data` recorded at install time (`HKLM\SOFTWARE\Auto-Certificate-Renewal`)
+  and refuses to delete a drive root or system folder.
+
+### Added
+- Apps & features shows the full version and build date (ARP comments) and links to the network-tools folder.
+- CLI JSON arguments (`--settings`, `--binding`, policy/window/group specs) accept `@file.json`. Windows PowerShell 5.1
+  strips the double quotes inside native-command arguments, so inline JSON did not work there.
+
 ## [0.3.0-beta.7] - 2026-12-01
 
 ### Added

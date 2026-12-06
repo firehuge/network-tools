@@ -26,7 +26,7 @@ Network ports, flow by flow, are in [FIREWALL-REQUIREMENTS.md](FIREWALL-REQUIREM
 | Ubuntu 22.04 / 24.04, Debian 12 | Tested (Ubuntu 24.04, Python 3.12) | `deploy/linux/install.sh` or the signed `.deb` ([PACKAGING.md](PACKAGING.md)) |
 | RHEL / Rocky / Alma 8 and 9 | Tested in containers (Rocky 8/9) | `install.sh` or the signed `.rpm` (EL8 uses `python3.11`) |
 | Podman (rootless) / Docker | Tested with rootless Podman. Docker not run in the lab. | `Dockerfile`, `compose.yaml`, `deploy/podman/acr.container` |
-| Windows Server 2019+ / Windows 10+ | Parse-checked only | `deploy/windows/install.ps1` or the signed MSI. Needs Python 3.11+ installed for all users. |
+| Windows Server 2019+ / Windows 10+ | Live-tested on Windows Server 2025 (MSI + install.ps1) | `deploy/windows/install.ps1` or the signed MSI. Needs Python 3.11+ installed for all users (git not needed). |
 
 Do not run Docker on a host whose firewall rules you must keep unchanged. Docker rewrites iptables and turns on
 IP forwarding. Use Podman, or a host where that is acceptable.

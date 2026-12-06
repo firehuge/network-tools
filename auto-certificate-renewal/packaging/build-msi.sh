@@ -13,7 +13,7 @@ printf 'ACR_BUILD_DATE=%s\nACR_GIT_SHA=%s\n' "$(git log -1 --format=%cs)" "$(git
 (cd "$STAGE" && find src -type f | sort | wixl-heat -p src/ --directory-ref INSTALLDIR --component-group CG.src --var var.SourceDir --win64 > files.wxs)
 UNSIGNED="$STAGE/acr-unsigned.msi"; MSI="$OUT/auto-certificate-renewal-$VERSION-x64.msi"
 MSIVER=${VERSION%%-*}   # MSI ProductVersion is numeric only; the file name keeps the full semver
-wixl -a x64 -D Win64=yes -D SourceDir="$STAGE/src" -D Version="$MSIVER" -o "$UNSIGNED" packaging/windows/acr.wxs "$STAGE/files.wxs"
+wixl -a x64 -D Win64=yes -D SourceDir="$STAGE/src" -D Version="$MSIVER" -D FullVersion="$VERSION" -D BuildDate="$(git log -1 --format=%cs)" -o "$UNSIGNED" packaging/windows/acr.wxs "$STAGE/files.wxs"
 if [ -n "${ACR_MSI_PFX:-}" ]; then
   TS=(); [ -n "${ACR_MSI_TSA:-}" ] && TS=(-ts "$ACR_MSI_TSA")
   osslsigncode sign -pkcs12 "$ACR_MSI_PFX" -readpass "$ACR_MSI_PFX_PASSFILE" -h sha256 -n "Auto-Certificate-Renewal" \

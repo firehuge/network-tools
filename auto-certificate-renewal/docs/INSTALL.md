@@ -61,7 +61,11 @@ Restart-ScheduledTask 'Auto-Certificate-Renewal'   # or reboot
   firewall rule "ACR HTTPS" (Domain/Private profiles).
 - Test without changing the system: `-Prefix $env:TEMP\acr-it -Data $env:TEMP\acr-it\data -NoService -Port 18443`.
 - Uninstall: `install.ps1 -Uninstall` (keeps data). Add `-Purge` to delete it.
-- An MSI is not built. The PowerShell installer is the supported path. Wrapping it in an MSI (WiX) is future work.
+- A signed MSI is also published (PACKAGING.md). It lays the code down in `C:\Program Files\Auto-Certificate-Renewal`;
+  then run `deploy\windows\install.ps1` from there, elevated (needs Python 3.11+ for all users; git is not needed).
+  `msiexec /x` removes the task, firewall rule and code (data kept unless `PURGE=1`).
+- PowerShell 5.1 strips double quotes inside arguments to native commands, so pass JSON settings as a file:
+  `& 'C:\Program Files\ACR\acr.ps1' add-issuer lab localca --settings '@C:\temp\issuer.json'`.
 
 ## After install
 

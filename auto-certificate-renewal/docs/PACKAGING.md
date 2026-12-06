@@ -16,7 +16,8 @@ It creates the `acr` user, `/opt/acr` with a venv, `/var/lib/acr` (0700), `/etc/
 calls apt/dnf while the package manager holds its lock. Removing the package stops and removes the code and keeps data
 and settings. Upgrades keep everything. The MSI installs the tree to `C:\Program Files\Auto-Certificate-Renewal`.
 Then run `deploy\windows\install.ps1` from there, elevated: that step needs Python, and a silent custom action that
-creates a venv is left out on purpose.
+creates a venv is left out on purpose. Uninstall does run one custom action: `install.ps1 -Uninstall` (task, web server
+process, firewall rule, code/venv; data only with `PURGE=1`). It is skipped during a major upgrade.
 
 **Runtime dependencies** are installed by pip from PyPI at install time (pinned in `requirements.txt`). For
 air-gapped sites, vendor the wheels into the package (`pip download -r requirements.txt -d wheels/`, then

@@ -16,6 +16,18 @@ def _stdin_json():
     return json.loads(data) if data else None
 
 
+def _jarg(value: str):
+    """JSON argument, or @path to read it from a file. Windows PowerShell 5.1 strips the double quotes inside native
+    command arguments ('{"days":30}' arrives as {days:30}), so @file is the reliable form there."""
+    if value.startswith("@"):
+        with open(value[1:], encoding="utf-8-sig") as f:
+            return json.loads(f.read())
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"acr: invalid JSON argument ({e.msg}). On Windows PowerShell 5.1 put the JSON in a file and pass @file.json") from None
+
+
 def _update(args):
     """Separate from the Service: it must work even if the vault or DB cannot be opened."""
     import time as _t
@@ -189,13 +201,13 @@ def main(argv=None):
         out = svc.rollback_target(args.target)
         print(json.dumps(out, indent=2)); return 0
     if args.cmd == "add-issuer":
-        out = svc.add_issuer(args.name, args.kind, json.loads(args.settings), _stdin_json() if args.secret_stdin else None)
+        out = svc.add_issuer(args.name, args.kind, _jarg(args.settings), _stdin_json() if args.secret_stdin else None)
     elif args.cmd == "add-cert":
         out = svc.add_cert(args.name, args.issuer, args.cn, args.san, args.key, args.profile)
     elif args.cmd == "add-device":
-        out = svc.add_device(args.name, args.kind, args.host, args.port, json.loads(args.settings), _stdin_json() if args.creds_stdin else None)
+        out = svc.add_device(args.name, args.kind, args.host, args.port, _jarg(args.settings), _stdin_json() if args.creds_stdin else None)
     elif args.cmd == "set-device-settings":
-        ch = json.loads(args.settings)
+        ch = _jarg(args.settings)
         for kv in args.pem_file:
             k, _, path = kv.partition("=")
             ch[k] = open(path).read()
@@ -203,7 +215,7 @@ def main(argv=None):
     elif args.cmd == "set-creds":
         svc.set_device_creds(args.device, _stdin_json()); out = "ok"
     elif args.cmd == "add-target":
-        out = svc.add_target(args.cert, args.device, json.loads(args.binding), dry_run=not args.live)
+        out = svc.add_target(args.cert, args.device, _jarg(args.binding), dry_run=not args.live)
     elif args.cmd == "issue":
         out = svc.issue(args.cert, actor="cli")
         if out:
@@ -256,11 +268,11 @@ def main(argv=None):
         pairs = dict(x.split("=", 1) for x in args.pairs)
         out = upsert_a(args.zone or cfg.route53_zone_id, pairs)
     elif args.cmd == "add-window":
-        out = svc.add_window(args.name, json.loads(args.spec), actor="cli")
+        out = svc.add_window(args.name, _jarg(args.spec), actor="cli")
     elif args.cmd == "set-policy":
-        svc.set_policy(args.scope, args.ref, json.loads(args.policy), actor="cli"); out = "ok"
+        svc.set_policy(args.scope, args.ref, _jarg(args.policy), actor="cli"); out = "ok"
     elif args.cmd == "add-group":
-        out = svc.add_group(args.name, json.loads(args.rules), args.description, actor="cli")
+        out = svc.add_group(args.name, _jarg(args.rules), args.description, actor="cli")
     elif args.cmd == "group-add":
         svc.group_add_member(args.group, cert=args.cert, target=args.target, actor="cli"); out = "ok"
     elif args.cmd == "set-exposure":

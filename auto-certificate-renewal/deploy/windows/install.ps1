@@ -5,11 +5,12 @@
   Installs the code to -Prefix (default C:\Program Files\ACR), a Python venv, data to -Data (default C:\ProgramData\ACR,
   ACL: SYSTEM, Administrators and LOCAL SERVICE only), settings to <Data>\acr.env, and a scheduled task "Auto-Certificate-Renewal"
   that runs the web UI/API/scheduler as NT AUTHORITY\LOCAL SERVICE (low privilege) at startup. Re-running it upgrades and keeps data.
-  Needs Python 3.11+ already installed (python.org installer, "for all users"). It does not download anything.
+  Needs Python 3.11+ already installed (python.org installer, "for all users"). pip installs the pinned requirements from
+  PyPI (or your index); nothing else is downloaded. git is not needed (the build stamp comes from BUILD_INFO).
 .EXAMPLE
   .\deploy\windows\install.ps1                       # system install (elevated)
   .\deploy\windows\install.ps1 -Prefix $env:TEMP\acr-it -Data $env:TEMP\acr-it\data -NoService -Port 18443   # throwaway test
-  .\deploy\windows\install.ps1 -Uninstall [-Purge]
+  .\deploy\windows\install.ps1 -Uninstall [-Purge]      # task, process, firewall rule, code; -Purge also data. msiexec /x runs this.
 #>
 [CmdletBinding()]
 param([string]$Prefix = "$env:ProgramFiles\ACR", [string]$Data = "$env:ProgramData\ACR", [int]$Port = 8443, [string]$Bind = "0.0.0.0",
@@ -17,11 +18,28 @@ param([string]$Prefix = "$env:ProgramFiles\ACR", [string]$Data = "$env:ProgramDa
 $ErrorActionPreference = 'Stop'
 $Src = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Task = 'Auto-Certificate-Renewal'
+$RegKey = 'HKLM:\SOFTWARE\Auto-Certificate-Renewal'   # where a service install records -Prefix/-Data for -Uninstall (and the MSI)
 function Say($m) { Write-Host "acr-install: $m" }
 
 if ($Uninstall) {
+  $reg = Get-ItemProperty $RegKey -ErrorAction SilentlyContinue
+  if ($reg) {
+    if (-not $PSBoundParameters.ContainsKey('Prefix') -and $reg.Prefix) { $Prefix = $reg.Prefix }
+    if (-not $PSBoundParameters.ContainsKey('Data') -and $reg.Data) { $Data = $reg.Data }
+  }
+  foreach ($p in @($Prefix, $Data)) {   # never recurse-delete a drive root or a system folder
+    $full = [IO.Path]::GetFullPath($p).TrimEnd('\')
+    if ($full.Length -le 3 -or $full -in @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:SystemDrive)) { throw "refusing to remove $full" }
+  }
   if (Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) { Stop-ScheduledTask $Task -ErrorAction SilentlyContinue; Unregister-ScheduledTask $Task -Confirm:$false }
+  # the web server runs as a child python.exe of the task; make sure nothing still holds files under $Prefix
+  Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Prefix\", [StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 2
+  Get-NetFirewallRule -DisplayName 'ACR HTTPS' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $Prefix -ErrorAction SilentlyContinue
+  if ($reg -and $reg.Prefix -eq $Prefix) { Remove-Item $RegKey -Recurse -Force -ErrorAction SilentlyContinue }
   if ($Purge) { Remove-Item -Recurse -Force $Data -ErrorAction SilentlyContinue; Say 'removed code and data' } else { Say "removed code; kept $Data (use -Purge)" }
   return
 }
@@ -53,8 +71,18 @@ if (-not (Test-Path "$Prefix\venv\Scripts\python.exe")) { & $py -m venv "$Prefix
 & "$Prefix\venv\Scripts\python.exe" -m pip install -q --upgrade pip | Out-Null
 & "$Prefix\venv\Scripts\python.exe" -m pip install -q -r "$Prefix\requirements.txt"
 if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
-$build = (git -C $Src log -1 --format=%cs 2>$null); if (-not $build) { $build = (Get-Date -Format yyyy-MM-dd) }
-$sha = (git -C $Src rev-parse --short HEAD 2>$null); if (-not $sha) { $sha = 'unknown' }
+# Build stamp: BUILD_INFO (shipped in the MSI/DEB/RPM/source tarball), else git (source checkout). git is optional:
+# a missing git.exe must not abort the install (it did in 0.3.0-beta.7: CommandNotFoundException under -ErrorAction Stop).
+$build = $null; $sha = $null
+if (Test-Path "$Src\BUILD_INFO") {
+  foreach ($l in Get-Content "$Src\BUILD_INFO") { if ($l -match '^ACR_BUILD_DATE=(.+)$') { $build = $Matches[1].Trim() } elseif ($l -match '^ACR_GIT_SHA=(.+)$') { $sha = $Matches[1].Trim() } }
+}
+if ((-not $build -or -not $sha) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+  if (-not $build) { $build = (git -C $Src log -1 --format=%cs 2>$null) }
+  if (-not $sha) { $sha = (git -C $Src rev-parse --short HEAD 2>$null) }
+}
+if (-not $build) { $build = (Get-Date -Format yyyy-MM-dd) }
+if (-not $sha) { $sha = 'unknown' }
 
 $envf = "$Data\acr.env"
 if (-not (Test-Path $envf)) {
@@ -103,6 +131,8 @@ if (-not $NoService) {
   $trg = New-ScheduledTaskTrigger -AtStartup
   $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
   $pri = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount -RunLevel Limited
+  New-Item $RegKey -Force | Out-Null
+  Set-ItemProperty $RegKey -Name Prefix -Value $Prefix; Set-ItemProperty $RegKey -Name Data -Value $Data
   Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Settings $set -Principal $pri -Force | Out-Null
   Start-ScheduledTask $Task
   if (-not (Get-NetFirewallRule -DisplayName 'ACR HTTPS' -ErrorAction SilentlyContinue)) {

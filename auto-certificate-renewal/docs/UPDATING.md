@@ -94,8 +94,13 @@ step 1. `acr update` inside a container only reports (exit 3): images are replac
 
 Run `acr backup` first. Then, elevated: `msiexec /i auto-certificate-renewal-<ver>-x64.msi /qn` (an upgrade replaces the older
 version: same UpgradeCode), followed by `& "$env:ProgramFiles\Auto-Certificate-Renewal\deploy\windows\install.ps1"`.
-Check it with `Get-AuthenticodeSignature`. `acr update --kind msi` runs the same steps. MSI ProductVersion is numeric only, so
-betas of the same x.y.z reinstall rather than upgrade.
+Check it with `Get-AuthenticodeSignature`. `acr update --kind msi` runs the same steps. MSI ProductVersion is numeric only
+(0.3.0 for every 0.3.0 beta); since 0.3.0-beta.8 a newer MSI replaces the older one of the same x.y.z instead of installing
+next to it. If you have two "Auto-Certificate-Renewal" entries from older betas, remove the older one in Apps & features.
+
+Uninstall: `msiexec /x auto-certificate-renewal-<ver>-x64.msi /qn` stops and removes the scheduled task, the web server,
+the `ACR HTTPS` firewall rule and `C:\Program Files\ACR`, and keeps `C:\ProgramData\ACR`. Add `PURGE=1` to delete the data
+too (back it up first). MSIs before 0.3.0-beta.8 did not do this: run `install.ps1 -Uninstall [-Purge]` first.
 
 ## 5. Staged rollout for MSPs and larger sites
 

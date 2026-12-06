@@ -75,6 +75,7 @@
     "auto-certificate-renewal/deploy/linux/acr.service",
     "auto-certificate-renewal/docs/INSTALL.md",
     "auto-certificate-renewal/packaging/build-msi.sh",
+    "auto-certificate-renewal/packaging/windows/acr.wxs",
     "auto-certificate-renewal/packaging/linux/nfpm.yaml",
     "crowdstrike-firewall-log-viewer/README.md",
     "crowdstrike-firewall-log-viewer/crowdstrike-firewall-log-viewer.html",

@@ -1,14 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- WiX 3 source for the ACR MSI. Built by packaging/build-msi.sh with wixl (msitools) or WiX 3 candle/light.
      The MSI lays down the source tree; deploy\windows\install.ps1 (in that tree) then creates the venv, data dir
-     and scheduled task exactly like a source install. UpgradeCode must never change: it links upgrades. -->
+     and scheduled task exactly like a source install. UpgradeCode must never change: it links upgrades.
+     Uninstall (msiexec /x, not an upgrade) runs install.ps1 -Uninstall first: stops and removes the scheduled task,
+     the web server process, the "ACR HTTPS" firewall rule and the code/venv prefix. Data is kept unless PURGE=1.
+     ProductVersion is numeric (0.3.0 for every 0.3.0 beta), so AllowSameVersionUpgrades lets a newer beta replace the
+     older one instead of installing side by side. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Auto-Certificate-Renewal" Language="1033" Version="$(var.Version)" Manufacturer="network-tools"
            UpgradeCode="53F44EC3-D2A6-4319-A3ED-A7BF127B41E9">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="Auto-Certificate-Renewal $(var.Version)" Comments="Run deploy\windows\install.ps1 after install" />
     <Media Id="1" Cabinet="acr.cab" EmbedCab="yes" />
-    <MajorUpgrade DowngradeErrorMessage="A newer Auto-Certificate-Renewal is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Auto-Certificate-Renewal is already installed." />
+    <Property Id="ARPCOMMENTS" Value="Version $(var.FullVersion), build $(var.BuildDate)" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/firehuge/network-tools/tree/main/auto-certificate-renewal" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/firehuge/network-tools/tree/main/auto-certificate-renewal" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="PURGE" Secure="yes" />
+    <CustomAction Id="AcrSetPs" Property="ACRPS" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" />
+    <CustomAction Id="AcrUninstall" Property="ACRPS" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]deploy\windows\install.ps1&quot; -Uninstall" />
+    <CustomAction Id="AcrUninstallPurge" Property="ACRPS" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]deploy\windows\install.ps1&quot; -Uninstall -Purge" />
+    <InstallExecuteSequence>
+      <Custom Action="AcrSetPs" Before="InstallInitialize">REMOVE="ALL"</Custom>
+      <Custom Action="AcrUninstall" After="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PURGE="1"</Custom>
+      <Custom Action="AcrUninstallPurge" After="AcrUninstall">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND PURGE="1"</Custom>
+    </InstallExecuteSequence>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="Auto-Certificate-Renewal" />
