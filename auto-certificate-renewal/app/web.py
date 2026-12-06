@@ -215,7 +215,9 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
 
     @app.get("/about", response_class=HTMLResponse)
     def about(request: Request, u=Depends(user)):
-        return page(request, "about.html", upd=None, upd_pre=False, **_about_ctx())
+        from . import toolupdate as _tu
+        # pre-ticked on a pre-release install (it already follows pre-releases)
+        return page(request, "about.html", upd=None, upd_pre=_tu.include_pre(_upd.spec()), **_about_ctx())
 
     # ---------- "Check for updates" (admins; only when clicked: no background check, no telemetry) ----------
     def _about_ctx():

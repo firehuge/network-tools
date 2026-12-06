@@ -166,3 +166,12 @@ def test_msi_install_hands_off_to_detached_runner(tmp_path, monkeypatch):
     assert rc == 0 and launched and launched[0][0] == "powershell"
     runner = Path(launched[0][-1].split("'")[1]).read_text()
     assert "msiexec.exe" in runner and "install.ps1" in runner and "paat-99.0.0-x64.msi" in runner
+
+
+def test_prerelease_install_page_starts_with_prereleases_ticked(client, no_network, monkeypatch):
+    # lab find (0.4.0-rc.1 on Windows): an unticked box made a pre-release install look for stable releases only
+    from panlab import updates
+    _login(client, "u-admin")
+    assert "name='pre' value='1' checked" not in client.get("/admin/updates").text
+    monkeypatch.setattr(updates, "__version__", "0.4.0-rc.1")
+    assert "name='pre' value='1' checked" in client.get("/admin/updates").text

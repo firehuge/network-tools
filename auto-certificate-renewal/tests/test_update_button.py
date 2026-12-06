@@ -95,3 +95,14 @@ def test_spec_pins_match_published_keys():
     s = U.spec()
     assert s.tag_prefix == "acr-v" and s.env == "ACR" and "network-tools" in s.latest_url
     assert T.pick_asset(s, ["auto-certificate-renewal-1.0.0-x64.msi", "acr-src-1.0.0.tar.gz"], "msi").endswith(".msi")
+
+
+def test_prerelease_install_starts_with_prereleases_ticked(cfg, tmp_path, monkeypatch):
+    # an unticked box made a pre-release install (this beta) look for stable releases only
+    from app import version
+    _refuse(monkeypatch)
+    c = _client(cfg, tmp_path)
+    monkeypatch.setattr(version, "VERSION", "0.3.0-beta.10")
+    assert 'name="pre" value="1" checked' in c.get("/about").text
+    monkeypatch.setattr(version, "VERSION", "1.0.0")
+    assert 'name="pre" value="1" checked' not in c.get("/about").text

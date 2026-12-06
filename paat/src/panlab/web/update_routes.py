@@ -61,7 +61,7 @@ def _body(result: dict | None, pre: bool) -> str:
 def updates_page(request: Request):
     w = _web()
     user = w.need(request, "user_admin")
-    return w.page("Updates", _body(None, False), user)
+    return w.page("Updates", _body(None, T.include_pre(updates.spec())), user)  # pre-ticked on a pre-release install
 
 
 @router.post(BASE + "/check", response_class=HTMLResponse)
