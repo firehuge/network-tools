@@ -37,6 +37,21 @@ Every release ships `SHA256SUMS` signed with Ed25519 (`.sig`) and GPG (`.asc`); 
 Authenticode-signed. The public keys and fingerprints are in [docs/UPDATING.md](docs/UPDATING.md). `acr update` refuses a
 package that fails any of these checks. If you find a release that does not verify, report it as a vulnerability.
 
+## Key export
+
+Exporting a private key (one certificate, or **Export all keys** / `acr export-all`) is an admin action (or approver, if
+you set `key_export_role=approver`). It is always audited (who, when, how many certificates, which protection mode) with
+**no passwords, keys or PEM in the log**.
+
+- `key_export=deny` blocks every private-key export. Certificate-only formats still work.
+- In FIPS-strict mode (`ACR_KEY_STORAGE=fips` / `pkcs11` / `tpm`, or `fips_strict=on`) key export is blocked unless you
+  set `key_export=allow-fips`. Legacy 3DES/SHA-1 PKCS#12 is never allowed in FIPS mode, and bulk export never uses it.
+- Password mode: 12+ characters. Each PFX uses PBES2 SHA-256 / AES-256-CBC (100k rounds); the archive itself is
+  scrypt + AES-256-GCM. Public-key mode encrypts the archive to an X25519 public key (`acr backup-keygen`) in the same
+  envelope as backups; decrypt offline with `acr export-decrypt --key priv.pem`.
+- Keys generated on a device (never stored in ACR) are skipped and listed. Key material is never written unencrypted
+  to disk or to the log.
+
 ## Handling of your data
 
 ACR runs on your own server. It keeps its database, vault key and logs in its data directory (for example `/var/lib/acr`

@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% from "_macros.html" import scope, icon, badge, mode, days, empty, trunc, export_buttons %}
+{% block title %}Expiring certificates{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Expiring certificates</h1><p class="lead">Everything that runs out{% if f.within %} within <b>{{ f.within }} days</b>{% endif %}, soonest first. Includes certificates ACR manages and ones it found on your devices.</p></div>
+<div class="page-a no-print">{{ export_buttons('expiring', qs(f) or '?within=') }}<button type="button" class="btn secondary" data-print>{{ icon('print') }}Print / Save as PDF</button></div></div>
+<div class="presets no-print" role="group" aria-label="Quick ranges">{% for d in ['7','30','60','90'] %}<a class="preset{{ ' on' if f.within == d }}" href="/reports/expiring{{ qs(f, within=d) }}">Next {{ d }} days</a>{% endfor %}<a class="preset{{ ' on' if not f.within }}" href="/reports/expiring{{ qs(f, within='') or '?within=' }}">Everything</a></div>
+<div class="no-print">{% set action = '/reports/expiring' %}{% set keep = '?within=' %}{% include "_filters.html" %}</div>
+<div class="print-only print-h"><b>Auto-Certificate-Renewal: expiring certificates</b><br>Generated {{ generated[:16]|replace('T',' ') }} UTC · Filters: {% for k, val in f.items() if val %}{{ k }}={{ val }} {% else %}none{% endfor %}</div>
+<section class="card">
+<div class="card-h"><h2>{{ items|length }} item{{ '' if items|length == 1 else 's' }}</h2><span class="muted small">{% for k, s in status.items() %}{% set n = items|selectattr('status','equalto',k)|list|length %}{% if n %}{{ s[0] }}: {{ n }} · {% endif %}{% endfor %}</span></div>
+{% if items %}<div class="tbl-tools"><span class="grow"></span></div>
+<div class="table-wrap"><table class="clean report smart" data-table="expiring"><thead><tr>
+<th data-export="status">Status</th>
+<th data-col="days" data-export="days,not_after">Expires in</th>
+<th data-col="cert" data-export="name,cn,source">Certificate</th>
+<th data-col="device" data-export="device,crypto_mode">Device</th>
+<th data-col="customer" data-opt data-off data-prio="2" data-export="customer">Customer</th>
+<th data-col="type" data-opt data-prio="3" data-export="device_type,manufacturer">Type / manufacturer</th>
+<th data-col="issuer" data-opt data-prio="4" data-export="issuer">Issuer</th>
+<th data-col="todo" data-opt data-prio="5" data-export="reason">What to do</th></tr></thead><tbody>
+{% for i in items %}<tr>
+<td class="nowrap">{{ badge(i.status) }}</td><td class="nowrap">{{ days(i.days) }}<span class="sub">{{ (i.not_after or '')[:10] }}</span></td>
+<td><a href="{{ i.link }}"><b>{{ i.name }}</b></a>{% if i.source == 'found' %} <span class="pill">found on device</span>{% endif %} {% if i.scope == 'internal' %}{{ scope(i.scope, i.scope_why) }}{% endif %}<span class="sub">{{ trunc(i.cn, '30ch') }}</span></td>
+<td>{% if i.device %}<a href="/devices/{{ i.device_id }}">{{ i.device }}</a> {% if i.mode %}{{ mode(i.mode) }}{% endif %}<span class="sub">{{ i.customer }}</span>{% else %}<span class="muted">not placed</span>{% endif %}</td>
+<td>{{ i.customer }}</td><td class="small">{{ i.device_type }}{% if i.manufacturer %}<span class="sub">{{ i.manufacturer }}</span>{% endif %}</td>
+<td class="small">{{ trunc(i.issuer, '24ch') }}</td><td class="small">{{ i.reason }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}{{ empty('check', 'Nothing expiring here', 'No certificates match. Try a longer range, or "Everything".', '/reports/expiring?within=', 'Show everything') }}{% endif %}
+</section>
+{% endblock %}

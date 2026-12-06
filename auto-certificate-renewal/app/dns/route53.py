@@ -1,7 +1,7 @@
 """AWS Route 53 DNS-01 provider (boto3).
 
-Credentials, in order: issuer secret {aws_access_key_id, aws_secret_access_key} if set, otherwise the
-normal AWS chain (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY env, AWS_PROFILE, or an instance/task role).
+Credentials, in order: the DNS account / issuer secret {aws_access_key_id, aws_secret_access_key} if set
+(optionally exchanged for settings.role_arn via STS AssumeRole), otherwise the normal AWS chain (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY env, AWS_PROFILE, or an instance/task role).
 The IAM policy needs only route53:ChangeResourceRecordSets and ListResourceRecordSets on the one hosted
 zone, and route53:GetChange (see docs/SETUP-LETSENCRYPT.md). No ListHostedZones: the zone id is configured.
 """
@@ -18,6 +18,13 @@ class Route53:
         kw = {}
         if secret.get("aws_access_key_id"):
             kw = {"aws_access_key_id": secret["aws_access_key_id"], "aws_secret_access_key": secret["aws_secret_access_key"]}
+        if settings.get("region"):
+            kw["region_name"] = settings["region"]
+        if settings.get("role_arn"):  # optional: assume a zone-limited role (keys or the server's own role sign the STS call)
+            sts = boto3.client("sts", **kw)
+            c = sts.assume_role(RoleArn=settings["role_arn"], RoleSessionName="acr-dns01", DurationSeconds=900)["Credentials"]
+            kw = {"aws_access_key_id": c["AccessKeyId"], "aws_secret_access_key": c["SecretAccessKey"], "aws_session_token": c["SessionToken"],
+                  **({"region_name": settings["region"]} if settings.get("region") else {})}
         self.r53 = boto3.client("route53", **kw)
         self.ttl = int(settings.get("ttl", 60))
 
@@ -48,6 +55,46 @@ class Route53:
             log("route53: removed challenge TXT records")
         except Exception as e:  # record already gone or changed; never fail an issuance on cleanup
             log(f"route53: cleanup warning: {type(e).__name__}: {e}")
+
+    # ---- readiness / "Fix it" (only ListResourceRecordSets + ChangeResourceRecordSets on the one zone) ----
+    def zone_name(self) -> str:
+        r = self.r53.list_resource_record_sets(HostedZoneId=self.zone_id, MaxItems="1")
+        return r["ResourceRecordSets"][0]["Name"].rstrip(".") if r["ResourceRecordSets"] else ""
+
+    def get_records(self, name: str, rtype: str) -> list[str]:
+        fq = name.rstrip(".") + "."
+        norm = lambda n: n.lower().rstrip(".").replace("\\052", "*")
+        r = self.r53.list_resource_record_sets(HostedZoneId=self.zone_id, StartRecordName=fq, StartRecordType=rtype, MaxItems="1")
+        for rs in r["ResourceRecordSets"]:
+            if norm(rs["Name"]) == norm(fq) and rs["Type"] == rtype:
+                return [x["Value"] for x in rs.get("ResourceRecords", [])]
+        return []
+
+    def nameservers(self) -> list[str]:
+        z = self.zone_name()
+        return [v.rstrip(".").lower() for v in self.get_records(z, "NS")] if z else []
+
+    def add_values(self, name: str, rtype: str, values: list[str], ttl: int = 300, log=print):
+        """Add values to a record set, keeping every value already there (never removes anything)."""
+        have = self.get_records(name, rtype)
+        merged = list(dict.fromkeys(have + [v for v in values if v not in have]))
+        if merged == have:
+            log(f"route53: {name} {rtype} already has the value(s)")
+            return None
+        r = self.r53.change_resource_record_sets(HostedZoneId=self.zone_id, ChangeBatch={"Comment": "ACR readiness fix", "Changes": [
+            {"Action": "UPSERT", "ResourceRecordSet": {"Name": name.rstrip(".") + ".", "Type": rtype, "TTL": ttl,
+                                                       "ResourceRecords": [{"Value": v} for v in merged]}}]})
+        log(f"route53: added {len(merged) - len(have)} {rtype} value(s) at {name}")
+        return r["ChangeInfo"]["Id"]
+
+    def delete_values(self, name: str, rtype: str, values: list[str]):
+        """Test cleanup only: remove a record set ACR created itself (exact values and TTL)."""
+        fq = name.rstrip(".") + "."
+        r = self.r53.list_resource_record_sets(HostedZoneId=self.zone_id, StartRecordName=fq, StartRecordType=rtype, MaxItems="1")
+        ttl = next((rs["TTL"] for rs in r["ResourceRecordSets"] if rs["Name"].lower() == fq.lower() and rs["Type"] == rtype), 300)
+        self.r53.change_resource_record_sets(HostedZoneId=self.zone_id, ChangeBatch={"Comment": "ACR test cleanup", "Changes": [
+            {"Action": "DELETE", "ResourceRecordSet": {"Name": fq, "Type": rtype, "TTL": ttl,
+                                                       "ResourceRecords": [{"Value": v} for v in values]}}]})
 
     def check(self) -> dict:
         r = self.r53.list_resource_record_sets(HostedZoneId=self.zone_id, MaxItems="1")

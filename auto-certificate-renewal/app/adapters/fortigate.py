@@ -76,6 +76,7 @@ class FortiGate(Adapter):
         self.log(f"fortigate: {out['hostname']} {out['version']}")
         out["ha"] = self._ha_state(out["hostname"])
         out["fips_cc"] = self._fips_cc()
+        out["operational_mode"] = "fips-cc" if out["fips_cc"] else "normal"
         if out["fips_cc"]:
             self.log("fortigate: FIPS-CC mode: CA chain is imported before the leaf; the leaf needs Basic Constraints")
         if out["ha"]["mode"] != "standalone" and not out["ha"]["primary"] and not self.settings.get("allow_secondary"):

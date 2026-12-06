@@ -1,7 +1,9 @@
 {% extends "base.html" %}{% block title %}Sign in{% endblock %}
-{% block body %}<div class="card narrow"><h1>Sign in</h1>
-{% if error %}<p class="bad">{{ error }}</p>{% endif %}
-<form method="post" action="/login"><label>Username<input name="username" autocomplete="username" required></label>
+{% block body %}<div class="login card">
+<div class="login-logo"><svg aria-hidden="true"><use href="#i-shield"/></svg></div>
+<h1>Sign in</h1><p class="lead">Auto-Certificate-Renewal keeps your device certificates fresh, automatically.</p>
+{% if error %}<p class="banner err inline-banner" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/login"><label>Username<input name="username" autocomplete="username" required autofocus></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-<button>Sign in</button></form>
-<p class="muted">First start: the password is in <code>initial_admin_password</code> in the data directory, or set ACR_ADMIN_PASSWORD_FILE.</p></div>{% endblock %}
+<button class="btn big full">Sign in</button></form>
+<p class="muted small">First start: the admin password is in <code>initial_admin_password</code> in the data folder (ask your IT admin), or set ACR_ADMIN_PASSWORD_FILE.</p></div>{% endblock %}

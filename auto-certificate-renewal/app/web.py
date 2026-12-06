@@ -8,6 +8,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -97,7 +98,16 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
 
     def page(request, name, **ctx):
         request.session.setdefault("csrf", secrets.token_urlsafe(16))
-        return TEMPLATES.TemplateResponse(request, name, {"csrf": request.session["csrf"], "user": request.session.get("user"), **ctx})
+        flash = {"added": "Device added. Next: read its certificates or add a certificate for it.", "saved": "Saved.",
+                 "issuing": "Getting the certificate now. Refresh in a few seconds to see it.", "reading": "Reading the device now. Refresh in a few seconds.",
+                 "deploying": "Running now. Refresh in a few seconds to see the result."}.get(request.query_params.get("msg", ""))
+        ctx.setdefault("crumbs", [])
+        who = request.session.get("user")
+        pr = svc.principal(who) if who else None
+        ctx.setdefault("can_settings", bool(pr) and svc.can(pr, "settings"))  # nav only; every route still checks
+        ctx.setdefault("can_users", bool(pr) and svc.can(pr, "manage_users"))
+        return TEMPLATES.TemplateResponse(request, name, {"csrf": request.session["csrf"], "user": request.session.get("user"), "flash": flash,
+                                                          "path": request.url.path, **ctx})
 
     @app.exception_handler(HTTPException)
     async def _redir(request, exc):
@@ -155,6 +165,12 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
 
     from .fips_guidance import guidance as fips_guidance, is_fips
 
+    from .fips_guidance import MODES, crypto_mode, import_formats, is_fips_mode
+
+    def _mode(ident, settings):
+        m, src = crypto_mode(ident, settings)
+        return {"fips": is_fips_mode(m), "mode": m, "mode_label": MODES[m], "mode_source": src}
+
     def device_rows():
         out = []
         for d in db.q("SELECT * FROM devices ORDER BY name"):
@@ -165,17 +181,30 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
             out.append({**d, "inv": inv, "ncerts": len(rows), "nleaf": len(leafs), "soon": len(soon),
                         "identity": json.loads(inv["identity"]) if inv and inv["identity"] else {},
                         "cap": REGISTRY[d["kind"]].cap, "settings_d": json.loads(d["settings"]),
-                        "fips": is_fips(json.loads(inv["identity"]) if inv and inv["identity"] else {}, json.loads(d["settings"])),
+                        **_mode(json.loads(inv["identity"]) if inv and inv["identity"] else {}, json.loads(d["settings"])),
                         "fips_notes": fips_guidance(d["kind"]),
                         "targets": db.q("SELECT t.*, c.name cert_name FROM targets t JOIN certificates c ON c.id=t.cert_id WHERE t.device_id=?", (d["id"],))})
         return out
 
     # ---------- pages ----------
-    @app.get("/", response_class=HTMLResponse)
-    def home(request: Request, u=Depends(user)):
-        certs = cert_rows()
-        recent = db.q("SELECT r.*, c.name cert_name FROM runs r LEFT JOIN certificates c ON c.id=r.cert_id ORDER BY r.id DESC LIMIT 8")
-        return page(request, "home.html", certs=certs, devices=device_rows(), recent=recent)
+    # organized GUI (dashboard, inventory, wizards, reports): registered first so /devices/new and /certs/new win over {id}
+    def bg(fn, *a, **k):
+        threading.Thread(target=lambda: _safe(fn, *a, **k), daemon=True).start()
+
+    def _safe(fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except Exception as e:
+            print(f"ACR background job failed: {type(e).__name__}: {e}")
+
+    from . import web_ui
+    web_ui.register(app, svc, page, user, csrf_ok, guard, cert_rows, device_rows, issuer_label, bg)
+    from . import web_settings
+    web_settings.register(app, svc, page, user, csrf_ok, guard)
+    web_settings.register_domains(app, svc, page, user, csrf_ok, guard)
+    TEMPLATES.env.globals["settings_sections"] = web_settings.SECTIONS  # Settings section bar on pages registered elsewhere (Integrations)
+    from . import web_conn
+    web_conn.register(app, svc, page, user, csrf_ok, guard)
 
     @app.get("/certs/{cid}", response_class=HTMLResponse)
     def cert_page(request: Request, cid: int, u=Depends(user)):
@@ -193,12 +222,12 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
             for r in json.loads(d["rows"]):
                 if r.get("sha256") in fps:
                     seen.append({"device": d["name"], "device_id": d["id"], "object": r["name"], "used_by": r.get("used_by", [])})
-        return page(request, "cert.html", c=c, versions=versions, runs=runs, seen=seen,
-                    devices=db.q("SELECT id,name,kind FROM devices ORDER BY name"))
-
-    @app.get("/devices", response_class=HTMLResponse)
-    def devices_page(request: Request, u=Depends(user)):
-        return page(request, "devices.html", devices=device_rows(), kinds=REGISTRY)
+        from . import inventory as _inv
+        custs = sorted({_inv.customer_of(r["customer"]) for r in db.q("SELECT customer FROM devices UNION SELECT customer FROM certificates")}, key=str.lower)
+        from . import inventory as _inv2
+        return page(request, "cert.html", c=c, versions=versions, runs=runs, seen=seen, customers=custs,
+                    c_scope=_inv2.names_scope([c["common_name"], *(c.get("sans_list") or [])]),
+                    devices=db.q("SELECT id,name,kind FROM devices ORDER BY name"), crumbs=[("Certificates", "/certs"), (c["name"], None)])
 
     @app.get("/devices/{did}", response_class=HTMLResponse)
     def device_page(request: Request, did: int, u=Depends(user)):
@@ -207,17 +236,27 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
             raise HTTPException(404, "no such device")
         rows = json.loads(d["inv"]["rows"]) if d["inv"] else []
         rows.sort(key=lambda r: (r.get("ca", False), r.get("not_after") or "9999"))
-        return page(request, "device.html", d=d, rows=rows)
-
-    @app.get("/audit", response_class=HTMLResponse)
-    def audit_page(request: Request, u=Depends(user)):
-        return page(request, "audit.html", rows=db.q("SELECT * FROM audit ORDER BY id DESC LIMIT 300"), chain=audit.verify(db))
+        from . import inventory as _inv
+        custs = sorted({_inv.customer_of(r["customer"]) for r in db.q("SELECT customer FROM devices UNION SELECT customer FROM certificates")}, key=str.lower)
+        v = _inv.vendor(d["kind"], d["cap"].label)
+        org = {"customer": _inv.customer_of(d.get("customer")), "type": _inv.device_type(d["kind"], d.get("device_type")),
+               "auto_type": v.device_type, "manufacturer": v.manufacturer, "mono": v.mono, "color": v.color}
+        crumbs = [("Devices", "/devices"), (org["customer"], "/devices?customer=" + quote(org["customer"])),
+                  (org["type"], "/devices?" + urlencode({"customer": org["customer"], "type": org["type"]})),
+                  (org["manufacturer"], "/devices?" + urlencode({"customer": org["customer"], "type": org["type"], "vendor": org["manufacturer"]})),
+                  (d["name"], None)]
+        from . import connections as _conn, guides as _guides
+        cj = _conn.as_json(d["kind"], d["cap"].creds)
+        raw = db.q("SELECT creds_enc FROM devices WHERE id=?", (did,), one=True)["creds_enc"]
+        saved = set(svc.vault.open_json(raw)) if raw else set()  # key names only; values never reach the template
+        return page(request, "device.html", d=d, rows=rows, org=org, formats=import_formats(d["kind"], d["mode"]), customers=custs, types=_inv.DEVICE_TYPES, crumbs=crumbs,
+                    conn=cj, saved=saved, conn_guide=_guides.guide(cj["guide"], "device"), cred_labels=_inv.CRED_LABELS)
 
     @app.get("/about", response_class=HTMLResponse)
     def about(request: Request, u=Depends(user)):
         from . import toolupdate as _tu
         # pre-ticked on a pre-release install (it already follows pre-releases)
-        return page(request, "about.html", upd=None, upd_pre=_tu.include_pre(_upd.spec()), **_about_ctx())
+        return page(request, "about.html", crumbs=[("About & updates", None)], upd=None, upd_pre=_tu.include_pre(_upd.spec()), **_about_ctx())
 
     # ---------- "Check for updates" (admins; only when clicked: no background check, no telemetry) ----------
     def _about_ctx():
@@ -240,15 +279,6 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
         return page(request, "about.html", upd=r, upd_html=_tu.render_html(r), upd_pre=bool(pre), **_about_ctx())
 
     # ---------- actions (forms) ----------
-    def bg(fn, *a, **k):
-        threading.Thread(target=lambda: _safe(fn, *a, **k), daemon=True).start()
-
-    def _safe(fn, *a, **k):
-        try:
-            fn(*a, **k)
-        except Exception as e:
-            print(f"ACR background job failed: {type(e).__name__}: {e}")
-
     @app.post("/certs/{cid}/issue")
     def issue_now(request: Request, cid: int, csrf: str = Form(""), u=Depends(user)):
         csrf_ok(request, csrf)
@@ -284,18 +314,41 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
         return RedirectResponse(f"/devices/{did}?msg=reading", 303)
 
     @app.post("/devices")
-    def add_device(request: Request, csrf: str = Form(""), name: str = Form(...), kind: str = Form(...), host: str = Form(...),
-                   port: str = Form(""), settings: str = Form("{}"), username: str = Form(""), password: str = Form(""),
-                   api_key: str = Form(""), u=Depends(user)):
+    async def add_device(request: Request, csrf: str = Form(""), name: str = Form(...), kind: str = Form(...), host: str = Form(...),
+                         port: str = Form(""), settings: str = Form("{}"), username: str = Form(""), password: str = Form(""),
+                         api_key: str = Form(""), customer: str = Form(""), device_type: str = Form(""), binding_type: str = Form(""),
+                         binding_name: str = Form(""), u=Depends(user)):
+        fd = await request.form()
+        extra = {k[5:]: v.strip() for k, v in fd.items() if k.startswith("cred_") and isinstance(v, str) and v.strip()}
         csrf_ok(request, csrf)
         guard(u, "edit")
+        from . import connections as _conn, web_conn as _wc
         creds = {k: v for k, v in {"username": username, "password": password, "api_key": api_key}.items() if v}
+        allowed = _conn.allowed_creds(kind, REGISTRY[kind].cap.creds) if kind in REGISTRY else set()
+        creds.update({k: v for k, v in extra.items() if k in allowed})  # wizard: other credential fields the adapter asks for
+        if fd.get("token_handle"):  # "Retrieve API token" in the wizard: the key never went to the browser
+            tok = _wc.take_token(str(fd.get("token_handle")), u)
+            if tok:
+                creds["api_key"] = tok
+                if fd.get("keep_password") != "1":
+                    creds.pop("password", None); creds.pop("ssh_password", None)
         try:
             s = json.loads(settings or "{}")
         except json.JSONDecodeError:
             raise HTTPException(400, "Settings must be JSON, for example {\"template\": \"TPL-LAB\"}")
-        did = svc.add_device(name, kind, host, int(port) if port else None, s, creds or None, actor=u)
-        return RedirectResponse(f"/devices/{did}", 303)
+        if binding_type.strip():  # wizard "where does the certificate go": used for every certificate later added to this device
+            s["default_binding"] = {"type": binding_type.strip(), **({"name": binding_name.strip()} if binding_name.strip() else {})}
+        if db.q("SELECT 1 FROM devices WHERE name=?", (name.strip(),), one=True):
+            raise HTTPException(400, f"A device named {name.strip()} already exists. Pick another name.")
+        try:
+            did = svc.add_device(name.strip(), kind, host.strip(), int(port) if port.strip() else None, s, creds or None, actor=u)
+        except (ValueError, KeyError) as e:
+            raise HTTPException(400, str(e))
+        from . import inventory as _inv
+        dt = device_type.strip()[:60] or None
+        db.ex("UPDATE devices SET customer=?, device_type=? WHERE id=?",
+              (_inv.customer_of(customer)[:120], None if dt == _inv.device_type(kind) else dt, did))
+        return RedirectResponse(f"/devices/{did}?msg=added", 303)
 
     @app.post("/certs")
     def add_cert(request: Request, csrf: str = Form(""), name: str = Form(...), issuer: str = Form(...), common_name: str = Form(...),
@@ -333,10 +386,11 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
         tok = os.environ.get("ACR_METRICS_TOKEN", "")
         auth = request.headers.get("authorization", "")
         ok = (tok and hmac.compare_digest(auth, "Bearer " + tok)) or (auth.startswith("Bearer ") and hmac.compare_digest(auth[7:], api_token)) \
-            or request.session.get("user") or os.environ.get("ACR_METRICS_PUBLIC", "").lower() in ("1", "true", "yes")
+            or request.session.get("user") or os.environ.get("ACR_METRICS_PUBLIC", "").lower() in ("1", "true", "yes") \
+            or request.app.state.monitor_metrics_authorized(request)  # optional monitoring API: scoped read:metrics token or allowlisted address
         if not ok:
-            raise HTTPException(401, "metrics need a bearer token (ACR_METRICS_TOKEN or the API token)")
-        return PlainTextResponse(metrics.render(db), media_type="text/plain; version=0.0.4")
+            raise HTTPException(401, "metrics need a bearer token (ACR_METRICS_TOKEN, the API token or a monitoring API token)")
+        return request.app.state.monitor_metrics_response(request)  # Prometheus text, or OpenMetrics when asked
 
     @app.get("/api/version")
     def api_version():
@@ -348,6 +402,7 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
         for c in cert_rows():
             v = c["v"] or {}
             out.append({"id": c["id"], "name": c["name"], "common_name": c["common_name"], "sans": c["sans_list"], "issuer": c["issuer_label"],
+                        "customer": c.get("customer") or "Default", "key_type": c["key_type"],
                         "issued": v.get("issued"), "first_issued": c["first_issued"], "not_after": v.get("not_after"), "renew_at": v.get("renew_at"),
                         "serial": v.get("serial"), "sha256": v.get("sha256"),
                         "installed_on": [{"device": t["device_name"], "status": t["last_status"], "object": t["deployed_object"],
@@ -356,7 +411,10 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
 
     @app.get("/api/devices")
     def api_devices(u=Depends(user)):
+        from . import inventory as _inv
         return [{"id": d["id"], "name": d["name"], "kind": d["kind"], "host": d["host"], "identity": d["identity"],
+                 "customer": _inv.customer_of(d.get("customer")), "device_type": _inv.device_type(d["kind"], d.get("device_type")),
+                 "manufacturer": _inv.vendor(d["kind"]).manufacturer, "crypto_mode": d["mode"],
                  "certificates": d["ncerts"], "expiring_30d": d["soon"], "inventory_ts": d["inv"] and d["inv"]["ts"]} for d in device_rows()]
 
     @app.get("/api/devices/{did}/certificates")
@@ -372,6 +430,9 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     web_sched.register(app, svc, page, user, csrf_ok)
     from . import web_export
     web_export.register(app, svc, page, user, csrf_ok)
+    from . import monitor_api, web_integrations  # optional integrations: SMTP reports, revocation checks, monitoring API (docs/integrations/)
+    monitor_api.register(app, svc)
+    web_integrations.register(app, svc, page, user, csrf_ok, guard)
 
     # ---------- scheduler ----------
     if (cfg.scheduler_enabled if start_scheduler is None else start_scheduler):
@@ -391,6 +452,8 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
                         metrics.STATE["scheduler_last_ok"] = time.time()
                 except Exception as e:
                     print(f"ACR scheduler error: {e}")
+                from . import integ_sched
+                integ_sched.tick(svc)  # revocation check + due email reports; never raises
                 rec, bdir = os.environ.get("ACR_BACKUP_RECIPIENT", ""), os.environ.get("ACR_BACKUP_DIR", "")
                 if rec and bdir and time.time() - last_bk > int(os.environ.get("ACR_BACKUP_INTERVAL", "86400")):
                     try:

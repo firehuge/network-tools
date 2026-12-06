@@ -1,4 +1,4 @@
-# Auto-Certificate-Renewal (ACR) · 1.0 release candidate
+# Auto-Certificate-Renewal (ACR) · 1.0.0-rc.2
 
 ACR is one small server that gets TLS certificates from your certificate authority, installs them on your firewalls,
 load balancers, routers and web servers, checks that each device is really serving the new certificate, and renews them
@@ -33,6 +33,8 @@ AD CS) are not bound by these limits, but ACR handles them the same way.
 3. **Proves it worked**: reads the certificate back from the device and, where the service listens, opens a TLS
    connection and compares the served certificate. If that fails, it **rolls back** to the previous certificate.
 4. **Keeps a record**: hash-chained audit log, per-binding status, Prometheus metrics, optional two-person approvals.
+5. **Exports keys when you need them**: one certificate, or **Export all keys** (`acr export-all`) as a single
+   encrypted archive (password, or an admin X25519 public key). The same policy as a single-cert export applies.
 
 New installs start in **safe mode**: ACR reads devices and plans every step, but changes nothing until you turn safe mode off.
 

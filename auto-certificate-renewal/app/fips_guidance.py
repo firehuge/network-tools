@@ -32,3 +32,45 @@ def is_fips(identity: dict | None, settings: dict | None) -> bool:
     if isinstance(s, bool):
         return s
     return bool((identity or {}).get("fips_cc"))
+
+
+# ---- crypto mode (FIPS-CC / FIPS / Normal) shown in the GUI ------------------------------------------------------------
+MODES = {"fips-cc": "FIPS-CC", "fips": "FIPS", "normal": "Normal", "unknown": "Not checked"}
+
+
+def crypto_mode(identity: dict | None, settings: dict | None) -> tuple[str, str]:
+    """(mode, source). Manual override (settings.crypto_mode, or the older settings.fips_cc true/false) wins; otherwise what
+    preflight read (PAN-OS show system info operational-mode, FortiOS system fips-cc). Adapters that cannot read the
+    mode report Normal once the device has been read, "unknown" before that."""
+    s, ident = settings or {}, identity or {}
+    m = str(s.get("crypto_mode") or "").lower()
+    if m in ("fips-cc", "fips", "normal"):
+        return m, "manual"
+    if isinstance(s.get("fips_cc"), bool):
+        return ("fips-cc" if s["fips_cc"] else "normal"), "manual"
+    om = str(ident.get("operational_mode") or "").lower()
+    if om:
+        return ("fips-cc" if om in ("fips-cc", "cc") else "fips" if om == "fips" else "normal"), "detected"
+    if "fips_cc" in ident:
+        return ("fips-cc" if ident["fips_cc"] else "normal"), "detected"
+    if ident:
+        return "normal", "assumed"
+    return "unknown", "not read yet"
+
+
+def is_fips_mode(mode: str) -> bool:
+    return mode in ("fips-cc", "fips")
+
+
+def import_formats(kind: str, mode: str) -> list[tuple[str, str, str]]:
+    """(format, yes|no, reason) for how a key + certificate can be loaded onto this device in this mode."""
+    fips = is_fips_mode(mode)
+    rows = [("pkcs12", "yes", "PKCS#12 / .pfx with AES-256 (PBES2, PBKDF2-SHA256)"),
+            ("pem-key", "yes", "PEM certificate + encrypted PKCS#8 key (PBES2 / AES-256)"),
+            ("pkcs12-legacy", "yes" if not fips else "no",
+             "3DES / SHA-1 PKCS#12 for old devices only" if not fips else "FIPS mode never accepts legacy 3DES / SHA-1 PKCS#12")]
+    if kind == "panos" and fips:
+        rows[0] = ("pkcs12", "no", "PAN-OS FIPS-CC refuses a PKCS#12 key import ('not an allowed keyword'); ACR sends PEM + encrypted PKCS#8 instead")
+    if kind == "cisco-iosxe":
+        rows[1] = ("pem-key", "no", "ACR imports IOS XE certificates as PKCS#12 into a trustpoint")
+    return rows

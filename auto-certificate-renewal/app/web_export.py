@@ -78,3 +78,26 @@ def register(app, svc, page, user, csrf_ok):
     @app.get("/api/export/instructions")
     def api_instr(u=Depends(user)):
         return {k: {"format": f, "steps": t} for k, (f, t) in INSTRUCTIONS.items()}
+
+    @app.get("/export-all")
+    def export_all_page(request: Request, u=Depends(user)):
+        return page(request, "export_all.html", fips=fips_strict(svc), policy=svc.setting("key_export", "allow"),
+                    me=svc.principal(u))
+
+    @app.post("/export-all")
+    def export_all_post(request: Request, csrf: str = Form(""), mode: str = Form("password"),
+                        password: str = Form(""), recipient: str = Form(""), u=Depends(user)):
+        csrf_ok(request, csrf)
+        kw = {"password": password} if mode != "pubkey" else {"recipient": recipient.strip()}
+        fname, data, mime, _ = run(ex.export_all, svc.principal(u), **kw)
+        return download(fname, data, mime, [])
+
+    @app.post("/api/export-all")
+    async def api_export_all(request: Request, u=Depends(user)):
+        j = await request.json()
+        fname, data, mime, manifest = run(ex.export_all, svc.principal(u),
+                                          password=j.get("password", ""), recipient=j.get("recipient", ""))
+        r = download(fname, data, mime, [])
+        r.headers["X-ACR-Exported"] = str(manifest["count"])
+        r.headers["X-ACR-Skipped"] = str(manifest["skipped_count"])
+        return r

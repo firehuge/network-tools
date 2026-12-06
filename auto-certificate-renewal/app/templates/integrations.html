@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Integrations{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Integrations</h1><p class="lead">Optional extras, all off until you set them up: email reports, central revocation checks and a read-only monitoring API. Admins only. Passwords and tokens are write-only: once saved they are never shown again.</p></div></div>
+{% set current = 'integrations' %}{% include "_settings_nav.html" %}
+{% include "_integrations_sections.html" %}
+{% endblock %}

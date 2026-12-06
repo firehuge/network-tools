@@ -1,5 +1,6 @@
 """Any Linux/Unix host or appliance that reads PEM files: write files over SFTP, run a reload command.
 Ubiquiti UniFi OS consoles use this with their file paths (see UniFi below)."""
+import base64
 import posixpath
 import shlex
 
@@ -25,6 +26,29 @@ class SshFiles(Adapter):
     def _sudo(self, cmd):
         return ("sudo -n " + cmd) if self._s("sudo") else cmd
 
+    def _install_flags(self, mode: str) -> str:
+        """install(1) flags: mode, and optional settings.file_owner (user or user:group)."""
+        flags = f"-m {mode}"
+        owner = self._s("file_owner")
+        if owner:
+            o, _, g = str(owner).partition(":")
+            g = g or o
+            if not o or any(c in (o + g) for c in " \t\n\"'`$;|&<>()"):
+                raise AdapterError("file_owner must be a simple user or user:group name")
+            flags += f" -o {o} -g {g}"
+        return flags
+
+    def _read_bytes(self, path: str) -> bytes:
+        """Read a possibly binary file (PKCS#12 keystore) via sudo base64."""
+        with self._ssh() as s:
+            rc, out, err = s.run(self._sudo(f"base64 {shlex.quote(path)}"))
+        if rc != 0 or not str(out).strip():
+            return b""
+        try:
+            return base64.b64decode("".join(str(out).split()))
+        except Exception:
+            return b""
+
     def preflight(self):
         with self._ssh() as s:
             rc, out, _ = s.run("hostname; uname -sr")
@@ -42,7 +66,7 @@ class SshFiles(Adapter):
                     f.write(data)
                 sf.chmod(tmp, 0o600)
                 sf.close()
-                rc, out, err = s.run(self._sudo(f"install -m {mode} {shlex.quote(tmp)} {shlex.quote(path + '.acr-new')}") + f" && rm -f {shlex.quote(tmp)}")
+                rc, out, err = s.run(self._sudo(f"install {self._install_flags(mode)} {shlex.quote(tmp)} {shlex.quote(path + '.acr-new')}") + f" && rm -f {shlex.quote(tmp)}")
                 if rc != 0:
                     raise AdapterError(f"could not stage {path}: {err.strip()[:200]}")
         self.log(f"ssh-files: staged {len(files)} file(s) for {bundle.name}")

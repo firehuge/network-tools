@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% from "_macros.html" import icon, tip, mode, tile, empty %}
+{% block title %}{{ 'Update' if cert else 'Add' }} a certificate{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>{{ 'Update ' ~ cert.name if cert else 'Add a certificate' }}</h1>
+<p class="lead">{% if cert %}Add devices, change the strength or the schedule. ACR uses the change at the next renewal (or now, if you ask).{% else %}Pick the devices, who issues it, and how strong it should be. Safe mode stays on until you say otherwise.{% endif %}</p></div></div>
+<form method="post" action="/certs/wizard" class="wizard card" id="cert-wiz" data-wizard novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}">{% if cert %}<input type="hidden" name="cert_id" value="{{ cert.id }}">{% endif %}
+<script type="application/json" id="level-data">{{ level_data|tojson }}</script>
+<ol class="wiz-steps" aria-label="Progress">
+  {% for s in ['Devices', 'Name', 'Issuer', 'Strength', 'Schedule', 'Review'] %}<li data-for="{{ loop.index }}"><span>{{ loop.index }}</span>{{ s }}</li>{% endfor %}
+</ol>
+
+<fieldset class="step" data-step="1"><legend>Which devices get this certificate?</legend>
+<p class="help">Tick every device that should show this certificate. You can add more later.</p>
+{% if devices %}
+<label class="fb-q wide">{{ icon('search') }}<span class="sr">Find devices</span><input type="search" placeholder="Find by name, customer, type, manufacturer…" data-cardfilter="dev-picks"></label>
+<div class="picks" id="dev-picks">{% for d in devices %}{% set had = d.id in existing %}
+<label class="pick" data-search="{{ (d.name ~ ' ' ~ d.customer ~ ' ' ~ d.device_type ~ ' ' ~ d.manufacturer ~ ' ' ~ d.host)|lower }}">
+<input type="checkbox" name="devices" value="{{ d.id }}" data-name="{{ d.name }}" {{ 'checked' if had or d.id in pre }} {{ 'disabled' if had }}>
+{{ tile(d) }}<span><b>{{ d.name }}</b>{% if had %} <span class="pill ok">already has it</span>{% endif %}<br><span class="muted small">{{ d.customer }} · {{ d.device_type }} · {{ d.manufacturer }}</span></span>{{ mode(d.mode, d.mode_source) }}</label>{% endfor %}
+</div>{% else %}{{ empty('server', 'No devices yet', 'You can still create the certificate now and add devices later, or add a device first.', '/devices/new', 'Add a device first') }}{% endif %}
+</fieldset>
+
+<fieldset class="step" data-step="2"><legend>What name will people type?</legend>
+{% if cert %}<p><b>{{ cert.common_name }}</b>{% for s in cert.sans_list if s != cert.common_name %}, {{ s }}{% endfor %}</p><p class="help">Names cannot change on an existing certificate. Add a new certificate for different names.</p>
+{% else %}
+<label>Main web address {{ tip(g.cn) }} <span class="req">required</span><input name="common_name" required placeholder="e.g. vpn.example.com"><small class="help">The address in the browser bar when people open the device. Not "https://", just the name.</small></label>
+<label>Other names <span class="muted">(optional)</span> {{ tip(g.san) }}<input name="sans" placeholder="e.g. vpn2.example.com, portal.example.com"><small class="help">Other addresses for the same device, separated by commas.</small></label>
+<label>Short label <span class="muted">(optional)</span><input name="name" pattern="[A-Za-z0-9_.\-]*" placeholder="made from the address if empty"><small class="help">How the certificate is listed in ACR.</small></label>
+{% endif %}
+<label>Customer {{ tip(g.customer) }}<input name="customer" list="cust-list2" value="{{ cert.customer if cert else '' }}" placeholder="Default"><small class="help">Usually the same customer as the devices.</small></label>
+<datalist id="cust-list2">{% for c in customers %}<option value="{{ c }}">{% endfor %}</datalist>
+</fieldset>
+
+<fieldset class="step" data-step="3"><legend>Who issues the certificate?</legend>
+<p class="help">{{ tip(g.issuer) }} Public sites people reach from the internet: Let's Encrypt. Internal devices only company computers use: your company CA.</p>
+{% if cert %}<p><b>{{ cert.issuer_name }}</b> <span class="muted">(fixed for this certificate)</span></p>
+{% elif issuers %}<div class="icards">{% for i in issuers %}<label class="icard{{ ' off' if i.enabled == 0 }}"><input type="radio" name="issuer" value="{{ i.id }}" required data-kind="{{ i.kind }}" data-public="{{ '1' if i.public else '' }}" {{ 'disabled' if i.enabled == 0 }}>
+<span class="ic-h">{{ icon('cert') }}<b>{{ i.title }}</b></span><span class="muted small">{{ i.name }} · {{ i.label }}</span><span>{{ i.text }}</span>{% if i.public %}<span class="pill scope-ext">public CA: public names only</span>{% else %}<span class="pill scope-int">private CA: internal names OK</span>{% endif %}<span class="why" hidden></span>{% if i.enabled == 0 %}<span class="pill">turned off</span>{% endif %}</label>{% endfor %}</div>
+{% else %}{{ empty('cert', 'No certificate source yet', 'An admin connects Let\'s Encrypt or your company CA once, in Settings. Then come back here.', '/settings', 'Open Settings') }}{% endif %}
+</fieldset>
+
+<fieldset class="step" data-step="4"><legend>How strong should it be?</legend>
+<p class="help">{{ tip(g.level) }} The recommended choice works for almost everything. Options a chosen device or issuer cannot use are greyed out, with the reason.</p>
+<div class="lcards">{% for lid, title, text in presets %}<label class="lcard" data-level="{{ lid }}"><input type="radio" name="level" value="{{ lid }}" {{ 'checked' if (cert and cert.key_type == lid) or (not cert and lid == 'ec256') }}>
+<span class="lc-h"><b>{{ title }}</b>{% if loop.first %}<span class="pill ok" data-rec>Recommended</span>{% endif %}</span><span class="mono small">{{ levels[lid].label }}</span><span class="small">{{ text }}</span><span class="why small" aria-live="polite"></span></label>{% endfor %}</div>
+<details class="mini"{% if cert and cert.key_type not in presets|map(attribute=0)|list %} open{% endif %}><summary>More strength options (experts)</summary>
+<div class="lcards small-cards">{% for lid, lv in levels.items() if lid not in presets|map(attribute=0)|list %}<label class="lcard" data-level="{{ lid }}"><input type="radio" name="level" value="{{ lid }}" {{ 'checked' if cert and cert.key_type == lid }}>
+<span class="lc-h"><b>{{ lv.label }}</b>{% if lv.pqc %}<span class="pill">post-quantum</span>{% endif %}{% if lv.policy == 'exception' %}<span class="pill warn">exception</span>{% endif %}</span><span class="small muted">{{ lv.note }}</span><span class="why small" aria-live="polite"></span></label>{% endfor %}</div>
+<label class="exc" hidden>Why does this device need RSA-2048? <span class="req">required</span><input name="key_exception" value="{{ cert.key_exception or '' if cert else '' }}"><small class="help">Written to the audit log. Only use the baseline level when a device cannot do better.</small></label>
+</details>
+</fieldset>
+
+<fieldset class="step" data-step="5"><legend>When should it renew?</legend>
+<div class="rcards">
+<label class="rcard"><input type="radio" name="schedule" value="auto" {{ 'checked' if not cert or not cert.policy.renew_before_days }}><span><b>Automatic (recommended)</b><span class="small">ACR renews when about a third of the lifetime is left, or when the issuer suggests. {{ tip(g.ari) }}</span></span></label>
+<label class="rcard"><input type="radio" name="schedule" value="days" {{ 'checked' if cert and cert.policy.renew_before_days }}><span><b>A set number of days before it runs out</b>
+<span class="small"><input name="renew_days" type="number" min="1" max="365" value="{{ cert.policy.renew_before_days if cert and cert.policy.renew_before_days else 30 }}" aria-label="Days before expiry" class="num"> days before</span></span></label>
+</div>
+{% if windows %}<label>Only install during {{ tip(g.window) }}<select name="window"><option value="none">Any time</option>{% for w in windows %}<option value="{{ w.id }}" {{ 'selected' if cert and w.id in (cert.policy.windows or []) }}>{{ w.name }}</option>{% endfor %}</select><small class="help">Maintenance windows are set up under Advanced › Schedules &amp; groups.</small></label>{% endif %}
+<div class="switch-row"><label class="switch"><input type="checkbox" name="auto_install" value="1" {{ 'disabled' if dry_run_only }}><span class="slider" aria-hidden="true"></span><span><b>Install renewals automatically</b><br><span class="small muted">Off = safe mode {{ tip(g.safe_mode) }}: ACR practices and shows you the steps, but does not change the device. Turn it on after a practice run looks right.{% if dry_run_only %} <b>Safe mode is locked on for this server.</b>{% endif %}</span></span></label></div>
+</fieldset>
+
+<fieldset class="step" data-step="6"><legend>Check and confirm</legend>
+<dl class="review" data-review></dl>
+<label class="check-row"><input type="checkbox" name="issue_now" value="1" checked> <span><b>Get the certificate now</b><br><span class="small muted">Asks the issuer right away (Renew now). Installing still follows safe mode.</span></span></label>
+</fieldset>
+
+<div class="wiz-nav"><button type="button" class="ghost" data-back>Back</button><span class="grow"></span><span class="wiz-err" role="alert"></span>
+<button type="button" data-next>Next</button><button type="submit" data-finish>{{ icon('check') }}{{ 'Save changes' if cert else 'Create certificate' }}</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,81 @@
+{% extends "base.html" %}{% from "_macros.html" import guide_box, icon, tip, tile %}
+{% block title %}Add a device{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Add a device</h1><p class="lead">Six short steps. Nothing on the device changes: ACR only logs in to read it.</p></div></div>
+<form method="post" action="/devices" class="wizard card" id="dev-wiz" data-wizard autocomplete="off" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<ol class="wiz-steps" aria-label="Progress">
+  {% for s in ['Manufacturer', 'Name & address', 'Login', 'Test', 'Where it goes', 'Done'] %}<li data-for="{{ loop.index }}"><span>{{ loop.index }}</span>{{ s }}</li>{% endfor %}
+</ol>
+
+<fieldset class="step" data-step="1"><legend>Who makes the device?</legend>
+<p class="help">Pick the card that matches the box. Not sure? Look for the brand name on the device or its login page.</p>
+<label class="fb-q wide">{{ icon('search') }}<span class="sr">Find a manufacturer</span><input type="search" placeholder="Type to find, e.g. Palo Alto, F5, nginx…" data-cardfilter="vendor-cards"></label>
+<div id="vendor-cards">
+{% for type, items in groups %}<div class="vgroup"><h3>{{ type }}</h3><div class="vcards">
+{% for it in items %}<label class="vcard" data-search="{{ (it.v.manufacturer ~ ' ' ~ it.label ~ ' ' ~ type)|lower }}">
+<input type="radio" name="kind" value="{{ it.kind }}" required data-creds="{{ it.creds|join(',') }}" data-bindings="{{ it.bindings|join(',') }}" data-help="{{ it.help }}" data-type="{{ type }}" data-label="{{ it.label }}" data-hint="{{ settings_hints.get(it.kind, '') }}">
+{{ tile(it.v, 'lg') }}<span class="vtext"><b>{{ it.v.manufacturer }}</b><span>{{ it.label.split(' (')[0] }}</span>{% if it.status != 'live-verified' %}<span class="pill warn">{{ 'untested' if it.status == 'inferred' else it.status }}</span>{% else %}<span class="pill ok">lab-tested</span>{% endif %}</span></label>
+{% endfor %}</div></div>{% endfor %}
+</div></fieldset>
+
+<fieldset class="step" data-step="2"><legend>What is it called and where is it?</legend>
+<label>Device name <span class="req">required</span><input name="name" required maxlength="80" placeholder="e.g. fw-dallas-01" pattern="[A-Za-z0-9_.\-]+"><small class="help">A short name your team will recognize. Letters, numbers, dashes.</small></label>
+<label>Address <span class="req">required</span><input name="host" required placeholder="e.g. 192.0.2.10 or fw01.example.com"><small class="help">The IP address or name you use to open the device's admin page.</small></label>
+<label>Port <span class="muted">(optional)</span><input name="port" inputmode="numeric" placeholder="leave empty for the normal port"><small class="help">Only if your team changed the admin port (for example 8443).</small></label>
+<label>Customer {{ tip(g.customer) }}<input name="customer" list="cust-list" placeholder="Default"><small class="help">Who this device belongs to. Pick one from the list or type a new name.</small></label>
+<datalist id="cust-list">{% for c in customers %}<option value="{{ c }}">{% endfor %}</datalist>
+<label>Device type {{ tip(g.device_type) }}<select name="device_type"><option value="">Automatic (from the manufacturer)</option>{% for t in types %}<option>{{ t }}</option>{% endfor %}</select><small class="help">ACR fills this in for you. Change it only if it is wrong.</small></label>
+</fieldset>
+
+<fieldset class="step" data-step="3"><legend>How does ACR log in?</legend>
+<p class="help">Use a dedicated account for ACR. <a href="#" data-helplink target="_blank" rel="noopener">{{ icon('help') }}Step-by-step setup for this manufacturer</a></p>
+<p class="help">{{ icon('info') }}Each way in is marked <b>Required</b>, <b>Optional</b> or <b>One of</b>. Fill in what is required; ACR saves and tests each one separately later on the device page.</p>
+{% for key, gd in wizard_guides.items() %}<div class="wiz-guide" data-guide="{{ key }}" hidden>{{ guide_box(gd) }}</div>{% endfor %}
+<div class="conn-methods"></div>
+<div class="creds cred-pool">
+{% for key, (label, help, kind) in cred_labels.items() %}
+<label class="cred" data-cred="{{ key }}">{{ label }}{% if key == 'api_key' %} {{ tip(g.api_key) }}{% endif %}
+{% if kind == 'textarea' %}<textarea name="{{ 'cred_' ~ key }}" rows="3" autocomplete="off"></textarea>{% else %}<input name="{{ key if key in ['username','password','api_key'] else 'cred_' ~ key }}" type="{{ kind }}" autocomplete="{{ 'off' if kind == 'text' else 'new-password' }}">{% endif %}
+<small class="help">{{ help }}</small></label>{% endfor %}
+</div>
+<div class="method-box wiz-token" hidden><div class="method-h"><h3>{{ icon('lock') }}Retrieve API token</h3><span class="pill" data-tok-tested></span></div>
+<p class="small" data-tok-how></p><div class="banner warn inline-banner" data-tok-warn hidden>{{ icon('alert') }}<span></span></div>
+<label class="tok-apiuser" hidden>REST API admin name {{ tip('The REST API admin (System > Administrators) whose key ACR generates.') }}<input name="api_user" placeholder="acr-api"></label>
+<p class="small muted" data-tok-hint>Type the username and password above, then click the button. ACR asks the device for a token once.</p>
+<label class="plain small tok-keep"><input type="checkbox" name="keep_password" value="1"> Also keep the password (encrypted). Off: only the token is kept.</label>
+<input type="hidden" name="token_handle" value="">
+<div class="form-actions"><button type="button" class="btn secondary" data-token="/devices/token">{{ icon('lock') }}<span>Retrieve API token</span></button></div>
+<div class="test-result tok-result" role="status" aria-live="polite" hidden></div></div>
+<p class="help wiz-notoken" hidden>{{ icon('info') }}<span></span></p>
+<script type="application/json" id="conn-map">{{ conn_map|tojson }}</script>
+<p class="note">{{ icon('lock') }}Logins are encrypted with ACR's master key and are never shown again.</p>
+<details class="mini"><summary>Advanced settings (JSON)</summary><label>Settings<textarea name="settings" rows="2">{}</textarea><small class="help" data-hintline>Only if the setup guide tells you to. Leave {} otherwise.</small></label></details>
+</fieldset>
+
+<fieldset class="step" data-step="4"><legend>Test the connection</legend>
+<p class="help">ACR logs in and reads the device's name and version. {{ tip(g.test_connection) }}</p>
+<button type="button" class="btn big" data-test="/devices/test">{{ icon('refresh') }}Test connection</button>
+<div class="test-result" role="status" aria-live="polite" hidden></div>
+<p class="muted small">You can skip this and test later from the device page.</p>
+</fieldset>
+
+<fieldset class="step" data-step="5"><legend>Where does the certificate go on this device?</legend>
+<p class="help">{{ tip(g.binding) }} Pick where people will see the certificate. Not sure? Choose "Decide later".</p>
+<div class="bcards" data-bindings-box>
+{% for key, text in binding_help.items() %}<label class="bcard" data-binding="{{ key }}"><input type="radio" name="binding_type" value="{{ key }}"><span><b>{{ text }}</b><span class="mono small muted">{{ key }}</span></span></label>{% endfor %}
+<label class="bcard always"><input type="radio" name="binding_type" value="" checked><span><b>Decide later</b><span class="small muted">ACR imports the certificate; you pick where it is used.</span></span></label>
+</div>
+<label>Name on the device <span class="muted">(optional)</span><input name="binding_name" placeholder="e.g. MGMT-TLS-PROFILE or the site name"><small class="help">The profile, site or object name on the device, if your team uses one.</small></label>
+</fieldset>
+
+<fieldset class="step" data-step="6"><legend>Check and save</legend>
+<dl class="review" data-review></dl>
+<p class="note">{{ icon('shield') }}Saving only stores the device. Certificates you add later start in <b>safe mode</b> (practice runs) until you turn on automatic install.</p>
+</fieldset>
+
+<div class="wiz-nav"><button type="button" class="ghost" data-back>Back</button><span class="grow"></span>
+<span class="wiz-err" role="alert"></span>
+<button type="button" data-next>Next</button><button type="submit" data-finish>{{ icon('check') }}Save device</button></div>
+</form>
+{% endblock %}

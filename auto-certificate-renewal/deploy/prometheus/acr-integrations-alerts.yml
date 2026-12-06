@@ -1,0 +1,44 @@
+# Example Prometheus alert rules for the ACR monitoring API (docs/integrations/prometheus-grafana.md).
+# SIMULATED: validated for syntax only; no Prometheus server was available in the lab.
+groups:
+  - name: acr-certificates
+    rules:
+      - alert: AcrCertificateExpiringSoon
+        expr: acr_cert_days_remaining <= 30 and acr_cert_days_remaining > 14
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.cert }} ({{ $labels.cn }}) expires in {{ $value }} days"
+      - alert: AcrCertificateExpiringMajor
+        expr: acr_cert_days_remaining <= 14 and acr_cert_days_remaining > 7
+        for: 1h
+        labels: {severity: major}
+        annotations:
+          summary: "{{ $labels.cert }} ({{ $labels.cn }}) expires in {{ $value }} days"
+      - alert: AcrCertificateExpiringCritical
+        expr: acr_cert_days_remaining <= 7
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.cert }} ({{ $labels.cn }}) expires in {{ $value }} days (negative = already expired)"
+      - alert: AcrCertificateRevoked
+        expr: acr_cert_revoked == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.cert }} ({{ $labels.cn }}) is REVOKED (checked via {{ $labels.method }})"
+      - alert: AcrRevocationCheckStale
+        expr: time() - acr_revocation_last_check_timestamp_seconds > 3 * 86400 and acr_revocation_last_check_timestamp_seconds > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "ACR has not checked certificate revocation for three days"
+      - alert: AcrSchedulerDown
+        expr: acr_scheduler_alive == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "ACR scheduler is not running: no renewals will happen"
+      - alert: AcrRenewalFailures
+        expr: increase(acr_renewal_failures_total[1h]) > 0 or increase(acr_deploy_failures_total[1h]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "ACR renewal or deploy failures in the last hour"

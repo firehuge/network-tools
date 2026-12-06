@@ -9,3 +9,34 @@
 {%- elif s == 'dry-run' -%}<span class="pill">dry run only</span>
 {%- else -%}<span class="pill bad">{{ s }}</span>{%- endif -%}
 {%- endmacro %}
+{% macro icon(name, cls='') -%}<svg class="ic {{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
+{% macro badge(st) -%}
+{%- set m = {'healthy': ('Healthy', 'ok', 'check'), 'expiring': ('Expiring soon', 'warn', 'clock'), 'expired': ('Expired', 'bad', 'x'), 'attention': ('Needs attention', 'info', 'alert')}[st] -%}
+<span class="badge {{ m[1] }}">{{ icon(m[2]) }}{{ m[0] }}</span>
+{%- endmacro %}
+{% macro mode(m, src='') -%}
+{%- set c = {'fips-cc': 'fips', 'fips': 'fips', 'normal': 'plain', 'unknown': 'none'}[m] -%}
+<span class="mode {{ c }}" title="Crypto mode{{ (': ' ~ src) if src }}. FIPS / FIPS-CC devices accept fewer key types and import formats.">{% if c == 'fips' %}{{ icon('lock') }}{% endif %}{{ {'fips-cc': 'FIPS-CC', 'fips': 'FIPS', 'normal': 'Normal', 'unknown': 'Not checked'}[m] }}</span>
+{%- endmacro %}
+{% macro tip(text) -%}<span class="tip" tabindex="0" role="note" aria-label="What this means: {{ text }}"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-body" role="tooltip"><b>What this means</b>{{ text }}</span></span>{%- endmacro %}
+{% macro tile(v, size='') -%}<span class="tile {{ size }}" style="--tile:{{ v.color }}" aria-hidden="true">{{ v.mono }}</span>{%- endmacro %}
+{% macro days(d) -%}{%- if d is none -%}<span class="muted">-</span>{%- elif d < 0 -%}<span class="bad">{{ '%d'|format(-d) }} days ago</span>{%- elif d < 1 -%}<span class="warn-t">today</span>{%- else -%}{{ '%d'|format(d) }} days{%- endif -%}{%- endmacro %}
+{% macro empty(icon_name, title, text, href=None, cta=None) -%}
+<div class="empty">{{ icon(icon_name, 'big') }}<h3>{{ title }}</h3><p>{{ text }}</p>{% if href %}<a class="btn" href="{{ href }}">{{ cta }}</a>{% endif %}</div>
+{%- endmacro %}
+
+{# long value: truncated with a tooltip and a copy button #}
+{% macro trunc(text, width='22ch', mono=False) -%}{%- if text -%}<span class="tr-wrap"><span class="trunc{{ ' mono' if mono }}" style="--tw:{{ width }}" title="{{ text }}">{{ text }}</span><button type="button" class="copy-btn" data-copy-text="{{ text }}" aria-label="Copy {{ text }}" title="Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></span>{%- else -%}<span class="muted">-</span>{%- endif -%}{%- endmacro %}
+{# CSV + Excel download for a list; keeps the page's filters, and the column chooser narrows the columns (data-export-cols) #}
+{% macro export_buttons(name, query='') -%}<span class="export-btns no-print" role="group" aria-label="Download this list"><a class="btn secondary sm" data-export="{{ name }}" href="/export/{{ name }}.csv{{ query }}" download><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>CSV</a><a class="btn secondary sm" data-export="{{ name }}" href="/export/{{ name }}.xlsx{{ query }}" download><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Excel</a></span>{%- endmacro %}
+{# collapsible bring-your-own-account / setup guide (app/guides.py) #}
+{% macro guide_box(g, open=False) -%}{%- if g -%}
+<details class="guide"{{ ' open' if open }}><summary><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg><span><b>{{ g.title }}</b><span class="pill {{ 'ok' if g.verified.startswith('Lab') else 'warn' }}">{{ g.verified }}</span></span></summary>
+<ol class="guide-steps">{% for s in g.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+{% for label, text in g.code %}<div class="codebox"><div class="codebox-h"><span>{{ label }}</span><button type="button" class="copy-btn" data-copy-text="{{ text }}" aria-label="Copy {{ label }}" title="Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div><pre>{{ text }}</pre></div>{% endfor %}
+{% if g.note %}<p class="muted small">{{ g.note }}</p>{% endif %}
+{% if g.docs %}<p class="small">Sources: {% for label, url in g.docs %}<a href="{{ url }}" {{ 'target=_blank rel=noopener' if url.startswith('http') }}>{{ label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+</details>{%- endif -%}{%- endmacro %}
+
+{# public vs internal certificate names (inventory.name_scope) #}
+{% macro scope(sc, why='') -%}{%- if sc == 'internal' -%}<span class="pill scope-int" title="{{ why or 'Uses an internal name: only your company CA can issue it' }}">Internal name</span>{%- elif sc == 'external' -%}<span class="pill scope-ext" title="Public name: a public CA such as Let's Encrypt can issue it">Public name</span>{%- endif -%}{%- endmacro %}

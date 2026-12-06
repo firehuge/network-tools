@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>{{ title }}</h1><p class="lead">Built-in copy of the setup guide. <a href="{{ online }}" target="_blank" rel="noopener">Open the latest online</a>.</p></div></div>
+<article class="card doc">{% if body %}{{ body|safe }}{% else %}<p>This install does not include the docs folder (container images ship only the app). Read the guide online: <a href="{{ online }}" target="_blank" rel="noopener">{{ online }}</a></p>{% endif %}</article>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% from "_macros.html" import icon, tip, guide_box %}
+{% block title %}Domains & readiness{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Domains &amp; readiness</h1><p class="lead">Before ACR gets public certificates for a domain, check that the CA is allowed (CAA), that your DNS provider really serves the domain, and that ACR can add and remove the temporary proof record.</p></div></div>
+{% set current = 'domains' %}{% include "_settings_nav.html" %}
+{% if error %}<div class="banner err inline-banner" role="alert">{{ icon('alert') }}<span>{{ error }}</span></div>{% endif %}
+{% if fixed %}<div class="banner ok inline-banner" role="status">{{ icon('check') }}<span>{{ fixed }}</span></div>{% endif %}
+<form method="post" action="/settings/domains/check" class="card" data-busy="Checking… this can take up to 2 minutes">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid">
+<label>Domain or name {{ tip('The name on the certificate, for example vpn.example.com, or *.example.com for a wildcard.') }}<input name="domain" required list="dom-sug" value="{{ f.domain or '' }}" placeholder="vpn.example.com"><datalist id="dom-sug">{% for d in suggestions %}<option value="{{ d }}">{% endfor %}</datalist></label>
+<label>DNS account {{ tip('The account ACR uses to add the proof record. Pick none to get copy-paste records instead.') }}<select name="account"><option value="">None: show copy-paste records</option>{% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if f.account == a.id|string }} {{ 'disabled' if not a.enabled }}>{{ a.name }} ({{ a.kind }}){{ ' — off' if not a.enabled }}</option>{% endfor %}</select></label>
+<label>Certificate source {{ tip('Used for the CAA check: which CA must be allowed to issue.') }}<select name="issuer"><option value="">(none)</option>{% for i in issuers %}<option value="{{ i.id }}" {{ 'selected' if f.issuer == i.id|string }}>{{ i.name }} ({{ i.kind }})</option>{% endfor %}</select></label>
+</div>
+<div class="switch-row"><label class="plain"><input type="checkbox" name="wildcard" value="1" {{ 'checked' if f.wildcard }}> Wildcard certificate (checks issuewild)</label>
+<label class="plain"><input type="checkbox" name="quick" value="1" {{ 'checked' if f.quick }}> Quick check (skip the test record)</label></div>
+<div class="form-actions"><button class="btn">{{ icon('check') }}Check readiness</button></div>
+<p class="muted small">The test record is a random name under <span class="mono">_acme-challenge.acr-check-…</span>; ACR deletes it right after. Nothing else is changed by a check.</p>
+</form>
+
+{% if result %}
+<section class="card"><div class="card-h"><h2>{{ icon('check' if result.ready else 'alert') }}{{ result.domain }}: {{ 'ready' if result.ready else 'needs attention' }}</h2>{% if result.zone %}<span class="muted small">zone {{ result.zone }}{% if ca %} · CA {{ ca }}{% endif %}</span>{% endif %}</div>
+<ul class="checks">{% for c in result.checks %}<li><span class="st"><span class="pill {{ {'ok':'ok','fail':'bad','warn':'warn'}.get(c.status, '') }}">{{ {'ok':'OK','fail':'Problem','warn':'Warning','info':'Info','skip':'Skipped'}[c.status] }}</span></span>
+<div><b>{{ c.title }}</b><br>{{ c.detail }}{% if c.help %}<br><span class="muted small">{{ c.help }}</span>{% endif %}</div></li>{% endfor %}</ul>
+{% for m in result.manual %}<div class="banner warn inline-banner">{{ icon('info') }}<span>{{ m }}</span></div>{% endfor %}
+
+{% if result.plan %}
+<h3>Records needed</h3>
+<p class="help">These records would be <b>added</b>. Existing records are kept; ACR never removes or replaces DNS records here.</p>
+<div class="table-wrap"><table class="clean recs"><thead><tr><th>Name</th><th>Type</th><th>Value</th><th>Why</th></tr></thead><tbody>
+{% for r in result.plan %}<tr><td>{{ r.name }}</td><td>{{ r.type }}</td><td>{{ r.value }}</td><td class="small" style="font-family:inherit">{{ r.why }}</td></tr>{% endfor %}</tbody></table></div>
+{% set lines = result.plan|map(attribute='name')|list %}
+<div class="codebox"><div class="codebox-h"><span>Copy-paste (zone file format)</span>{% set zl %}{% for r in result.plan %}{{ r.zone_line() }}
+{% endfor %}{% endset %}<button type="button" class="copy-btn" data-copy-text="{{ zl }}" aria-label="Copy records" title="Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div><pre>{{ zl }}</pre></div>
+{% if can_fix and not fixed %}
+<form method="post" action="/settings/domains/fix" class="inline-form">
+<input type="hidden" name="csrf" value="{{ csrf }}">{% for k in ('domain','account','issuer','wildcard') %}<input type="hidden" name="{{ k }}" value="{{ f[k] or '' }}">{% endfor %}
+{% if confirm_plan %}<input type="hidden" name="confirm" value="yes"><div class="banner warn inline-banner">{{ icon('alert') }}<span>ACR will add exactly the records above through the DNS account. This is recorded in the audit log.</span></div>
+<button class="btn warn">{{ icon('check') }}Yes, add these records</button> <a class="btn ghost" href="/settings/domains">Cancel</a>
+{% else %}<button class="btn">{{ icon('plus') }}Add required records…</button>{% endif %}
+</form>
+{% elif not can_fix %}<p class="help">{{ icon('info') }}No connected DNS account can add these automatically. Add them at your DNS host, then run the check again.</p>{% endif %}
+{% endif %}
+</section>
+{% endif %}
+<section class="card"><h2>{{ icon('help') }}Provider guides</h2><p class="help">Plain-language steps to create a least-privilege account at your DNS provider.</p>
+<div class="cards-mini">{% for s in ['route53','cloudflare','azure','gcp','digitalocean','godaddy','namecheap','akamai','ns1','oracle','he','rfc2136','acme-dns','manual'] %}<a class="btn secondary sm" href="{{ '/settings/dns/new?kind=' ~ s }}">{{ {'route53':'AWS Route 53','cloudflare':'Cloudflare','azure':'Azure DNS','gcp':'Google Cloud DNS','digitalocean':'DigitalOcean','godaddy':'GoDaddy','namecheap':'Namecheap','akamai':'Akamai Edge DNS','ns1':'IBM NS1','oracle':'Oracle Cloud DNS','he':'Hurricane Electric','rfc2136':'RFC 2136 / TSIG','acme-dns':'acme-dns (CNAME)','manual':'Other (manual)'}[s] }}</a>{% endfor %}</div>
+</section>
+{% endblock %}

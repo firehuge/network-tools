@@ -2,14 +2,64 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Certificates{% endblock %} · Auto-Certificate-Renewal</title>
 <link rel="stylesheet" href="/static/acr.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%231d5bd8%22/%3E%3Cpath d=%22M12 19s5-2.5 5-6.5V7l-5-2-5 2v5.5c0 4 5 6.5 5 6.5z%22 fill=%22none%22 stroke=%22white%22 stroke-width=%221.8%22/%3E%3C/svg%3E">
 <script>(function(){try{var t=localStorage.getItem('acr-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script></head>
-<body>
-<header class="top"><a class="brand" href="/">Auto-Certificate-Renewal</a><span class="ver" title="build {{ v.build_date }}">v{{ v.version }}</span>
-{% if user %}<nav><a href="/">Certificates</a><a href="/bindings">Bindings</a><a href="/devices">Devices</a><a href="/policies">Schedules &amp; groups</a><a href="/approvals">Approvals</a><a href="/users">Users</a><a href="/audit">Audit log</a><a href="/about">About</a>
-<form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form></nav>{% endif %}<button type="button" class="theme-toggle" id="acr-theme" aria-label="Switch light or dark mode">◐ Theme</button></header>
-{% if dry_run_only and user %}<div class="banner">Safe mode: every deploy is a dry run (ACR_DRY_RUN_ONLY=true). Devices are read, never changed.</div>{% endif %}
-<main>{% block body %}{% endblock %}</main>
+<body class="{{ 'app' if user else 'public' }}">
+{% include "_icons.html" %}
+<a class="skip" href="#main">Skip to content</a>
+{% if user %}
+<aside class="side" id="side" aria-label="Main menu">
+  <a class="brand" href="/"><span class="logo" aria-hidden="true"><svg><use href="#i-shield"/></svg></span><span>Auto-Certificate<br>Renewal</span></a>
+  {% macro nav(href, icon, label, match=None) -%}
+  {%- set on = (path == href) or (match and path.startswith(match)) -%}
+  <a href="{{ href }}" class="nav{{ ' on' if on }}"{% if on %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-{{ icon }}"/></svg>{{ label }}</a>
+  {%- endmacro %}
+  <nav aria-label="Main">
+    {{ nav('/', 'home', 'Home') }}
+    {{ nav('/devices', 'server', 'Devices', '/devices/') }}
+    {{ nav('/certs', 'cert', 'Certificates', '/certs/') }}
+    {{ nav('/reports/expiring', 'chart', 'Expiring report', '/reports') }}
+    <div class="nav-h">Quick actions</div>
+    {{ nav('/devices/new', 'plus', 'Add a device') }}
+    {{ nav('/certs/new', 'plus', 'Add a certificate') }}
+    {% if can_settings %}{{ nav('/settings', 'gear', 'Settings', '/settings/') }}{% endif %}
+    <details class="adv"{% if path.startswith(('/bindings','/policies','/approvals','/users','/audit','/export-all','/help')) %} open{% endif %}>
+      <summary class="nav-h"><svg aria-hidden="true"><use href="#i-chev"/></svg>Advanced</summary>
+      {{ nav('/bindings', 'link', 'Bindings & Renew now') }}
+      {{ nav('/policies', 'calendar', 'Schedules & groups') }}
+      {{ nav('/approvals', 'check', 'Approvals') }}
+      {% if can_users %}{{ nav('/users', 'users', 'Users & access') }}{% endif %}
+      {{ nav('/audit', 'list', 'Audit log') }}
+      {{ nav('/export-all', 'key', 'Export all keys') }}
+      <a class="nav" href="/api/docs"><svg aria-hidden="true"><use href="#i-code"/></svg>API reference</a>
+    </details>
+  </nav>
+  <div class="side-foot">
+    {{ nav('/about', 'info', 'About & updates') }}
+    <div class="ver-box"><b>v{{ v.version }}</b> · build {{ v.build_date }}<br>
+    <a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a>
+    <form method="post" action="/about/updates#updates"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="check">
+    <button type="submit" class="ghost small" title="Asks GitHub Releases once, only when you click. Admins only.">Check for updates</button></form></div>
+  </div>
+</aside>
+{% endif %}
+<div class="shell">
+<header class="top">
+  {% if user %}<button type="button" class="icon-btn menu-btn" id="acr-menu" aria-label="Open menu" aria-controls="side" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>{% endif %}
+  {% if user %}<nav class="crumbs" aria-label="Breadcrumb"><ol>{% for label, href in crumbs %}<li>{% if href %}<a href="{{ href }}">{{ label }}</a>{% else %}<span{% if loop.last %} aria-current="page"{% endif %}>{{ label }}</span>{% endif %}</li>{% endfor %}</ol></nav>
+  {% else %}<span class="brand-lite"><svg aria-hidden="true"><use href="#i-shield"/></svg>Auto-Certificate-Renewal</span>{% endif %}
+  <div class="top-r">
+    {% if user %}<form method="get" action="/devices" class="search" role="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input name="q" placeholder="Search devices, names…" aria-label="Search devices and certificates"></form>{% endif %}
+    <button type="button" class="icon-btn" id="acr-theme" aria-label="Switch light or dark mode" title="Light / dark"><svg><use href="#i-theme"/></svg></button>
+    {% if user %}<span class="who" title="Signed in"><svg aria-hidden="true"><use href="#i-user"/></svg>{{ user }}</span>
+    <form method="post" action="/logout" class="inline"><button class="ghost small">Sign out</button></form>{% endif %}
+  </div>
+</header>
+{% if dry_run_only and user %}<div class="banner safe" role="status"><svg aria-hidden="true"><use href="#i-shield"/></svg><span><b>Safe mode is on.</b> ACR reads devices and practices every install (dry run) but never changes a device. An admin turns this off with ACR_DRY_RUN_ONLY=false.</span></div>{% endif %}
+{% if flash %}<div class="banner ok" role="status"><svg aria-hidden="true"><use href="#i-check"/></svg><span>{{ flash }}</span></div>{% endif %}
+<main id="main" tabindex="-1">{% block body %}{% endblock %}</main>
 <footer>Auto-Certificate-Renewal v{{ v.version }} · build {{ v.build_date }}{% if v.git_sha != 'dev' %} ({{ v.git_sha[:7] }}){% endif %} ·
-<a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a></footer>
-<script>document.getElementById('acr-theme').addEventListener('click',function(){var r=document.documentElement,n=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem('acr-theme',n);}catch(e){}});</script>
+<a href="{{ v.latest_url }}" target="_blank" rel="noopener">Get the latest version</a>{% if user %} · <a href="/about#updates">Check for updates</a>{% endif %}</footer>
+</div>
+<script src="/static/acr.js"></script>
 </body></html>

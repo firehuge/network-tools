@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_macros.html" import expiry, status %}
+{% extends "base.html" %}{% from "_macros.html" import expiry, status, trunc, export_buttons %}
 {% block title %}Bindings{% endblock %}
 {% block body %}
 <h1>Bindings</h1>
@@ -9,22 +9,33 @@
 <label>Group<select name="group"><option value="">any</option>{% for g in groups %}<option {{ 'selected' if f.group==g }}>{{ g }}</option>{% endfor %}</select></label>
 <button>Filter</button></form>
 <form method="post" action="/renew-now"><input type="hidden" name="csrf" value="{{ csrf }}">
-<div class="table-wrap"><table><thead><tr><th><input type="checkbox" onclick="document.querySelectorAll('.sel').forEach(c=>c.checked=this.checked)" aria-label="select all"></th>
-<th>Device</th><th>Service</th><th>Object on device</th><th>Certificate</th><th>Issuer</th><th>Exposure</th><th>Groups</th><th>Expires</th><th>Renews</th><th>Next deploy</th><th>Last run</th></tr></thead><tbody>
+{% set bq = '?' ~ (f|dictsort|selectattr(1)|map('join', '=')|join('&')) if f.values()|select|list else '' %}
+<div class="tbl-tools"><span class="grow"></span>{{ export_buttons('targets', bq) }}</div>
+<div class="table-wrap"><table class="clean smart" data-table="targets"><thead><tr><th aria-label="Select"><input type="checkbox" onclick="document.querySelectorAll('.sel').forEach(c=>c.checked=this.checked)" aria-label="select all"></th>
+<th data-col="device" data-export="target,device,device_kind">Device</th>
+<th data-col="where" data-export="binding,binding_name,deployed_object">Where</th>
+<th data-col="cert" data-export="cert,cn">Certificate</th>
+<th data-col="issuer" data-opt data-prio="3" data-export="issuer,issuer_type">Issuer</th>
+<th data-col="exposure" data-opt data-prio="2" data-export="exposure">Exposure</th>
+<th data-col="groups" data-opt data-prio="5" data-off data-export="groups">Groups</th>
+<th data-col="expires" data-export="expires">Expires</th>
+<th data-col="renews" data-opt data-prio="4" data-export="renew_at">Renews</th>
+<th data-col="deploy" data-opt data-prio="6" data-export="next_deploy">Next install</th>
+<th data-col="last" data-export="last_status,last_run,warnings">Last run</th></tr></thead><tbody>
 {% for r in rows %}<tr>
 <td><input class="sel" type="checkbox" name="targets" value="{{ r.target }}" aria-label="select binding {{ r.target }}"></td>
-<td>{{ r.device }}<br><span class="muted small">{{ r.device_kind }}</span></td>
-<td>{{ r.binding }}{% if r.binding_name %}<br><span class="muted small">{{ r.binding_name }}</span>{% endif %}</td>
-<td class="mono small">{{ r.deployed_object or '-' }}</td>
-<td>{{ r.cert }}<br><span class="muted small">{{ r.cn }}</span></td>
-<td>{{ r.issuer }}<br><span class="pill {{ 'warn' if r.issuer_type=='public-acme-test' else '' }}">{{ r.issuer_type }}</span></td>
-<td><span class="pill {{ 'bad' if r.exposure=='external' else 'ok' }}" title="{{ r.exposure_reason }}">{{ r.exposure }}</span><br><span class="muted small">{{ r.exposure_source }}</span></td>
+<td><b>{{ r.device }}</b><span class="sub">{{ r.device_kind }}</span></td>
+<td>{{ r.binding }}{% if r.binding_name %} <span class="muted">· {{ r.binding_name }}</span>{% endif %}<span class="sub">{{ trunc(r.deployed_object, '24ch', True) }}</span></td>
+<td>{{ r.cert }}<span class="sub">{{ trunc(r.cn, '26ch') }}</span></td>
+<td>{{ r.issuer }}<span class="sub"><span class="pill {{ 'warn' if r.issuer_type=='public-acme-test' else '' }}">{{ r.issuer_type }}</span></span></td>
+<td><span class="pill {{ 'bad' if r.exposure=='external' else 'ok' }}" title="{{ r.exposure_reason }}">{{ r.exposure }}</span><span class="sub">{{ r.exposure_source }}</span></td>
 <td>{{ r.groups|join(', ') or '-' }}</td>
-<td>{{ expiry(r.expires) }}</td>
-<td>{% if r.renew_at %}{{ r.renew_at[:16]|replace('T',' ') }} UTC{% else %}-{% endif %}<br><span class="muted small">{{ r.policy_source.renew_before_days }}{% if r.policy.renew_before_days %}: {{ r.policy.renew_before_days }} d{% else %}: auto/ARI{% endif %}</span></td>
-<td>{% if r.next_deploy %}{{ r.next_deploy[:16]|replace('T',' ') }} UTC{% elif r.pending %}<span class="bad">no window</span>{% else %}<span class="muted">current</span>{% endif %}{% if r.windows %}<br><span class="muted small">{{ r.windows|join(', ') }}</span>{% endif %}</td>
-<td>{{ status(r.last_status) }}<br><span class="muted small">{{ (r.last_run or '')[:16]|replace('T',' ') }}</span>{% for w in r.warnings %}<br><span class="bad small">{{ w }}</span>{% endfor %}</td>
-</tr>{% else %}<tr><td colspan="12" class="muted">No bindings match.</td></tr>{% endfor %}</tbody></table></div>
+<td class="nowrap">{{ expiry(r.expires) }}</td>
+<td class="small">{% if r.renew_at %}{{ r.renew_at[:16]|replace('T',' ') }} UTC{% else %}-{% endif %}<span class="sub">{{ r.policy_source.renew_before_days }}{% if r.policy.renew_before_days %}: {{ r.policy.renew_before_days }} d{% else %}: auto/ARI{% endif %}</span></td>
+<td class="small">{% if r.next_deploy %}{{ r.next_deploy[:16]|replace('T',' ') }} UTC{% elif r.pending %}<span class="bad">no window</span>{% else %}<span class="muted">current</span>{% endif %}{% if r.windows %}<span class="sub">{{ r.windows|join(', ') }}</span>{% endif %}</td>
+<td class="nowrap">{{ status(r.last_status) }}{% if r.warnings %} <span class="pill warn" title="{{ r.warnings|join(' · ') }}">{{ r.warnings|length }} warning{{ 's' if r.warnings|length > 1 }}</span>{% endif %}<span class="sub">{{ (r.last_run or '')[:16]|replace('T',' ') }}</span>
+{% if r.warnings %}<template class="more"><dt>Warnings</dt><dd class="bad small">{% for w in r.warnings %}{{ w }}<br>{% endfor %}</dd></template>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="11" class="muted">No bindings match.</td></tr>{% endfor %}</tbody></table></div>
 <div class="actions"><button class="warn">Renew now (selected)…</button>
 <label class="inline-label">or group <select name="group"><option value="">-</option>{% for g in groups %}<option>{{ g }}</option>{% endfor %}</select></label>
 <span class="muted small">You confirm on the next page. Renew now ignores maintenance windows and is audit-logged.</span></div>

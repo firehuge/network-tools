@@ -1,0 +1,60 @@
+{% extends "base.html" %}{% from "_macros.html" import export_buttons, icon, badge, mode, tile, days, empty %}
+{% block title %}Devices{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Devices</h1><p class="lead">Organized by <b>Customer</b> › <b>Device type</b> › <b>Manufacturer</b>. Use the filters to see, for example, every firewall or every Palo Alto across all customers.</p></div>
+<div class="page-a"><a class="btn" href="/devices/new">{{ icon('plus') }}Add a device</a></div></div>
+{% set action = '/devices' %}{% include "_filters.html" %}
+<div class="browse">
+<aside class="tree card" aria-label="Browse by customer">
+  <div class="card-h"><h2>{{ icon('folder') }}Browse</h2></div>
+  <a class="tnode root{{ ' on' if not (f.customer or f.type or f.vendor) }}" href="/devices{{ qs(f, customer='', type='', vendor='') }}">All devices <span class="cnt">{{ all_count }}</span></a>
+  <ul role="tree" class="tlist">
+  {% for c in tree %}<li role="treeitem" aria-expanded="{{ 'true' if f.customer == c.name or tree|length == 1 else 'false' }}">
+    <details{% if f.customer == c.name or tree|length == 1 %} open{% endif %}><summary><a class="tnode{{ ' on' if f.customer == c.name and not f.type }}" href="/devices{{ qs(f, customer=c.name, type='', vendor='') }}"><span class="sdot {{ c.status }}"></span>{{ c.name }} <span class="cnt">{{ c.count }}</span></a></summary>
+    <ul role="group">{% for t in c.types %}<li role="treeitem"><details{% if f.customer == c.name and f.type == t.name %} open{% endif %}><summary><a class="tnode{{ ' on' if f.customer == c.name and f.type == t.name and not f.vendor }}" href="/devices{{ qs(f, customer=c.name, type=t.name, vendor='') }}"><span class="sdot {{ t.status }}"></span>{{ t.name }} <span class="cnt">{{ t.count }}</span></a></summary>
+      <ul role="group">{% for vnd in t.vendors %}<li role="treeitem"><a class="tnode leaf{{ ' on' if f.customer == c.name and f.type == t.name and f.vendor == vnd.name }}" href="/devices{{ qs(f, customer=c.name, type=t.name, vendor=vnd.name) }}"><span class="sdot {{ vnd.status }}"></span>{{ vnd.name }} <span class="cnt">{{ vnd.count }}</span></a></li>{% endfor %}</ul></details></li>{% endfor %}</ul></details></li>
+  {% endfor %}</ul>
+  <div class="facet"><h3>All of a device type</h3>{% for t, n in facets.type.items() %}<a class="fchip{{ ' on' if f.type == t and not f.customer }}" href="/devices{{ qs(f, customer='', type=t, vendor='') }}">{{ t }} <span class="cnt">{{ n }}</span></a>{% endfor %}</div>
+  <div class="facet"><h3>All of a manufacturer</h3>{% for t, n in facets.vendor.items() %}<a class="fchip{{ ' on' if f.vendor == t and not f.customer }}" href="/devices{{ qs(f, customer='', type='', vendor=t) }}">{{ t }} <span class="cnt">{{ n }}</span></a>{% endfor %}</div>
+  {% if facets.fips %}<div class="facet"><h3>Crypto mode</h3><a class="fchip{{ ' on' if f.mode == 'fips' }}" href="/devices{{ qs(f, mode='fips') }}">{{ icon('lock') }}FIPS devices only <span class="cnt">{{ facets.fips }}</span></a></div>{% endif %}
+</aside>
+<section class="card list" aria-label="Devices">
+  <div class="card-h"><h2>{{ devices|length }} device{{ '' if devices|length == 1 else 's' }}{% if devices|length != all_count %} <span class="muted">of {{ all_count }}</span>{% endif %}</h2></div>
+  {% if devices %}<div class="tbl-tools"><span class="grow"></span>{{ export_buttons('devices', qs(f)) }}</div>
+  <div class="table-wrap"><table class="clean smart" data-table="devices"><thead><tr>
+  <th data-col="device" data-export="name,host,port,manufacturer,label">Device</th>
+  <th data-col="customer" data-opt data-prio="2" data-export="customer">Customer</th>
+  <th data-col="type" data-opt data-prio="3" data-export="device_type">Type</th>
+  <th data-col="mode" data-opt data-prio="1" data-export="crypto_mode,crypto_mode_source">Crypto mode</th>
+  <th data-export="status">Status</th>
+  <th data-col="expiry" data-export="next_expiry_days">Next expiry</th>
+  <th data-col="certs" data-opt data-prio="4" data-export="managed,found">Certificates</th>
+  <th data-col="read" data-opt data-prio="5" data-export="version">Last read</th></tr></thead><tbody>
+  {% for d in devices %}{% set r = rows[d.id] %}<tr>
+  <td><div class="dev">{{ tile(d) }}<div><a href="/devices/{{ d.id }}"><b>{{ d.name }}</b></a>{% if r.cap.status in ('simulated', 'inferred', 'docs-only') %} <span class="pill warn">{{ 'untested' if r.cap.status == 'inferred' else r.cap.status }}</span>{% endif %}
+  <span class="sub"><span class="mono">{{ d.host }}{% if d.port %}:{{ d.port }}{% endif %}</span> · {{ d.manufacturer }} · {{ d.device_type }}</span></div></div></td>
+  <td>{{ d.customer }}</td><td>{{ d.device_type }}</td>
+  <td>{{ mode(d.mode, d.mode_source) }}</td>
+  <td class="nowrap">{{ badge(d.status) }}</td><td class="nowrap">{{ days(d.next_days) }}</td>
+  <td class="nowrap">{{ d.managed }} managed{% if d.found %}<span class="sub">{{ d.found }} found</span>{% endif %}</td>
+  <td class="small nowrap">{% if r.inv %}<span title="{{ r.inv.ts[:16]|replace('T',' ') }} UTC">{{ r.inv.ts[:10] }}</span>{% if r.inv.error %}<span class="sub bad">could not read</span>{% endif %}{% else %}<span class="muted">never</span>{% endif %}{% if d.version %}<span class="sub">v{{ d.version }}</span>{% endif %}</td>
+  </tr>{% endfor %}</tbody></table></div>
+  {% elif all_count %}{{ empty('search', 'No devices match these filters', 'Try removing a filter, or pick "All devices" on the left.', '/devices', 'Show all devices') }}
+  {% else %}{{ empty('server', 'No devices yet', 'Add the first firewall, load balancer or server. The guide asks one question at a time.', '/devices/new', 'Add a device') }}{% endif %}
+</section>
+</div>
+<details class="card advanced-form"><summary>Advanced: add a device with raw settings (JSON)</summary>
+<form method="post" action="/devices" class="grid" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Name<input name="name" required placeholder="fw-01"></label>
+<label>Type<select name="kind">{% for k, c in kinds.items() if k != 'simulated' %}<option value="{{ k }}">{{ c.cap.label }}</option>{% endfor %}</select></label>
+<label>Address<input name="host" required placeholder="192.0.2.10"></label>
+<label>Port<input name="port" placeholder="default"></label>
+<label>Customer<input name="customer" list="customers" placeholder="Default"></label>
+<label>Username<input name="username" autocomplete="off"></label>
+<label>Password<input name="password" type="password" autocomplete="new-password"></label>
+<label>API key / token<input name="api_key" type="password" autocomplete="new-password"></label>
+<label>Settings (JSON)<input name="settings" value="{}" placeholder='{"mode":"panorama","template":"TPL","devices":["serial"]}'></label>
+<button>Add device</button></form>
+<datalist id="customers">{% for c in customers %}<option value="{{ c }}">{% endfor %}</datalist>
+<p class="muted">Credentials are encrypted with the ACR master key and are never shown again.</p></details>
+{% endblock %}

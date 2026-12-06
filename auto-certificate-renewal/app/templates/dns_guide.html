@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% from "_macros.html" import icon, guide_box %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>{{ title }}</h1><p class="lead">ACR does not have a built-in connector for {{ title }} yet. You can still automate certificates for these domains: delegate the proof record to acme-dns with one CNAME, or add records by hand.</p></div></div>
+{% set current = 'dns' %}{% include "_settings_nav.html" %}
+{{ guide_box(guide, True) }}
+<section class="card"><h2>{{ icon('link') }}Recommended: CNAME delegation (works with {{ title }})</h2>
+{{ guide_box(acmedns, False) }}
+<div class="form-actions"><a class="btn" href="/settings/dns/new?kind=acme-dns">{{ icon('plus') }}Add an acme-dns account</a><a class="btn secondary" href="/settings/domains">{{ icon('check') }}Check a domain</a></div>
+</section>
+<p class="muted small">Status: guide only (no ACR connector). Built from the provider's public documentation; not lab-verified.</p>
+{% endblock %}

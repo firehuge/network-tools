@@ -178,3 +178,11 @@ def test_install_signed_imports_chain_root_first_before_the_leaf():
     assert [p["category"] for p, _ in f.calls] == ["certificate", "certificate", "certificate"]
     assert f.calls[0][1]["file"][1] == _pem(root) and f.calls[1][1]["file"][1] == _pem(inter)
     assert names[-1] == b.name and names[0].startswith("acr-ca-") and names[1].startswith("acr-ca-")
+
+
+def test_preflight_reports_operational_mode_for_the_crypto_badge():
+    from app import fips_guidance as fg
+    for mode in ("fips-cc", "normal"):
+        ident = mk(Fake(mode)).preflight()
+        assert ident.get("operational_mode") == mode
+        assert fg.crypto_mode(ident, {})[0] == mode

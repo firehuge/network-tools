@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% from "_macros.html" import icon, tip, guide_box %}
+{% block title %}{{ 'Edit' if row else 'Add' }} {{ 'certificate source' if what == 'source' else 'DNS account' }}{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>{{ ('Edit ' ~ row.name) if row else ('Add a certificate source' if what == 'source' else 'Add a DNS or cloud account') }}</h1>
+<p class="lead">{% if k %}{{ k.blurb }} <a href="/help/{{ k.docs }}" target="_blank" rel="noopener">{{ icon('help') }}Setup guide</a>{% else %}Pick the type first.{% endif %}</p></div></div>
+{% if error %}<div class="banner err inline-banner" role="alert">{{ icon('alert') }}<span>{{ error }}</span></div>{% endif %}
+{% if not k %}
+<div class="icards">{% for kk, ki in kinds.items() %}<a class="icard link" href="/settings/{{ 'sources' if what == 'source' else 'dns' }}/new?kind={{ kk }}"><span class="ic-h">{{ icon('cert' if what == 'source' else 'server') }}<b>{{ ki.title }}</b></span><span>{{ ki.blurb }}</span>{% if ki.status %}<span class="pill warn">{{ ki.status }}</span>{% elif not ki.tested %}<span class="pill warn">untested</span>{% else %}<span class="pill ok">lab-tested</span>{% endif %}</a>{% endfor %}</div>
+{% if what == 'dns' and guide_only %}<h2 class="mt">Other DNS providers (guide + CNAME delegation)</h2>
+<p class="help">No built-in connector yet. Each one has a setup guide and works through acme-dns CNAME delegation or copy-paste records.</p>
+<div class="icards">{% for kk, title in guide_only.items() %}<a class="icard link" href="/settings/dns/guide/{{ kk }}"><span class="ic-h">{{ icon('help') }}<b>{{ title }}</b></span><span class="muted small">Guide only · not lab-verified</span></a>{% endfor %}</div>{% endif %}
+{% else %}
+{{ guide_box(guide) }}
+<form method="post" action="/settings/{{ 'sources' if what == 'source' else 'dns' }}" class="card form-card" autocomplete="off">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ k.kind }}">{% if row %}<input type="hidden" name="id" value="{{ row.id }}">{% endif %}
+<label>Name <span class="req">required</span><input name="name" required value="{{ (posted.name if posted else row.name if row else ('letsencrypt-staging' if k.kind == 'acme' else ('company-ca' if k.kind == 'adcs' else ('route53-main' if k.kind == 'route53' else k.kind)))) }}" pattern="[A-Za-z0-9_.\-]+"><small class="help">A short label your team will recognize.</small></label>
+{% set fields = row.fields if row else [] %}
+{% for f in k.fields %}{% set cur = (fields|selectattr('f.key', 'equalto', f.key)|first) if row else none %}
+{% if f.advanced and loop.previtem is defined and not loop.previtem.advanced %}<details class="mini"{% if cur and cur.origin == 'GUI' %} open{% endif %}><summary>Advanced</summary>{% endif %}
+{% if f.advanced and loop.first %}<details class="mini"><summary>Advanced</summary>{% endif %}
+<label>{{ f.label }}{% if f.required %} <span class="req">required</span>{% endif %}
+{% if f.type == 'secret' %}
+  {% if cur and cur.saved %}<span class="saved">{{ icon('lock') }}saved</span>{% endif %}
+  <input name="{{ f.key }}" type="password" autocomplete="new-password" placeholder="{{ 'Leave empty to keep the saved value' if cur and cur.saved else 'Not shown again after saving' }}">
+  {% if cur and cur.saved %}<span class="inline-check"><input type="checkbox" name="clear_{{ f.key }}" value="1" id="clr-{{ f.key }}"><label for="clr-{{ f.key }}" class="plain">Remove the saved value</label></span>{% endif %}
+{% elif f.type == 'select' %}
+  <select name="{{ f.key }}">{% if f.key == 'dns_account' %}<option value="">Use the environment (.env)</option>{% for n in dns_names %}<option {{ 'selected' if (posted and posted.get(f.key) == n) or (cur and cur.value == n) }}>{{ n }}</option>{% endfor %}
+  {% else %}{% for val, lab in f.options %}<option value="{{ val }}" {{ 'selected' if (posted and posted.get(f.key) == val) or (cur and cur.value == val) or (not cur and not posted and val == f.default) }}>{{ lab }}</option>{% endfor %}{% endif %}</select>
+{% else %}
+  <input name="{{ f.key }}" {{ 'inputmode=numeric' if f.type == 'number' }} value="{{ posted.get(f.key, '') if posted else (cur.value if cur else '') }}" placeholder="{{ f.placeholder or f.default }}">
+{% endif %}
+<small class="help">{{ f.help }}{% if f.env %} If empty, ACR uses <span class="mono">{{ f.env }}</span> from the environment.{% endif %}
+{% if cur %}<span class="src src-{{ cur.origin.split(' ')[0] }}{{ ' req' if f.required else '' }}">now: {{ cur.origin }}</span>{% endif %}</small></label>
+{% if f.advanced and loop.last %}</details>{% endif %}
+{% endfor %}
+<p class="note">{{ icon('lock') }}Secret fields are encrypted with ACR's master key and never shown again. The audit log records which fields changed, never their values.</p>
+<div class="form-actions"><a class="btn ghost" href="/settings">Cancel</a><button type="submit">{{ icon('check') }}Save</button></div>
+<p class="muted small">After saving, use <b>Test</b> on the Settings page: {{ 'it asks the CA for its directory or pings the CA (read-only)' if what == 'source' else 'it lists one record in the zone (read-only; nothing is written)' }}.</p>
+</form>
+{% endif %}
+{% endblock %}

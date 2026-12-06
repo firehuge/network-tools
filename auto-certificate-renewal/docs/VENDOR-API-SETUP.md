@@ -1,4 +1,4 @@
-# Vendor API setup: Palo Alto Networks, Fortinet, F5 BIG-IP, and Cisco ACI
+# Vendor API setup: Palo Alto Networks, Fortinet, F5 BIG-IP, Cisco ACI, Apache Tomcat, and HAProxy
 
 Step-by-step setup of the account ACR uses on each device. [REQUIREMENTS.md](REQUIREMENTS.md) §4 has the
 permission tables. This page is the how-to. Everything here works from the web UI. No SSH or console session is
@@ -158,3 +158,180 @@ Store the username and password in ACR. Bindings: `https-keyring` (alias `manage
 
 A simulator has no leaf switches, so only the APIC NGINX instance restarts. On a hardware fabric treat this as a
 maintenance-window change.
+
+
+## HAProxy (combined PEM over SSH)
+
+Use this when ACR should write a combined PEM (full chain + key, the file `bind ... ssl crt` points at) over SSH
+and run `haproxy -c` before a graceful `systemctl reload`. Live-verified on 2026-12-06 against HAProxy 2.8.30 on
+the lab traffic test server `lab-acr` (198.51.100.236), HTTPS on **tcp/9447**. The instance is left running
+there for later tests. Do not install or reconfigure HAProxy on the PAAT server (198.51.100.140). The adapter
+does not use the runtime API (`set ssl cert` / `commit ssl cert`) or a `crt-list`; those remain untested.
+
+### What ACR needs
+
+- SSH to a least-privilege user (key or password) that can `sudo -n` the commands below.
+- Device settings (defaults shown):
+
+```json
+{
+  "pem_path": "/etc/haproxy/certs/acr.pem",
+  "reload_cmd": "sh -c 'haproxy -c -q -f /etc/haproxy/haproxy.cfg && systemctl reload haproxy'",
+  "sudo": true
+}
+```
+
+- Binding: `{"type": "files", "port": 9447, "verify_port": 9447, "mgmt_check_port": 22}`.
+- Point the frontend at that PEM once: `bind *:9447 ssl crt /etc/haproxy/certs/acr.pem`. HAProxy's master process
+  reads the file as root, so `file_owner` is not required; the PEM is installed mode 600.
+- `ACR_DRY_RUN_ONLY` defaults to true. Set it to `false` (or turn the GUI safety switch off) before a live deploy.
+
+### Reinstall on lab-acr (198.51.100.236)
+
+These steps recreate the lab instance without touching `acr-soak`, `lab-gui`, nginx (9443), Apache (9444) or
+Tomcat (9445). Confirm those units are `active` before and after. Pick a **free** TLS port (`ss -lnt`); 9447 was
+free when this was built. Do not use 9446 (reserved for a later Kubernetes test), 8443 (lab-gui) or 8445 (soak GUI
+on localhost). Do not bind :80 or :443.
+
+1. Install the distro package only (no full upgrade). Prevent the default :80 frontend from starting during the
+   unpack, then replace the config before enabling the service:
+
+   `echo 'exit 101' | sudo tee /usr/sbin/policy-rc.d && sudo chmod 755 /usr/sbin/policy-rc.d`
+   `sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends haproxy`
+   `sudo rm -f /usr/sbin/policy-rc.d`
+
+2. Create the SSH user `acr-haproxy` (key only) and `/etc/haproxy/certs` (mode 700). Write a short-lived bootstrap
+   combined PEM (`cert.pem` then `key.pem`) at `/etc/haproxy/certs/acr.pem`, mode 600, owner root.
+
+3. Replace `/etc/haproxy/haproxy.cfg` with a config that binds only `*:9447 ssl crt /etc/haproxy/certs/acr.pem`
+   and returns a static 200 (no backend). Keep a copy of the distro default as `haproxy.cfg.dist`. Optional:
+   `stats socket /run/haproxy/admin.sock mode 660 level admin` if you want to inspect the runtime API later.
+   `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`, then `sudo systemctl enable --now haproxy`. Confirm `ss` shows
+   `0.0.0.0:9447` and that acr-soak / nginx / apache2 / lab-gui / acr-tomcat are still active. Nothing should be
+   listening on 80 or 443.
+
+4. Least-privilege sudoers in `/etc/sudoers.d/acr-haproxy` (no dot in the filename), checked with `visudo -cf`.
+   This Ubuntu requires fully-qualified paths. The adapter invokes `sudo -n install`, `sudo -n sh -c '...'`,
+   `sudo -n cat <pem or .acr-new/.acr-prev>`, and the reload command above. A working lab file:
+
+   ```
+   Defaults:acr-haproxy !requiretty
+   Defaults:acr-haproxy secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/install -m 600 /tmp/* /etc/haproxy/certs/acr.pem.acr-new
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/sh -c *
+   acr-haproxy ALL=(root) NOPASSWD: /bin/sh -c *
+   acr-haproxy ALL=(root) NOPASSWD: /usr/sbin/haproxy -c -q -f /etc/haproxy/haproxy.cfg
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/systemctl reload haproxy
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/systemctl status haproxy
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/cat /etc/haproxy/certs/acr.pem
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/cat /etc/haproxy/certs/acr.pem.acr-new
+   acr-haproxy ALL=(root) NOPASSWD: /usr/bin/cat /etc/haproxy/certs/acr.pem.acr-prev
+   ```
+
+RSA-2048 is a flagged key exception in ACR policy; RSA-3072 and ECDSA P-256/P-384 need no exception. Keep the
+PEM mode 600.
+
+## Apache Tomcat (Java PKCS#12 keystore over SSH)
+
+Use this when ACR should push a PKCS#12 keystore to a Tomcat 9/10 (or other JSSE) HTTPS connector over SSH and
+restart the unit. Live-verified on 2026-12-06 against Apache Tomcat 10.1.62 and OpenJDK 21 on the lab traffic
+test server `lab-acr` (198.51.100.236), HTTPS on **tcp/9445**. The instance is left running there for later
+tests. Do not install Tomcat on the PAAT server (198.51.100.140).
+
+### What ACR needs
+
+- SSH to a least-privilege user (key or password) that can `sudo -n` the commands below.
+- `creds.keystore_password` must match `certificateKeystorePassword` in `server.xml`. ACR replaces only the
+  PKCS#12 file, not `server.xml`.
+- Device settings:
+
+```json
+{
+  "pem_path": "/opt/acr-tomcat/conf/acr-keystore.p12",
+  "reload_cmd": "systemctl restart acr-tomcat",
+  "sudo": true,
+  "file_owner": "tomcatacr",
+  "alias": "acr",
+  "tls_port": 9445
+}
+```
+
+- Binding: `{"type": "files", "port": 9445, "verify_port": 9445, "mgmt_check_port": 22}`.
+- `file_owner` is required: Tomcat does not start as root, and a root-owned mode-600 keystore cannot be read
+  after the restart.
+- `ACR_DRY_RUN_ONLY` defaults to true. Set it to `false` (or turn the GUI safety switch off) before a live deploy.
+
+### Reinstall on lab-acr (198.51.100.236)
+
+These steps recreate the lab instance without touching `acr-soak`, `lab-gui`, nginx (9443) or Apache (9444). Do
+not run `apt-get upgrade`. Confirm `systemctl is-active acr-soak` is `active` before and after. Pick a **free**
+HTTPS port (`ss -lnt`); 9445 was free when this was built. Do not use 8443 (lab-gui) or 8445 (soak GUI on localhost).
+
+The Ubuntu `tomcat10` package is a poor fit here: its default connectors can collide with those ports. Use the
+Apache tarball and a dedicated systemd unit instead.
+
+1. Install a headless JRE only (no full upgrade):
+
+   `sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-21-jre-headless`
+
+2. Download Apache Tomcat 10.1.x (10.1.62 was used) and verify the SHA-512 from `downloads.apache.org`. Unpack to
+   `/opt/acr-tomcat`.
+
+3. Create two users and confirm the names with `id` afterwards. On this Ubuntu 24.04 host, `useradd` shortened
+   `tomcat-acr` — use a short name such as `tomcatacr` (runtime, no login) and `acr-tomcat` (SSH, key only):
+
+   ```
+   sudo useradd --system --home-dir /opt/acr-tomcat --shell /usr/sbin/nologin tomcatacr
+   sudo useradd --system --create-home --home-dir /home/acr-tomcat --shell /bin/bash acr-tomcat
+   sudo install -d -m 700 -o acr-tomcat -g acr-tomcat /home/acr-tomcat/.ssh
+   # install the ACR public key as /home/acr-tomcat/.ssh/authorized_keys, mode 600
+   sudo chown -R tomcatacr:tomcatacr /opt/acr-tomcat
+   ```
+
+4. Generate a keystore password into `/etc/acr-tomcat/keystore.pass` (mode 640, `root:tomcatacr`). Create a
+   bootstrap PKCS#12 so Tomcat can start before the first ACR deploy:
+
+   `sudo -u tomcatacr keytool -genkeypair -alias acr -keyalg RSA -keysize 2048 -dname "CN=tomcat.lab.local,O=ACR Lab,C=US" -validity 7 -storetype PKCS12 -keystore /opt/acr-tomcat/conf/acr-keystore.p12 -storepass "$PW"`
+
+   Mode 600, owner `tomcatacr`.
+
+5. `server.xml`: HTTPS connector only (no 8080), unique shutdown port bound to localhost (9545 was used; confirm
+   it is free), `certificateKeystoreFile` / `certificateKeystoreType="PKCS12"` / `certificateKeystorePassword` /
+   `certificateKeyAlias="acr"` pointing at that keystore. The file contains the password — mode 600, owner
+   `tomcatacr`. Remove the default manager/examples/docs apps if you do not need them.
+
+6. systemd unit `acr-tomcat.service`: `User=tomcatacr`, `CATALINA_HOME=/opt/acr-tomcat`, a small heap
+   (`-Xms32m -Xmx128m` is enough for this lab), `ExecStart=/opt/acr-tomcat/bin/startup.sh`. Enable and start it.
+   Confirm `ss` shows `*:9445` and that acr-soak / nginx / apache2 / lab-gui are still active.
+
+7. Least-privilege sudoers in `/etc/sudoers.d/acr-tomcat` (no dot in the filename), checked with `visudo -cf`.
+   The adapter invokes `sudo -n install`, `sudo -n sh -c '...'`, `sudo -n systemctl restart acr-tomcat` and
+   `sudo -n base64 <keystore or .acr-new/.acr-prev>`. A working lab file:
+
+   ```
+   Defaults:acr-tomcat !requiretty
+   Defaults:acr-tomcat secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/install -m 600 -o tomcatacr -g tomcatacr /tmp/* /opt/acr-tomcat/conf/acr-keystore.p12.acr-new
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/install -m 600 /tmp/* /opt/acr-tomcat/conf/acr-keystore.p12.acr-new
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/sh -c *
+   acr-tomcat ALL=(root) NOPASSWD: /bin/sh -c *
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/systemctl restart acr-tomcat
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/systemctl status acr-tomcat
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/base64 /opt/acr-tomcat/conf/acr-keystore.p12
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/base64 /opt/acr-tomcat/conf/acr-keystore.p12.acr-new
+   acr-tomcat ALL=(root) NOPASSWD: /usr/bin/base64 /opt/acr-tomcat/conf/acr-keystore.p12.acr-prev
+   ```
+
+   `sh -c *` is broader than ideal; keep this user key-only and dedicated to ACR.
+
+8. Point a throwaway ACR instance at `127.0.0.1` (or 198.51.100.236) port 22, kind `tomcat`, with the settings
+   and binding above. Issue from the lab CA (or another issuer) and `acr deploy --live`.
+
+### Notes from the live test
+
+- RSA-3072, ECDSA P-384 and ECDSA P-521 all started and were presented on :9445. P-521 is fine for Java clients;
+  do not use it on a browser-facing connector (Chrome/Edge / BoringSSL reject it).
+- A forced verify failure (binding `port` pointed at nginx :9443) auto-rolled back the previous keystore and
+  restart restored the earlier leaf.
+- ufw was inactive on this host; no extra firewall rule was required. If a firewall is on, allow tcp/9445 from
+  the ACR host only.

@@ -135,6 +135,73 @@ def test_haproxy_combined_pem_and_tomcat_needs_password():
     (p, ks, _), = REGISTRY["tomcat"]("h", creds={"keystore_password": "test-only"}, settings={})._files(b)
     from cryptography.hazmat.primitives.serialization import pkcs12
     assert pkcs12.load_key_and_certificates(ks, b"test-only")[1].fingerprint(__import__("cryptography").hazmat.primitives.hashes.SHA256()).hex() == b.sha256
+    assert pkcs12.load_pkcs12(ks, b"test-only").cert.friendly_name == b"acr"
+    (p, ks, mode), = REGISTRY["tomcat"]("h", creds={"keystore_password": "test-only"}, settings={"alias": "https"})._files(b)
+    assert mode == "600" and pkcs12.load_pkcs12(ks, b"test-only").cert.friendly_name == b"https"
+
+
+def test_tomcat_installed_ok_reads_pkcs12_and_file_owner_flags():
+    b = _bundle()
+    ad = REGISTRY["tomcat"]("h", creds={"keystore_password": "test-only"}, settings={"file_owner": "tomcat-acr"})
+    (_p, ks, _mode), = ad._files(b)
+    ad._read_bytes = lambda path, data=ks: data if path.endswith(".acr-new") or path.endswith(".p12") else b""
+    assert ad.installed_ok(b) is True
+    ad._read_bytes = lambda path: b"not-a-keystore"
+    assert ad.installed_ok(b) is False
+    ad2 = REGISTRY["tomcat"]("h", creds={}, settings={})
+    ad2._read_bytes = lambda path, data=ks: data
+    assert ad2.installed_ok(b) is False
+    assert ad._install_flags("600") == "-m 600 -o tomcat-acr -g tomcat-acr"
+    assert REGISTRY["tomcat"]("h", settings={"file_owner": "tomcat-acr:tomcat"})._install_flags("600") == "-m 600 -o tomcat-acr -g tomcat"
+    with pytest.raises(Exception):
+        REGISTRY["tomcat"]("h", settings={"file_owner": "bad user"})._install_flags("600")
+
+
+def test_tomcat_bound_ok_uses_tls_port_and_treats_connect_error_as_false(monkeypatch):
+    b = _bundle()
+    ad = REGISTRY["tomcat"]("h.example.test", creds={"keystore_password": "test-only"}, settings={"tls_port": 9445})
+    seen = {}
+
+    def fake(host, port, server_name=None, timeout=15):
+        seen["args"] = (host, port, server_name)
+        return b.sha256
+
+    monkeypatch.setattr("app.adapters.inferred.tls_leaf_sha256", fake)
+    assert ad.bound_ok(b, {"type": "files"}) is True
+    assert seen["args"] == ("h.example.test", 9445, None)
+    assert ad.bound_ok(b, {"type": "files", "port": 9446, "sni": "tomcat.example.test"}) is True
+    assert seen["args"] == ("h.example.test", 9446, "tomcat.example.test")
+
+    def boom(*a, **k):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr("app.adapters.inferred.tls_leaf_sha256", boom)
+    assert ad.bound_ok(b, {"type": "files", "verify_port": 9445}) is False
+
+
+def test_haproxy_inventory_reads_pem_path():
+    b = _bundle()
+    h = REGISTRY["haproxy"]("h", settings={})
+    (path, data, _mode), = h._files(b)
+    h._read = lambda p, data=data, path=path: data.decode() if p == path else ""
+    rows = h.inventory()
+    assert len(rows) == 1 and rows[0]["sha256"] == b.sha256 and rows[0]["name"] == path
+    empty = REGISTRY["haproxy"]("h", settings={"pem_path": "/no/such.pem"})
+    empty._read = lambda p: ""
+    assert empty.inventory() == []
+    # inherited SshFiles inventory would miss pem_path even when the file is readable
+    from app.adapters.sshfiles import SshFiles
+    missed = SshFiles("h", settings={})
+    missed._read = lambda p, data=data: data.decode()
+    assert missed.inventory() == []
+
+
+def test_mgmt_check_defaults_to_ssh_for_tomcat_and_haproxy():
+    import inspect
+    from app.service import Service
+    src = inspect.getsource(Service._mgmt_check)
+    for kind in ("nginx", "apache", "haproxy", "tomcat", "ssh-files"):
+        assert f'"{kind}"' in src
 
 
 def test_cisco_aci_trustpoint_keyring_then_https_rebind_and_rollback(monkeypatch):

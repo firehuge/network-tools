@@ -22,10 +22,11 @@ from .issuers import IssuerError, PendingIssue, build as build_issuer
 from .rbac import RBAC
 from .reports import Reporting
 from .scheduling import Scheduling
+from .sources import Sources
 from .util import now, now_iso, object_name, parse_iso
 
 
-class Service(Scheduling, RBAC, Reporting):
+class Service(Scheduling, RBAC, Reporting, Sources):
     def __init__(self, db, vault, cfg):
         self.db, self.vault, self.cfg = db, vault, cfg
 
@@ -96,10 +97,21 @@ class Service(Scheduling, RBAC, Reporting):
     def issuer_obj(self, issuer_id):
         row = self.db.q("SELECT * FROM issuers WHERE id=?", (issuer_id,), one=True)
         secret = self.vault.open_json(row["secret_enc"]) if row["secret_enc"] else {}
+        if row.get("enabled", 1) == 0:
+            raise IssuerError(f"certificate source {row['name']} is turned off (Settings > Certificate sources)")
+        settings = json.loads(row["settings"])
+        injected = bool(settings.get("dns_account"))
+        if injected:  # GUI DNS account: provider + secret come from dns_accounts, never copied into the issuer row
+            try:
+                settings, secret = self.resolve_dns_account(settings, secret)
+            except ValueError as e:
+                raise IssuerError(str(e)) from e
 
         def save(sec):
+            if injected:
+                sec = {k: v for k, v in sec.items() if k != "dns_secret"}
             self.db.ex("UPDATE issuers SET secret_enc=? WHERE id=?", (self.vault.seal_json(sec), issuer_id))
-        return build_issuer(row["kind"], row["name"], json.loads(row["settings"]), secret, self.cfg, save)
+        return build_issuer(row["kind"], row["name"], settings, secret, self.cfg, save)
 
     def revoke(self, cert_ref, reason="unspecified", version_id=None, mark_only=False, actor="cli", log=print):
         """Revoke one version at its CA (or only record it with mark_only) and audit it. Re-issue + redeploy
@@ -262,7 +274,12 @@ class Service(Scheduling, RBAC, Reporting):
                 state["bound"] = True
             ad.commit(f"ACR: {c['name']} version {v['id']} ({b.name})")
             self._mgmt_check(d, binding, log)
-            ok = ad.bound_ok(b, binding) if binding.get("type") else None
+            ok = None
+            if binding.get("type"):
+                try:
+                    ok = ad.bound_ok(b, binding)
+                except OSError:
+                    ok = False  # service still restarting; retried below
             if ok is False and ad.cap.kind != "simulated":  # services such as pfSense/FDM restart their web server after the swap
                 import time as _t
                 end = _t.time() + int(binding.get("verify_wait", 90))
@@ -400,7 +417,7 @@ class Service(Scheduling, RBAC, Reporting):
     def _mgmt_check(self, d, binding, log):
         """After any change, the device's management address must still answer (in-band mgmt safety)."""
         host = binding.get("mgmt_check_host", d["host"])
-        port = int(binding.get("mgmt_check_port", d["port"] or (22 if d["kind"] in ("vyos", "mikrotik", "cisco-iosxe", "ssh-files", "unifi", "nginx", "apache") else 443)))
+        port = int(binding.get("mgmt_check_port", d["port"] or (22 if d["kind"] in ("vyos", "mikrotik", "cisco-iosxe", "ssh-files", "unifi", "nginx", "apache", "haproxy", "tomcat") else 443)))
         if d["kind"] == "simulated":
             return
         import time

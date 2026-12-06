@@ -1,0 +1,6 @@
+{# Include on a certificate page: {% include "_revocation_badge.html" %} with `c` = the certificate row. Uses the revocation_for() global. #}
+{% set rv = revocation_for(c.id) if revocation_for is defined else None %}
+{% if rv %}<p class="small">Revocation (checked by ACR, {{ rv.checked[:16]|replace('T',' ') }} UTC):
+<span class="pill {{ 'warn' if rv.code == 'ok_base_only' else 'ok' if rv.status == 'good' else 'bad' if rv.status == 'revoked' else 'warn' }}">{{ 'good (delta CRL not applied)' if rv.code == 'ok_base_only' else rv.status }}</span>
+{% if rv.status == 'revoked' %}<b>{{ rv.reason or 'unspecified' }}</b> at {{ rv.revoked_at }}{% endif %}
+<span class="muted">via {{ rv.method }}{% if rv.next_update %}, valid until {{ rv.next_update[:16]|replace('T',' ') }}{% endif %}. {{ rv.detail }}</span></p>{% endif %}
