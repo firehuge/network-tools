@@ -34,7 +34,7 @@ if ($Uninstall) {
   if (Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) { Stop-ScheduledTask $Task -ErrorAction SilentlyContinue; Unregister-ScheduledTask $Task -Confirm:$false }
   # the web server runs as a child python.exe of the task; make sure nothing still holds files under $Prefix
   Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Prefix\", [StringComparison]::OrdinalIgnoreCase) } |
+    Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Prefix\", [StringComparison]::OrdinalIgnoreCase)) -or ($_.CommandLine -and $_.CommandLine -match '-m app\.main') } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 2
   Get-NetFirewallRule -DisplayName 'ACR HTTPS' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
@@ -64,6 +64,16 @@ New-Item -ItemType Directory -Force -Path $Prefix, $Data, "$Data\tls" | Out-Null
 if (-not $NoService) {
   # data: SYSTEM + Administrators full control only, no inheritance
   icacls $Data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)M' | Out-Null
+}
+if (-not $NoService) {
+  # Upgrade: stop the running web server first. Stop-ScheduledTask leaves the python children running, and a still-running
+  # old server keeps serving the old code (live find in the update test). Only the server is stopped (`-m app.main`), never
+  # `-m app.cli`, so `acr update` can call this script without killing itself.
+  if (Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) { Stop-ScheduledTask $Task -ErrorAction SilentlyContinue }
+  Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -match '-m app\.main|acr\.ps1.{0,6} web' -and $_.ProcessId -ne $PID } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 2
 }
 if (Test-Path "$Prefix\app") { Remove-Item -Recurse -Force "$Prefix\app" }
 Copy-Item -Recurse "$Src\app" "$Prefix\app"

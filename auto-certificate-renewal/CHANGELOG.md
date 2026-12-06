@@ -6,6 +6,10 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [0.3.0-beta.12] - 2026-12-06
+
+- **Windows upgrade now restarts the server.** Re-running `install.ps1` (what `acr update` and the MSI upgrade steps do) left the old web server running, so the old version kept answering. It now stops the server (`-m app.main`, never the CLI that runs `acr update`) before replacing the code.
+
 ## [0.3.0-beta.11] - 2026-12-06
 
 Found in the live update test on a fresh Windows Server:

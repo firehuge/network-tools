@@ -51,3 +51,12 @@ def test_install_ps1_python_path_with_spaces_is_not_split():
     # lab find: -Python "C:\Program Files\Python312\python.exe" was split at the space and Python was "not found"
     assert "Test-Path -LiteralPath $c -PathType Leaf" in PS1
     assert "& $exe @arg -c" in PS1 and "& $exe $arg -c" not in PS1
+
+
+def test_install_ps1_stops_the_running_server_before_upgrading():
+    # lab find: re-running install.ps1 left the old server running, so the old version kept answering
+    i = PS1.index('Remove-Item -Recurse -Force "$Prefix\\app"')
+    before = PS1[:i]
+    assert "Stop-ScheduledTask $Task" in before and "-m app\\.main" in before
+    kill = [l for l in before.splitlines() if "Where-Object" in l and "-m app" in l and "main" in l]
+    assert kill and all("cli" not in l for l in kill)  # never kills the CLI that runs `acr update`
