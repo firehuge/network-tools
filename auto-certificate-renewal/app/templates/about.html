@@ -7,9 +7,48 @@
 Downloads are kept only if the signed SHA256SUMS verifies against the release key built into ACR and the package matches it (and, on Windows, the MSI's Authenticode signer is the pinned ACR certificate).
 Offline or air-gapped: use <b>Get the latest version</b>, then <code>acr update --from &lt;folder&gt;</code>. Proxy: <code>ACR_UPDATE_PROXY</code> or <code>HTTPS_PROXY</code>. Admins only.</p>
 <form method="post" action="/about/updates#updates"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="check">
-<label><input type="checkbox" name="pre" value="1"{% if upd_pre %} checked{% endif %}> Include pre-releases</label> <button type="submit">Check for updates</button></form>
+<label class="inline-label"><input type="checkbox" name="pre" value="1"{% if upd_pre %} checked{% endif %}> Include pre-releases</label> <button type="submit">Check for updates</button></form>
 {% if upd %}<div class="upd">{{ upd_html|safe }}</div>
-{% if upd.status == 'update-available' and upd.signed %}<form method="post" action="/about/updates#updates"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if upd_pre else '' }}"><button type="submit">Download and verify</button> <span class="muted small">Saves it on this server; install with <code>acr update</code>.</span></form>{% endif %}{% endif %}</div>
+{% if upd.status == 'update-available' and upd.signed %}<form method="post" action="/about/updates#updates"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if upd_pre else '' }}"><button type="submit">Download and verify</button> <span class="muted small">Saves it on this server, re-verified before anything installs.</span></form>{% endif %}{% endif %}</div>
+{% if inst and can_settings %}<h2 id="install">Install</h2>
+<div class="card" id="install-card">
+{% if inst.err %}<div class="upd-msg warn"><b>{{ inst.err }}</b></div>{% endif %}
+{% if inst.note %}<div class="upd-msg ok"><b>{{ inst.note }}</b></div>{% endif %}
+{% if inst.last %}<p class="small">Last GUI install: <b>{{ inst.last.version }}</b> ·
+<span class="pill {{ 'ok' if inst.last.status == 'updated' else 'bad' }}">{{ inst.last.status }}</span> · {{ inst.last_local }}
+{% if inst.last.error %}<br><span class="muted">{{ inst.last.error }}</span>{% endif %}
+{% if inst.last.status != 'updated' and inst.last.backup %}<br><span class="muted">Backup: <code>{{ inst.last.backup }}</code></span>{% endif %}</p>{% endif %}
+{% if inst.state == 'running' %}<p><span class="pill warn">installing</span> An install is running. ACR restarts during it; reload in a minute.</p>
+{% elif inst.pending and inst.pending_due %}<p><span class="pill warn">starting</span> Install of <b>{{ inst.pending.version }}</b> starts now. ACR restarts during it; reload this page in a minute to see the result.</p>
+{% elif inst.pending %}<p><span class="pill warn">scheduled</span> Install of <b>{{ inst.pending.version }}</b> at <b>{{ inst.pending_local }}</b>
+(server time, {{ inst.zone }}).</p>
+<form method="post" action="/about/install#install"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="cancel">
+<button type="submit">Cancel scheduled install</button> <span class="muted small">Only one install can be pending. It can be cancelled until it starts.</span></form>
+{% elif not inst.supported %}<p class="small">This install type ({{ inst.kind }}) is not updated from the browser.
+{% if inst.kind == 'msi' %}On Windows run <code>acr update</code> from an elevated prompt: the MSI upgrade replaces the Python runtime and scheduled task the button would need (docs/UPDATING.md).
+{% else %}Containers: run <code>acr backup</code>, then pull or load the new image tag and recreate the container (docs/UPDATING.md).{% endif %}</p>
+{% elif inst.ready and inst.ready.ok %}
+{% if inst.enabled and inst.ready.rollback_ok %}
+<form method="post" action="/about/install#install" class="install-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="action" value="install"><input type="hidden" name="version" value="{{ inst.ready.version }}">
+<p>Verified download ready: <b>{{ inst.ready.version }}</b> (<code>{{ inst.ready.asset }}</code>, signed by {{ inst.ready.key_id }}). Rollback copy: {{ inst.ready.rollback }}.</p>
+{% if inst.retry_warn %}<div class="upd-msg warn"><b>The last install of {{ inst.ready.version }} did not finish ({{ inst.last.status }}). Check the error above before trying again.</b></div>{% endif %}
+<p><label class="inline-label ack"><input type="checkbox" name="ack" value="yes" required> {{ inst.ack }}</label></p>
+<div class="when"><label class="inline-label"><input type="radio" name="when" value="now" checked> Install now</label>
+<label class="inline-label"><input type="radio" name="when" value="later"> Install at
+<input type="datetime-local" name="at" value="{{ inst.default_at }}" min="{{ inst.min_at }}"> <span class="muted small">server time, {{ inst.zone }}</span></label></div>
+<button type="submit">Install {{ inst.ready.version }}</button>
+<span class="muted small">A root helper re-checks the signature and hashes, refuses downgrades, then backs up, installs, migrates and health-checks.</span></form>
+{% elif inst.enabled %}<p>Verified download ready: <b>{{ inst.ready.version }}</b>, but there is no verified copy of the installed {{ v.version }} for rollback.
+Click <b>Download and verify</b> again while online, or install with <code>{{ inst.cli }}</code>.</p>
+{% else %}<p>Verified download ready: <b>{{ inst.ready.version }}</b>. Install it on the server:</p><p><code>{{ inst.cli }}</code></p>
+<p class="small muted">To install from this page instead, enable the Install button once on the server: <code>{{ inst.enable_cmd }}</code>
+(a root-owned helper that installs only signed, newer releases you ask for here; see docs/UPDATING.md).</p>{% endif %}
+{% elif inst.ready %}<div class="upd-msg warn"><b>The download of {{ inst.ready.version }} did not verify: {{ inst.ready.error }}</b></div>
+{% else %}<p class="small muted">{% if inst.enabled %}Install button: <span class="pill ok">enabled</span>. After <b>Download and verify</b>, choose Install now or a time.
+{% else %}Install button: <span class="pill warn">off</span>. Installing needs <code>sudo acr update</code>, or enable the button once with <code>{{ inst.enable_cmd }}</code>.{% endif %}
+Nothing installs by itself.</p>{% endif %}
+</div>{% endif %}
 <h2>Cryptography</h2>
 <div class="card"><dl>
 <dt>Self-test</dt><dd>{% if selftest.ok %}<span class="pill ok">passed</span>{% else %}<span class="pill bad">FAILED</span>{% endif %} {{ selftest.ran }} UTC ·
