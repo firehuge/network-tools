@@ -70,7 +70,7 @@ Every feature named in the README was checked against the rows below. What is ad
 
 | Kind | Status | Evidence |
 |---|---|---|
-| acme (Let's Encrypt) | Live-verified | Route 53 DNS-01. Staging: 10 names. Production: 3 certs (pa440.lab.example.com; 2026-12-01 pa156 on the FIPS-CC PA-VM and fgt on the FIPS-CC FortiGate). Also Cloudflare DNS-01 live 2026-12-06: production cert (ECDSA P-256) issued in 15 s through a scoped zone token, `_acme-challenge` TXT cleaned up, deployed to a standalone PA-VM PAN-OS 12.1.9 in FIPS-CC mode (ssl-tls-profile `acr-cf-test`, unreferenced). ARI windows recorded. Also the Pebble integration test. |
+| acme (Let's Encrypt) | Live-verified | Route 53 DNS-01 and Cloudflare DNS-01 (both staging and production). Earlier: staging 10 names; production 3 certs (pa440.lab.example.com; 2026-12-01 pa156 and fgt) plus 2026-12-06 Cloudflare production ECDSA P-256 to PA-VM 12.1.9 FIPS-CC (`acr-cf-test`). **2026-12-07 max-encryption run:** every key type Let's Encrypt allows (RSA-2048/3072/4096, ECDSA P-256/P-384) plus the `shortlived` profile (160 hours, no Subject CN) on both providers; production P-384 classic (90 days) and `shortlived` on both Route 53 (`example.com`) and Cloudflare (`example.net`). Let's Encrypt refused ECDSA P-521 (`badCSR`: "ECDSA curve P-521 not allowed"). Deployed to throwaway non-management objects; TLS checked from the operator PC. See [Let's Encrypt max-encryption run (2026-12-07)](#lets-encrypt-max-encryption-run-2026-12-07). ARI windows recorded. Also the Pebble integration test. |
 | adcs (transport winrm) | Live-verified | Windows Server 2025 Enterprise Root CA, template ACRDevice, `certreq` over pinned WinRM / JEA `ACR.CertReq` as non-admin `svc-acr-cert`. Issued pa440.ad.example.com (RSA-3072/SHA-384) and deployed to PA-440 profile acr-test-adcs (commit 39432). 2026-11-30 17:38-17:42 CST: TameMyCerts policy module adds Basic Constraints CA:FALSE on ACRDevice (default Microsoft module cannot); `acr issue` fgt-adcs versions 41 and 42 imported on a FIPS-CC FortiGate 61E (see fortigate row). |
 | adcs (transport web) | Theory / docs-only | certsrv web enrollment. Web Enrollment is not installed in the lab (ESC8). |
 | acme presets (zerossl, google, buypass, sslcom, digicert) | Theory / docs-only | Directory URLs from vendor docs; EAB required check is unit-tested. Not contacted. |
@@ -290,6 +290,66 @@ Every level was issued (11 of 11, ML-DSA included). `levels.py` was updated from
 refuses P-521, FTD / pfSense / VyOS / MikroTik take P-521, and ML-DSA is refused up front on all six kinds. For ML-DSA on
 FTD, pfSense and MikroTik the device was never asked: ACR has no import format that carries an ML-DSA key for them.
 
+
+## Let's Encrypt max-encryption run (2026-12-07)
+
+**Status: PASSED** (one deploy skipped: fw156 was unreachable). 2026-12-07 about 9:32–9:45 AM America/Chicago, ACR 1.0.0 (`96e4ed7`) on the lab ACR instance (scheduler off). Throwaway names and objects only; no management certificates were changed. Staging first, then production. DNS-01 through the existing accounts: Route 53 (`route53`, zone `example.com`) and Cloudflare (`example.net`). Public A records pointed at private lab IPs and resolved from the operator PC.
+
+Both directories advertised `classic`, `shortlived` and `tlsserver`. Observed lifetimes: staging default (no profile, so `classic`) **64 days**; production `classic` **90 days**; `shortlived` **160 hours** on staging and production. `shortlived` certificates have an empty Subject CN and the name in SAN only.
+
+### Issued
+
+| Certificate | Provider | Directory | Key | Profile | Lifetime | Result |
+|---|---|---|---|---|---|---|
+| lemax-pr-ec384 | Route 53 | production | ECDSA P-384 / SHA-384 | classic | 90 days | Issued (YE1) |
+| lemax-pr-short | Route 53 | production | ECDSA P-384 / SHA-384 | shortlived | 160 hours | Issued (YE2, no CN) |
+| lemax-prcf-ec384 | Cloudflare | production | ECDSA P-384 / SHA-384 | classic | 90 days | Issued (YE2) |
+| lemax-prcf-short | Cloudflare | production | ECDSA P-384 / SHA-384 | shortlived | 160 hours | Issued (YE2, no CN) |
+| lemax-st-ec256 | Route 53 | staging | ECDSA P-256 / SHA-256 | classic | 64 days | Issued |
+| lemax-st-ec384 | Route 53 | staging | ECDSA P-384 / SHA-384 | classic | 64 days | Issued |
+| lemax-st-ec521 | Route 53 | staging | ECDSA P-521 | classic | — | **Refused** by Let's Encrypt: `badCSR`, "ECDSA curve P-521 not allowed" |
+| lemax-st-iis | Route 53 | staging | ECDSA P-384 / SHA-384 | classic | 64 days | Issued |
+| lemax-st-rsa2048 | Route 53 | staging | RSA-2048 / SHA-256 | classic | 64 days | Issued (key exception flagged) |
+| lemax-st-rsa3072 | Route 53 | staging | RSA-3072 / SHA-256 | classic | 64 days | Issued |
+| lemax-st-rsa4096 | Route 53 | staging | RSA-4096 / SHA-384 | classic | 64 days | Issued |
+| lemax-st-short | Route 53 | staging | ECDSA P-384 / SHA-384 | shortlived | 160 hours | Issued (no CN) |
+| lemax-stcf-ec384 | Cloudflare | staging | ECDSA P-384 / SHA-384 | classic | 64 days | Issued |
+| lemax-stcf-rsa4096 | Cloudflare | staging | RSA-4096 / SHA-384 | classic | 64 days | Issued |
+| lemax-stcf-short | Cloudflare | staging | ECDSA P-384 / SHA-384 | shortlived | 160 hours | Issued (no CN) |
+
+A new staging issuer `le-staging-cf` (Cloudflare DNS account) was added for the Cloudflare staging path. Temporary `_acme-challenge` TXT records were removed after each order.
+
+### Deployed and verified
+
+Throwaway profiles and install-only slots (`acr-lemax-profile`, `acr-lemax-clientssl`). Not used: management, admin-gui, httpd, https-server, mgmt-web, webgui, or existing soak / `acr-cf-test` objects.
+
+| Device | Version | Object | Certificate | How verified |
+|---|---|---|---|---|
+| Cisco C8000V 17.18 | IOS XE | trustpoint only (not `https-server`) | staging RSA-4096 (Route 53 and Cloudflare) | ACR read-back |
+| Cisco FTDv 7.4.2 | FDM | internal certificate only (not `mgmt-web`) | staging RSA-4096 | ACR read-back |
+| F5 BIG-IP | 17.x | new client-ssl `acr-lemax-clientssl` (no VIP) | staging ECDSA P-384 | ACR read-back |
+| FortiGate 61E | FortiOS 7.4.9 FIPS-CC | new ssl-ssh-profile `acr-lemax-profile` (not admin-gui) | production ECDSA P-384 | ACR read-back |
+| HAProxy 2.8 on testtraffic :9447 | 2.8.30 | combined PEM test listener | staging Cloudflare ECDSA P-384 | TLS from the operator PC: P-384, SHA-384, TLS 1.3 AES-256-GCM-SHA384, SAN matched |
+| IIS 10 | Windows Server 2025 | SNI bindings on test site `ACR-Test` | staging ECDSA P-384 and production Cloudflare ECDSA P-384 | TLS from the operator PC, both SNI names, 4-certificate chain, TLS 1.3 AES-256-GCM-SHA384 |
+| MikroTik CHR | RouterOS 7.24 | certificate store only (www-ssl not changed) | staging ECDSA P-384 | ACR read-back |
+| nginx :9443 and Apache :9444 on testtraffic | Ubuntu 24.04 | existing test vhosts | staging ECDSA P-384 (nginx); staging `shortlived` P-384 (Apache) | TLS from the operator PC: P-384, SHA-384, lifetimes 64 days / 160 hours, empty CN on the short-lived cert |
+| PA-440 | PAN-OS 11.1.6-h40 | new SSL/TLS profile `acr-lemax-profile` | staging ECDSA P-384 | ACR read-back |
+| PA-VM | PAN-OS 12.1.9 FIPS-CC | new SSL/TLS profile `acr-lemax-profile` | production ECDSA P-384 | ACR read-back |
+| pfSense | 2.9.2 | certificate manager only (web GUI not changed) | staging RSA-4096 | ACR read-back |
+| VyOS | 2026.11 rolling | PKI only (HTTPS API not changed) | staging ECDSA P-384 | ACR read-back |
+
+The second lab PAN-OS FIPS-CC firewall was not updated: deploy failed immediately with `ConnectError: [Errno 113] No route to host` and rolled back with nothing installed. That is a reachability miss, not a Let's Encrypt or adapter limit.
+
+OpenSSL on the operator PC reported `Verify return code: 20 (unable to get local issuer certificate)` for every handshake, including production. The served chain had four certificates; this is the PC's OpenSSL trust store (staging roots are not in it; the production YE2 path may also be missing there). The leaf, SAN, key type and dates matched ACR.
+
+### Vendor and CA limits from this run
+
+- Let's Encrypt will not issue ECDSA P-521 (`badCSR`). Highest issued: ECDSA P-384 / SHA-384, or RSA-4096 / SHA-384.
+- Let's Encrypt still does not issue ML-DSA (not attempted here; already refused in the 2026-12-06 level-test against this CA path).
+- `shortlived` is available in staging and production. Certificates last 160 hours, omit the Subject CN, and keep the name in SAN.
+- Staging `classic` certificates in this run lasted 64 days, not 90. Production `classic` lasted 90 days.
+- Cisco C8000V: only RSA was installed (this IOS XE build still rejects ECDSA PKCS#12). RSA-4096 imported on a trustpoint.
+- FIPS-CC PAN-OS 12.1.9 and FortiGate 7.4.9 accepted production ECDSA P-384 with the existing ISRG Root X1 `extra_ca_pem`.
 ## Unattended renewal soak
 
 **Status: PASSED.** 2026-12-06 03:08 to 2026-12-07 03:08 America/Chicago. ACR 1.0.0-rc.1 as systemd `acr-soak`
