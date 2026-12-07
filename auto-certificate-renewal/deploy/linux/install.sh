@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Auto-Certificate-Renewal installer for Ubuntu 22.04+/Debian 12+ and RHEL/Rocky/Alma 8+.
+# Auto-Certificate-Renewal installer for Fedora 45, RHEL/Rocky/Alma 8+ and Ubuntu 22.04+/Debian 12+.
 #   sudo ./deploy/linux/install.sh                 # system install: /opt/acr, /var/lib/acr, /etc/acr, systemd unit
 #   ./deploy/linux/install.sh --prefix DIR --user-mode --no-systemd   # unprivileged throwaway install (testing)
 #   sudo ./deploy/linux/install.sh --uninstall [--purge]
@@ -118,5 +118,14 @@ if [ "$SYSTEMD" = 1 ] && command -v systemctl >/dev/null; then
   say "service acr.service enabled and started (https://$(hostname -f 2>/dev/null || hostname):$PORT)"
   [ -f "$DATA/initial_admin_password" ] || sleep 3
   say "first login: user admin, password in $DATA/initial_admin_password (root-readable only)"
+fi
+if [ "$SYSTEMD" = 1 ] && command -v systemctl >/dev/null; then
+  # RHEL / Fedora / Rocky run firewalld by default and block the web port until it is opened.
+  if systemctl is-active --quiet firewalld 2>/dev/null; then
+    if firewall-cmd -q --query-port="$PORT/tcp" 2>/dev/null; then say "firewalld: $PORT/tcp is open"
+    else say "firewalld is active and blocks $PORT/tcp from other machines. Open it with: firewall-cmd --permanent --add-port=$PORT/tcp && firewall-cmd --reload"; fi
+  elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw status 2>/dev/null | grep -qE "^$PORT(/tcp)?[[:space:]]+ALLOW" || say "ufw is active. Open the web port with: ufw allow $PORT/tcp"
+  fi
 fi
 say "installed $GIT_SHA ($BUILD_DATE) to $PREFIX; data $DATA; settings $ENVF"

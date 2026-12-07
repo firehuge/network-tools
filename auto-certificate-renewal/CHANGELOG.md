@@ -6,6 +6,18 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Fixed
+- **GUI Install helper health URL on HTTPS servers.** `systemctl show` prints one `EnvironmentFiles=` line per file, and the
+  helper kept only the last one (`build.env`), so it missed `ACR_TLS_CERT` in `acr.env` and saved `HEALTH_URL=http://...`.
+  On a server that serves HTTPS the health check then failed, and a successful GUI install was reported as
+  "rollback incomplete" after rolling back to the previous version. All `EnvironmentFiles=` lines are now read.
+  Found on Fedora 45 (systemd 262). Existing installs: run `sudo acr update --enable-gui-install` again to refresh the saved URL.
+
+### Added
+- The Linux installer says when firewalld (RHEL / Fedora / Rocky) or ufw is active and blocks the web port, and prints the
+  command to open it. It does not change the firewall itself.
+- Fedora 45 is listed as live-tested (signed RPM, GUI update, uninstall/reinstall, Podman container).
+
 ### Added
 - **Let's Encrypt max-encryption live run (2026-12-07).** Staging and production DNS-01 through Route 53 and Cloudflare issued every key type Let's Encrypt allows (RSA-2048/3072/4096, ECDSA P-256/P-384) plus the `shortlived` profile (160 hours, no Subject CN). Let's Encrypt refused ECDSA P-521. Production P-384 was deployed to throwaway non-management slots, including a FIPS-CC PA-VM 12.1.9 and a FIPS-CC FortiGate 61E; TLS was checked from the operator PC on nginx, Apache, HAProxy and IIS. See [TESTING-STATUS.md](docs/TESTING-STATUS.md#lets-encrypt-max-encryption-run-2026-12-07).
 

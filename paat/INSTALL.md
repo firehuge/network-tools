@@ -29,7 +29,7 @@ into a running system (the container image leaves `tests/` out).
 
 ## Server install (Ubuntu / Rocky / RHEL)
 
-Tested releases: **Ubuntu 22.04 and 24.04**, **Rocky Linux 9** (RHEL 9 and AlmaLinux 9 use the same path).
+Tested releases: **AlmaLinux 9**, **Fedora 45**, **RHEL 9**, **Rocky Linux 9**, **Ubuntu 22.04 and 24.04**.
 
 ### Before you start
 
@@ -110,9 +110,10 @@ Run `./install.sh --help` for the full list. The common ones:
 The installer does not open ports unless you pass `--open-firewall`; it prints the exact command instead.
 
 - **Ubuntu (ufw):** `sudo ufw allow 443/tcp` (or 80/tcp for plain HTTP).
-- **Rocky/RHEL (firewalld):** `sudo firewall-cmd --permanent --add-port=443/tcp && sudo firewall-cmd --reload`.
+- **Fedora / Rocky / RHEL (firewalld):** `sudo firewall-cmd --permanent --add-port=443/tcp && sudo firewall-cmd --reload`.
 - Only the web port needs to be reachable by your users. Port 8080 is local to the server.
-- On Rocky/RHEL with SELinux enforcing, the installer allows nginx to reach the local service (`httpd_can_network_connect`).
+- On Fedora / Rocky / RHEL with SELinux enforcing, the installer allows nginx to reach the local service (`httpd_can_network_connect`).
+- On Fedora (and other RHEL-family hosts whose stock `/etc/nginx/nginx.conf` defines its own port-80 "Test Page" server before `conf.d`), the installer marks PAAT's port-80 server as `default_server`, so `http://<server>/` reaches PAAT (and redirects to HTTPS with `--tls`) instead of the nginx test page.
 
 ### Upgrade
 
@@ -141,7 +142,7 @@ Running `sudo ./install.sh` on a server that already has PAAT is safe: it re-che
 
 | You see | Do this |
 |---|---|
-| `unsupported OS` | Use Ubuntu 22.04/24.04 or RHEL/Rocky/Alma 9, or the container. |
+| `unsupported OS` | Use AlmaLinux 9, Fedora 45, RHEL 9, Rocky Linux 9 or Ubuntu 22.04/24.04, or the container. |
 | The page does not load | `systemctl status paat nginx`, then `journalctl -u paat -n 50`. Check the firewall note above. |
 | Browser warns about the certificate | Expected with a self-signed certificate. Use `--tls-cert/--tls-key` to remove the warning. |
 | 502 Bad Gateway | The `paat` service is down: `journalctl -u paat -n 50`. On Rocky, check `getsebool httpd_can_network_connect`. |
