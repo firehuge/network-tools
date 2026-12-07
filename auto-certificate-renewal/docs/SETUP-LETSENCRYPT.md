@@ -67,3 +67,18 @@ acr issue vpn-le
 ```
 
 ARI (RFC 9773) is used automatically. ACR renews inside the CA's suggested window.
+
+## ACME profiles (`classic`, `tlsserver`, `shortlived`)
+
+Let's Encrypt advertises `classic`, `tlsserver` and `shortlived` in both staging and production
+(confirmed live 2026-12-07). Set the profile on the certificate (`acr add-cert ... --profile shortlived`
+or the Profile field in the web form).
+
+- `classic` is the default if you leave the profile empty. Production certificates lasted 90 days in
+  the 2026-12-07 run; staging `classic` lasted 64 days.
+- `shortlived` lasts 160 hours (about 6.7 days). The issued certificate has no Subject CN; the name is
+  in the SAN only. ACR still puts the CN in the CSR; Let's Encrypt drops it. Use this only if you trust
+  automatic renewal (ACR uses ARI / two-thirds of the lifetime, so renewal is around day 4–5).
+- Let's Encrypt will not issue ECDSA P-521 or post-quantum (ML-DSA) keys. The highest everyday
+  options are ECDSA P-384 and RSA-4096.
+

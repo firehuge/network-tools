@@ -6,6 +6,9 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Added
+- **Let's Encrypt max-encryption live run (2026-12-07).** Staging and production DNS-01 through Route 53 and Cloudflare issued every key type Let's Encrypt allows (RSA-2048/3072/4096, ECDSA P-256/P-384) plus the `shortlived` profile (160 hours, no Subject CN). Let's Encrypt refused ECDSA P-521. Production P-384 was deployed to throwaway non-management slots, including a FIPS-CC PA-VM 12.1.9 and a FIPS-CC FortiGate 61E; TLS was checked from the operator PC on nginx, Apache, HAProxy and IIS. See [TESTING-STATUS.md](docs/TESTING-STATUS.md#lets-encrypt-max-encryption-run-2026-12-07).
+
 ### Changed
 - Vulnerability reports go in a regular public issue on the network-tools repository, titled with a tool prefix
   such as `[ACR] ...`. Do not post exploit code, secrets or step-by-step reproduction in the issue; a maintainer

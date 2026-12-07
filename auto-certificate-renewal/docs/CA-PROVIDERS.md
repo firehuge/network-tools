@@ -11,7 +11,7 @@ ACR refuses to register without EAB for CAs that require it.
 
 | Preset | Directory | EAB | Status | Notes |
 |---|---|---|---|---|
-| `letsencrypt-staging` | acme-staging-v02.api.letsencrypt.org | no | Live-verified | 90-day, ARI, profiles |
+| `letsencrypt-staging` | acme-staging-v02.api.letsencrypt.org | no | Live-verified | ARI, profiles (`classic` / `shortlived` / `tlsserver`); 2026-12-07 classic was 64 days, shortlived 160 hours |
 | `letsencrypt` | acme-v02.api.letsencrypt.org | no | Live-verified | one production cert issued in the lab |
 | `zerossl` | acme.zerossl.com/v2/DV90 | yes | Untested preset | EAB from the ZeroSSL dashboard or API ([docs](https://zerossl.com/documentation/acme/)) |
 | `google` / `google-staging` | dv.acme-v02(.test-api).pki.goog | yes | Untested preset | `gcloud publicca external-account-keys create` ([docs](https://cloud.google.com/certificate-manager/docs/public-ca-tutorial)) |
