@@ -295,7 +295,7 @@ FTD, pfSense and MikroTik the device was never asked: ACR has no import format t
 
 ## Let's Encrypt max-encryption run (2026-12-07)
 
-**Status: PASSED** (one deploy skipped: fw156 was unreachable). 2026-12-07 about 9:32–9:45 AM America/Chicago, ACR 1.0.0 (`96e4ed7`) on the lab ACR instance (scheduler off). Throwaway names and objects only; no management certificates were changed. Staging first, then production. DNS-01 through the existing accounts: Route 53 (`route53`, zone `example.com`) and Cloudflare (`example.net`). Public A records pointed at private lab IPs and resolved from the operator PC.
+**Status: PASSED** (one deploy skipped: fw156 was unreachable). 2026-12-07 about 9:32–9:45 AM America/Chicago, ACR 1.0.0 (`96e4ed7`) on lab-gui (`198.51.100.236:8443`, scheduler off). Throwaway names and objects only; no management certificates were changed. Staging first, then production. DNS-01 through the existing accounts: Route 53 (`aws-route53-lab`, zone `example.com`) and Cloudflare (`example.net`). Public A records pointed at private lab IPs and resolved from the operator PC.
 
 Both directories advertised `classic`, `shortlived` and `tlsserver`. Observed lifetimes: staging default (no profile, so `classic`) **64 days**; production `classic` **90 days**; `shortlived` **160 hours** on staging and production. `shortlived` certificates have an empty Subject CN and the name in SAN only.
 
@@ -327,20 +327,20 @@ Throwaway profiles and install-only slots (`acr-lemax-profile`, `acr-lemax-clien
 
 | Device | Version | Object | Certificate | How verified |
 |---|---|---|---|---|
-| Cisco C8000V 17.18 | IOS XE | trustpoint only (not `https-server`) | staging RSA-4096 (Route 53 and Cloudflare) | ACR read-back |
-| Cisco FTDv 7.4.2 | FDM | internal certificate only (not `mgmt-web`) | staging RSA-4096 | ACR read-back |
-| F5 BIG-IP | 17.x | new client-ssl `acr-lemax-clientssl` (no VIP) | staging ECDSA P-384 | ACR read-back |
-| FortiGate 61E | FortiOS 7.4.9 FIPS-CC | new ssl-ssh-profile `acr-lemax-profile` (not admin-gui) | production ECDSA P-384 | ACR read-back |
-| HAProxy 2.8 on testtraffic :9447 | 2.8.30 | combined PEM test listener | staging Cloudflare ECDSA P-384 | TLS from the operator PC: P-384, SHA-384, TLS 1.3 AES-256-GCM-SHA384, SAN matched |
-| IIS 10 | Windows Server 2025 | SNI bindings on test site `ACR-Test` | staging ECDSA P-384 and production Cloudflare ECDSA P-384 | TLS from the operator PC, both SNI names, 4-certificate chain, TLS 1.3 AES-256-GCM-SHA384 |
-| MikroTik CHR | RouterOS 7.24 | certificate store only (www-ssl not changed) | staging ECDSA P-384 | ACR read-back |
-| nginx :9443 and Apache :9444 on testtraffic | Ubuntu 24.04 | existing test vhosts | staging ECDSA P-384 (nginx); staging `shortlived` P-384 (Apache) | TLS from the operator PC: P-384, SHA-384, lifetimes 64 days / 160 hours, empty CN on the short-lived cert |
-| PA-440 | PAN-OS 11.1.6-h40 | new SSL/TLS profile `acr-lemax-profile` | staging ECDSA P-384 | ACR read-back |
-| PA-VM | PAN-OS 12.1.9 FIPS-CC | new SSL/TLS profile `acr-lemax-profile` | production ECDSA P-384 | ACR read-back |
-| pfSense | 2.9.2 | certificate manager only (web GUI not changed) | staging RSA-4096 | ACR read-back |
-| VyOS | 2026.11 rolling | PKI only (HTTPS API not changed) | staging ECDSA P-384 | ACR read-back |
+| Cisco C8000V 17.18 (198.51.100.34) | IOS XE | trustpoint only (not `https-server`) | staging RSA-4096 (Route 53 and Cloudflare) | ACR read-back |
+| Cisco FTDv 7.4.2 (198.51.100.184) | FDM | internal certificate only (not `mgmt-web`) | staging RSA-4096 | ACR read-back |
+| F5 BIG-IP (198.51.100.251) | 17.x | new client-ssl `acr-lemax-clientssl` (no VIP) | staging ECDSA P-384 | ACR read-back |
+| FortiGate 61E (192.0.2.2) | FortiOS 7.4.9 FIPS-CC | new ssl-ssh-profile `acr-lemax-profile` (not admin-gui) | production ECDSA P-384 | ACR read-back |
+| HAProxy 2.8 on lab-acr :9447 | 2.8.30 | combined PEM test listener | staging Cloudflare ECDSA P-384 | TLS from the operator PC: P-384, SHA-384, TLS 1.3 AES-256-GCM-SHA384, SAN matched |
+| IIS 10 (192.0.2.190) | Windows Server 2025 | SNI bindings on test site `ACR-Test` | staging ECDSA P-384 and production Cloudflare ECDSA P-384 | TLS from the operator PC, both SNI names, 4-certificate chain, TLS 1.3 AES-256-GCM-SHA384 |
+| MikroTik CHR (198.51.100.124) | RouterOS 7.24 | certificate store only (www-ssl not changed) | staging ECDSA P-384 | ACR read-back |
+| nginx :9443 and Apache :9444 on lab-acr | Ubuntu 24.04 | existing test vhosts | staging ECDSA P-384 (nginx); staging `shortlived` P-384 (Apache) | TLS from the operator PC: P-384, SHA-384, lifetimes 64 days / 160 hours, empty CN on the short-lived cert |
+| PA-440 (192.0.2.3) | PAN-OS 11.1.6-h40 | new SSL/TLS profile `acr-lemax-profile` | staging ECDSA P-384 | ACR read-back |
+| PA-VM (203.0.113.254) | PAN-OS 12.1.9 FIPS-CC | new SSL/TLS profile `acr-lemax-profile` | production ECDSA P-384 | ACR read-back |
+| pfSense (198.51.100.126) | 2.9.2 | certificate manager only (web GUI not changed) | staging RSA-4096 | ACR read-back |
+| VyOS (198.51.100.97) | 2026.11 rolling | PKI only (HTTPS API not changed) | staging ECDSA P-384 | ACR read-back |
 
-The second lab PAN-OS FIPS-CC firewall was not updated: deploy failed immediately with `ConnectError: [Errno 113] No route to host` and rolled back with nothing installed. That is a reachability miss, not a Let's Encrypt or adapter limit.
+fw156 (198.51.100.156, PAN-OS FIPS-CC) was not updated: deploy failed immediately with `ConnectError: [Errno 113] No route to host` and rolled back with nothing installed. That is a reachability miss, not a Let's Encrypt or adapter limit.
 
 OpenSSL on the operator PC reported `Verify return code: 20 (unable to get local issuer certificate)` for every handshake, including production. The served chain had four certificates; this is the PC's OpenSSL trust store (staging roots are not in it; the production YE2 path may also be missing there). The leaf, SAN, key type and dates matched ACR.
 
@@ -352,6 +352,7 @@ OpenSSL on the operator PC reported `Verify return code: 20 (unable to get local
 - Staging `classic` certificates in this run lasted 64 days, not 90. Production `classic` lasted 90 days.
 - Cisco C8000V: only RSA was installed (this IOS XE build still rejects ECDSA PKCS#12). RSA-4096 imported on a trustpoint.
 - FIPS-CC PAN-OS 12.1.9 and FortiGate 7.4.9 accepted production ECDSA P-384 with the existing ISRG Root X1 `extra_ca_pem`.
+
 ## Unattended renewal soak
 
 **Status: PASSED.** 2026-12-06 03:08 to 2026-12-07 03:08 America/Chicago. ACR 1.0.0-rc.1 as systemd `acr-soak`

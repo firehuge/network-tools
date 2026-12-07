@@ -12,7 +12,7 @@ In the issue, name the affected tool (ACR), the version (page footer, About page
 
 We aim to acknowledge a report within 5 business days and to agree on a fix and disclosure date with you.
 
-The folder and title-prefix list for every public tool is in the repository [SECURITY.md](../SECURITY.md). If you can, also add the `security` and `auto-certificate-renewal` labels.
+The folder and title-prefix list for every public tool is in the [network-tools SECURITY.md](https://github.com/firehuge/network-tools/blob/main/SECURITY.md). If you can, also add the `security` and `auto-certificate-renewal` labels.
 
 ## Supported versions
 
@@ -57,4 +57,4 @@ you set `key_export_role=approver`). It is always audited (who, when, how many c
 ACR runs on your own server. It keeps its database, vault key and logs in its data directory (for example `/var/lib/acr`
 or `C:\ProgramData\ACR`) and sends nothing to the maintainers. The only outbound calls are the ones you configure (your CAs,
 your devices, DNS providers) and the optional update check against GitHub releases. See the repository's
-[LEGAL.md](../LEGAL.md).
+[LEGAL.md](https://github.com/firehuge/network-tools/blob/main/LEGAL.md).
