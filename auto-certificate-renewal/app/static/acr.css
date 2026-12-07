@@ -250,3 +250,14 @@ details.guide>p{margin:6px 14px 12px}
 [data-theme=dark] .pill.scope-int{color:#c4b5fd}[data-theme=dark] .pill.scope-ext{color:#67e8f9}
 .icard.blocked{opacity:.55}.icard .why{color:var(--bad,#b91c1c);font-size:13px}
 .install-form .inline-label{font-weight:500}.install-form .ack{align-items:flex-start;max-width:880px}.install-form .ack input{margin-top:3px}.install-form .when{display:flex;flex-direction:column;gap:2px;margin-bottom:var(--s3)}.install-form .when input[type=datetime-local]{width:auto;margin-left:6px}
+
+button.danger,.btn.danger{background:var(--bad);color:#fff;border-color:transparent}
+button.danger:hover,.btn.danger:hover{filter:brightness(.92);color:#fff}
+.users-layout{grid-template-columns:minmax(0,1.8fr) minmax(220px,.8fr)}
+@media (max-width:980px){.users-layout{grid-template-columns:1fr}}
+.th-note{display:block;font-weight:400;color:var(--muted);font-size:12px;text-transform:none;letter-spacing:0}
+.users-table select{min-width:128px;max-width:160px;width:100%;padding:6px 8px}.users-table td input:not([type=hidden]){max-width:none;width:100%;min-width:8rem;padding:6px 8px}
+.user-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.user-pw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}
+.user-pw input{max-width:180px;width:12rem;padding:6px 8px}
+.who,a.who{text-decoration:none;color:var(--muted)}a.who:hover{color:var(--fg)}

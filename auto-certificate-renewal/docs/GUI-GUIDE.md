@@ -98,6 +98,12 @@ Click **Expiring report**. Choose **Next 7 / 30 / 60 / 90 days** or **Everything
 
 Older and expert pages are under **Advanced** in the left menu: Bindings, Schedules & windows, Approvals, Users & access, Audit log, Export all keys, and the API. Nothing was removed.
 
+### Users & access
+
+Add people, assign a role (viewer, operator, approver, or admin), and optionally a team. **Admins do not need a team.** While role-based access is off, only the built-in admin can log in; users in the list cannot until you turn it on (the page tells you this). On each user you can change the role and teams, reset the password, disable or enable them, or delete them (you confirm first). You cannot remove or demote the last admin while role-based access is on if that would leave no way to sign in as an admin. To change your own password, click your name in the header.
+
+![Users & access: edit, reset, disable and delete (synthetic data)](images/gui-users.png)
+
 ## 9. Updates
 
 The bottom of the left menu always shows the version and build date, with **Get the latest version** (a link to the releases) and **Check for updates**. ACR only checks when you click that button; it never checks on its own.

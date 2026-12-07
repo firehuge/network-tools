@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 
 from . import audit
 from .util import now_iso
@@ -82,19 +83,97 @@ class RBAC:
         audit.record(self.db, actor, "user.add", username, {"role": role, "teams": list(teams)})
         return uid
 
+    def bootstrap_admin_available(self) -> bool:
+        """True when the built-in ACR_ADMIN_USER file login can still succeed.
+
+        When RBAC is on, that login (ACR_ADMIN_USER plus ACR_ADMIN_PASSWORD_FILE or
+        initial_admin_password in the data directory) still works and is treated as
+        admin, even if there is no matching row in the user list. This check never
+        creates a password file and never logs the password.
+        """
+        cfg = getattr(self, "cfg", None)
+        if cfg is None or not str(getattr(cfg, "admin_user", "") or "").strip():
+            return False
+        path = (getattr(cfg, "admin_password_file", None) or "").strip()
+        if path and Path(path).is_file():
+            try:
+                return bool(Path(path).read_text().strip())
+            except OSError:
+                return False
+        p = Path(cfg.data_dir) / "initial_admin_password"
+        try:
+            return p.is_file() and bool(p.read_text().strip())
+        except OSError:
+            return False
+
+    def _known_teams(self):
+        return {t["name"] for t in self.db.q("SELECT name FROM teams")}
+
+    def _guard_last_admin(self, username, *, new_role=None, disabled=None, deleting=False):
+        """Refuse to drop the last enabled DB admin while RBAC is on, unless the built-in login works."""
+        if not self.rbac_on():
+            return
+        u = self.get_user(username)
+        if not u or u["role"] != "admin" or u["disabled"]:
+            return
+        demote = new_role is not None and new_role != "admin"
+        turning_off = disabled is not None and bool(int(disabled))
+        if not (deleting or demote or turning_off):
+            return
+        others = self.db.q("SELECT username FROM users WHERE role='admin' AND disabled=0 AND username!=?", (username,))
+        if others:
+            return
+        if self.bootstrap_admin_available():
+            return
+        raise ValueError("cannot remove or demote the last enabled admin while role-based access is on (the built-in admin login is not available)")
+
     def set_user(self, username, role=None, teams=None, disabled=None, actor="cli"):
         u = self.get_user(username)
         if not u:
             raise ValueError(f"no user {username}")
-        if role:
+        if role is not None:
             if role not in ROLES:
                 raise ValueError(f"role must be one of {ROLES}")
+        if teams is not None:
+            unknown = set(teams) - self._known_teams()
+            if unknown:
+                raise ValueError(f"unknown team(s): {sorted(unknown)}")
+        self._guard_last_admin(username, new_role=role, disabled=disabled)
+        if role is not None:
             self.db.ex("UPDATE users SET role=? WHERE id=?", (role, u["id"]))
         if teams is not None:
             self.db.ex("UPDATE users SET teams=? WHERE id=?", (json.dumps(list(teams)), u["id"]))
         if disabled is not None:
             self.db.ex("UPDATE users SET disabled=? WHERE id=?", (int(disabled), u["id"]))
-        audit.record(self.db, actor, "user.set", username, {"role": role, "teams": teams, "disabled": disabled})
+        audit.record(self.db, actor, "user.update", username, {"role": role, "teams": teams, "disabled": disabled})
+
+    def reset_password(self, username, password, actor="cli"):
+        u = self.get_user(username)
+        if not u:
+            raise ValueError(f"no user {username}")
+        if len(password) < 12:
+            raise ValueError("password must be at least 12 characters")
+        self.db.ex("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(password), u["id"]))
+        audit.record(self.db, actor, "user.password_reset", username)
+
+    def change_password(self, username, current, new, actor=None):
+        u = self.get_user(username)
+        if not u:
+            raise ValueError("this login has no password in the user list")
+        if not check_pw(current or "", u["pw_hash"]):
+            raise ValueError("current password is incorrect")
+        if len(new) < 12:
+            raise ValueError("password must be at least 12 characters")
+        self.db.ex("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(new), u["id"]))
+        audit.record(self.db, actor or username, "user.password_change", username)
+
+    def delete_user(self, username, actor="cli"):
+        u = self.get_user(username)
+        if not u:
+            raise ValueError(f"no user {username}")
+        self._guard_last_admin(username, deleting=True)
+        self.db.ex("DELETE FROM users WHERE id=?", (u["id"],))
+        audit.record(self.db, actor, "user.delete", username)
 
     def get_user(self, username):
         u = self.db.q("SELECT * FROM users WHERE username=?", (username,), one=True)

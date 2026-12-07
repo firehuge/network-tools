@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "_macros.html" import icon %}
+{% block title %}Account{% endblock %}
+{% block body %}
+<div class="page-h"><div><h1>Account</h1><p class="lead">Signed in as <b>{{ user }}</b>.</p></div></div>
+<section class="card form-card">
+{% if db_user %}
+<h2>Change password</h2>
+<p class="muted small">At least 12 characters. This changes the password stored for this user.</p>
+<form method="post" action="/account" class="grid" style="grid-template-columns:1fr">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Current password<input name="current" type="password" required autocomplete="current-password"></label>
+<label>New password (12+)<input name="new" type="password" minlength="12" required autocomplete="new-password"></label>
+<label>Confirm new password<input name="confirm" type="password" minlength="12" required autocomplete="new-password"></label>
+<button>Change password</button>
+</form>
+{% else %}
+<div class="banner inline-banner" role="status">{{ icon('alert') }}<span>You're signed in with the built-in admin login. That password lives in the server’s admin password file (<code>ACR_ADMIN_PASSWORD_FILE</code> or <code>initial_admin_password</code> in the data directory), not in the user list. To use a password in the user list, add a matching user and turn on role-based access.</span></div>
+{% endif %}
+</section>
+{% endblock %}
