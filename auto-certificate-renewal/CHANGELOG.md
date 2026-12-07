@@ -6,6 +6,12 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-07
+
+First stable 1.0 release. No database schema changes since 1.0.0-rc.4. This release also includes everything from
+1.0.0-rc.1 through 1.0.0-rc.4 (bulk key export, the GUI install helper, web-certificate self-management, static
+cache-bust, HAProxy and Tomcat, and the rest of those entries).
+
 ### Added
 - **Users & access can edit, reset, disable and delete users.** Admins can change a user's role and
   teams, reset their password (12+ characters, PBKDF2), disable or enable them, and delete them
@@ -16,6 +22,9 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
   own password from **Account** (your name in the header). CLI: `acr set-user`, `acr passwd`,
   `acr delete-user --yes`. Audit: `user.update`, `user.password_reset`, `user.password_change`,
   `user.delete`. See [docs/RBAC.md](docs/RBAC.md).
+- The About **Supported devices** table lists every adapter except the simulated test device, sorted
+  alphabetically by name. Type pickers use the same order. Adding a device type updates About in the
+  same change (the page reads the adapter registry).
 
 ### Changed
 - **Cloudflare DNS-01 is live-verified.** On 2026-12-06 a production Let's Encrypt certificate (ECDSA P-256)
@@ -24,6 +33,11 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
   records were added. The in-app Cloudflare guide and [GUI-GUIDE.md](docs/GUI-GUIDE.md) now describe the
   current token flow: Create Custom Token, Start with a Zone policy, DNS Edit plus Zone Read on one zone,
   and a short expiry for tests. See [TESTING-STATUS.md](docs/TESTING-STATUS.md).
+- **Unattended renewal soak passed.** 24 hours (2026-12-06 03:08 to 2026-12-07 03:08 America/Chicago) on
+  ACR 1.0.0-rc.1: 12 targets, 56–57 deploy+verify cycles each, 621 issue checks ok, 0 failed, 0 expired
+  deployed certificates. Planned interruptions (a code swap to the published rc.1, a service restart, and
+  a `kill -9`) were recovered by systemd. Details:
+  [TESTING-STATUS.md](docs/TESTING-STATUS.md#unattended-renewal-soak).
 
 ## [1.0.0-rc.4] - 2026-12-06
 

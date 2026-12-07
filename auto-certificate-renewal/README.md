@@ -1,4 +1,4 @@
-# Auto-Certificate-Renewal (ACR) · 1.0.0-rc.4
+# Auto-Certificate-Renewal (ACR) · 1.0.0
 
 ACR is one small server that gets TLS certificates from your certificate authority, installs them on your firewalls,
 load balancers, routers and web servers, checks that each device is really serving the new certificate, and renews them
@@ -48,18 +48,22 @@ dates and what was not tested: **[docs/TESTING-STATUS.md](docs/TESTING-STATUS.md
 
 | Device | Status | Tested on |
 |---|---|---|
-| Palo Alto PAN-OS (direct and through Panorama) | Live-verified | PA-440 11.1.6, PA-VM 12.1.9 and 11.1.6 in FIPS-CC mode, Panorama 11.1.13; SSL/TLS profiles, management, GlobalProtect |
-| Fortinet FortiGate | Live-verified | FortiGate 61E, FortiOS 7.4.9 in FIPS-CC mode; SSL inspection profile, admin GUI, SSL VPN |
-| F5 BIG-IP | Live-verified | BIG-IP 17.1.2 and 17.5.1; client-ssl / server-ssl profiles, multi-VIP, management (httpd) |
-| Cisco IOS XE | Live-verified | Catalyst 8000V 17.18; trustpoint + HTTPS server (RSA only on this build) |
-| Cisco FTD (FDM) | Live-verified | FTDv 7.4.2; internal certificate + management web |
+| Apache httpd (Linux, SSH) | Live-verified | Ubuntu 24.04 |
 | Cisco ACI (APIC) | Live-verified on the simulator | APIC simulator 6.2(3g); hardware fabrics not tested |
-| Netgate pfSense | Live-verified | pfSense 2.9.2; web GUI |
-| VyOS | Live-verified | VyOS 2026.11 rolling; HTTPS API |
-| MikroTik RouterOS | Live-verified | CHR 7.24; certificate import, www-ssl |
+| Cisco FTD (FDM) | Live-verified | FTDv 7.4.2; internal certificate + management web |
+| Cisco IOS XE | Live-verified | Catalyst 8000V 17.18; trustpoint + HTTPS server (RSA only on this build) |
+| F5 BIG-IP | Live-verified | BIG-IP 17.1.2 and 17.5.1; client-ssl / server-ssl profiles, multi-VIP, management (httpd) |
+| Fortinet FortiGate | Live-verified | FortiGate 61E, FortiOS 7.4.9 in FIPS-CC mode; SSL inspection profile, admin GUI, SSL VPN |
+| HAProxy (Linux, SSH) | Live-verified | Ubuntu 24.04, HAProxy 2.8 |
+| Linux / PEM files over SSH | Live-verified | Ubuntu 24.04 |
 | Microsoft IIS | Live-verified | IIS 10 on Windows Server 2025 (WinRM HTTPS, least-privilege JEA) |
-| nginx, Apache, PEM files over SSH | Live-verified | Ubuntu 24.04 |
-| FortiManager, Cisco ASA, Juniper SRX, Aruba CX, NetScaler, Check Point, Strata Cloud Manager, vCenter, ESXi, NetApp ONTAP, iDRAC, iLO, Kubernetes, HAProxy, Tomcat | Inferred | vendor documentation only ([docs/ADAPTERS.md](docs/ADAPTERS.md)) |
+| MikroTik RouterOS | Live-verified | CHR 7.24; certificate import, www-ssl |
+| Netgate pfSense | Live-verified | pfSense 2.9.2; web GUI |
+| nginx (Linux, SSH) | Live-verified | Ubuntu 24.04 |
+| Palo Alto PAN-OS (direct and through Panorama) | Live-verified | PA-440 11.1.6, PA-VM 12.1.9 and 11.1.6 in FIPS-CC mode, Panorama 11.1.13; SSL/TLS profiles, management, GlobalProtect |
+| Tomcat (Linux, SSH) | Live-verified | Ubuntu 24.04, Apache Tomcat 10.1, OpenJDK 21 |
+| VyOS | Live-verified | VyOS 2026.11 rolling; HTTPS API |
+| Aruba CX, Check Point, Cisco ASA, FortiManager, iDRAC, iLO, Juniper SRX, Kubernetes, NetApp ONTAP, NetScaler, Strata Cloud Manager, vCenter, VMware ESXi | Inferred | vendor documentation only ([docs/ADAPTERS.md](docs/ADAPTERS.md)) |
 
 | CA | Status |
 |---|---|
@@ -71,9 +75,9 @@ dates and what was not tested: **[docs/TESTING-STATUS.md](docs/TESTING-STATUS.md
 Encryption levels (RSA 2048 to 4096, ECDSA P-256/384/521, ML-DSA-44/65/87) and which device takes which:
 [docs/ENCRYPTION-LEVELS.md](docs/ENCRYPTION-LEVELS.md). ACR refuses a level a device cannot use before it changes anything.
 
-**Unattended renewal soak:** before 1.0.0 the scheduler runs for 24 hours against the lab devices with 45-minute
-certificates (about 50 renew, install and verify cycles per device, with a service restart and a forced kill part way).
-Results: [docs/TESTING-STATUS.md](docs/TESTING-STATUS.md#unattended-renewal-soak).
+**Unattended renewal soak (passed):** 24 hours on 2026-12-06–07 (America/Chicago) against the lab devices with 45-minute
+certificates, including a service restart and a forced kill part way. All 12 targets completed 56–57 renew, install and
+verify cycles with no failures. Details: [docs/TESTING-STATUS.md](docs/TESTING-STATUS.md#unattended-renewal-soak).
 
 ## Quick start
 

@@ -17,8 +17,8 @@ Every feature named in the README was checked against the rows below. What is ad
 
 | Advertised | Proof today | Label used in the README / docs |
 |---|---|---|
-| Unattended scheduled renewal (renew, install, verify with nobody watching) | Before 1.0.0-rc.1 only unit tests and hand-run `renew-now`. 24 h soak started 2026-12-06 03:08 CST, see [Unattended renewal soak](#unattended-renewal-soak) | soak results decide 1.0.0 |
-| 12 device kinds marked live-verified | each was deployed, verified and rolled back live (rows below). Soak covers PA-440, 12.1 PA-VM, FortiGate, IIS, nginx, Apache, F5, C8000V, FTDv, pfSense, VyOS and CHR | live-verified; soak-tested once the soak passes |
+| Unattended scheduled renewal (renew, install, verify with nobody watching) | 24 h soak **PASSED** 2026-12-06 03:08–2026-12-07 03:08 America/Chicago: 12 targets, 56–57 deploy+verify cycles each, 621 issue checks ok, 0 failed, 0 expired deployed certificates. See [Unattended renewal soak](#unattended-renewal-soak) | proven; included in 1.0.0 |
+| 12 device kinds marked live-verified | each was deployed, verified and rolled back live (rows below). Soak (all PASS): PA-440, 12.1 PA-VM, FortiGate, IIS, nginx, Apache, F5, C8000V, FTDv, pfSense, VyOS and CHR | live-verified and soak-tested |
 | Cisco ACI | APIC simulator only, no leaf switches | "live-verified on the simulator" |
 | 15 inferred adapters, 7 inferred issuers, 5 ACME presets | mocked tests only | inferred |
 | Linux DEB / RPM packages and the installer script | containers (Ubuntu 24.04, Rocky 8/9) and a user-mode install on the lab server; no packaged install on a real systemd host | simulated (containers) |
@@ -292,40 +292,45 @@ FTD, pfSense and MikroTik the device was never asked: ACR has no import format t
 
 ## Unattended renewal soak
 
-**Status: running (started 2026-12-06 03:08 CST, ends 2026-12-07 03:08 CST). 1.0.0 waits for the result.**
+**Status: PASSED.** 2026-12-06 03:08 to 2026-12-07 03:08 America/Chicago. ACR 1.0.0-rc.1 as systemd `acr-soak`
+(separate from the everyday lab instance), scheduler interval 120 s. A lab CA issued 45-minute certificates
+(`localca` `minutes: 40` plus the 5-minute back-dated start), so each certificate renewed at two-thirds of its
+lifetime, about every 25-27 minutes.
 
-ACR 1.0.0-rc.1 runs as its own systemd service on the lab Linux server with the built-in scheduler on (pass every 120 s),
-separate from the lab's everyday ACR instance. A lab CA issues 45-minute certificates (`localca` `minutes: 40` plus the
-5-minute back-dated start), so each certificate renews at two-thirds of its lifetime, about every 25-27 minutes: roughly
-50+ renew → install → verify cycles per target in 24 hours. Nobody runs a command during the soak.
-
-- **Interruptions:** `systemctl restart` at +8 h (2026-12-06 11:08 CST) and a `kill -9` of the service at +16 h
-  (2026-12-06 19:08 CST); systemd brings it back (`Restart=always`).
-- **Checks:** every 10 minutes a monitor writes a per-target table (successful deploy+verify runs, failures, the
-  last error, whether the deployed certificate is still valid) and, for nginx, Apache and IIS, compares the certificate
-  the live listener serves with the one ACR deployed. Every run goes to an append-only events log.
-- **Pass rule:** each target that was in the soak from the first hour completes 50 or more deploy+verify cycles, no
-  check ever finds an expired deployed certificate, and the final state is `ok`.
-- **Non-management slots only:** nothing touches management certificates.
-
-| Target | Device / version | Slot used | Verify |
-|---|---|---|---|
-| PA-440 | PAN-OS 11.1.6-h40 | new SSL/TLS profile `acr-soak-profile` (partial commit) | read-back + management check |
-| PA-VM | PAN-OS 12.1.9, FIPS-CC | new SSL/TLS profile `acr-soak-profile` | read-back + management check |
-| FortiGate 61E | FortiOS 7.4.9, FIPS-CC | new SSL inspection profile `acr-soak-profile` | read-back |
-| IIS | IIS 10, Windows Server 2025 | SNI binding on a test site (JEA endpoint) | served certificate |
-| nginx / Apache | Ubuntu 24.04 | PEM files, test vhosts on 9443 / 9444 | served certificate |
-| F5 BIG-IP | 17.5.1 | new client-ssl profile `acr-soak-clientssl` (no VIP) | read-back |
-| Cisco C8000V | IOS XE 17.18 | trustpoint only (RSA-3072; ECDSA PKCS#12 is refused by this build) | read-back |
-| Cisco FTDv | FTD 7.4.2 (FDM) | internal certificate only | read-back |
-| pfSense | 2.9.2 | certificate manager only (the web GUI is management) | read-back |
-| VyOS | 2026.11 rolling | PKI only (the HTTPS API is management) | read-back |
-| MikroTik CHR | RouterOS 7.24 | certificate store only | read-back |
+- **Interruptions (planned, all recovered):** code swap to the published 1.0.0-rc.1 (`c9ff9bc`) plus a restart at
+  2026-12-06 03:41; `systemctl restart` at +8 h (2026-12-06 11:08); `kill -9` of the service at +16 h
+  (2026-12-06 19:08). systemd brought it back (`Restart=always`; one recorded restart).
+- **Checks:** every 10 minutes a monitor wrote a per-target table (successful deploy+verify runs, failures, the
+  last error, whether the deployed certificate was still valid) and, for nginx, Apache and IIS, compared the
+  certificate the live listener served with the one ACR deployed. Every run went to an append-only events log.
+- **Pass rule (met):** each target that was in the soak from the first hour completed 50 or more deploy+verify
+  cycles, no check found an expired deployed certificate, and the final state was `ok`.
+- **Totals:** 621 issue checks ok, 0 failed, 0 expired-cert checks. 56 or 57 deploy+verify cycles per target (table below).
+- **Non-management slots only:** nothing touched management certificates.
+- **After the soak:** the scheduled end job stopped and disabled `acr-soak` at 2026-12-07 03:08 America/Chicago
+  and removed the monitor cron; logs and `~/acr-soak/SOAK-SUMMARY.md` were kept. Soak certificates and profiles
+  were left on the devices.
 
 Not soak-tested (tested earlier, see the rows above): Panorama template push, Cisco ACI (APIC simulator, not in the soak), and
 every management-certificate binding.
 
-Results: added here when the soak ends.
+### Results (final check 2026-12-07 03:08 America/Chicago)
+
+| Target | Device / version | Slot used | Deploy+verify | Live TLS | Verdict |
+|---|---|---|---|---|---|
+| pa440/soak-pa440 | PA-440, PAN-OS 11.1.6-h40 | SSL/TLS profile `acr-soak-profile` (partial commit) | 56 | — | PASS |
+| pavm121/soak-pa121 | PA-VM, PAN-OS 12.1.9, FIPS-CC | SSL/TLS profile `acr-soak-profile` | 56 | — | PASS |
+| fgt-primary/soak-fgt | FortiGate 61E, FortiOS 7.4.9, FIPS-CC | SSL inspection profile `acr-soak-profile` | 56 | — | PASS |
+| iis/soak-iis | IIS 10, Windows Server 2025 | SNI binding on a test site (JEA endpoint) | 56 | match | PASS |
+| web-nginx/soak-web | Ubuntu 24.04 nginx | PEM files, test vhost on 9443 | 56 | match | PASS |
+| web-apache/soak-web | Ubuntu 24.04 Apache | PEM files, test vhost on 9444 | 56 | match | PASS |
+| f5/soak-f5 | F5 BIG-IP 17.5.1 | client-ssl profile `acr-soak-clientssl` (no VIP) | 56 | — | PASS |
+| c8kv/soak-c8kv-rsa | Cisco C8000V, IOS XE 17.18 | trustpoint only (RSA-3072; ECDSA PKCS#12 is refused by this build) | 56 | — | PASS |
+| ftd/soak-ftd | Cisco FTDv 7.4.2 (FDM) | internal certificate only | 57 | — | PASS |
+| pfsense/soak-pfsense | pfSense 2.9.2 | certificate manager only (the web GUI is management) | 57 | — | PASS |
+| vyos/soak-vyos | VyOS 2026.11 rolling | PKI only (the HTTPS API is management) | 57 | — | PASS |
+| chr/soak-chr | MikroTik CHR, RouterOS 7.24 | certificate store only | 57 | — | PASS |
+
 
 ## Integrations branch (acr-integrations), 2026-12-06
 

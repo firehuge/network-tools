@@ -12,7 +12,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import audit, inventory as inv, levels
-from .adapters import REGISTRY, get as get_adapter
+from .adapters import REGISTRY, kinds_for_ui, get as get_adapter
 from .util import now_iso
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
@@ -143,7 +143,7 @@ def register(app, svc, page, user, csrf_ok, guard, cert_rows, device_rows, issue
             keep = {kk: (f[kk] if any(kk == p[0] for p in path[:i + 1]) else "") for kk in ("customer", "type", "vendor")}
             crumbs.append((val, None if i == len(path) - 1 else "/devices" + inv.qs({**f, **keep})))
         return page(request, "inventory.html", f=f, devices=shown, all_count=len(devices), tree=inv.tree(devices), facets=inv.facets(devices),
-                    status=inv.STATUS, rows=rows, qs=inv.qs, kinds=REGISTRY, customers=customers(), crumbs=crumbs, types=inv.DEVICE_TYPES)
+                    status=inv.STATUS, rows=rows, qs=inv.qs, kinds=kinds_for_ui(), customers=customers(), crumbs=crumbs, types=inv.DEVICE_TYPES)
 
     @app.get("/devices/new", response_class=HTMLResponse)
     def device_wizard(request: Request, u=Depends(user)):

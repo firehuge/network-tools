@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import audit, config, version
-from .adapters import REGISTRY
+from .adapters import REGISTRY, kinds_for_ui
 from .db import DB
 from .service import Service
 from .util import now, parse_iso
@@ -293,7 +293,7 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     # ---------- "Check for updates" (admins; only when clicked: no background check, no telemetry) ----------
     def _about_ctx():
         from .cryptopolicy import APPROVED_KEYS, CABF_SCHEDULE, EXCEPTION_KEYS, TLS12_CIPHERS  # gitleaks:allow (import names, not a secret)
-        return dict(kinds=REGISTRY, fips=app.state.fips, selftest=app.state.selftest,
+        return dict(kinds=kinds_for_ui(), fips=app.state.fips, selftest=app.state.selftest,
                     policy={"key_types": APPROVED_KEYS, "exception": EXCEPTION_KEYS, "ciphers": TLS12_CIPHERS.split(":"), "cabf": CABF_SCHEDULE})
 
     # ---------- GUI "Install" (admins): writes one request file for the root install helper (app/install_helper.py) ----------
