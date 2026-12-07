@@ -70,7 +70,8 @@ def test_every_adapter_and_dns_provider_has_a_guide():
         assert guides.guide(k, "ca"), k
     r53 = guides.guide("route53", "dns")
     assert any("route53:ChangeResourceRecordSets" in t for _, t in r53["code"])
-    assert "Zone" in json.dumps(guides.guide("cloudflare", "dns")["steps"]) and "simulated" in guides.guide("cloudflare", "dns")["verified"].lower()
+    cf = guides.guide("cloudflare", "dns")
+    assert "Zone policy" in json.dumps(cf["steps"]) and "live-verified" in cf["verified"].lower()
     assert "50" in json.dumps(guides.guide("acme", "ca"))
 
 
@@ -346,7 +347,9 @@ def test_settings_sections_extensible_and_guides_in_forms(env):
     assert 'class="subnav"' in t and "Domains &amp; readiness" in t and 'href="/settings/integrations" class="on"' in t
     assert 'href="/settings/integrations"' in c.get("/settings").text
     t = c.get("/settings/dns/new").text
-    assert "Azure DNS" in t and "/settings/dns/guide/namecheap" in t and "simulated" in t
+    assert "Azure DNS" in t and "/settings/dns/guide/namecheap" in t
+    t = c.get("/settings/dns/new?kind=cloudflare").text
+    assert "Zone policy" in t and "live-verified" in t.lower()
     t = c.get("/settings/dns/guide/namecheap").text
     assert "acme-dns" in t and "not lab-verified" in t
     assert c.get("/settings/dns/guide/nope").status_code == 404

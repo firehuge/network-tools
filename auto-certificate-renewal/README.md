@@ -26,7 +26,7 @@ AD CS) are not bound by these limits, but ACR handles them the same way.
 
 ## What it does
 
-1. **Gets the certificate**: Let's Encrypt or another ACME CA (DNS-01 on AWS Route 53), Microsoft AD CS, an OpenSSL CA,
+1. **Gets the certificate**: Let's Encrypt or another ACME CA (DNS-01 on AWS Route 53 or Cloudflare), Microsoft AD CS, an OpenSSL CA,
    or a built-in lab CA for testing. It renews inside the CA's suggested window (ARI) or at two-thirds of the lifetime.
 2. **Installs it**: imports the key and chain on the device and points the service at it (an SSL/TLS profile, a VIP
    profile, a trustpoint, an IIS binding, nginx files and so on), then commits or saves.
@@ -63,7 +63,7 @@ dates and what was not tested: **[docs/TESTING-STATUS.md](docs/TESTING-STATUS.md
 
 | CA | Status |
 |---|---|
-| Let's Encrypt (ACME, DNS-01 on Route 53), staging and production | Live-verified |
+| Let's Encrypt (ACME, DNS-01 on Route 53 or Cloudflare), staging and production | Live-verified |
 | Microsoft AD CS over WinRM (least-privilege JEA) | Live-verified on Windows Server 2025 |
 | OpenSSL CA (local or on a Windows CA host), including ML-DSA post-quantum certificates | Live-verified |
 | ZeroSSL, Google, Buypass, SSL.com, DigiCert ACME; HashiCorp Vault PKI, AWS Private CA, EJBCA, Keyfactor, DigiCert, Sectigo, Venafi | Inferred ([docs/CA-PROVIDERS.md](docs/CA-PROVIDERS.md)) |
@@ -114,7 +114,7 @@ and a **Get the latest version** link.
 | Architecture | [DESIGN.md](docs/DESIGN.md) |
 | Device adapters and vendor limits | [ADAPTERS.md](docs/ADAPTERS.md) · [PLACEMENT.md](docs/PLACEMENT.md) |
 | Palo Alto / Panorama / FortiGate API accounts, FIPS-CC steps | [VENDOR-API-SETUP.md](docs/VENDOR-API-SETUP.md) |
-| Let's Encrypt + Route 53; AD CS and Windows least privilege | [SETUP-LETSENCRYPT.md](docs/SETUP-LETSENCRYPT.md) · [ADCS.md](docs/ADCS.md) · [JEA.md](docs/JEA.md) |
+| Let's Encrypt + Route 53 or Cloudflare; AD CS and Windows least privilege | [SETUP-LETSENCRYPT.md](docs/SETUP-LETSENCRYPT.md) · [ADCS.md](docs/ADCS.md) · [JEA.md](docs/JEA.md) |
 | Scheduling, maintenance windows, groups; users and approvals | [SCHEDULING.md](docs/SCHEDULING.md) · [RBAC.md](docs/RBAC.md) |
 | Key storage, FIPS 140-3 / NIST, post-quantum | [KEY-STORAGE.md](docs/KEY-STORAGE.md) · [FIPS-NIST.md](docs/FIPS-NIST.md) · [PQC-COMPLIANCE.md](docs/PQC-COMPLIANCE.md) · [ENCRYPTION-LEVELS.md](docs/ENCRYPTION-LEVELS.md) |
 | Backups and HA; discovery, CT monitoring, revocation | [HA.md](docs/HA.md) · [DISCOVERY-CT-REVOCATION.md](docs/DISCOVERY-CT-REVOCATION.md) |

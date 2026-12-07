@@ -1,7 +1,9 @@
 """Cloudflare DNS-01 provider (REST API v4 with a scoped API token).
 
-SIMULATED: built from Cloudflare's public API docs and tested against a mock only (no Cloudflare account in the lab).
-Token permissions: Zone > DNS > Edit, and Zone > Zone > Read, for the one zone (Zone Resources: Include > Specific zone).
+Live-verified 2026-12-06: production Let's Encrypt DNS-01 against a real Cloudflare zone, then deploy
+to a PAN-OS 12.1 FIPS-CC firewall (ECDSA P-256). Also covered by mocked API tests.
+Token setup: Create Custom Token, Start with a Zone policy, permissions DNS: Edit and Zone: Read,
+scoped to one specific zone. A short expiry is recommended for tests.
 """
 import httpx
 

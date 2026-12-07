@@ -1,4 +1,13 @@
-# Let's Encrypt with Route 53 DNS-01
+# Let's Encrypt with DNS-01
+
+Prove you own the name with a DNS account in **Settings › DNS & cloud accounts**. AWS Route 53 and
+Cloudflare are built-in and live-verified. Other hosts can use acme-dns or copy-paste records. Start
+with the **staging** directory (`letsencrypt-staging`) and switch an issuer to `letsencrypt` only after
+staging works. Production limits: 50 certificates per registered domain per week, and 5 duplicate
+certificates per week. ACR removes every `_acme-challenge` record after each order, whether it succeeds
+or fails.
+
+## Route 53
 
 1. Make a public hosted zone for the names (for example `lab.example.com`; zone id set by `ACR_ROUTE53_ZONE_ID`).
 2. Create an IAM user (or role) used only for ACR, with this policy and nothing else:
@@ -35,6 +44,26 @@
 acr add-issuer le-staging acme --settings '{"directory":"letsencrypt-staging","email":"you@example.org","dns":"route53"}'
 acr add-cert pa440-le le-staging pa440.lab.example.org --key ec256
 acr issue pa440-le
+```
+
+
+## Cloudflare
+
+1. In the Cloudflare dashboard go to **My Profile › API Tokens › Create Token**, then **Create Custom Token**.
+2. Choose **Start with a Zone policy** so the token is limited to one domain.
+3. Permissions: **DNS: Edit** and **Zone: Read**. Zone Resources: **Include › Specific zone ›** your domain.
+   Leave every other permission off.
+4. For a test, set an expiry of 30 or 90 days rather than **No expiration**. Optionally restrict the token
+   to the ACR server's public IP.
+5. Create the token, paste it into ACR under **Settings › DNS & cloud accounts › Cloudflare**, set the zone
+   name, and click **Test**. Cloudflare shows the token once; ACR never shows it again.
+6. Point a Let's Encrypt issuer at that DNS account (`dns_account` is the account name in Settings). The
+   token stays in the DNS account and is not copied into the issuer.
+
+```sh
+acr add-issuer le-staging acme --settings '{"directory":"letsencrypt-staging","email":"you@example.org","dns_account":"cloudflare"}'
+acr add-cert vpn-le le-staging vpn.example.com --key ec256
+acr issue vpn-le
 ```
 
 ARI (RFC 9773) is used automatically. ACR renews inside the CA's suggested window.

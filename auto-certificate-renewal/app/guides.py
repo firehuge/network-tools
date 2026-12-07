@@ -103,13 +103,14 @@ DNS_GUIDES = {
         docs=[("Route 53 IAM permissions", "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/r53-api-permissions-ref.html"),
               ("Fine-grained record conditions", "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/specifying-rrset-conditions.html")],
         note="The basic policy is lab-verified (Let's Encrypt staging and production DNS-01). The optional condition is from AWS docs."),
-    "cloudflare": G("Cloudflare: a token limited to one zone's DNS", "Simulated: tested against a mocked Cloudflare API; built from public docs, not lab-verified", [
-        "Cloudflare dashboard > My Profile > API Tokens > Create Token > template 'Edit zone DNS'.",
-        "Permissions: Zone > DNS > Edit, and Zone > Zone > Read. Zone Resources: Include > Specific zone > your domain.",
-        "Optional: Client IP Address Filtering = the ACR server's public IP. Set a TTL (expiry) if your policy needs one.",
-        "Create the token and paste it into ACR. Cloudflare shows it once; ACR never shows it again."],
+    "cloudflare": G("Cloudflare: a token limited to one zone's DNS", "Live-verified: production Let's Encrypt DNS-01 against a real Cloudflare zone (2026-12-06), on a PAN-OS 12.1 FIPS-CC firewall with ECDSA P-256. Also covered by mocked API tests", [
+        "Cloudflare dashboard > My Profile > API Tokens > Create Token > Create Custom Token.",
+        "Choose Start with a Zone policy. That scopes the token to one domain, which is all ACR needs.",
+        "Permissions: DNS: Edit and Zone: Read. Zone Resources: Include > Specific zone > your domain. Leave every other permission off.",
+        "For a test token, set an expiry of 30 or 90 days rather than No expiration. Optional: Client IP Address Filtering = the ACR server's public IP.",
+        "Create the token and paste it into ACR (zone name, then Test). Cloudflare shows the token once; ACR never shows it again."],
         docs=[("Create an API token", "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/")],
-        note="SIMULATED: ACR's Cloudflare provider is tested against a mock only."),
+        note="LIVE: ACR removes every _acme-challenge TXT record after each order, whether it succeeds or fails."),
     "azure": G("Azure DNS: a service principal limited to one zone", DOCS, [
         "Create an app registration / service principal for ACR (az ad sp create-for-rbac --name acr-dns01).",
         "Assign the built-in role 'DNS Zone Contributor' scoped to the one DNS zone resource (not the subscription).",

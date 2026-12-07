@@ -6,6 +6,14 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Changed
+- **Cloudflare DNS-01 is live-verified.** On 2026-12-06 a production Let's Encrypt certificate (ECDSA P-256)
+  was issued through a scoped Cloudflare API token and installed on a lab Palo Alto PA-VM running PAN-OS 12.1
+  in FIPS-CC mode. The temporary `_acme-challenge` TXT records were removed afterwards; no CAA or other
+  records were added. The in-app Cloudflare guide and [GUI-GUIDE.md](docs/GUI-GUIDE.md) now describe the
+  current token flow: Create Custom Token, Start with a Zone policy, DNS Edit plus Zone Read on one zone,
+  and a short expiry for tests. See [TESTING-STATUS.md](docs/TESTING-STATUS.md).
+
 ## [1.0.0-rc.4] - 2026-12-06
 
 Fourth release candidate for 1.0. No database schema changes.

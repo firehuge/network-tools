@@ -79,10 +79,10 @@ Click **Expiring report**. Choose **Next 7 / 30 / 60 / 90 days** or **Everything
 **Settings** appears in the menu for admins only.
 
 - **Certificate sources**: add, edit, or turn off the services that issue certificates: Let's Encrypt (staging for practice, production for real), Microsoft AD CS, the built-in lab CA, and the other supported CAs. Each form explains every field and links to its setup guide ([Let's Encrypt](SETUP-LETSENCRYPT.md), [AD CS](ADCS.md)).
-- **DNS & cloud accounts**: the AWS Route 53 account Let's Encrypt uses to prove you own a name (zone ID, region, and either access keys or a role to assume).
+- **DNS & cloud accounts**: the account Let's Encrypt uses to prove you own a name. AWS Route 53 (zone ID, region, and either access keys or a role to assume) and Cloudflare (an API token limited to one zone) are built in. For Cloudflare, create the token as **Create Custom Token**, choose **Start with a Zone policy**, grant **DNS: Edit** and **Zone: Read** on one specific zone, and set a short expiry for tests.
 - **Secrets are write-only.** Once saved, a password or key shows only as *saved*. Type a new value to replace it, or tick *Remove the saved value*. Secrets are encrypted, and the audit log records which fields changed, never their values.
 - **Web certificate**: replaces the certificate on ACR's own page, with a guided choice of internal, internet-facing, or both, and an automatic rollback if the new one does not serve. See [WEB-CERTIFICATE.md](WEB-CERTIFICATE.md).
-- **Test** checks the connection (it asks the CA for its directory, pings AD CS, or lists one Route 53 record) and explains the result in plain words. Nothing is changed.
+- **Test** checks the connection (it asks the CA for its directory, pings AD CS, lists one Route 53 record, or verifies a Cloudflare token and zone) and explains the result in plain words. Nothing is changed.
 - **Where each value comes from**: every value is tagged **GUI**, **environment** (from the server's `.env` file), **default**, or **not set**. Values typed in the GUI win; the `.env` file keeps working as the fallback.
 - Turning a source **off** stops new certificates from it. Existing certificates stay installed.
 - Every form has a collapsible **guide** for that provider (for example the Route 53 IAM policy, or a Cloudflare token limited to one zone). Providers ACR cannot connect to yet (Azure DNS, GoDaddy, Namecheap and others) have a guide page and use **acme-dns CNAME delegation** or copy-paste records.
