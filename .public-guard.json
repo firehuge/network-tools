@@ -34,6 +34,7 @@
     "scripts/public_guard.py"
   ],
   "skip_terms_paths": [
+    "SECURITY.md",
     "THIRD_PARTY_NOTICES.md",
     "NOTICE",
     "paat/NOTICE",
@@ -70,6 +71,7 @@
     "firewall-conversion-tool/src/ui/template.html",
     "firewall-conversion-tool/firewall-conversion-tool.html",
     "firewall-conversion-tool/tests/build.test.mjs",
+    "auto-certificate-renewal/SECURITY.md",
     "auto-certificate-renewal/app/update.py",
     "auto-certificate-renewal/app/version.py",
     "auto-certificate-renewal/deploy/linux/acr.service",

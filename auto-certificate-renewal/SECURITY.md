@@ -2,17 +2,17 @@
 
 ## Reporting a vulnerability
 
-Please **do not put vulnerability details in a public issue**.
+Open a regular issue on the public network-tools repository: <https://github.com/firehuge/network-tools/issues/new>
 
-1. Use GitHub private vulnerability reporting on the network-tools repository: **Security** tab → **Report a vulnerability**.
-2. If that button is not shown, open a public issue titled "Security contact request" with **no details**. A maintainer
-   will reply with a private way to send the report.
+Prefix the title with `[ACR]`, for example `[ACR] update signature check can be skipped`.
 
-Include the ACR version (page footer, About page or `/api/version`), how ACR was installed (DEB, RPM, MSI,
-installer script, container), the device or CA kind involved, and steps to reproduce. **Do not attach real device
-configurations, certificates with private keys, ACR databases, vault keys, backups or logs.** Redact or make up the data first.
+In the issue, name the affected tool (ACR), the version (page footer, About page or `/api/version`), and the impact in general terms. Mention how ACR was installed (DEB, RPM, MSI, installer script, container) and the device or CA kind if it matters. Do **not** post exploit code, secrets, or step-by-step reproduction in the public issue. A maintainer will follow up privately for details.
+
+**Do not attach real device configurations, certificates with private keys, ACR databases, vault keys, backups or logs.** Redact or make up the data first.
 
 We aim to acknowledge a report within 5 business days and to agree on a fix and disclosure date with you.
+
+The folder and title-prefix list for every public tool is in the repository [SECURITY.md](../SECURITY.md). If you can, also add the `security` and `auto-certificate-renewal` labels.
 
 ## Supported versions
 

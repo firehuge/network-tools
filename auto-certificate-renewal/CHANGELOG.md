@@ -6,6 +6,11 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Changed
+- Vulnerability reports go in a regular public issue on the network-tools repository, titled with a tool prefix
+  such as `[ACR] ...`. Do not post exploit code, secrets or step-by-step reproduction in the issue; a maintainer
+  will follow up privately. See [SECURITY.md](SECURITY.md). Apache-2.0 remains the license.
+
 ## [1.0.0] - 2026-12-07
 
 First stable 1.0 release. No database schema changes since 1.0.0-rc.4. This release also includes everything from
