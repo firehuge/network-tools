@@ -1,5 +1,6 @@
 """Bindings inventory, scheduling policies, maintenance windows, groups and Renew now (GUI + JSON API)."""
 import json
+from urllib.parse import quote
 
 from fastapi import Body, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -40,16 +41,71 @@ def register(app, svc, page, user, csrf_ok):
         return page(request, "users.html", users=users, teams=svc.db.q("SELECT * FROM teams ORDER BY name"), roles=ROLES,
                     rbac=svc.setting("rbac"), approvals=svc.setting("approvals"))
 
+    def _teams(raw: str):
+        return [t.strip() for t in (raw or "").split(",") if t.strip()]
+
+    def _users_redir(msg=None, err=None):
+        q = []
+        if msg:
+            q.append("msg=" + quote(msg, safe=""))
+        if err:
+            q.append("err=" + quote(str(err), safe=""))
+        return RedirectResponse("/users" + (("?" + "&".join(q)) if q else ""), 303)
+
     @app.post("/users")
     def users_add(request: Request, csrf: str = Form(""), username: str = Form(...), password: str = Form(...), role: str = Form(...),
                   teams: str = Form(""), u=Depends(user)):
         csrf_ok(request, csrf)
         guard(u, "manage_users")
         try:
-            svc.add_user(username.strip(), password, role, [t.strip() for t in teams.split(",") if t.strip()], actor=u)
+            svc.add_user(username.strip(), password, role, _teams(teams), actor=u)
         except ValueError as e:
-            raise HTTPException(400, str(e))
-        return RedirectResponse("/users", 303)
+            return _users_redir(err=e)
+        return _users_redir("saved")
+
+    @app.post("/users/update")
+    def users_update(request: Request, csrf: str = Form(""), username: str = Form(...), role: str = Form(...),
+                     teams: str = Form(""), u=Depends(user)):
+        csrf_ok(request, csrf)
+        guard(u, "manage_users")
+        try:
+            svc.set_user(username.strip(), role=role, teams=_teams(teams), actor=u)
+        except ValueError as e:
+            return _users_redir(err=e)
+        return _users_redir("saved")
+
+    @app.post("/users/password")
+    def users_reset_password(request: Request, csrf: str = Form(""), username: str = Form(...), password: str = Form(...), u=Depends(user)):
+        csrf_ok(request, csrf)
+        guard(u, "manage_users")
+        try:
+            svc.reset_password(username.strip(), password, actor=u)
+        except ValueError as e:
+            return _users_redir(err=e)
+        return _users_redir("password-reset")
+
+    @app.post("/users/status")
+    def users_status(request: Request, csrf: str = Form(""), username: str = Form(...), disabled: str = Form(...), u=Depends(user)):
+        csrf_ok(request, csrf)
+        guard(u, "manage_users")
+        try:
+            svc.set_user(username.strip(), disabled=disabled == "1", actor=u)
+        except ValueError as e:
+            return _users_redir(err=e)
+        return _users_redir("saved")
+
+    @app.post("/users/delete")
+    def users_delete(request: Request, csrf: str = Form(""), username: str = Form(...), confirm: str = Form(""), u=Depends(user)):
+        csrf_ok(request, csrf)
+        guard(u, "manage_users")
+        name = username.strip()
+        if confirm.strip() != name:
+            return _users_redir(err="Type the username to confirm deletion.")
+        try:
+            svc.delete_user(name, actor=u)
+        except ValueError as e:
+            return _users_redir(err=e)
+        return _users_redir("user-deleted")
 
     @app.post("/teams")
     def teams_add(request: Request, csrf: str = Form(""), name: str = Form(...), u=Depends(user)):

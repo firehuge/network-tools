@@ -6,6 +6,17 @@ Database migrations are additive only: an upgrade never drops or rewrites data, 
 
 ## [Unreleased]
 
+### Added
+- **Users & access can edit, reset, disable and delete users.** Admins can change a user's role and
+  teams, reset their password (12+ characters, PBKDF2), disable or enable them, and delete them
+  after a confirmation. The Users page warns when role-based access is off (list users cannot log
+  in until it is turned on; only the built-in admin works) and notes that admins do not need a team.
+  You cannot remove or demote the last enabled admin while role-based access is on unless the
+  built-in `ACR_ADMIN_USER` file login still works. Anyone with a user-list account can change their
+  own password from **Account** (your name in the header). CLI: `acr set-user`, `acr passwd`,
+  `acr delete-user --yes`. Audit: `user.update`, `user.password_reset`, `user.password_change`,
+  `user.delete`. See [docs/RBAC.md](docs/RBAC.md).
+
 ### Changed
 - **Cloudflare DNS-01 is live-verified.** On 2026-12-06 a production Let's Encrypt certificate (ECDSA P-256)
   was issued through a scoped Cloudflare API token and installed on a lab Palo Alto PA-VM running PAN-OS 12.1

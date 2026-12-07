@@ -159,6 +159,8 @@ def main(argv=None):
     a = sub.add_parser("add-team"); a.add_argument("name")
     a = sub.add_parser("add-user", help="password on stdin"); a.add_argument("username"); a.add_argument("role"); a.add_argument("--team", action="append", default=[])
     a = sub.add_parser("set-user"); a.add_argument("username"); a.add_argument("--role"); a.add_argument("--team", action="append"); a.add_argument("--disable", action="store_true"); a.add_argument("--enable", action="store_true")
+    a = sub.add_parser("passwd", help="set a user's password (on stdin)"); a.add_argument("username")
+    a = sub.add_parser("delete-user", help="remove a user; needs --yes"); a.add_argument("username"); a.add_argument("--yes", action="store_true")
     a = sub.add_parser("set-owner"); a.add_argument("kind", choices=["cert", "device"]); a.add_argument("ref"); a.add_argument("team", nargs="?")
     a = sub.add_parser("decide", help="approve/reject/override a request as the local admin"); a.add_argument("id", type=int); a.add_argument("decision", choices=["approve", "reject", "override"]); a.add_argument("--note", default="")
     a = sub.add_parser("rollback", help="undo the last deploy of a target (rebind what was there before); needs --yes"); a.add_argument("target", type=int); a.add_argument("--yes", action="store_true")
@@ -401,6 +403,13 @@ def main(argv=None):
         out = svc.add_user(args.username, sys.stdin.readline().rstrip("\n"), args.role, args.team)
     elif args.cmd == "set-user":
         svc.set_user(args.username, role=args.role, teams=args.team, disabled=True if args.disable else (False if args.enable else None)); out = "ok"
+    elif args.cmd == "passwd":
+        svc.reset_password(args.username, sys.stdin.readline().rstrip("\n"), actor="cli"); out = "ok"
+    elif args.cmd == "delete-user":
+        if not args.yes:
+            print("Not run. Re-run with --yes to delete the user.")
+            return 0
+        svc.delete_user(args.username, actor="cli"); out = "ok"
     elif args.cmd == "set-owner":
         svc.set_owner(args.kind, args.ref, args.team); out = "ok"
     elif args.cmd == "decide":

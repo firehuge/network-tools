@@ -51,11 +51,12 @@
   <div class="top-r">
     {% if user %}<form method="get" action="/devices" class="search" role="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input name="q" placeholder="Search devices, names…" aria-label="Search devices and certificates"></form>{% endif %}
     <button type="button" class="icon-btn" id="acr-theme" aria-label="Switch light or dark mode" title="Light / dark"><svg><use href="#i-theme"/></svg></button>
-    {% if user %}<span class="who" title="Signed in"><svg aria-hidden="true"><use href="#i-user"/></svg>{{ user }}</span>
+    {% if user %}<a class="who" href="/account" title="Account"><svg aria-hidden="true"><use href="#i-user"/></svg>{{ user }}</a>
     <form method="post" action="/logout" class="inline"><button class="ghost small">Sign out</button></form>{% endif %}
   </div>
 </header>
 {% if dry_run_only and user %}<div class="banner safe" role="status"><svg aria-hidden="true"><use href="#i-shield"/></svg><span><b>Safe mode is on.</b> ACR reads devices and practices every install (dry run) but never changes a device. An admin turns this off with ACR_DRY_RUN_ONLY=false.</span></div>{% endif %}
+{% if error %}<div class="banner err" role="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg><span>{{ error }}</span></div>{% endif %}
 {% if flash %}<div class="banner ok" role="status"><svg aria-hidden="true"><use href="#i-check"/></svg><span>{{ flash }}</span></div>{% endif %}
 <main id="main" tabindex="-1">{% block body %}{% endblock %}</main>
 <footer>Auto-Certificate-Renewal v{{ v.version }} · build {{ v.build_date }}{% if v.git_sha != 'dev' %} ({{ v.git_sha[:7] }}){% endif %} ·

@@ -1,14 +1,37 @@
-{% extends "base.html" %}{% block title %}Users & teams{% endblock %}
+{% extends "base.html" %}{% from "_macros.html" import icon %}
+{% block title %}Users & teams{% endblock %}
 {% block body %}
 <h1>Users, teams &amp; access</h1>
 <p class="muted small">Email reports, revocation checks and the monitoring API: <a href="/settings/integrations">Integrations</a>.</p>
+{% if rbac != 'on' %}
+<div class="banner inline-banner" role="status">{{ icon('alert') }}<span><b>Role-based access is off.</b> Users listed here cannot log in until you turn it on. Only the built-in admin login works.</span></div>
+{% endif %}
 <form method="post" action="/settings/access" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label class="inline-label"><input type="checkbox" name="rbac" value="on" {{ 'checked' if rbac=='on' }}> Role-based access (off = single admin, the default)</label>
 <label class="inline-label"><input type="checkbox" name="approvals" value="on" {{ 'checked' if approvals=='on' }}> Operators need an approver for Renew now and live deploys</label>
 <button>Save</button></form>
-<div class="cols">
-<section class="card"><h2>Users</h2><table><thead><tr><th>User</th><th>Role</th><th>Teams</th></tr></thead><tbody>
-{% for x in users %}<tr><td>{{ x.username }}{% if x.disabled %} <span class="pill bad">disabled</span>{% endif %}</td><td>{{ x.role }}</td><td>{{ x.teams|join(', ') or '-' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Only the bootstrap admin.</td></tr>{% endfor %}</tbody></table>
+<div class="cols users-layout">
+<section class="card"><h2>Users</h2>
+<table class="users-table"><thead><tr><th>User</th><th>Role</th><th>Teams <span class="th-note">Admins don't need a team</span></th><th>Actions</th></tr></thead><tbody>
+{% for x in users %}
+<tr>
+<td>{{ x.username }}{% if x.disabled %} <span class="pill bad">disabled</span>{% endif %}</td>
+<td><label class="sr" for="role-{{ loop.index }}">Role</label><select id="role-{{ loop.index }}" name="role" form="edit-{{ loop.index }}">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if x.role==r }}>{{ r }}</option>{% endfor %}</select></td>
+<td><label class="sr" for="teams-{{ loop.index }}">Teams</label><input id="teams-{{ loop.index }}" name="teams" form="edit-{{ loop.index }}" value="{{ x.teams|join(', ') }}" placeholder="optional"></td>
+<td class="user-tools">
+<form id="edit-{{ loop.index }}" method="post" action="/users/update" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ x.username }}"><button class="small">Save</button></form>
+<form method="post" action="/users/password" class="user-pw"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ x.username }}">
+<label class="sr" for="pw-{{ loop.index }}">New password</label>
+<input id="pw-{{ loop.index }}" name="password" type="password" minlength="12" required autocomplete="new-password" placeholder="New password (12+)">
+<button class="small secondary">Reset password</button></form>
+<form method="post" action="/users/status" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ x.username }}"><input type="hidden" name="disabled" value="{{ '0' if x.disabled else '1' }}">
+<button class="small ghost">{{ 'Enable' if x.disabled else 'Disable' }}</button></form>
+<form method="post" action="/users/delete" class="inline" onsubmit="return confirm({{ ('Delete user ' ~ x.username ~ '? This cannot be undone.')|tojson }})"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ x.username }}"><input type="hidden" name="confirm" value="{{ x.username }}">
+<button class="small danger">Delete</button></form>
+</td>
+</tr>
+{% else %}<tr><td colspan="4" class="muted">Only the bootstrap admin.</td></tr>{% endfor %}
+</tbody></table>
 <form method="post" action="/users" class="grid"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Username<input name="username" required></label><label>Password (12+)<input name="password" type="password" minlength="12" required autocomplete="new-password"></label>
 <label>Role<select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label><label>Teams (comma)<input name="teams"></label><button>Add user</button></form></section>

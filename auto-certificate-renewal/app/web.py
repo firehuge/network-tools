@@ -108,8 +108,11 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
         request.session.setdefault("csrf", secrets.token_urlsafe(16))
         flash = {"added": "Device added. Next: read its certificates or add a certificate for it.", "saved": "Saved.",
                  "issuing": "Getting the certificate now. Refresh in a few seconds to see it.", "reading": "Reading the device now. Refresh in a few seconds.",
-                 "deploying": "Running now. Refresh in a few seconds to see the result."}.get(request.query_params.get("msg", ""))
+                 "deploying": "Running now. Refresh in a few seconds to see the result.",
+                 "password-reset": "Password reset.", "password-updated": "Password updated.",
+                 "user-deleted": "User deleted."}.get(request.query_params.get("msg", ""))
         ctx.setdefault("crumbs", [])
+        ctx.setdefault("error", request.query_params.get("err") or None)
         who = request.session.get("user")
         pr = svc.principal(who) if who else None
         ctx.setdefault("can_settings", bool(pr) and svc.can(pr, "settings"))  # nav only; every route still checks
@@ -147,6 +150,25 @@ def create_app(cfg=None, start_scheduler=None) -> FastAPI:
     def logout(request: Request):
         request.session.clear()
         return RedirectResponse("/login", 303)
+
+    @app.get("/account")
+    def account_page(request: Request, u=Depends(user)):
+        return page(request, "account.html", db_user=svc.get_user(u), bootstrap=u == cfg.admin_user,
+                    crumbs=[("Account", None)])
+
+    @app.post("/account")
+    def account_password(request: Request, csrf: str = Form(""), current: str = Form(""),
+                         new: str = Form(""), confirm: str = Form(""), u=Depends(user)):
+        csrf_ok(request, csrf)
+        if new != confirm:
+            return page(request, "account.html", db_user=svc.get_user(u), bootstrap=u == cfg.admin_user,
+                        crumbs=[("Account", None)], error="The new passwords do not match.")
+        try:
+            svc.change_password(u, current, new, actor=u)
+        except ValueError as e:
+            return page(request, "account.html", db_user=svc.get_user(u), bootstrap=u == cfg.admin_user,
+                        crumbs=[("Account", None)], error=str(e))
+        return RedirectResponse("/account?msg=password-updated", 303)
 
     # ---------- data helpers ----------
     def cert_rows():
