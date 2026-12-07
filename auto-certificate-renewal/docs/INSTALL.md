@@ -9,7 +9,7 @@ The status of each method is in [TESTING-STATUS.md](TESTING-STATUS.md#installers
 Before you install, work through [REQUIREMENTS.md](REQUIREMENTS.md) (server, CA/DNS, IAM, device accounts) and open the
 flows in [FIREWALL-REQUIREMENTS.md](FIREWALL-REQUIREMENTS.md).
 
-## Ubuntu / Debian and RHEL 8+ (Rocky, Alma)
+## Fedora 45, RHEL 8+ (Alma, Rocky) and Ubuntu / Debian
 
 ```sh
 git clone https://github.com/firehuge/network-tools && cd network-tools/auto-certificate-renewal
@@ -28,6 +28,8 @@ sudo acr list                             # CLI (runs as the acr user)
 - Unprivileged test install: `./deploy/linux/install.sh --user-mode --prefix ~/acr-test --port 18443 --bind 127.0.0.1`,
   then `~/acr-test/acr-web`. Remove it with `rm -rf ~/acr-test`.
 - Uninstall: `sudo ./deploy/linux/install.sh --uninstall` (keeps data). Add `--purge` to delete data and settings.
+- Host firewall: on RHEL / Fedora / Rocky, firewalld is on by default and blocks 8443/tcp from other machines. The installer
+  tells you when that is the case and prints `firewall-cmd --permanent --add-port=8443/tcp && firewall-cmd --reload`.
 
 ## Containers (Podman or Docker)
 

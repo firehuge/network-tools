@@ -23,8 +23,9 @@ Network ports, flow by flow, are in [FIREWALL-REQUIREMENTS.md](FIREWALL-REQUIREM
 
 | Platform | Status | Install |
 |---|---|---|
-| Ubuntu 22.04 / 24.04, Debian 12 | Tested (Ubuntu 24.04, Python 3.12) | `deploy/linux/install.sh` or the signed `.deb` ([PACKAGING.md](PACKAGING.md)) |
+| Fedora 45 | Live-tested 2026-12-07 on a Fedora 45 Server VM (systemd, SELinux enforcing, firewalld, Python 3.15): signed RPM, `acr` service as user `acr`, web login, Check for updates, GUI Install rc.4 → 1.0.0, uninstall/reinstall | `install.sh` or the signed `.rpm`. firewalld blocks 8443/tcp until opened (the installer prints the command). |
 | RHEL / Rocky / Alma 8 and 9 | Tested in containers (Rocky 8/9) | `install.sh` or the signed `.rpm` (EL8 uses `python3.11`) |
+| Ubuntu 22.04 / 24.04, Debian 12 | Tested (Ubuntu 24.04, Python 3.12) | `deploy/linux/install.sh` or the signed `.deb` ([PACKAGING.md](PACKAGING.md)) |
 | Podman (rootless) / Docker | Tested with rootless Podman. Docker not run in the lab. | `Dockerfile`, `compose.yaml`, `deploy/podman/acr.container` |
 | Windows Server 2019+ / Windows 10+ | Live-tested on Windows Server 2025 (MSI + install.ps1) | `deploy/windows/install.ps1` or the signed MSI. Needs Python 3.11+ installed for all users (git not needed). |
 

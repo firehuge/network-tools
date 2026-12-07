@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # PAAT (Policy Automation and Analysis Tool) server installer.
-# For Palo Alto Networks PAN-OS firewalls and Panorama. Supports Ubuntu 22.04/24.04 and RHEL/Rocky/Alma 9.
+# For Palo Alto Networks PAN-OS firewalls and Panorama. Supports AlmaLinux 9, Fedora 45, RHEL 9, Rocky Linux 9 and Ubuntu 22.04/24.04.
 #
 #   sudo ./install.sh                 install or re-run (idempotent; asks for the first admin password)
 #   sudo ./install.sh --tls           same, with nginx on HTTPS and a self-signed certificate
@@ -29,7 +29,7 @@ ADMIN_PW_FILE="" ADMIN_SET="" OPEN_FW=0 SKIP_NODE=0 NODE_MAJOR=22 TLS_CERT="" TL
 
 usage() {
   cat <<'USAGE'
-PAAT installer (Policy Automation and Analysis Tool), for Ubuntu 22.04/24.04 and RHEL/Rocky/Alma 9.
+PAAT installer (Policy Automation and Analysis Tool), for AlmaLinux 9, Fedora 45, RHEL 9, Rocky Linux 9 and Ubuntu 22.04/24.04.
 
 Usage: sudo ./install.sh [options]
 
@@ -108,8 +108,8 @@ case " $OS_ID $OS_LIKE " in
 esac
 case "$OS_ID:$OS_VER" in
   ubuntu:22.04|ubuntu:24.04) ;;
-  rhel:9*|rocky:9*|almalinux:9*) ;;
-  *) warn "$OS_ID $OS_VER is not a tested release; continuing (tested: Ubuntu 22.04/24.04, RHEL/Rocky 9)" ;;
+  rhel:9*|rocky:9*|almalinux:9*|fedora:45) ;;
+  *) warn "$OS_ID $OS_VER is not a tested release; continuing (tested: AlmaLinux 9, Fedora 45, RHEL 9, Rocky Linux 9, Ubuntu 22.04/24.04)" ;;
 esac
 
 # Saved choices from an earlier run win over defaults (so --upgrade keeps TLS/ports); flags win over both.
@@ -161,6 +161,11 @@ fi
 if [ "$MODE" = upgrade ] && [ ! -f "$UNIT" ]; then die "--upgrade: PAAT is not installed here (run without --upgrade first)"; fi
 [ -f "$SRC/pyproject.toml" ] && [ -d "$SRC/src/panlab" ] || die "run install.sh from the PAAT source folder ($SRC has no src/panlab)"
 
+sys_python_ok() {
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 -c 'import sys, ensurepip, venv; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1
+}
+
 # ------------------------------------------------------------------ prerequisites
 say "Checking prerequisites ($PRETTY_NAME)"
 command -v systemctl >/dev/null && [ -d /run/systemd/system ] || die "systemd is required (for containers use the Dockerfile; see INSTALL.md)"
@@ -176,8 +181,18 @@ if [ "$FAMILY" = debian ]; then
     apt-get update -qq && apt-get install -y -qq "${missing[@]}" >/dev/null
   fi
 else
-  PY_RHEL=python3.11; command -v python3.12 >/dev/null && PY_RHEL=python3.12
-  PKGS_RHEL+=("$PY_RHEL" "$PY_RHEL-pip")
+  # Python: use the system python3 when it is 3.10+ and can build a venv (Fedora, RHEL 9).
+  # Only older RHEL-family releases (RHEL 8: python3 is 3.6) need a side-by-side python3.11/3.12.
+  # Fedora has no python3.11-pip package (pip ships with venv/ensurepip), so never require it blindly.
+  if ! sys_python_ok; then
+    for cand in python3.12 python3.11; do
+      if command -v "$cand" >/dev/null 2>&1 || dnf -q list --available "$cand" >/dev/null 2>&1; then
+        PKGS_RHEL+=("$cand")
+        if dnf -q list --available "$cand-pip" >/dev/null 2>&1; then PKGS_RHEL+=("$cand-pip"); fi
+        break
+      fi
+    done
+  fi
   # Rocky/RHEL images ship curl-minimal, which conflicts with the full curl package: keep whichever curl exists.
   missing=(); for p in "${PKGS_RHEL[@]}"; do
     [ "$p" = curl ] && command -v curl >/dev/null 2>&1 && continue
@@ -383,6 +398,13 @@ if [ "$NGINX" -eq 1 ]; then
     fi
     command -v restorecon >/dev/null && restorecon -R /etc/paat-tls 2>/dev/null || true
   fi
+  # Fedora's nginx.conf defines its stock port-80 "Test Page" server BEFORE "include conf.d/*.conf",
+  # so it wins over /etc/nginx/conf.d/paat.conf for requests by IP. Mark PAAT's port-$HTTP_PORT server as
+  # default_server on RHEL-family hosts so PAAT answers there (and redirects to HTTPS with --tls).
+  DS=""
+  if [ "$FAMILY" = rhel ] && ! grep -rqs "default_server" /etc/nginx/nginx.conf /etc/nginx/conf.d --exclude=paat.conf 2>/dev/null; then
+    DS=" default_server"
+  fi
   proxy="    location / {
         proxy_pass http://127.0.0.1:$APP_PORT;
         proxy_set_header Host \$host;
@@ -394,7 +416,7 @@ if [ "$NGINX" -eq 1 ]; then
     echo "# PAAT (Policy Automation and Analysis Tool). Written by install.sh; re-run it to change this file."
     if [ "$TLS" = 1 ]; then
       echo "server {"
-      echo "    listen $HTTP_PORT; listen [::]:$HTTP_PORT;"
+      echo "    listen $HTTP_PORT$DS; listen [::]:$HTTP_PORT$DS;"
       echo "    server_name $SERVER_NAME _;"
       echo "    location = /healthz { proxy_pass http://127.0.0.1:$APP_PORT; }"
       echo "    location / { return 301 https://\$host:$HTTPS_PORT\$request_uri; }"
@@ -408,7 +430,7 @@ if [ "$NGINX" -eq 1 ]; then
       echo "    add_header Strict-Transport-Security \"max-age=31536000\" always;"
     else
       echo "server {"
-      echo "    listen $HTTP_PORT; listen [::]:$HTTP_PORT;"
+      echo "    listen $HTTP_PORT$DS; listen [::]:$HTTP_PORT$DS;"
       echo "    server_name $SERVER_NAME _;"
     fi
     echo "    client_max_body_size 200m;  # backup XML / tgz uploads"

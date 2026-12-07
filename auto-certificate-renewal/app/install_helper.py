@@ -722,7 +722,12 @@ def _unit_props(unit: str, run) -> dict:
     props = {}
     for line in (r.stdout or "").splitlines():
         k, _, v = line.partition("=")
-        props[k] = v
+        # systemd prints one line per EnvironmentFile=; keep all of them (a later line must not hide acr.env,
+        # which holds ACR_TLS_CERT, or the health URL would be guessed as http on an HTTPS server).
+        if k in props and k == "EnvironmentFiles":
+            props[k] = props[k] + "\n" + v
+        else:
+            props[k] = v
     return props
 
 
