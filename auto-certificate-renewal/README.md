@@ -1,4 +1,4 @@
-# Auto-Certificate-Renewal (ACR) · 1.0.0
+# Auto-Certificate-Renewal (ACR) · 1.0.1
 
 ACR is one small server that gets TLS certificates from your certificate authority, installs them on your firewalls,
 load balancers, routers and web servers, checks that each device is really serving the new certificate, and renews them
