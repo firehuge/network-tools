@@ -18,6 +18,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - New README and a full `docs/USER_GUIDE.md` covering every sidebar section.
 - `tests/test_public_scrub.py`: public scrub audit (forbidden words stored only as hashes, no private lab IPs).
 
+### Fixed
+- Container installer `install/container/install-container.sh` and Linux installer `install/server/install.sh`: the `/login` health check now follows redirects (`curl -L`), so a fresh install (which redirects `/login` to `/setup/first-admin`, 303 -> 200) reports healthy in seconds instead of waiting about 90 seconds and, for the container installer, exiting 1. The Windows installer already follows redirects.
+- README, User Guide and release notes: verify commands now run from the download folder (`python3 mattsmasterittool-<version>/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig`, with `--pubfile` before `verify`) and use `sha256sum -c --ignore-missing`, so skipping the `.zip` or `.tar.gz` no longer shows a missing-file error. What `SHA256SUMS.txt` and the signed `SHA256SUMS` cover is explained.
+
 ### Changed
 - Version 0.35.0-beta.1 (Public Beta). "Get the latest version" now points to the public network-tools folder.
 - Docs and examples use RFC 5737 / example.com placeholders; demo site names are generic; stale screenshots removed.

@@ -70,10 +70,19 @@ It creates a virtual environment and a Scheduled Task that starts MMIT at boot a
 - Releases are tagged `mmit-v<version>` on [network-tools Releases](https://github.com/firehuge/network-tools/releases) with the source bundle (`.tar.gz` and `.zip`), `SHA256SUMS.txt`, and for signed releases `SHA256SUMS` + `SHA256SUMS.sig`.
 - Verify before installing:
 
+Download the release files into one folder, then run these commands from that folder:
+
 ```bash
-sha256sum -c SHA256SUMS.txt        # every file must say OK
-python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub SHA256SUMS SHA256SUMS.sig
+tar -xzf mattsmasterittool-0.35.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.35.0-beta.1/ (holds scripts/sign_sums.py)
+sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
+sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
+python3 mattsmasterittool-0.35.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
 ```
+
+- `SHA256SUMS.txt` lists the SHA-256 of the download bundle: `mattsmasterittool-0.35.0-beta.1.tar.gz`, `mattsmasterittool-0.35.0-beta.1.zip` and `mmit-release-ed25519.pub`.
+- `SHA256SUMS` is the **signed** list used by the in-app **Check for updates** button: `mmit-src-0.35.0-beta.1.tar.gz`, `release.json` and `mmit-release-ed25519.pub`. `SHA256SUMS.sig` is its Ed25519 signature.
+- `--ignore-missing` skips files you chose not to download (for example the `.zip` if you only took the `.tar.gz`). Any file you did download must still say **OK**; a `FAILED` line means do not install.
+- The last command checks the signature with the public key. It prints `verified with ...` when the signature is good. Put `--pubfile` **before** `verify`, as shown, because some Python versions can reject options placed after the command. If you unpacked the `.zip` instead, use the same path inside it.
 
   On Windows: `Get-FileHash -Algorithm SHA256 <file>` and compare with the line in `SHA256SUMS.txt`.
 - Already running MMIT? Platform admins click **Check for updates** in the footer. MMIT accepts only releases signed with its pinned key.

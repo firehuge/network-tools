@@ -187,7 +187,8 @@ command -v ufw >/dev/null && ufw status | grep -q active && { ufw allow 80/tcp; 
 fi
 systemctl daemon-reload && systemctl enable "$SVC" >/dev/null && systemctl restart "$SVC"
 IP=$(hostname -I | awk '{print $1}'); code=000
-for i in $(seq 1 45); do code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/login" || true); [ "$code" = 200 ] && break; sleep 2; done
+# -L: on a fresh install /login redirects to /setup/first-admin (303 -> 200), so follow it
+for i in $(seq 1 45); do code=$(curl -sL -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/login" || true); [ "$code" = 200 ] && break; sleep 2; done
 echo "Health: http://127.0.0.1:$PORT/login -> HTTP $code; service $SVC: $(systemctl is-active "$SVC") as user $(ps -o user= -p "$(systemctl show -p MainPID --value "$SVC")" 2>/dev/null)"
 if [ "$SHARED" = 1 ]; then echo; echo "Matt's Master IT Tool is running at https://$IP/"
 else echo; echo "Matt's Master IT Tool is running at http://$BIND:$PORT/ (standalone: put your own TLS proxy in front for production)"; fi

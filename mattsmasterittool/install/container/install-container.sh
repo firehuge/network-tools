@@ -38,7 +38,8 @@ FMT=""; [ "$ENGINE" = podman ] && FMT="--format docker"   # keeps the HEALTHCHEC
 "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
 "$ENGINE" run -d --name "$NAME" --restart unless-stopped -e MMIT_ACCEPT_LICENSE=yes -e MMIT_PORT=8080 \
   -p "$BIND:$PORT:8080" -v "$NAME-data:/data" "$IMG" >/dev/null
-code=000; for i in $(seq 1 45); do code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/login" || true); [ "$code" = 200 ] && break; sleep 2; done
+# -L: on a fresh install /login redirects to /setup/first-admin (303 -> 200), so follow it
+code=000; for i in $(seq 1 45); do code=$(curl -sL -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/login" || true); [ "$code" = 200 ] && break; sleep 2; done
 echo "Health: http://127.0.0.1:$PORT/login -> HTTP $code; container user uid $("$ENGINE" exec "$NAME" id -u)"
 echo "Matt's Master IT Tool is running at http://$BIND:$PORT/  Open it and complete /setup/first-admin."
 [ "$code" = 200 ]

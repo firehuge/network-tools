@@ -996,7 +996,7 @@ Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes
 - Footer → **Check for updates** (platform admins). MMIT asks GitHub Releases for a newer `mmit-v*` release **only when you click**.
 - A release is accepted only if its `SHA256SUMS` file is signed by the MMIT release key pinned in the app, and the download matches its hash.
 - After a verified download, an admin reads the disclaimer, ticks the acknowledgement and chooses **Install now** or **Schedule later**. A root-owned helper (outside the app folder) applies it with a backup and automatic rollback if the health check fails. The web app itself never runs as root.
-- Manual upgrade instead: download the release, verify (see the README), and run `sudo MMIT_ACCEPT_LICENSE=yes bash install/server/upgrade.sh` (Linux), re-run `install-windows.ps1` (Windows), or re-run `install-container.sh` / `docker compose up -d --build` (container). Data is kept.
+- Manual upgrade instead: download the release, verify it with the commands in the README section **Get the latest version and verify it** (`sha256sum -c --ignore-missing SHA256SUMS.txt`, then the signature check with `scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify ...`), and run `sudo MMIT_ACCEPT_LICENSE=yes bash install/server/upgrade.sh` (Linux), re-run `install-windows.ps1` (Windows), or re-run `install-container.sh` / `docker compose up -d --build` (container). Data is kept.
 
 ## 14. Safety defaults (what never runs on its own)
 

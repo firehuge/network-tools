@@ -4,7 +4,10 @@
 #   MMIT_RELEASE_KEY=release-ed25519.pem [MMIT_RELEASE_KEY_PASSFILE=pass] scripts/build_beta_release.sh --sign
 #       -> also SHA256SUMS + SHA256SUMS.sig via scripts/release.sh (the format "Check for updates" accepts)
 # Output: dist/beta/<version>/ (rebuildable; not committed). Refuses a dirty tree and a failing public scrub audit.
-# Verify (users): sha256sum -c SHA256SUMS.txt ; python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub SHA256SUMS SHA256SUMS.sig
+# Verify (users, from the download folder, after unpacking the .tar.gz):
+#   sha256sum -c --ignore-missing SHA256SUMS.txt ; sha256sum -c --ignore-missing SHA256SUMS
+#   python3 mattsmasterittool-<version>/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+#   (SHA256SUMS.txt = bundle .tar.gz/.zip + public key; signed SHA256SUMS = mmit-src + release.json + public key)
 # Optional extra signatures: gpg --armor --detach-sign SHA256SUMS.txt   or   minisign -Sm SHA256SUMS.txt
 set -euo pipefail
 cd "$(dirname "$0")/.."
