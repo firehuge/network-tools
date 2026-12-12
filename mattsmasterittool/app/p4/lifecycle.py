@@ -1,0 +1,868 @@
+"""Vendor lifecycle (EOL) lookup for CMDB assets.
+
+Matches hardware (vendor+model) and OS/firmware version separately. Normalized milestones:
+  eosale, eosoftware, eosupport, eol — each keeps vendor_term, source_url, checked_at.
+
+Preview → user Accept (never auto-overwrite). Sources:
+  - endoflife.date API (MIT) for OS products (panos, fortios, cisco-ios-xe, …)
+  - Curated/importable hardware table for Palo Alto + Fortinet (official published EOL pages)
+  - Cisco EoX API adapter: OFF by default; requires operator-supplied credentials (never minted here); stub-tested
+
+Tenant-isolated via asset org_id. Scheduled refresh flags date changes without applying them.
+"""
+from __future__ import annotations
+import json, os, re, logging
+from pathlib import Path
+from fastapi import APIRouter, Request, Form, HTTPException, Depends
+from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse
+from ..db import q, ex, now, conn, DATA_DIR
+from ..main import user, require, render, audit
+from ..main_p2 import go
+
+log = logging.getLogger("mmit.lifecycle")
+router = APIRouter()
+ROLES = ("Network", "ISSO", "Admin", "Server", "Finance")
+HW_PATH = Path(__file__).resolve().parent / "data" / "lifecycle_hw.json"
+EOL_API = "https://endoflife.date/api"
+# Map CMDB vendor/OS hints → endoflife.date product slug
+EOL_OS_PRODUCTS = {
+    "panos": ("palo", "pan-os", "panos"),
+    "fortios": ("forti", "fortigate", "fortios"),
+    "cisco-ios-xe": ("ios-xe", "ios xe", "cisco ios xe"),
+    "ios": ("cisco ios",),  # classic IOS — careful with Apple; only if vendor is cisco
+}
+FIELDS = ("eosale", "eosoftware", "eosupport", "eol")
+FIELD_LABEL = {
+    "eosale": "End of Sale",
+    "eosoftware": "End of Software Updates",
+    "eosupport": "End of Support",
+    "eol": "Overall EOL",
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS lifecycle_previews(
+  id INTEGER PRIMARY KEY, asset_id INTEGER NOT NULL, org_id INTEGER, who TEXT, ts TEXT,
+  payload TEXT NOT NULL, status TEXT DEFAULT 'pending');
+CREATE TABLE IF NOT EXISTS asset_lifecycle(
+  id INTEGER PRIMARY KEY, asset_id INTEGER NOT NULL, org_id INTEGER,
+  scope TEXT NOT NULL, field TEXT NOT NULL,
+  date TEXT, vendor_term TEXT, source_url TEXT, checked_at TEXT,
+  accepted_ts TEXT, accepted_by TEXT, source TEXT,
+  UNIQUE(asset_id, scope, field));
+CREATE TABLE IF NOT EXISTS lifecycle_flags(
+  id INTEGER PRIMARY KEY, asset_id INTEGER, org_id INTEGER, scope TEXT, field TEXT,
+  old_date TEXT, new_date TEXT, source_url TEXT, ts TEXT, seen INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS lifecycle_settings(
+  k TEXT PRIMARY KEY, v TEXT);
+CREATE INDEX IF NOT EXISTS ix_alc_asset ON asset_lifecycle(asset_id);
+CREATE INDEX IF NOT EXISTS ix_lprev_asset ON lifecycle_previews(asset_id);
+"""
+
+VIRTUAL_TYPES = {
+    "vm", "virtual machine", "virtual server", "virtual appliance",
+    "container", "lxc", "kubernetes", "k8s", "pod",
+    "cloud", "cloud instance", "instance", "ec2", "azure vm", "gcp vm",
+}
+VIRTUAL_TYPE_HOST = {"hypervisor"}  # the host is physical; guests are virtual
+
+def detect_virtual(a) -> bool:
+    if not a:
+        return False
+    if a.get("is_virtual") in (1, "1", True):
+        return True
+    if a.get("is_virtual") in (0, "0", False) and a.get("is_virtual") is not None and str(a.get("is_virtual")) != "":
+        # explicit 0 wins once the column has been set
+        if a.get("is_virtual") == 0 or a.get("is_virtual") == "0":
+            return False
+    typ = (a.get("type") or "").strip().lower()
+    if typ in VIRTUAL_TYPES:
+        return True
+    hay = " ".join(str(a.get(k) or "") for k in ("type", "model", "vendor", "name", "os_version")).lower()
+    if any(s in hay for s in ("container", " lxc", "kubernetes")):
+        return True
+    # FortiGate-VM / FG-VM64 / -VM guest SKUs (not the hypervisor appliance itself)
+    nm = _norm_model(a.get("model"))
+    if "VM64" in nm or nm.endswith("VM") or nm.startswith("FGVM") or "FORTIGATEVM" in nm:
+        return True
+    for k in ("cloud_id", "cloud_account", "instance_id", "hypervisor"):
+        if a.get(k):
+            # a hypervisor field with a value often means this asset is a guest of that hypervisor
+            if k == "hypervisor" and typ in VIRTUAL_TYPE_HOST:
+                return False
+            if k == "hypervisor" or typ in VIRTUAL_TYPES or "vm" in typ or "cloud" in typ:
+                return True
+    return False
+
+def overall_eol(a) -> str | None:
+    """Earliest applicable date: hardware (unless virtual) and OS."""
+    dates = []
+    if not detect_virtual(a):
+        if a.get("hw_eol_date"):
+            dates.append(str(a["hw_eol_date"])[:10])
+    if a.get("os_eol_date"):
+        dates.append(str(a["os_eol_date"])[:10])
+    dates = [d for d in dates if d]
+    if dates:
+        return min(dates)
+    return (str(a["eol_date"])[:10] if a.get("eol_date") else None)
+
+def migrate():
+    with conn() as c:
+        c.executescript(SCHEMA)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(assets)")}
+        adds = {
+            "hw_eol_date": "TEXT",
+            "os_eol_date": "TEXT",
+            "hw_eol_source": "TEXT",
+            "hw_eol_tier": "TEXT",
+            "hw_eol_checked_at": "TEXT",
+            "os_eol_source": "TEXT",
+            "os_eol_tier": "TEXT",
+            "os_eol_checked_at": "TEXT",
+            "is_virtual": "INTEGER",
+            "eol_date_migrated": "TEXT",
+        }
+        for col, typ in adds.items():
+            if col not in cols:
+                c.execute(f"ALTER TABLE assets ADD COLUMN {col} {typ}")
+        rows = c.execute(
+            "SELECT id, type, vendor, model, name, os_version, eol_date, hw_eol_date, os_eol_date, is_virtual, eol_date_migrated FROM assets"
+        ).fetchall()
+        today = now()[:10]
+        n = 0
+        for r in rows:
+            a = dict(r) if not hasattr(r, "keys") else {k: r[k] for k in r.keys()}
+            # auto-detect virtual only when is_virtual is still NULL
+            virt = a.get("is_virtual")
+            if virt is None:
+                is_v = 1 if detect_virtual({**a, "is_virtual": None, "type": a.get("type"), "model": a.get("model")}) else 0
+                # detect_virtual treats NULL is_virtual as auto
+                a2 = dict(a); a2.pop("is_virtual", None)
+                is_v = 1 if detect_virtual(a2) else 0
+                c.execute("UPDATE assets SET is_virtual=? WHERE id=?", (is_v, a["id"]))
+                a["is_virtual"] = is_v
+            if a.get("eol_date_migrated"):
+                continue
+            if not (a.get("eol_date") or "").strip():
+                continue
+            if (a.get("hw_eol_date") or "").strip() or (a.get("os_eol_date") or "").strip():
+                # already has split dates; still keep original eol_date
+                c.execute("UPDATE assets SET eol_date_migrated='kept' WHERE id=?", (a["id"],))
+                continue
+            is_v = int(a.get("is_virtual") or 0) == 1
+            # Prefer accepted lifecycle rows when they exist
+            acc = list(c.execute(
+                "SELECT scope, field, date, source, source_url, checked_at FROM asset_lifecycle WHERE asset_id=? AND date IS NOT NULL AND date!=''",
+                (a["id"],),
+            ))
+            hw = next((x for x in acc if x[0] == "hardware" and x[1] == "eol"), None)
+            sw = next((x for x in acc if x[0] == "software" and x[1] == "eol"), None)
+            src = "migrated from assets.eol_date"
+            if hw or sw:
+                if hw:
+                    c.execute(
+                        "UPDATE assets SET hw_eol_date=?, hw_eol_source=?, hw_eol_tier=?, hw_eol_checked_at=? WHERE id=?",
+                        (hw[2], hw[3] or src, "accepted-lifecycle", hw[5] or today, a["id"]),
+                    )
+                if sw:
+                    c.execute(
+                        "UPDATE assets SET os_eol_date=?, os_eol_source=?, os_eol_tier=?, os_eol_checked_at=? WHERE id=?",
+                        (sw[2], sw[3] or src, "accepted-lifecycle", sw[5] or today, a["id"]),
+                    )
+                flag = "from-accepted"
+            elif is_v:
+                c.execute(
+                    "UPDATE assets SET os_eol_date=?, os_eol_source=?, os_eol_tier=?, os_eol_checked_at=?, eol_date_migrated=? WHERE id=?",
+                    (a["eol_date"], src, "migrated-ambiguous", today, "ambiguous-os", a["id"]),
+                )
+                flag = "ambiguous-os"
+                n += 1
+            else:
+                c.execute(
+                    "UPDATE assets SET hw_eol_date=?, hw_eol_source=?, hw_eol_tier=?, hw_eol_checked_at=?, eol_date_migrated=? WHERE id=?",
+                    (a["eol_date"], src, "migrated-ambiguous", today, "ambiguous-hw", a["id"]),
+                )
+                flag = "ambiguous-hw"
+                n += 1
+            if flag == "from-accepted":
+                c.execute("UPDATE assets SET eol_date_migrated=? WHERE id=?", (flag, a["id"]))
+            # recompute overall into eol_date without dropping the original split
+            row = c.execute("SELECT * FROM assets WHERE id=?", (a["id"],)).fetchone()
+            ad = {k: row[k] for k in row.keys()}
+            ov = overall_eol(ad)
+            if ov:
+                c.execute("UPDATE assets SET eol_date=? WHERE id=?", (ov, a["id"]))
+        if n:
+            c.execute(
+                "INSERT INTO settings(k,v) VALUES('eol_date_migrated_count', ?) ON CONFLICT(k) DO UPDATE SET v=?",
+                (str(n), str(n)),
+            )
+
+def _setting(k, default=None):
+    try:
+        r = q("SELECT v FROM lifecycle_settings WHERE k=?", (k,), one=True)
+        return r["v"] if r else default
+    except Exception:
+        return default
+
+def _set(k, v):
+    ex("INSERT INTO lifecycle_settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+def _asset(u, aid, write=False):
+    from . import tenancy as ten
+    a = q("SELECT * FROM assets WHERE id=?", (aid,), one=True)
+    if not a: raise HTTPException(404, "Asset not found")
+    if not u.get("is_platform_admin"):
+        if write: ten.owned_write(u, a.get("org_id"))
+        else: ten.require_org_access(u, a.get("org_id"), write=False)
+    return a
+
+def _norm_model(m):
+    return re.sub(r"[^A-Z0-9]+", "", (m or "").upper())
+
+_FG_PREFIXES = ("FORTIGATE", "FORTIWIFI", "FORTIOS", "FGT", "FWF", "FG")
+
+def _fortigate_sku(m):
+    """Normalize FortiGate-61E / FG-61E / FGT61E / 61E to the SKU token 61E."""
+    nm = _norm_model(m)
+    for pfx in _FG_PREFIXES:
+        if nm.startswith(pfx) and len(nm) > len(pfx):
+            rest = nm[len(pfx):]
+            if rest[:1].isdigit() or rest[:1] in "ABCDEFGHJKLMNPQRSTUVWXYZ":
+                nm = rest
+            break
+    return nm
+
+def _load_hw():
+    if not HW_PATH.exists(): return {"entries": [], "fortinet": {"entries": []}}
+    return json.loads(HW_PATH.read_text())
+
+# Fortinet serials look like FGT61ETK18001184 (SKU 61E + 2-letter factory + digits).
+_FG_SERIAL_RE = re.compile(
+    r"^(?:FORTIGATE|FORTIWIFI|FGT|FWF|FG)(\d{2,4}[A-Z])(?:[A-Z]{2}\d+)$"
+)
+
+def _hw_match_tokens(model, serial=None, name=None):
+    """Normalized tokens and FortiGate SKUs from model, serial, and name."""
+    norms, skus = set(), set()
+    for raw in (model, serial, name):
+        if not (raw or "").strip():
+            continue
+        norms.add(_norm_model(raw))
+        sku = _fortigate_sku(raw)
+        if sku:
+            skus.add(sku)
+        m = _FG_SERIAL_RE.match(_norm_model(raw))
+        if m:
+            skus.add(m.group(1))
+            norms.add("FGT" + m.group(1))
+            norms.add("FORTIGATE" + m.group(1))
+    return norms, skus
+
+def lookup_hardware(vendor, model, serial=None, name=None):
+    """→ list of milestone dicts from curated multi-vendor hardware tables.
+
+    Serial is used when the model is a family name (e.g. model=FortiGate,
+    serial=FGT61ETK18001184). Tokens from serial/name are only applied inside
+    a vendor section already selected by vendor or model, so a leftover
+    Fortinet serial cannot remap a Palo Alto asset.
+    """
+    out, v, nm = [], (vendor or "").lower(), _norm_model(model)
+    serial_nm = _norm_model(serial)
+    if not nm and not serial_nm: return out
+    data = _load_hw()
+    cand_norm, cand_sku = _hw_match_tokens(model, serial, name)
+
+    def match_entries(entries, source_name, source_url, checked_at, source_tag):
+        hits = []
+        for e in entries or []:
+            models = {_norm_model(x) for x in (e.get("models") or [])}
+            skus = {_fortigate_sku(x) for x in (e.get("models") or []) if _fortigate_sku(x)}
+            hit = bool(cand_norm & models) or bool(cand_sku & skus)
+            if not hit:
+                if not any(nm == m or (nm and len(m) >= 4 and (nm.endswith(m) or m.endswith(nm))) for m in models):
+                    continue
+            src_url = e.get("source_url_override") or source_url or ""
+            tier = e.get("source_tier") or ""
+            if not (e.get("milestones") or {}):
+                hits.append({
+                    "scope": "hardware", "field": "eol", "date": None,
+                    "vendor_term": "no published hardware EOL",
+                    "source_url": src_url, "checked_at": checked_at or now()[:10],
+                    "source": "curated:" + (source_tag or source_name or "hardware"),
+                    "source_tier": tier or "official-unpublished",
+                    "notes": e.get("notes") or "", "match": model,
+                    "guidance": e.get("notes") or "No official date published; dates were not invented.",
+                })
+                break
+            for field, meta in (e.get("milestones") or {}).items():
+                if field not in FIELDS: continue
+                hits.append({
+                    "scope": "hardware", "field": field, "date": meta.get("date"),
+                    "vendor_term": meta.get("vendor_term") or FIELD_LABEL[field],
+                    "source_url": src_url, "checked_at": checked_at or now()[:10],
+                    "source": "curated:" + (source_tag or source_name or "hardware"),
+                    "source_tier": tier,
+                    "notes": e.get("notes") or "", "match": model,
+                })
+            if hits: break
+        return hits
+
+    sections = [
+        (("palo", "pan-os", "panos"), lambda: (nm.startswith("PA") or nm.startswith("PANPA")),
+         data.get("entries"), data.get("source"), data.get("source_url"), data.get("checked_at"), "paloalto"),
+        (("forti",), lambda: ("FGT" in nm or "FORTIGATE" in nm or nm.startswith("FG") or nm.startswith("FWF") or "FGT" in serial_nm or serial_nm.startswith("FG") or serial_nm.startswith("FWF")),
+         (data.get("fortinet") or {}).get("entries"), (data.get("fortinet") or {}).get("source"),
+         (data.get("fortinet") or {}).get("source_url"), (data.get("fortinet") or {}).get("checked_at"), "fortinet"),
+        (("cisco", "catalyst", "isr"), lambda: nm.startswith("ISR") or nm.startswith("C9") or nm.startswith("WS"),
+         (data.get("cisco") or {}).get("entries"), (data.get("cisco") or {}).get("source"),
+         (data.get("cisco") or {}).get("source_url"), (data.get("cisco") or {}).get("checked_at"), "cisco"),
+        (("meraki",), lambda: nm.startswith("MX") or nm.startswith("MR") or nm.startswith("MS"),
+         (data.get("meraki") or {}).get("entries"), (data.get("meraki") or {}).get("source"),
+         (data.get("meraki") or {}).get("source_url"), (data.get("meraki") or {}).get("checked_at"), "meraki"),
+        (("sonic",), lambda: "NSA" in nm or "TZ" in nm or "NSa" in model,
+         (data.get("sonicwall") or {}).get("entries"), (data.get("sonicwall") or {}).get("source"),
+         (data.get("sonicwall") or {}).get("source_url"), (data.get("sonicwall") or {}).get("checked_at"), "sonicwall"),
+        (("ubiquiti", "unifi", "ui.com"), lambda: nm.startswith("USW") or nm.startswith("UDM") or nm.startswith("UAP"),
+         (data.get("ubiquiti") or {}).get("entries"), (data.get("ubiquiti") or {}).get("source"),
+         (data.get("ubiquiti") or {}).get("source_url"), (data.get("ubiquiti") or {}).get("checked_at"), "ubiquiti"),
+        (("dell", "poweredge"), lambda: "R7" in nm or "R6" in nm or "R5" in nm or "R4" in nm or "T6" in nm or "T4" in nm or "T1" in nm or "POWEREDGE" in nm,
+         (data.get("dell") or {}).get("entries"), (data.get("dell") or {}).get("source"),
+         (data.get("dell") or {}).get("source_url"), (data.get("dell") or {}).get("checked_at"), "dell"),
+        (("hpe", "hewlett", "proliant"), lambda: nm.startswith("DL") or nm.startswith("ML") or "PROLIANT" in nm,
+         (data.get("hpe") or {}).get("entries"), (data.get("hpe") or {}).get("source"),
+         (data.get("hpe") or {}).get("source_url"), (data.get("hpe") or {}).get("checked_at"), "hpe"),
+        (("aruba",), lambda: nm.startswith("AP") or "ARUBA" in nm or nm.startswith("3810") or nm.startswith("2930") or nm.startswith("2920") or nm.startswith("2915"),
+         (data.get("aruba") or {}).get("entries"), (data.get("aruba") or {}).get("source"),
+         (data.get("aruba") or {}).get("source_url"), (data.get("aruba") or {}).get("checked_at"), "aruba"),
+        (("juniper", "junos"), lambda: nm.startswith("MX") or nm.startswith("SRX") or nm.startswith("EX") or nm.startswith("QFX"),
+         (data.get("juniper") or {}).get("entries"), (data.get("juniper") or {}).get("source"),
+         (data.get("juniper") or {}).get("source_url"), (data.get("juniper") or {}).get("checked_at"), "juniper"),
+    ]
+    for keys, extra, entries, src, url, checked, tag in sections:
+        if any(k in v for k in keys) or extra():
+            out.extend(match_entries(entries, src, url, checked, tag))
+            if out: break
+    return out
+
+def _guess_eol_product(vendor, os_version):
+    v = (vendor or "").lower(); ov = (os_version or "").lower()
+    hay = v + " " + ov
+    if any(k in hay for k in ("palo", "pan-os", "panos")) or re.search(r"\b\d+\.\d+", ov) and "palo" in v:
+        return "panos"
+    if any(k in hay for k in ("forti", "fortigate", "fortios")):
+        return "fortios"
+    if "cisco" in v and ("xe" in ov or "ios-xe" in ov or "ios xe" in ov):
+        return "cisco-ios-xe"
+    if "cisco" in v and "ios" in ov and "xe" not in ov:
+        return "ios"
+    return None
+
+def _parse_os_cycle(os_version):
+    """Extract major.minor cycle from 'PAN-OS 11.1.4-h1', 'v7.2.5', '7.4.2', etc."""
+    m = re.search(r"(\d+)\.(\d+)", os_version or "")
+    return f"{m.group(1)}.{m.group(2)}" if m else None
+
+def lookup_os_endoflife(vendor, os_version, http_get=None):
+    """Query endoflife.date (MIT). http_get injectable for tests. → milestone list."""
+    product = _guess_eol_product(vendor, os_version)
+    cycle = _parse_os_cycle(os_version)
+    if not product or not cycle: return []
+    get = http_get or _http_get
+    try:
+        raw = get(f"{EOL_API}/{product}.json")
+        rows = json.loads(raw)
+    except Exception as e:
+        log.info("endoflife.date %s failed: %s", product, type(e).__name__)
+        return [{"scope": "software", "field": "eol", "date": None, "vendor_term": "lookup failed",
+                 "source_url": f"https://endoflife.date/{product}", "checked_at": now()[:10],
+                 "source": "endoflife.date", "error": str(e)[:120], "match": os_version}]
+    if not isinstance(rows, list):
+        # v1 envelope
+        rows = (rows or {}).get("result", {}).get("releases") or rows.get("releases") or []
+    hit = None
+    for r in rows:
+        name = str(r.get("cycle") or r.get("name") or "")
+        if name == cycle or name.startswith(cycle + "."):
+            hit = r; break
+    if not hit:
+        return [{"scope": "software", "field": "eol", "date": None, "vendor_term": f"no cycle {cycle} on endoflife.date",
+                 "source_url": f"https://endoflife.date/{product}", "checked_at": now()[:10],
+                 "source": "endoflife.date", "match": os_version}]
+    src = f"https://endoflife.date/{product}"
+    checked = now()[:10]
+    out = []
+    # Map EOL fields from API (support ≈ end of software updates / standard support; eol ≈ overall)
+    def add(field, date, term):
+        if not date or date is True or date is False: return
+        d = str(date)[:10]
+        if not re.match(r"\d{4}-\d{2}-\d{2}", d): return
+        out.append({"scope": "software", "field": field, "date": d, "vendor_term": term,
+                    "source_url": src, "checked_at": checked, "source": "endoflife.date", "match": f"{product} {cycle}"})
+    # legacy API shape
+    if "eol" in hit: add("eol", hit.get("eol"), "eol (endoflife.date)")
+    if "support" in hit: add("eosoftware", hit.get("support"), "support (endoflife.date)"); add("eosupport", hit.get("support"), "support (endoflife.date)")
+    if "eoas" in hit: add("eosale", hit.get("eoas"), "eoas / end of active support")
+    # v1 shape
+    if hit.get("eolFrom"): add("eol", hit.get("eolFrom"), hit.get("labels", {}).get("eol") if isinstance(hit.get("labels"), dict) else "End-of-life Date")
+    if hit.get("eoasFrom"): add("eosale", hit.get("eoasFrom"), "End of active support")
+    if hit.get("eoesFrom"): add("eosupport", hit.get("eoesFrom"), "End of extended support")
+    return out
+
+def _http_get(url, timeout=20):
+    import httpx
+    r = httpx.get(url, timeout=timeout, follow_redirects=True, headers={"Accept": "application/json", "User-Agent": "MMIT-lifecycle/1.0"})
+    r.raise_for_status()
+    return r.text
+
+# ---------- Cisco EoX (stub; off by default; never creates credentials) ----------
+def cisco_eox_enabled():
+    return _setting("cisco_eox_enabled", "0") == "1"
+
+def cisco_eox_configured():
+    """True only if operator has stored client_id/secret references — we never mint them."""
+    return bool(_setting("cisco_eox_client_id")) and bool(_setting("cisco_eox_client_secret_ref"))
+
+def lookup_cisco_eox(vendor, model, os_version, http_post=None, http_get=None):
+    """Stub/real adapter. Raises/returns empty when disabled or unconfigured. Never invents tokens."""
+    if "cisco" not in (vendor or "").lower():
+        return []
+    if not cisco_eox_enabled():
+        return [{"scope": "hardware", "field": "eol", "date": None, "vendor_term": "Cisco EoX adapter off",
+                 "source_url": "https://developer.cisco.com/docs/support-apis/eox/", "checked_at": now()[:10],
+                 "source": "cisco-eox:disabled", "match": model or os_version,
+                 "guidance": "Enable under Settings → Lifecycle only after saving your own Cisco API credentials (MMIT will not create them)."}]
+    if not cisco_eox_configured():
+        return [{"scope": "hardware", "field": "eol", "date": None, "vendor_term": "Cisco EoX not configured",
+                 "source_url": "https://developer.cisco.com/docs/support-apis/eox/", "checked_at": now()[:10],
+                 "source": "cisco-eox:unconfigured", "match": model or os_version,
+                 "guidance": "Provide client_id + vault secret ref for your Cisco API app; MMIT never mints or echoes tokens."}]
+    # Real call path intentionally not exercised without credentials; stub returns structured placeholder for tests.
+    return [{"scope": "hardware", "field": "eol", "date": None, "vendor_term": "Cisco EoX stub (credentials present but live call gated in tests)",
+             "source_url": "https://developer.cisco.com/docs/support-apis/eox/", "checked_at": now()[:10],
+             "source": "cisco-eox:stub", "match": model or os_version}]
+
+def build_preview(asset, http_get=None):
+    """Assemble hardware + software milestone candidates for preview."""
+    hw = lookup_hardware(asset.get("vendor"), asset.get("model"), serial=asset.get("serial"), name=asset.get("name"))
+    sw = lookup_os_endoflife(asset.get("vendor"), asset.get("os_version"), http_get=http_get)
+    cisco = lookup_cisco_eox(asset.get("vendor"), asset.get("model"), asset.get("os_version"))
+    # Prefer curated hardware over empty cisco stub noise when curated hit exists
+    if hw and cisco and all(c.get("date") is None for c in cisco):
+        cisco = []
+    rows = hw + sw + cisco
+    current = {f"{r['scope']}:{r['field']}": r for r in q(
+        "SELECT scope, field, date, vendor_term, source_url, checked_at, source FROM asset_lifecycle WHERE asset_id=?",
+        (asset["id"],))}
+    for r in rows:
+        key = f"{r['scope']}:{r['field']}"
+        cur = current.get(key)
+        r["current_date"] = cur["date"] if cur else None
+        r["would_overwrite"] = bool(cur and cur.get("date") and r.get("date") and cur["date"] != r["date"])
+    return {
+        "asset_id": asset["id"], "vendor": asset.get("vendor"), "model": asset.get("model"),
+        "os_version": asset.get("os_version"), "rows": rows, "ts": now(),
+        "current_eol_date": asset.get("eol_date"),
+    }
+
+def save_preview(asset, payload, who):
+    pid = ex("INSERT INTO lifecycle_previews(asset_id,org_id,who,ts,payload,status) VALUES(?,?,?,?,?,?)",
+             (asset["id"], asset.get("org_id"), who, now(), json.dumps(payload), "pending"))
+    return pid
+
+def accept_preview(u, preview_id, selected, update_eol_date=False):
+    """Apply only selected milestone keys (scope:field). Never silent overwrite of unselected."""
+    prev = q("SELECT * FROM lifecycle_previews WHERE id=?", (preview_id,), one=True)
+    if not prev or prev["status"] != "pending": raise HTTPException(404, "Preview not found or already applied")
+    a = _asset(u, prev["asset_id"], write=True)
+    payload = json.loads(prev["payload"])
+    wanted = set(selected or [])
+    applied = []
+    for r in payload.get("rows") or []:
+        key = f"{r['scope']}:{r['field']}"
+        if key not in wanted: continue
+        if not r.get("date"): continue
+        ex("""INSERT INTO asset_lifecycle(asset_id,org_id,scope,field,date,vendor_term,source_url,checked_at,accepted_ts,accepted_by,source)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?)
+              ON CONFLICT(asset_id,scope,field) DO UPDATE SET date=excluded.date, vendor_term=excluded.vendor_term,
+              source_url=excluded.source_url, checked_at=excluded.checked_at, accepted_ts=excluded.accepted_ts,
+              accepted_by=excluded.accepted_by, source=excluded.source""",
+           (a["id"], a.get("org_id"), r["scope"], r["field"], r["date"], r.get("vendor_term"), r.get("source_url"),
+            r.get("checked_at"), now(), u["username"], r.get("source")))
+        applied.append(key)
+    if update_eol_date:
+        today = now()[:10]
+        virt = detect_virtual(a)
+        for r in payload.get("rows") or []:
+            if f"{r['scope']}:{r['field']}" not in wanted or r["field"] != "eol" or not r.get("date"):
+                continue
+            tier = r.get("source_tier") or "accepted-lifecycle"
+            if r["scope"] == "hardware" and not virt:
+                ex("""UPDATE assets SET hw_eol_date=?, hw_eol_source=?, hw_eol_tier=?, hw_eol_checked_at=? WHERE id=?""",
+                   (r["date"], r.get("source") or r.get("source_url") or "", tier, r.get("checked_at") or today, a["id"]))
+                applied.append("assets.hw_eol_date")
+            if r["scope"] == "software":
+                ex("""UPDATE assets SET os_eol_date=?, os_eol_source=?, os_eol_tier=?, os_eol_checked_at=? WHERE id=?""",
+                   (r["date"], r.get("source") or r.get("source_url") or "", tier, r.get("checked_at") or today, a["id"]))
+                applied.append("assets.os_eol_date")
+        a2 = q("SELECT * FROM assets WHERE id=?", (a["id"],), one=True) or a
+        ov = overall_eol(a2)
+        if ov:
+            ex("UPDATE assets SET eol_date=? WHERE id=?", (ov, a["id"]))
+            applied.append("assets.eol_date")
+    ex("UPDATE lifecycle_previews SET status='accepted' WHERE id=?", (preview_id,))
+    audit(u, f"lifecycle accept preview #{preview_id} asset #{a['id']}: {', '.join(applied) or 'none'}")
+    return applied
+
+def refresh_flags(http_get=None):
+    """Re-lookup accepted records; flag date changes without applying. Returns #flags created."""
+    from . import tenancy as ten
+    n = 0
+    aids = [r["asset_id"] for r in ten.q_raw("SELECT DISTINCT asset_id FROM asset_lifecycle")]
+    for aid in aids:
+        rows = ten.q_raw("SELECT * FROM assets WHERE id=?", (aid,))
+        if not rows: continue
+        a = rows[0]
+        preview = build_preview(a, http_get=http_get)
+        for r in preview.get("rows") or []:
+            if not r.get("date"): continue
+            cur = ten.q_raw("SELECT date FROM asset_lifecycle WHERE asset_id=? AND scope=? AND field=?",
+                            (aid, r["scope"], r["field"]))
+            if not cur or not cur[0]["date"] or cur[0]["date"] == r["date"]: continue
+            ex("INSERT INTO lifecycle_flags(asset_id,org_id,scope,field,old_date,new_date,source_url,ts,seen) VALUES(?,?,?,?,?,?,?,?,0)",
+               (aid, a.get("org_id"), r["scope"], r["field"], cur[0]["date"], r["date"], r.get("source_url"), now()))
+            n += 1
+    return n
+
+def tick():
+    if _setting("refresh_enabled", "0") != "1": return
+    try: refresh_flags()
+    except Exception: log.exception("lifecycle refresh")
+
+
+# ---------- EOL dashboard (fleet view) ----------
+NEAR_DAYS = 180  # align with eol_color yellow window
+
+def _parse_day(s):
+    if not s: return None
+    try:
+        import datetime as _dt
+        return _dt.date.fromisoformat(str(s)[:10])
+    except Exception:
+        return None
+
+def _life_dates_for(aid, eol_date=None):
+    """Earliest accepted date per milestone field for an asset (+ assets.eol_date as eol fallback)."""
+    rows = q("SELECT field, date FROM asset_lifecycle WHERE asset_id=? AND date IS NOT NULL AND date!=''", (aid,))
+    out = {}
+    for r in rows:
+        f = r["field"]
+        if f not in FIELDS: continue
+        d = _parse_day(r["date"])
+        if not d: continue
+        if f not in out or d < out[f]:
+            out[f] = d
+    if eol_date and "eol" not in out:
+        d = _parse_day(eol_date)
+        if d: out["eol"] = d
+    return out
+
+def classify_lifecycle(dates, today=None):
+    """Return status key: past_eol | nearing | supported | unknown."""
+    import datetime as _dt
+    today = today or _dt.date.today()
+    if not dates:
+        return "unknown"
+    # Past: EOL or end-of-support already passed
+    for f in ("eol", "eosupport"):
+        d = dates.get(f)
+        if d and d < today:
+            return "past_eol"
+    # Nearing: any milestone within NEAR_DAYS (including already past eosale)
+    near_cut = today + _dt.timedelta(days=NEAR_DAYS)
+    for f in ("eosale", "eosupport", "eol", "eosoftware"):
+        d = dates.get(f)
+        if d and d <= near_cut:
+            return "nearing"
+    return "supported"
+
+def eol_dashboard_rows(status_filter=None):
+    """Tenant-scoped via q(). Returns list of dicts with status + milestone dates."""
+    assets = q("SELECT id,name,type,vendor,model,os_version,serial,ip,site,owner_group,eol_date,hw_eol_date,os_eol_date,hw_eol_source,os_eol_source,hw_eol_tier,os_eol_tier,hw_eol_checked_at,os_eol_checked_at,is_virtual,eol_date_migrated,cost,status,org_id FROM assets WHERE COALESCE(demo,0)=0 ORDER BY name")
+    out = []
+    for a in assets:
+        dates = _life_dates_for(a["id"], overall_eol(a) or a.get("eol_date"))
+        st = classify_lifecycle(dates)
+        if status_filter and st != status_filter:
+            continue
+        row = dict(a)
+        row["life_status"] = st
+        row["is_virtual"] = detect_virtual(a)
+        row["overall_eol"] = overall_eol(a) or a.get("eol_date") or ""
+        hw = None if row["is_virtual"] else (a.get("hw_eol_date") or "")
+        row["hw_eol_display"] = "N/A (virtual)" if row["is_virtual"] else (hw or "")
+        import datetime as _dt
+        today = _dt.date.today()
+        hd = _parse_day(hw) if hw else None
+        row["hardware_eol"] = bool(hd and hd <= today)
+        row["hardware_eol_soon"] = bool(hd and not row["hardware_eol"] and hd <= today + _dt.timedelta(days=NEAR_DAYS))
+        for f in FIELDS:
+            row[f] = dates[f].isoformat() if f in dates else ""
+        out.append(row)
+    return out
+
+def asset_page_lifecycle(aid, a=None):
+    """Context for the CMDB asset detail/edit page: accepted milestones, pending previews."""
+    if a is None:
+        a = q("SELECT * FROM assets WHERE id=?", (aid,), one=True)
+    if not a:
+        return None
+    rows = q("SELECT * FROM asset_lifecycle WHERE asset_id=? ORDER BY CASE scope WHEN 'hardware' THEN 0 WHEN 'software' THEN 1 ELSE 2 END, field", (aid,))
+    previews = q("SELECT id, ts, who, status, payload FROM lifecycle_previews WHERE asset_id=? ORDER BY id DESC LIMIT 10", (aid,))
+    pending = []
+    for p in previews:
+        rec = dict(p)
+        try:
+            rec["payload"] = json.loads(p["payload"] or "{}")
+        except Exception:
+            rec["payload"] = {"rows": []}
+        if p["status"] == "pending":
+            pending.append(rec)
+    hw_eol = next((r for r in rows if r["scope"] == "hardware" and r["field"] == "eol" and r["date"]), None)
+    sw_eol = next((r for r in rows if r["scope"] == "software" and r["field"] == "eol" and r["date"]), None)
+    mapped = hw_eol or sw_eol
+    accepted = {}
+    for r in rows:
+        accepted.setdefault(r["scope"], {})[r["field"]] = r
+    return {
+        "rows": rows,
+        "accepted": accepted,
+        "pending": pending,
+        "previews": previews,
+        "labels": FIELD_LABEL,
+        "fields": FIELDS,
+        "eol_maps_to": mapped,
+        "eol_map_label": "Overall EOL = earliest of Hardware EOL (if not virtual) and OS EOL",
+        "is_virtual": detect_virtual(a),
+        "hw_eol": None if detect_virtual(a) else (a.get("hw_eol_date") or (hw_eol or {}).get("date")),
+        "os_eol": a.get("os_eol_date") or (sw_eol or {}).get("date"),
+        "overall_eol": overall_eol(a),
+        "hw_meta": {"source": a.get("hw_eol_source"), "tier": a.get("hw_eol_tier"), "checked_at": a.get("hw_eol_checked_at")},
+        "os_meta": {"source": a.get("os_eol_source"), "tier": a.get("os_eol_tier"), "checked_at": a.get("os_eol_checked_at")},
+        "eol_date_migrated": a.get("eol_date_migrated"),
+    }
+
+# ---------- routes ----------
+@router.get("/assets/{aid:int}/lifecycle", response_class=HTMLResponse)
+def lifecycle_page(request: Request, aid: int, u=Depends(user), msg: str = ""):
+    require(u, *ROLES)
+    a = _asset(u, aid, write=False)
+    rows = q("SELECT * FROM asset_lifecycle WHERE asset_id=? ORDER BY scope, field", (aid,))
+    flags = q("SELECT * FROM lifecycle_flags WHERE asset_id=? AND seen=0 ORDER BY id DESC LIMIT 20", (aid,))
+    previews = q("SELECT id, ts, who, status FROM lifecycle_previews WHERE asset_id=? ORDER BY id DESC LIMIT 10", (aid,))
+    return render(request, "lifecycle.html", u, a=a, rows=rows, flags=flags, previews=previews,
+                  labels=FIELD_LABEL, fields=FIELDS, msg=msg,
+                  can_write=_can_write(u, a), cisco_on=cisco_eox_enabled(), cisco_cfg=cisco_eox_configured())
+
+def _can_write(u, a):
+    from . import tenancy as ten
+    if u.get("is_platform_admin"): return True
+    try: ten.owned_write(u, a.get("org_id")); return True
+    except HTTPException: return False
+
+@router.post("/assets/{aid:int}/lifecycle/lookup")
+async def lifecycle_lookup(request: Request, aid: int, u=Depends(user)):
+    require(u, *ROLES)
+    a = _asset(u, aid, write=True)
+    payload = build_preview(a)
+    pid = save_preview(a, payload, u["username"])
+    audit(u, f"lifecycle lookup asset #{aid} preview #{pid} rows={len(payload.get('rows') or [])}")
+    ret = ""
+    try:
+        form = await request.form()
+        ret = str(form.get("return") or "")
+    except Exception:
+        ret = ""
+    msg = "Preview ready — review and accept selected dates (nothing written to CMDB yet)"
+    if ret == "asset":
+        return go(f"/assets/{aid}?lifecycle_preview={pid}", msg)
+    return go(f"/assets/{aid}/lifecycle/preview/{pid}", msg)
+
+@router.get("/assets/{aid:int}/lifecycle/preview/{pid:int}", response_class=HTMLResponse)
+def lifecycle_preview(request: Request, aid: int, pid: int, u=Depends(user), msg: str = ""):
+    require(u, *ROLES)
+    a = _asset(u, aid, write=False)
+    prev = q("SELECT * FROM lifecycle_previews WHERE id=? AND asset_id=?", (pid, aid), one=True)
+    if not prev: raise HTTPException(404)
+    payload = json.loads(prev["payload"])
+    return render(request, "lifecycle_preview.html", u, a=a, prev=prev, payload=payload,
+                  labels=FIELD_LABEL, can_write=_can_write(u, a), msg=msg)
+
+@router.post("/assets/{aid:int}/lifecycle/preview/{pid:int}/accept")
+async def lifecycle_accept(request: Request, aid: int, pid: int, u=Depends(user)):
+    require(u, *ROLES)
+    a = _asset(u, aid, write=True)
+    form = await request.form()
+    selected = list(form.getlist("sel")) if hasattr(form, "getlist") else [v for k, v in form.multi_items() if k == "sel"]
+    update_eol = str(form.get("update_eol_date") or "") in ("1", "on", "true")
+    applied = accept_preview(u, pid, selected, update_eol_date=update_eol)
+    msg = f"Accepted {len(applied)} field(s): {', '.join(applied) or 'none'}"
+    if str(form.get("return") or "") == "asset":
+        return go(f"/assets/{aid}", msg)
+    return go(f"/assets/{aid}/lifecycle", msg)
+
+@router.post("/assets/{aid:int}/lifecycle/flags/{fid:int}/ack")
+def lifecycle_flag_ack(aid: int, fid: int, u=Depends(user)):
+    require(u, *ROLES)
+    a = _asset(u, aid, write=True)
+    ex("UPDATE lifecycle_flags SET seen=1 WHERE id=? AND asset_id=?", (fid, aid))
+    return go(f"/assets/{aid}/lifecycle", "Flag acknowledged (CMDB dates unchanged)")
+
+# Settings (platform admin): cisco enable + refresh
+@router.get("/settings/lifecycle", response_class=HTMLResponse)
+def lifecycle_settings(request: Request, u=Depends(user), msg: str = ""):
+    if not u.get("is_platform_admin"): raise HTTPException(403, "Global administrator only")
+    return render(request, "lifecycle_settings.html", u, msg=msg,
+                  cisco_on=cisco_eox_enabled(), cisco_cfg=cisco_eox_configured(),
+                  refresh_on=_setting("refresh_enabled", "0") == "1",
+                  has_id=bool(_setting("cisco_eox_client_id")),
+                  has_secret=bool(_setting("cisco_eox_client_secret_ref")))
+
+@router.post("/settings/lifecycle")
+def lifecycle_settings_save(u=Depends(user), cisco_eox_enabled: str = Form("0"), refresh_enabled: str = Form("0"),
+                            cisco_eox_client_id: str = Form(""), cisco_eox_client_secret_ref: str = Form("")):
+    if not u.get("is_platform_admin"): raise HTTPException(403, "Global administrator only")
+    _set("cisco_eox_enabled", "1" if cisco_eox_enabled in ("1", "on") else "0")
+    _set("refresh_enabled", "1" if refresh_enabled in ("1", "on") else "0")
+    # Only store operator-supplied refs; never invent credentials. Blank leaves existing.
+    if cisco_eox_client_id.strip():
+        _set("cisco_eox_client_id", cisco_eox_client_id.strip()[:120])
+    if cisco_eox_client_secret_ref.strip():
+        # Store vault cred id / name reference only — not a raw secret
+        _set("cisco_eox_client_secret_ref", cisco_eox_client_secret_ref.strip()[:120])
+    audit(u, "lifecycle settings updated")
+    return go("/settings/lifecycle", "Saved (Cisco EoX stays off until enabled; credentials are never minted by MMIT)")
+
+# ---------- bulk lookup (preview → accept-selected; never auto-overwrite) ----------
+@router.post("/assets/lifecycle/bulk-lookup")
+async def lifecycle_bulk_lookup(request: Request, u=Depends(user)):
+    require(u, *ROLES)
+    form = await request.form()
+    ids = []
+    for v in (form.getlist("ids") if hasattr(form, "getlist") else [x for k, x in form.multi_items() if k == "ids"]):
+        if str(v).isdigit(): ids.append(int(v))
+    if not ids:
+        return go("/assets", "Select at least one asset for lifecycle lookup")
+    previews = []
+    org_id = None
+    anchor_aid = 0
+    for aid in ids[:100]:
+        try:
+            a = _asset(u, aid, write=True)
+        except HTTPException:
+            continue
+        if org_id is None:
+            org_id = a.get("org_id"); anchor_aid = a["id"]
+        payload = build_preview(a)
+        pid = save_preview(a, payload, u["username"])
+        previews.append({"asset_id": aid, "name": a.get("name"), "preview_id": pid,
+                         "vendor": a.get("vendor"), "model": a.get("model"),
+                         "rows": payload.get("rows") or []})
+    # Stash under first asset's org so tenant scope can read the bulk parent (never org-orphan).
+    bid = ex("INSERT INTO lifecycle_previews(asset_id,org_id,who,ts,payload,status) VALUES(?,?,?,?,?,?)",
+             (anchor_aid or 0, org_id, u["username"], now(), json.dumps({"bulk": True, "items": previews}), "pending"))
+    audit(u, f"lifecycle bulk lookup {len(previews)} assets → bulk preview #{bid}")
+    return go(f"/assets/lifecycle/bulk/{bid}", f"Bulk preview ready for {len(previews)} asset(s) — nothing written yet")
+
+@router.get("/assets/lifecycle/bulk/{bid:int}", response_class=HTMLResponse)
+def lifecycle_bulk_preview(request: Request, bid: int, u=Depends(user), msg: str = ""):
+    require(u, *ROLES)
+    prev = q("SELECT * FROM lifecycle_previews WHERE id=?", (bid,), one=True)
+    if not prev: raise HTTPException(404)
+    payload = json.loads(prev["payload"])
+    if not payload.get("bulk"): raise HTTPException(404, "Not a bulk preview")
+    # tenant filter: drop items user cannot see
+    items = []
+    for it in payload.get("items") or []:
+        try:
+            _asset(u, it["asset_id"], write=False); items.append(it)
+        except HTTPException:
+            continue
+    return render(request, "lifecycle_bulk.html", u, prev=prev, items=items, labels=FIELD_LABEL, msg=msg,
+                  can_write=u.get("is_platform_admin") or True)
+
+@router.post("/assets/lifecycle/bulk/{bid:int}/accept")
+async def lifecycle_bulk_accept(request: Request, bid: int, u=Depends(user)):
+    require(u, *ROLES)
+    prev = q("SELECT * FROM lifecycle_previews WHERE id=?", (bid,), one=True)
+    if not prev or prev["status"] != "pending": raise HTTPException(404)
+    payload = json.loads(prev["payload"])
+    if not payload.get("bulk"): raise HTTPException(404)
+    form = await request.form()
+    # sel keys: "{preview_id}|{scope}:{field}" or asset-level "preview:{pid}" meaning all dated rows
+    selected = list(form.getlist("sel")) if hasattr(form, "getlist") else [v for k, v in form.multi_items() if k == "sel"]
+    update_eol = str(form.get("update_eol_date") or "") in ("1", "on", "true")
+    by_pid = {}
+    for s in selected:
+        if "|" in s:
+            pid_s, key = s.split("|", 1)
+            if pid_s.isdigit():
+                by_pid.setdefault(int(pid_s), []).append(key)
+    applied_n = 0
+    for it in payload.get("items") or []:
+        pid = it.get("preview_id")
+        if pid not in by_pid: continue
+        try:
+            applied = accept_preview(u, pid, by_pid[pid], update_eol_date=update_eol)
+            applied_n += len(applied)
+        except HTTPException:
+            continue
+    ex("UPDATE lifecycle_previews SET status='accepted' WHERE id=?", (bid,))
+    audit(u, f"lifecycle bulk accept #{bid}: {applied_n} fields")
+    return go("/assets", f"Accepted {applied_n} lifecycle field(s) across selected assets (only checked rows)")
+
+
+@router.get("/assets/lifecycle/eol", response_class=HTMLResponse)
+def eol_dashboard(request: Request, u=Depends(user), status: str = "", msg: str = ""):
+    """CMDB EOL dashboard: supported / nearing / past end of life. Tenant-scoped."""
+    require(u, *ROLES)
+    filt = status if status in ("supported", "nearing", "past_eol") else ""
+    all_rows = eol_dashboard_rows()
+    cnt = {k: sum(1 for r in all_rows if r["life_status"] == k) for k in ("supported", "nearing", "past_eol", "unknown")}
+    cnt["hardware_eol"] = sum(1 for r in all_rows if r.get("hardware_eol"))
+    rows = [r for r in all_rows if r["life_status"] == filt] if filt else [r for r in all_rows if r["life_status"] != "unknown"]
+    if status == "unknown":
+        rows = [r for r in all_rows if r["life_status"] == "unknown"]
+        filt = "unknown"
+    if status == "hardware_eol":
+        rows = [r for r in all_rows if r.get("hardware_eol")]
+        filt = "hardware_eol"
+    has_dated = any(r["life_status"] != "unknown" for r in all_rows)
+    return render(request, "eol_dashboard.html", u, rows=rows, cnt=cnt, filter_status=filt or "",
+                  has_dated=has_dated, labels=FIELD_LABEL, msg=msg, near_days=NEAR_DAYS)
+
+@router.get("/assets/lifecycle/eol.csv")
+def eol_dashboard_csv(u=Depends(user), status: str = ""):
+    """Tenant-scoped CSV of lifecycle status (same classification as the dashboard)."""
+    require(u, *ROLES)
+    import csv, io
+    filt = status if status in ("supported", "nearing", "past_eol", "unknown") else ""
+    rows = eol_dashboard_rows(filt or None) if filt else eol_dashboard_rows()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["asset_id", "name", "type", "vendor", "model", "os_version", "serial", "ip", "site",
+                "owner_group", "org_id", "life_status", "is_virtual", "hw_eol_date", "hw_eol_tier", "os_eol_date", "os_eol_tier", "overall_eol", "hardware_eol", "eosale", "eosoftware", "eosupport", "eol", "assets_eol_date", "cost"])
+    for r in rows:
+        w.writerow([r["id"], r["name"], r.get("type"), r.get("vendor"), r.get("model"), r.get("os_version"),
+                    r.get("serial"), r.get("ip"), r.get("site"), r.get("owner_group"), r.get("org_id"),
+                    r["life_status"], int(bool(r.get("is_virtual"))), r.get("hw_eol_display") or r.get("hw_eol_date"),
+                    r.get("hw_eol_tier"), r.get("os_eol_date"), r.get("os_eol_tier"), r.get("overall_eol") or r.get("eol_date"),
+                    "yes" if r.get("hardware_eol") else "",
+                    r.get("eosale"), r.get("eosoftware"), r.get("eosupport"), r.get("eol"),
+                    r.get("eol_date"), r.get("cost")])
+    audit(u, f"eol dashboard csv export n={len(rows)} filter={filt or 'all'}")
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=mmit_eol_dashboard.csv"})
+
+
+JINJA = {}

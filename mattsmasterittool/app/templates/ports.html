@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<h1>Switch ports — self-service</h1>
+<p class="legend">Pick a switch → click ports → choose VLAN / description / shut → MMIT writes the config, opens a Standard change, and queues an Ansible job that runs after approval.</p>
+<div class="tiles">{% for d in devs %}<a class="tile {{'red' if d.status=='down' else 'yellow' if d.down else 'green' if d.n else 'grey'}}" href="/ports/{{d.id}}"><div style="font-size:20px;font-weight:800">{{d.name}}</div>
+<div class="l">{{d.vendor or ''}} {{d.model or ''}} · {{d.ip}}<br>{{d.n}} ports · {{d.up}} up · {{d.down}} down</div></a>{% else %}<p class="muted">No switches/routers in the CMDB (asset type Switch or Router).</p>{% endfor %}</div>{% endblock %}

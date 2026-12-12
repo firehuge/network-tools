@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Diagnostics</h1>
+<p>Overall: <span class="pill {{overall}}">{{overall|upper}}</span>
+· version {{info.version}} · commit <code>{{info.git_commit}}</code> · uptime {{info.uptime}}</p>
+<table>
+<tr><th>Check</th><th>Level</th><th>Summary</th><th>What to do (plain English)</th></tr>
+{% for c in checks %}
+<tr><td>{{c.name}}</td><td><span class="pill {{c.level}}">{{c.level}}</span></td><td>{{c.summary}}</td><td>{{c.fix}}</td></tr>
+{% endfor %}
+</table>
+<form method="post" action="/diagnostics/support-zip" class="card">
+<h3>Generate support file</h3>
+<p class="muted">Downloads a redacted zip with version, health results, recent logs, masked settings, schema/table counts, and a readable <code>summary.html</code>. Excludes secrets, tokens, credentials, device configs, and customer record contents.</p>
+<button class="btn">Generate support file</button>
+</form>
+<p><a href="/about">About</a> · <a href="/settings/backup">Backup &amp; HA</a></p>
+{% endblock %}

@@ -1,0 +1,184 @@
+{% extends "base.html" %}{% block body %}<h1>Topology map</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% set can_collect = u.is_admin or 'Network' in u.group_list or 'ISSO' in u.group_list %}
+<style>
+#topo{width:100%;height:640px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:grab;display:block;resize:vertical;overflow:hidden}
+#topo text{fill:var(--ink);font-family:inherit}#topo .muted{fill:var(--muted)}
+#topo .nd{fill:var(--card)}#topo .hub{fill:var(--th)}
+#topo line{stroke-linecap:round}
+.e-lldp{stroke:#3b82f6}.e-cdp{stroke:#a855f7}.e-mndp{stroke:#06b6d4}.e-mac,.e-arp{stroke:#94a3b8}.e-l3-subnet{stroke:#0d9488}.e-route{stroke:#db2777}.e-subnet{stroke:#64748b}.e-cable{stroke:#16a34a}.e-ipsec{stroke:#ea580c}
+#tip{position:fixed;display:none;max-width:420px;background:var(--code);color:var(--codeink);padding:6px 10px;border-radius:6px;font-size:12px;pointer-events:none;box-shadow:var(--shadow);z-index:30;white-space:pre-line}
+.lg{display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0;font-size:12px;color:var(--muted)}.lg svg{width:26px;height:8px}
+.pill{cursor:pointer;border:1px solid var(--line);border-radius:999px;padding:2px 10px 2px 6px;user-select:none;background:var(--card)}.pill.off{opacity:.45}.pill.off span{text-decoration:line-through}
+.pill input{margin:0 2px 0 0}
+.elig span{display:inline-block;margin:2px 10px 2px 0}
+.tb{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0}.tb label{font-size:13px;white-space:nowrap}.tb select{width:auto;min-width:9em}.tb .btn{margin:0}.tb form{margin:0}
+details.dd{position:relative;display:inline-block}details.dd>summary{list-style:none;cursor:pointer;display:inline-block}details.dd>summary::-webkit-details-marker{display:none}
+details.dd .menu{position:absolute;z-index:25;margin-top:4px;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:200px}
+details.dd .menu a{padding:4px 8px;border-radius:4px;text-decoration:none;color:var(--ink);font-size:13px}details.dd .menu a:hover{background:var(--hover)}
+details.dd .menu label{display:block}details.dd .menu small{color:var(--muted)}
+</style>
+<p class="elig"><small>Collect now reads, with no changes to any device:
+<span>SNMPv3 <b>{{elig.snmp}}</b> device(s)</span><span>Device API <b>{{elig.api}}</b></span><span>SSH <b>{{elig.ssh}}</b></span><span>Config backups <b>{{elig.config}}</b></span><span>IPAM subnets <b>{{elig.ipam}}</b></span><span>DCIM cables <b>{{elig.dcim}}</b></span><span>IPsec tunnels <b>{{elig.ipsec}}</b></span><span>Neighbor API pushes <b>{{elig.push}}</b></span><br>
+Drag nodes (they stay where you put them), scroll to zoom, drag the background to pan, click a node to open it. Filters, layout and exports follow what you see.</small></p>
+<div class="tb">
+<form method="get">Site <select name="site" onchange="this.form.submit()"><option value="">All</option>{% for s in sites %}<option {% if s == site %}selected{% endif %}>{{s}}</option>{% endfor %}</select></form>
+{% if can_collect %}<form method="post" action="/topology/collect" id="cf"><input type="hidden" name="src_form" value="1"><button class="btn">Collect now</button>
+<details class="dd"><summary class="btn sec">Collection sources ({{src_on|length}} of {{srcs|length}} on)</summary><div class="menu">{% for k, lab in srcs %}<label><input type="checkbox" name="src" value="{{k}}" {% if k in src_on %}checked{% endif %}> {{lab}} <small>({{elig[k]}})</small></label>{% endfor %}
+<small>Only ticked sources are collected and drawn.<br>Saved when you click Collect now or Save only.</small><button class="btn sec" formaction="/topology/sources">Save only</button></div></details></form>{% endif %}
+<details class="dd" id="expd"><summary class="btn sec">Export ▾</summary><div class="menu" id="expm">
+<a href="#" data-x="jpeg">JPEG</a><a href="/topology.json{% if site %}?site={{site|urlencode}}{% endif %}">JSON</a><a href="#" data-x="lucid">Lucidchart CSV</a><a href="#" data-x="png">PNG</a><a href="#" data-x="svg">SVG</a><a href="#" data-x="vsdx">Visio (.vsdx)</a>
+<label><input type="checkbox" id="fTitle"> Title and legend in image files</label><small>Exports match what is visible now (filters and layout).</small></div></details>
+</div>
+<div class="tb">
+<label>Layout <select id="lay"><option value="tiered">Tiered (Clean)</option><option value="force">Force (Spread)</option></select></label>
+<button class="btn sec" id="bFit">Fit to view</button><button class="btn sec" id="bRelayout">Re-layout</button><button class="btn sec" id="bReset">Reset layout</button>
+<label>Show <select id="preset"><option value="all">All</option><option value="custom">Custom</option><option value="core">Network core only</option></select></label>
+<label><input type="checkbox" id="fHosts"> Show servers / hosts</label><label><input type="checkbox" id="fHubs"> Show subnet hubs</label><label><input type="checkbox" id="fIso"> Hide isolated nodes</label>
+<small id="vcount" style="color:var(--muted)"></small>
+</div>
+<p id="legend" style="margin:6px 0"></p>
+<svg id="topo"><g id="vp"><g id="edges"></g><g id="nodes"></g></g></svg>
+<div id="tip"></div>
+<script id="gdata" type="application/json">{{ g|tojson }}</script>
+<script>
+(function(){
+const G=JSON.parse(document.getElementById('gdata').textContent),LT={{ link_types|tojson }},SITE={{ site|tojson }};
+const svg=document.getElementById('topo'),vp=document.getElementById('vp'),NS='http://www.w3.org/2000/svg',tip=document.getElementById('tip'),gE=document.getElementById('edges'),gN=document.getElementById('nodes');
+const PK='topo-prefs-v1';let P={links:{},hosts:true,hubs:true,iso:false,layout:'tiered',title:true};
+try{Object.assign(P,JSON.parse(localStorage.getItem(PK)||'{}'));}catch(x){}
+if(!P.links||typeof P.links!='object')P.links={};
+if(P.layout!='force')P.layout='tiered';
+const protoKey={},protoCol={},protoDash={};
+LT.forEach(function(t){if(!(t[0] in P.links))P.links[t[0]]=true;t[2].forEach(function(p){protoKey[p]=t[0];protoCol[p]=t[3];protoDash[p]=t[4];});});
+function savePrefs(){localStorage.setItem(PK,JSON.stringify(P));}
+const COL={up:'#16a34a',down:'#dc2626',warn:'#eab308',external:'#94a3b8',unknown:'#94a3b8'},LAB={'mac':'ARP / MAC','arp':'ARP','l3-subnet':'shared /30 or /31','subnet':'LAN subnet','ipsec':'IPsec tunnel','cable':'DCIM cable','route':'route next hop'};
+function kind(n){const t=n.type||'';if(t=='subnet')return 'subnet';if(t=='ipsec-peer')return 'peer';if(/firewall|\bfw\b|waf|utm/i.test(t))return 'fw';if(/router|switch|load.?balanc|wireless|access.?point|\bap\b|gateway|concentrator|network|sd-?wan|vpn/i.test(t))return 'net';return 'host';}
+const TIER={fw:0,peer:0,net:1,subnet:2,host:3};
+const ICON=function(n){return n.type=='subnet'?'≋':n.type=='ipsec-peer'?'⇆':/switch/i.test(n.type)?'▦':/router/i.test(n.type)?'⊕':/firewall/i.test(n.type)?'▲':/unmanaged/.test(n.type)?'?':/server|vm|host/i.test(n.type)?'▭':'●';};
+function sw(n){const L=Math.max((n.name||'').length,n.type=='subnet'?(n.ip||'').length:0);return Math.max(n.type=='subnet'?130:120,7*L+34);}
+const N={};G.nodes.forEach(function(n){N[n.id]=Object.assign({},n,{kind:kind(n),x:0,y:0,vx:0,vy:0,pinned:false});});
+const PINK=function(){return 'topo-pins-'+SITE+'-'+P.layout;};
+function loadPins(){Object.values(N).forEach(function(n){n.pinned=false;});let o={};try{o=JSON.parse(localStorage.getItem(PINK())||'{}');}catch(x){}Object.keys(o).forEach(function(id){const n=N[id];if(n){n.pinned=true;n.x=o[id][0];n.y=o[id][1];}});}
+function savePins(){const o={};Object.values(N).forEach(function(n){if(n.pinned)o[n.id]=[Math.round(n.x),Math.round(n.y)];});localStorage.setItem(PINK(),JSON.stringify(o));}
+let cur={nodes:[],edges:[]},view={x:0,y:0,k:1},dragN=null,moved=false,pan=null;
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function esc(s){return s==null?'':String(s);}
+function visible(){const on={};LT.forEach(function(t){t[2].forEach(function(p){on[p]=!!P.links[t[0]];});});
+ let ns=G.nodes.filter(function(n){const k=kind(n);return !((k=='host'&&!P.hosts)||(k=='subnet'&&!P.hubs));});
+ const ids={};ns.forEach(function(n){ids[n.id]=1;});
+ const es=G.edges.filter(function(e){return on[e.proto]!==false&&ids[e.s]&&ids[e.t];});
+ if(P.iso){const used={};es.forEach(function(e){used[e.s]=1;used[e.t]=1;});ns=ns.filter(function(n){return used[n.id];});}
+ return {nodes:ns,edges:es};}
+function nodeParts(n){const st=COL[n.status]||COL.unknown,p=[];
+ if(n.type=='subnet')p.push({t:'rect',a:{x:-26,y:-13,width:52,height:26,rx:6,stroke:'#64748b','stroke-width':2},f:'hub'});
+ else if(n.type=='ipsec-peer')p.push({t:'polygon',a:{points:'0,-19 19,0 0,19 -19,0',stroke:'#ea580c','stroke-width':3},f:'nd'});
+ else p.push({t:'circle',a:{r:16,stroke:st,'stroke-width':3},f:'nd'});
+ p.push({t:'text',a:{'text-anchor':'middle',dy:5,'font-size':13},tx:ICON(n)});
+ p.push({t:'text',a:{'text-anchor':'middle',dy:n.type=='subnet'?30:32,'font-size':11},tx:n.name});
+ if(n.type=='subnet'&&n.ip)p.push({t:'text',a:{'text-anchor':'middle',dy:42,'font-size':10},tx:n.ip,m:1});
+ return p;}
+function edgeW(p){return {subnet:1.2,mac:1.4,arp:1.4,route:1.8}[p]||2.6;}
+function render(){gE.textContent='';gN.textContent='';const old=document.getElementById('emptymsg');if(old)old.remove();
+ const v=visible();cur.nodes=v.nodes.map(function(n){return N[n.id];});cur.edges=v.edges.map(function(e){return Object.assign({},e);});
+ cur.edges.forEach(function(e){const d=protoDash[e.proto]||'';
+  e.el=el('line',{'class':'e-'+e.proto,'stroke-width':edgeW(e.proto),'stroke-dasharray':d},gE);
+  e.el.addEventListener('mousemove',function(ev){tip.style.display='block';tip.style.left=Math.min(ev.clientX+12,innerWidth-440)+'px';tip.style.top=(ev.clientY+12)+'px';
+   tip.textContent=N[e.s].name+' '+esc(e.sp)+' ⇄ '+N[e.t].name+' '+esc(e.tp)+' — '+(LAB[e.proto]||e.proto.toUpperCase())+(e.src?' · source: '+e.src:'')+(e.info?'\n'+e.info:'');});
+  e.el.addEventListener('mouseleave',function(){tip.style.display='none';});});
+ cur.nodes.forEach(function(n){const g=n.g=el('g',{'class':'node',style:'cursor:pointer'},gN);
+  nodeParts(n).forEach(function(p){const e=el(p.t,p.a,g);if(p.f)e.setAttribute('class',p.f);if(p.m)e.setAttribute('class','muted');if(p.tx!==undefined)e.textContent=p.tx;});
+  el('title',{},g).textContent=[n.name,n.ip,n.type,n.site].filter(Boolean).join(' ');
+  g.addEventListener('mousedown',function(ev){dragN=n;moved=false;ev.stopPropagation();});
+  g.addEventListener('click',function(){if(moved)return;if(typeof n.id=='number')location='/assets/'+n.id;else if(n.type=='subnet')location='/ipam';else if(n.type=='ipsec-peer')location='/ipsec';});});
+ if(!G.nodes.length){const t=el('text',{id:'emptymsg',x:20,y:40,'font-size':14,'class':'muted'},svg);t.textContent='No links yet — click Collect now. It reads saved read-only device connections, stored configuration backups, IPAM subnets, DCIM cables and IPsec tunnels, plus SNMPv3 where saved.';}
+ else if(!cur.nodes.length){const t=el('text',{id:'emptymsg',x:20,y:40,'font-size':14,'class':'muted'},svg);t.textContent='Everything is filtered out — turn some link types or node types back on.';}
+ document.getElementById('vcount').textContent=cur.nodes.length+' of '+G.nodes.length+' nodes · '+cur.edges.length+' of '+G.edges.length+' links shown';
+ doLayout();draw();fit();}
+function draw(){cur.edges.forEach(function(e){const a=N[e.s],b=N[e.t];e.el.setAttribute('x1',a.x);e.el.setAttribute('y1',a.y);e.el.setAttribute('x2',b.x);e.el.setAttribute('y2',b.y);});
+ cur.nodes.forEach(function(n){n.g.setAttribute('transform','translate('+n.x+','+n.y+')');});vp.setAttribute('transform','translate('+view.x+','+view.y+') scale('+view.k+')');}
+function bounds(){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;cur.nodes.forEach(function(n){const w=sw(n)/2;x0=Math.min(x0,n.x-w);x1=Math.max(x1,n.x+w);y0=Math.min(y0,n.y-24);y1=Math.max(y1,n.y+(n.type=='subnet'?52:44));});return {x0:x0,y0:y0,x1:x1,y1:y1};}
+function fit(){if(!cur.nodes.length)return;const b=bounds(),W=svg.clientWidth||900,H=svg.clientHeight||640,k=Math.max(0.12,Math.min(1.4,(W-40)/(b.x1-b.x0),(H-40)/(b.y1-b.y0)));
+ view.k=k;view.x=(W-(b.x1-b.x0)*k)/2-b.x0*k;view.y=(H-(b.y1-b.y0)*k)/2-b.y0*k;draw();}
+function layoutTiered(){const rows=[[],[],[],[]],ns=cur.nodes.slice().sort(function(a,b){return (a.site||'').localeCompare(b.site||'')||(a.name||'').toLowerCase().localeCompare((b.name||'').toLowerCase());});
+ ns.forEach(function(n){rows[TIER[n.kind]].push(n);});
+ const nb={};cur.edges.forEach(function(e){(nb[e.s]=nb[e.s]||[]).push(e.t);(nb[e.t]=nb[e.t]||[]).push(e.s);});
+ const placed={},MAXW=1700,TG=170,LG=96;let y=0;
+ rows.forEach(function(row,t){if(!row.length)return;
+  if(t>0){row=row.map(function(n,i){const xs=(nb[n.id]||[]).filter(function(m){return placed[m]!==undefined;}).map(function(m){return placed[m];});return [xs.length?xs.reduce(function(a,b){return a+b;},0)/xs.length:1e9,i,n];}).sort(function(a,b){return a[0]-b[0]||a[1]-b[1];}).map(function(p){return p[2];});}
+  const lines=[[]];let w=0;row.forEach(function(n){const s=sw(n);if(lines[lines.length-1].length&&w+s>MAXW){lines.push([]);w=0;}lines[lines.length-1].push([n,s]);w+=s;});
+  lines.forEach(function(line,li){let tot=0;line.forEach(function(p){tot+=p[1];});let x=-tot/2;line.forEach(function(p){const n=p[0];if(!n.pinned){n.x=x+p[1]/2;n.y=y+li*LG;}placed[n.id]=n.x;x+=p[1];});});
+  y+=(lines.length-1)*LG+TG;});}
+function rnd(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
+function rad(n){return n.kind=='subnet'?62:Math.max(40,Math.min(90,sw(n)/2));}
+function hw(n){return Math.max(62,sw(n)/2);}
+function hh(n){return n.kind=='subnet'?44:38;}
+function collide(ns){for(let i=0;i<ns.length;i++)for(let j=i+1;j<ns.length;j++){const p=ns[i],q=ns[j];let dx=q.x-p.x,dy=q.y-p.y;const ox=hw(p)+hw(q)+6-Math.abs(dx),oy=hh(p)+hh(q)+10-Math.abs(dy);
+ if(ox>0&&oy>0){if(ox<oy){const s=(dx<0?-1:1)*ox/2;if(!p.pinned)p.x-=s;if(!q.pinned)q.x+=s;}else{const s=(dy<0?-1:1)*oy/2;if(!p.pinned)p.y-=s;if(!q.pinned)q.y+=s;}}}}
+function layoutForce(){const ns=cur.nodes,R=rnd(12345),c=ns.length||1,rr=Math.max(260,c*18);
+ ns.forEach(function(n,i){if(n.pinned)return;const a=i/c*6.2832;n.x=Math.cos(a)*rr*(0.6+0.4*R());n.y=Math.sin(a)*rr*(0.6+0.4*R())*0.75;n.vx=0;n.vy=0;});
+ const IT=600;
+ for(let it=0;it<IT;it++){const al=0.12*(1-it/IT)+0.01;
+  for(let i=0;i<ns.length;i++)for(let j=i+1;j<ns.length;j++){const p=ns[i],q=ns[j];let dx=q.x-p.x,dy=q.y-p.y;const d2=dx*dx+dy*dy+0.01,d=Math.sqrt(d2),f=26000/d2*((rad(p)+rad(q))/90);dx/=d;dy/=d;p.vx-=dx*f;p.vy-=dy*f;q.vx+=dx*f;q.vy+=dy*f;}
+  cur.edges.forEach(function(e){const p=N[e.s],q=N[e.t],dx=q.x-p.x,dy=q.y-p.y,d=Math.sqrt(dx*dx+dy*dy)||1,L=e.proto=='subnet'?230:(e.proto=='mac'||e.proto=='arp')?150:210,f=(d-L)*0.04;p.vx+=dx/d*f;p.vy+=dy/d*f;q.vx-=dx/d*f;q.vy-=dy/d*f;});
+  ns.forEach(function(n){n.vx-=n.x*0.003;n.vy-=n.y*0.003;if(!n.pinned){n.x+=Math.max(-30,Math.min(30,n.vx*al*10));n.y+=Math.max(-30,Math.min(30,n.vy*al*10));}n.vx*=0.6;n.vy*=0.6;});
+  collide(ns);}
+ for(let k=0;k<120;k++)collide(ns);}
+function doLayout(){if(P.layout=='tiered')layoutTiered();else layoutForce();}
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+function xe(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function buildSvg(head){if(!cur.nodes.length)return null;
+ const bg=css('--card')||'#ffffff',ink=css('--ink')||'#111111',mut=css('--muted')||'#666666',th=css('--th')||'#eeeeee',font=getComputedStyle(document.body).fontFamily||'sans-serif',b=bounds(),pad=30;
+ const present={};cur.edges.forEach(function(e){present[protoKey[e.proto]||e.proto]=(present[protoKey[e.proto]||e.proto]||0)+1;});
+ const bw=b.x1-b.x0,bh=b.y1-b.y0;let W=bw+2*pad,hh=0,lg=[];
+ if(head){const items=LT.filter(function(t){return present[t[0]];});let x=pad,y=76;const maxw=Math.max(W,760);
+  items.forEach(function(t){const w=44+7*(t[1].length+String(present[t[0]]).length+3);if(x+w>maxw-pad){x=pad;y+=22;}lg.push({t:t,x:x,y:y});x+=w;});
+  hh=(lg.length?lg[lg.length-1].y+18:60)+6;W=Math.max(W,maxw);}
+ const ox=pad-b.x0+(W-2*pad-bw)/2,oy=hh+pad-b.y0,H=bh+2*pad+hh,o=['<svg xmlns="'+NS+'" width="'+Math.round(W)+'" height="'+Math.round(H)+'" viewBox="0 0 '+Math.round(W)+' '+Math.round(H)+'" font-family="'+xe(font)+'">','<rect width="100%" height="100%" fill="'+xe(bg)+'"/>'];
+ if(head){const dd=new Date(),z2=function(x){return ('0'+x).slice(-2);},d=dd.getFullYear()+'-'+z2(dd.getMonth()+1)+'-'+z2(dd.getDate());o.push('<text x="'+pad+'" y="34" font-size="20" font-weight="bold" fill="'+xe(ink)+'">Topology map'+(SITE?' — '+xe(SITE):'')+'</text>');
+  o.push('<text x="'+pad+'" y="54" font-size="12" fill="'+xe(mut)+'">'+d+' · '+cur.nodes.length+' nodes · '+cur.edges.length+' links</text>');
+  lg.forEach(function(it){const t=it.t;o.push('<line x1="'+it.x+'" y1="'+(it.y-4)+'" x2="'+(it.x+30)+'" y2="'+(it.y-4)+'" stroke="'+t[3]+'" stroke-width="3" stroke-dasharray="'+t[4]+'"/><text x="'+(it.x+36)+'" y="'+it.y+'" font-size="12" fill="'+xe(ink)+'">'+xe(t[1])+' ('+present[t[0]]+')</text>');});}
+ o.push('<g transform="translate('+ox+','+oy+')">');
+ cur.edges.forEach(function(e){const a=N[e.s],c=N[e.t];o.push('<line x1="'+a.x+'" y1="'+a.y+'" x2="'+c.x+'" y2="'+c.y+'" stroke="'+(protoCol[e.proto]||'#94a3b8')+'" stroke-width="'+edgeW(e.proto)+'" stroke-linecap="round"'+((protoDash[e.proto]||'')?' stroke-dasharray="'+protoDash[e.proto]+'"':'')+'/>');});
+ cur.nodes.forEach(function(n){o.push('<g transform="translate('+n.x+','+n.y+')">');
+  nodeParts(n).forEach(function(p){let s='<'+p.t;for(const k in p.a)s+=' '+k+'="'+xe(p.a[k])+'"';
+   if(p.f)s+=' fill="'+xe(p.f=='hub'?th:bg)+'"';if(p.t=='text')s+=' fill="'+xe(p.m?mut:ink)+'"';
+   o.push(p.t=='text'?s+'>'+xe(p.tx)+'</text>':s+'/>');});o.push('</g>');});
+ o.push('</g></svg>');return {svg:o.join(''),bg:bg,w:W,h:H};}
+function fname(ext){const d=new Date(),z=function(x){return ('0'+x).slice(-2);};return 'topology'+(SITE?'-'+SITE.replace(/[^\w.-]+/g,'_'):'')+'-'+d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'.'+ext;}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);}
+function exportSvg(){const r=buildSvg(P.title);if(!r)return alert('Nothing to export: no nodes are visible.');dl(new Blob([r.svg],{type:'image/svg+xml'}),fname('svg'));}
+function exportRaster(png){const r=buildSvg(P.title);if(!r)return alert('Nothing to export: no nodes are visible.');const img=new Image();
+ img.onload=function(){let sc=2;while(r.w*sc*r.h*sc>36e6&&sc>0.5)sc-=0.25;const c=document.createElement('canvas');c.width=Math.round(r.w*sc);c.height=Math.round(r.h*sc);const x=c.getContext('2d');
+  x.fillStyle=r.bg;x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);c.toBlob(function(b){dl(b,fname(png?'png':'jpg'));},png?'image/png':'image/jpeg',0.93);};
+ img.onerror=function(){alert('The browser could not render this image.');};img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(r.svg);}
+function srv(path){const p=new URLSearchParams();if(SITE)p.set('site',SITE);p.set('links',LT.filter(function(t){return P.links[t[0]];}).map(function(t){return t[2].join(',');}).join(','));
+ p.set('hosts',P.hosts?1:0);p.set('hubs',P.hubs?1:0);p.set('iso',P.iso?1:0);p.set('layout',P.layout);
+ const o={};cur.nodes.forEach(function(n){o[n.id]=[Math.round(n.x),Math.round(n.y)];});const j=JSON.stringify(o);if(j.length<6000)p.set('pos',j);location=path+'?'+p.toString();}
+document.getElementById('expm').addEventListener('click',function(ev){const a=ev.target.closest('a[data-x]');if(!a)return;ev.preventDefault();const x=a.getAttribute('data-x');document.getElementById('expd').removeAttribute('open');
+ if(x=='svg')exportSvg();else if(x=='png')exportRaster(true);else if(x=='jpeg')exportRaster(false);else if(x=='vsdx')srv('/topology/export.vsdx');else if(x=='lucid')srv('/topology/export/lucid.csv');});
+const lgd=document.getElementById('legend'),cnt={};G.edges.forEach(function(e){const k=protoKey[e.proto]||e.proto;cnt[k]=(cnt[k]||0)+1;});
+LT.forEach(function(t){const l=document.createElement('label'),i=document.createElement('input'),s=el('svg',{viewBox:'0 0 26 8'}),sp=document.createElement('span'),c=document.createElement('small');
+ l.className='lg pill';i.type='checkbox';i.checked=!!P.links[t[0]];el('line',{x1:0,y1:4,x2:26,y2:4,stroke:t[3],'stroke-width':3,'stroke-dasharray':t[4]},s);sp.textContent=t[1];c.textContent='('+(cnt[t[0]]||0)+')';
+ l.title='Show or hide '+t[1]+' links';l.appendChild(i);l.appendChild(s);l.appendChild(sp);l.appendChild(c);lgd.appendChild(l);if(!i.checked)l.classList.add('off');
+ i.addEventListener('change',function(){P.links[t[0]]=i.checked;l.classList.toggle('off',!i.checked);savePrefs();render();});});
+const $=function(id){return document.getElementById(id);};
+function syncUi(){$('lay').value=P.layout;$('fHosts').checked=P.hosts;$('fHubs').checked=P.hubs;$('fIso').checked=P.iso;$('fTitle').checked=P.title;
+ $('preset').value=(P.hosts&&P.hubs&&!P.iso)?'all':(!P.hosts&&!P.hubs&&P.iso)?'core':'custom';}
+$('lay').addEventListener('change',function(){P.layout=$('lay').value;savePrefs();loadPins();render();});
+$('preset').addEventListener('change',function(){const v=$('preset').value;if(v=='all'){P.hosts=true;P.hubs=true;P.iso=false;}else if(v=='core'){P.hosts=false;P.hubs=false;P.iso=true;}else return;savePrefs();syncUi();render();});
+[['fHosts','hosts'],['fHubs','hubs'],['fIso','iso'],['fTitle','title']].forEach(function(p){$(p[0]).addEventListener('change',function(){P[p[1]]=$(p[0]).checked;savePrefs();syncUi();if(p[1]!='title')render();});});
+$('bFit').addEventListener('click',fit);
+$('bRelayout').addEventListener('click',function(){doLayout();draw();fit();});
+$('bReset').addEventListener('click',function(){localStorage.removeItem(PINK());loadPins();doLayout();draw();fit();});
+window.addEventListener('mousemove',function(ev){if(dragN){moved=true;const r=svg.getBoundingClientRect();dragN.x=(ev.clientX-r.left-view.x)/view.k;dragN.y=(ev.clientY-r.top-view.y)/view.k;dragN.pinned=true;draw();}
+ else if(pan){view.x=ev.clientX-pan[0];view.y=ev.clientY-pan[1];draw();}});
+window.addEventListener('mouseup',function(){if(dragN&&moved)savePins();dragN=null;pan=null;});
+svg.addEventListener('mousedown',function(ev){pan=[ev.clientX-view.x,ev.clientY-view.y];});
+svg.addEventListener('wheel',function(ev){ev.preventDefault();const r=svg.getBoundingClientRect(),mx=ev.clientX-r.left,my=ev.clientY-r.top,k=Math.max(.1,Math.min(4,view.k*(ev.deltaY<0?1.1:0.9)));view.x=mx-(mx-view.x)*k/view.k;view.y=my-(my-view.y)*k/view.k;view.k=k;draw();},{passive:false});
+syncUi();loadPins();render();})();
+</script>
+<h2>Collection status</h2><table><tr><th>Device</th><th>Source</th><th>Last</th><th>Result</th><th></th></tr>{% for r in raw %}<tr><td><a href="/assets/{{r.asset_id}}">{{r.name}}</a></td><td>{{r.label}}</td><td><small>{{r.ts}}</small></td><td>{{r.error or ('ok, ' ~ (r.sz or 0) ~ ' bytes')}}{% if r.notes and not r.error %} <small>({{r.notes}})</small>{% endif %}</td>
+<td>{% if u.is_admin or 'Network' in u.group_list %}<form method="post" action="/topology/collect"><input type="hidden" name="asset_id" value="{{r.asset_id}}"><button class="btn sec">Re-collect</button></form>{% endif %}</td></tr>{% endfor %}</table>
+{% if can_collect %}<form method="post" action="/topology/settings" class="card"><label><input type="checkbox" name="auto" value="1" {% if auto %}checked{% endif %}> Collect automatically</label> (off by default; never at startup) every <input name="interval" type="number" value="{{iv}}" style="width:5em"> min · treat a port as an access port when it has ≤ <input name="max_macs" type="number" value="{{max_macs}}" style="width:3em"> MACs <button class="btn sec">Save</button></form>{% endif %}
+<p><small>Neighbor API for controllers/scripts: <code>POST /api/topology/neighbors</code>, header <code>X-Topo-Token</code>, body <code>{"device": "sw1", "lldp": [{"local_port","remote_name","remote_port"}], "cdp": [...], "arp": [{"ip","mac"}], "mac": [{"mac","port"}], "ifaces": [{"name","ip","prefix"}], "routes": [{"dst","gw"}]}</code>.</small>
+{% if u.is_admin %}<form method="post" action="/topology/token" style="display:inline"><button class="btn sec">{{ 'Regenerate' if token_set else 'Generate' }} API token</button></form>{% endif %}</p>{% endblock %}

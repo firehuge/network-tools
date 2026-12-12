@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>POA&amp;M tracker</h1>
+<p class="muted">DoW-style Plan of Action &amp; Milestones per customer and system. Tenant-scoped. Export matches the DoW workbook (open + completed sheets). Completing an item moves it to the Completed sheet.</p>
+<table><tr><th>#</th><th>System</th><th>Organization</th><th>ISSO</th><th>Tech resource</th><th>Open</th><th>Completed</th><th>Updated</th></tr>
+{% for p in plans %}<tr>
+<td><a href="/poam/{{p.id}}">{{p.id}}</a></td>
+<td><a href="/poam/{{p.id}}"><b>{{p.system_name}}</b></a></td>
+<td>{{p.org_display or p.org_id}}</td>
+<td>{{p.isso_username or '—'}}</td>
+<td>{{p.tech_resource or '—'}}</td>
+<td><span class="pill {{'yellow' if p.open_n else 'green'}}">{{p.open_n}}</span></td>
+<td>{{p.done_n}}</td>
+<td><small>{{p.date_last_update or p.updated}}</small></td>
+</tr>{% else %}<tr><td colspan="8">No POA&amp;Ms yet.</td></tr>{% endfor %}
+</table>
+{% if can_write %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Create POA&amp;M</h2>
+<form method="post" action="/poam/new" class="grid2">
+<label>Customer organization<select name="org_id" required>{% if not orgs %}<option value="" disabled>No writable orgs</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>System name<input name="system_name" required placeholder="e.g. Boundary Protection System"></label>
+<label>Organization display name<input name="org_display" placeholder="defaults to customer name"></label>
+<label>Optional GRC system<select name="grc_system_id"><option value="">—</option>{% for s in systems %}<option value="{{s.id}}">{{s.name}} (org {{s.org_id or 'NULL'}})</option>{% endfor %}</select></label>
+<label>Owning technical resource<input name="tech_resource" placeholder="name or username"></label>
+<label>Assigned ISSO<select name="isso_username"><option value="">—</option>{% for i in issos %}<option value="{{i.username}}">{{i.username}}{% if i.name %} — {{i.name}}{% endif %}</option>{% endfor %}</select></label>
+<label>ISSM name<input name="issm_name"></label><label>ISSM phone<input name="issm_phone"></label>
+<label>ISSM email<input name="issm_email" type="email"></label><label>IS type<input name="is_type"></label>
+<label>UID<input name="uid"></label>
+<div><button class="btn">Create</button></div>
+</form>
+<p class="muted">ISSO must already be an ISSO user in MMIT (org role <code>isso</code> or ISSO group). One ISSO may be assigned to multiple customers.</p>
+</div>{% endif %}
+{% endblock %}

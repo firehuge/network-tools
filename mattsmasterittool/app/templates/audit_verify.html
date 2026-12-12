@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}
+<h1>Audit log check</h1>
+{% if v.ok %}<div class="msg"><b>The audit log is intact.</b> All {{v.rows_checked}} entries match their fingerprints, and all {{v.anchors_ok}} signed checkpoints are valid.</div>
+{% else %}<div class="msg"><b>The audit log was changed.</b>{% if v.first_bad_row %} The first entry that does not match is #{{v.first_bad_row}}.{% endif %}{% if v.missing_id %} Entry #{{v.missing_id}} is missing.{% endif %}{% if v.anchors_bad %} {{v.anchors_bad}} signed checkpoint(s) do not match (first: #{{v.first_bad_anchor}}).{% endif %} Keep this result and contact your ISSO.</div>{% endif %}
+<table><tr><th>Entries checked</th><td>{{v.rows_checked}}</td></tr><tr><th>Waiting to be sealed</th><td>{{v.pending}}</td></tr>
+<tr><th>Latest entry</th><td>#{{v.head.id}} <code class="small">{{v.head.hash}}</code></td></tr>
+<tr><th>Last signed checkpoint</th><td>{% if v.last_anchor %}{{v.last_anchor.ts}} (entry #{{v.last_anchor.last_id}}){% else %}none yet{% endif %}</td></tr>
+<tr><th>Checked at</th><td>{{v.checked_at}}</td></tr></table>
+<p class="muted">How it works: each entry's fingerprint is SHA-256 of the previous fingerprint plus the entry. Checkpoints are signed with this server's Ed25519 key (<a href="/approvals/pubkey.pem">public key</a>). Save the <a href="/audit/head">signed fingerprint</a> outside MMIT; a later check proves nothing before it changed. <a href="/audit">Back to the audit log</a></p>
+{% endblock %}

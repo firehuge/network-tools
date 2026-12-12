@@ -1,0 +1,75 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Customer setup</h1>
+<p class="muted">Add a customer (an organization whose devices, tickets and reports are kept separate from other customers) and the first person who manages it. Three short steps. You can stop and come back: entering the same name again picks up where you left off. No email is sent.</p>
+<p class="row"><a class="btn sm sec" href="/setup/assign">Assign existing records →</a> <a class="btn sm sec" href="/orgs">All customers (Customers &amp; API)</a></p>
+{% set step = d.step or 'name' %}
+<div class="row" style="gap:8px;margin:12px 0">
+  <span class="pill {{'green' if step!='name' else 'yellow'}}">1. Name</span>
+  <span class="pill {{'green' if step in ('settings','done') else ('yellow' if step=='admin' else 'grey')}}">2. Customer administrator</span>
+  <span class="pill {{'green' if step=='done' else ('yellow' if step=='settings' else 'grey')}}">3. Finish</span>
+</div>
+
+{% if step == 'name' or not d.id %}
+<div class="card"><h2 style="margin-top:0">1. Customer name</h2>
+<form method="post" action="/setup/customer/name">
+<input type="hidden" name="setup_id" value="{{d.id or ''}}">
+<label>Customer / organization name <input name="name" required minlength="2" maxlength="120" value="{{d.org_name or ''}}" placeholder="e.g. Acme City"></label>
+<label>Parent (optional)<select name="parent_id"><option value="">(top level)</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Internal notes (optional)<input name="notes" value="{{draft.notes or ''}}"></label>
+<button class="btn">Save &amp; continue</button>
+</form></div>
+{% endif %}
+
+{% if step == 'admin' and d.id %}
+<div class="card"><h2 style="margin-top:0">2. Customer administrator</h2>
+<p class="muted">Who manages <b>{{d.org_name}}</b> in MMIT? They can see and manage only this customer, and add its other users. Create a new sign-in or pick an existing user. No invite email is sent — give them their username and password yourself.</p>
+<form method="post" action="/setup/customer/admin" class="card" style="background:var(--panel,#f8fafc)">
+<input type="hidden" name="setup_id" value="{{d.id}}"><input type="hidden" name="mode" value="create">
+<h3>Create new user</h3>
+<label>Username <input name="username" required></label>
+<label>Full name <input name="full_name"></label>
+<label>Email (optional, not emailed) <input name="email" type="email"></label>
+<fieldset style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0"><legend>Roles</legend>{% for g in role_choices %}<label style="display:inline-flex;gap:4px;align-items:center;margin-right:12px"><input type="checkbox" name="groups" value="{{g}}" {{'checked' if g in ('Network', 'Finance') else ''}}> {{g}}</label>{% endfor %}
+<p class="muted" style="margin:4px 0 0">IT-staff roles open the matching pages for this customer. <b>Customer</b> only (or no role) gives the customer portal: tickets, the service catalog, the knowledge base and contacts.</p></fieldset>
+<label>Password (12+) <input name="password" type="password" required minlength="12"></label>
+<button class="btn">Create administrator</button>
+</form>
+<form method="post" action="/setup/customer/admin" class="card">
+<input type="hidden" name="setup_id" value="{{d.id}}"><input type="hidden" name="mode" value="existing">
+<h3>Or use an existing user</h3>
+<label>Username <select name="existing_username" required><option value="">—</option>{% for x in users %}<option value="{{x.username}}">{{x.username}}{% if x.name %} — {{x.name}}{% endif %}</option>{% endfor %}</select></label>
+<button class="btn">Make customer administrator</button>
+</form></div>
+{% endif %}
+
+{% if step == 'settings' and d.id %}
+<div class="card"><h2 style="margin-top:0">3. Finish</h2>
+<p class="muted">Optional: note the roles this customer's new users usually need. It is only a note for your team — nothing is sent or changed. Skip if unsure.</p>
+<form method="post" action="/setup/customer/settings">
+<input type="hidden" name="setup_id" value="{{d.id}}">
+<label>Usual roles for new users (note) <input name="starter_groups" value="{{draft.starter_groups or 'Network,Finance'}}"></label>
+<button class="btn">Finish setup</button>
+<button class="btn sec" name="skip" value="1">Skip &amp; finish</button>
+</form></div>
+{% endif %}
+
+{% if step == 'done' and d.id %}
+<div class="card"><h2 style="margin-top:0">Done</h2>
+<p>Customer <b>{{d.org_name}}</b> is ready. Its administrator is <b>{{d.admin_username}}</b>.</p>
+<p class="row"><a class="btn" href="/monitoring/add">Add this customer's first device →</a> <a class="btn sec" href="/setup/checklist">Back to the setup checklist</a></p>
+<p class="muted">Records you already had are not moved automatically. To move some of them to this customer, use <a href="/setup/assign">Assign existing records</a> (you see a preview first).</p>
+<form method="post" action="/setup/customer/reset"><button class="btn sec">Start another customer</button></form>
+</div>
+{% endif %}
+
+{% if d.id and step != 'done' %}
+<form method="post" action="/setup/customer/reset" style="margin-top:12px"><input type="hidden" name="setup_id" value="{{d.id}}"><button class="btn sec sm">Abandon this draft</button></form>
+{% endif %}
+
+<h2>Records not assigned to any customer yet</h2>
+<p class="muted">Shared by all global administrators until you assign them. Read-only here.</p>
+<table><tr><th>Area</th><th>Records</th></tr>
+{% for c in counts %}<tr><td>{{c.label}}</td><td>{{c.count}}</td></tr>{% endfor %}
+</table>
+{% endblock %}

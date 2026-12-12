@@ -1,0 +1,31 @@
+#!/bin/sh
+# Root helper (installed root-owned to /usr/local/sbin): install a MMIT update an administrator downloaded, verified and
+# approved in About > Check for updates. The web app (user mmit, never root) only writes
+# /opt/mmit/data/updates/install-request.json. mmit-update.path starts this helper when that file changes; mmit-update.timer
+# re-runs it every 5 minutes for "Schedule later" requests. Nothing is installed without that admin request (no automatic
+# updates). The package is copied into a root-only folder first, then its signed SHA256SUMS and SHA-256 are re-verified with
+# root-owned code and the pinned key (/usr/local/lib/mmit-update), and only then the safe upgrade script runs.
+set -eu
+APP="${MMIT_APP:-/opt/mmit}"; UPD="${MMIT_UPDATE_DATA:-$APP/data/updates}"; LIB="${MMIT_UPDATE_LIB:-/usr/local/lib/mmit-update}"
+REQ="$UPD/install-request.json"; RES="$UPD/install-result.json"; PY=/usr/bin/python3
+[ -f "$REQ" ] || exit 0
+eval "$("$PY" - "$REQ" <<'PY'
+import json, re, sys, time
+r = json.load(open(sys.argv[1]))
+v = str(r.get("version", "")); w = int(r.get("when", 0) or 0)
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?", v): v = ""
+print(f"VER='{v}'; WHEN={w}; NOW={int(time.time())}")
+PY
+)"
+result() { printf '{"version":"%s","ts":"%s","status":"%s","message":"%s"}\n' "$VER" "$(date -u +%FT%TZ)" "$1" "$2" > "$RES.tmp"; mv "$RES.tmp" "$RES"; chmod 644 "$RES"; }
+[ -n "$VER" ] || { result refused "bad version in request"; rm -f "$REQ"; exit 1; }
+[ "$WHEN" -le "$NOW" ] || exit 0          # scheduled for later: the timer comes back
+D="$UPD/$VER"
+[ -f "$D/mmit-src-$VER.tar.gz" ] || { result refused "package missing: download and verify again"; rm -f "$REQ"; exit 1; }
+rm -f "$REQ"; result running "re-verifying signature and hash"
+W=$(mktemp -d /var/tmp/mmit-update-XXXXXX); chmod 700 "$W"; trap 'rm -rf "$W"' EXIT
+cp "$D/SHA256SUMS" "$D/SHA256SUMS.sig" "$D/mmit-src-$VER.tar.gz" "$W/" 2>/dev/null || { result refused "package files missing"; exit 1; }
+"$PY" "$LIB/verify.py" "$W" "$VER" >/dev/null 2>&1 || { result refused "signature or SHA-256 check failed (root re-verify); nothing installed"; exit 1; }
+mkdir "$W/src"; tar -xzf "$W/mmit-src-$VER.tar.gz" -C "$W/src"
+if MMIT_ACCEPT_LICENSE=yes bash "$W/src/mmit-src-$VER/install/server/upgrade.sh" > "$UPD/install-$VER.log" 2>&1; then result installed "MMIT $VER installed (upgrade log: install-$VER.log)"
+else result failed "upgrade script failed and rolled back; see install-$VER.log"; fi

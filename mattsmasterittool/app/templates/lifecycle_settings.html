@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}
+<h1>Lifecycle settings</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<form method="post" class="card" action="/settings/lifecycle">
+<p><label><input type="checkbox" name="cisco_eox_enabled" value="1" {% if cisco_on %}checked{% endif %}> Enable Cisco EoX API adapter</label>
+<span class="muted">Off by default. Requires your own Cisco API credentials — MMIT never creates or echoes tokens.</span></p>
+<p><label>Cisco client id <input name="cisco_eox_client_id" placeholder="{{ '•••• set' if has_id else 'optional' }}" autocomplete="off"></label></p>
+<p><label>Vault secret ref (name or id) <input name="cisco_eox_client_secret_ref" placeholder="{{ '•••• set' if has_secret else 'vault cred id/name — not a raw secret' }}" autocomplete="off"></label></p>
+<p><label><input type="checkbox" name="refresh_enabled" value="1" {% if refresh_on %}checked{% endif %}> Scheduled refresh: flag changed dates (does not auto-apply)</label></p>
+<button class="btn">Save</button>
+</form>
+<p class="muted">Hardware lifecycle for Palo Alto / Fortinet comes from the curated table in <code>app/p4/data/lifecycle_hw.json</code> (importable). OS versions use the public <a href="https://endoflife.date" target="_blank" rel="noopener">endoflife.date</a> API (MIT).</p>
+{% endblock %}

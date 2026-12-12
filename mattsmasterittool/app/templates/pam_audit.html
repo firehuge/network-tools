@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block body %}<p><a href="/pam">← PAM</a></p><h1>PAM audit trail</h1>
+<table><tr><th>When</th><th>Who</th><th>Action</th></tr>{% for r in rows %}<tr><td><small>{{r.ts}}</small></td><td>{{r.who}}</td><td>{{r.action}}</td></tr>{% endfor %}</table>
+<h2>Secret history (previous values, kept encrypted)</h2><table><tr><th>When</th><th>Credential</th><th>By</th><th>Why</th></tr>{% for h in hist %}<tr><td><small>{{h.ts}}</small></td><td>{{h.name}}</td><td>{{h.who}}</td><td>{{h.reason}}</td></tr>{% endfor %}</table>{% endblock %}

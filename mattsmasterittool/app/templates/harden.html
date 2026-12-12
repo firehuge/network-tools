@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block body %}<p><a href="/netcfg/{{a.id}}">← Config backup</a> · <a href="/assets/{{a.id}}">asset</a></p>
+<h1>Hardening push — {{a.name}} <small class="muted">{{a.ip}}</small></h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if not fixes %}<div class="card"><p>Hardening push supports Palo Alto (standalone, Panorama-managed, Panorama) and FortiGate. This device is <b>{{vendor or 'not identified'}}</b>.</p></div>{% else %}
+<div class="card"><p>MMIT reads each value before changing it, applies the fixes you pick, commits only its own changes, and re-checks the matching compliance rules.
+<b>Palo Alto:</b> a standalone firewall is changed directly; a Panorama-managed firewall is changed in its Panorama template and the template stack is pushed to <b>this firewall only</b>.
+Runs refuse when someone holds a config/commit lock, when the account already has uncommitted changes, when the template is out of sync, or when Panorama is older than the firewall.
+Every applied run can be reverted to the exact prior values. Management interface, permitted IPs and routing are never changed.</p>
+<p class="small">Write access uses a separate <b>write API credential</b> (device credential method <code>api_write</code>) on the device that holds the config — the firewall itself, or its Panorama. The read-only monitoring key is never used to write.</p>
+<details {% if not has_write %}open{% endif %}><summary><b>Write credential on this device</b> — {{ 'saved' if has_write else 'none' }}</summary>
+<form method="post" action="/harden/{{a.id}}/writecred" class="row"><label>API key / token with commit rights <input type="password" name="api_key" size="40" autocomplete="off"></label><button class="btn">Save</button></form>
+{% if has_write %}<form method="post" action="/harden/{{a.id}}/writecred" class="row"><input type="hidden" name="clear" value="yes"><button class="btn danger">Remove</button></form>{% endif %}
+<p class="legend">For a Panorama-managed firewall, save the write key on the <b>Panorama</b> asset (that is where its template is changed).</p></details>
+<form method="post" action="/harden/{{a.id}}/run">
+{% for fid, f in fixes.items() %}<label><input type="checkbox" name="fixes" value="{{fid}}"> <b>{{f.title}}</b> <small class="muted">fixes {{f.rules|join(', ')}}</small></label><br>{% endfor %}
+{% if vendor == 'paloalto' %}<label>Login banner text <input name="banner" size="70" placeholder="default: Authorized use only…"></label><br>
+<label>NTP server <input name="ntp" size="30" placeholder="time.nist.gov"></label><br>{% endif %}
+<label>Change # (optional) <input name="change_id" size="6"></label><br>
+<label><input type="checkbox" name="confirm" value="yes" required> I understand this changes the device configuration (and pushes from Panorama for managed firewalls)</label>
+<button class="btn">Apply selected fixes</button></form></div>{% endif %}
+<div class="card"><b>Runs</b><table><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Mode</th><th>Fixes</th><th>Status</th><th>Verify</th><th></th></tr>
+{% for r in runs %}<tr><td>{{r.id}}</td><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{r.action}}{% if r.revert_of %} of #{{r.revert_of}}{% endif %}</td><td>{{r.mode or ''}}</td><td><small>{{r.fixes}}</small></td><td>{{r.status}}</td><td><small>{{r.verify or ''}}</small></td>
+<td>{% if r.action == 'apply' and r.status.startswith('Applied') %}<form method="post" action="/harden/{{a.id}}/revert/{{r.id}}" onsubmit="return confirm('Revert run #{{r.id}} to the prior values?')"><input type="hidden" name="confirm" value="yes"><button class="btn">Revert</button></form>{% endif %}</td></tr>
+<tr><td></td><td colspan="8"><details><summary class="small">log</summary><pre class="small">{{r.log}}</pre></details></td></tr>{% else %}<tr><td colspan="9" class="muted">No runs yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

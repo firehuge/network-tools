@@ -1,0 +1,135 @@
+"""Per-customer / per-device patch & CVE posture from existing vulnscan + asset_cves data.
+
+Tenant-isolated. Read-only view — nothing installs patches automatically.
+Links into findings remediation and POA&M.
+"""
+from __future__ import annotations
+import datetime as dt
+from fastapi import APIRouter, Request, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from ..db import q, now
+from ..main import user, require, render
+from . import tenancy as ten
+
+router = APIRouter()
+ROLES = ("Network", "ISSO", "Server", "Admin", "Finance", "Auditor")
+
+def _orgs_for(u):
+    if u.get("is_platform_admin"):
+        return ten.q_raw("SELECT id, name FROM orgs ORDER BY name")
+    sc = ten.scope_for_user(u["username"]) or {}
+    allowed = sc.get("allowed") or set()
+    return [o for o in ten.q_raw("SELECT id, name FROM orgs ORDER BY name") if o["id"] in allowed]
+
+def _require_org(u, org_id: int):
+    if u.get("is_platform_admin"):
+        o = ten.q_raw("SELECT * FROM orgs WHERE id=?", (org_id,))
+        if not o: raise HTTPException(404, "Customer not found")
+        return o[0]
+    ten.require_org_access(u, org_id, write=False)
+    o = q("SELECT * FROM orgs WHERE id=?", (org_id,), one=True)
+    if not o: raise HTTPException(404, "Customer not found")
+    return o
+
+def build_posture(org_id: int):
+    """Aggregate open CVEs for assets in org from vs_findings (preferred) + asset_cves/cves."""
+    assets = ten.q_raw(
+        "SELECT id, name, type, ip, status, last_seen FROM assets WHERE org_id=? AND COALESCE(demo,0)=0 ORDER BY name",
+        (org_id,))
+    aids = [a["id"] for a in assets]
+    by_id = {a["id"]: a for a in assets}
+    rows = []
+
+    if aids:
+        ph = ",".join("?" * len(aids))
+        # Vulnscan findings (richer: kev, cvss, age, pkg, fixed)
+        vs = ten.q_raw(
+            f"""SELECT f.id, f.asset_id, f.cve, f.pkg, f.installed, f.fixed, f.cvss, f.epss, f.kev,
+                       f.priority, f.risk, f.status, f.first_seen, f.last_seen, t.host
+                FROM vs_findings f
+                LEFT JOIN vs_targets t ON t.id=f.target_id
+                WHERE f.status='Open' AND f.asset_id IN ({ph})
+                ORDER BY f.kev DESC, f.cvss DESC, f.first_seen""",
+            tuple(aids))
+        seen = set()
+        for f in vs:
+            key = (f["asset_id"], f["cve"], f.get("pkg") or "")
+            seen.add((f["asset_id"], f["cve"]))
+            age = _age_days(f.get("first_seen"))
+            rows.append({
+                "source": "vulnscan", "finding_id": f["id"], "asset_id": f["asset_id"],
+                "asset": (by_id.get(f["asset_id"]) or {}).get("name") or f.get("host") or "?",
+                "cve": f["cve"], "pkg": f.get("pkg"), "installed": f.get("installed"),
+                "fixed": f.get("fixed"), "cvss": f.get("cvss"), "epss": f.get("epss"),
+                "kev": int(f.get("kev") or 0), "priority": f.get("priority") or "",
+                "first_seen": f.get("first_seen"), "age_days": age,
+            })
+        # asset_cves not already covered by vs_findings
+        ac = ten.q_raw(
+            f"""SELECT ac.asset_id, ac.cve_id, ac.status, ac.confidence, c.cvss, c.severity, c.kev, c.summary
+                FROM asset_cves ac
+                LEFT JOIN cves c ON c.cve_id=ac.cve_id
+                WHERE ac.asset_id IN ({ph}) AND COALESCE(ac.status,'Open')='Open'
+                ORDER BY COALESCE(c.kev,0) DESC, COALESCE(c.cvss,0) DESC""",
+            tuple(aids))
+        for r in ac:
+            if (r["asset_id"], r["cve_id"]) in seen: continue
+            rows.append({
+                "source": "asset_cves", "finding_id": None, "asset_id": r["asset_id"],
+                "asset": (by_id.get(r["asset_id"]) or {}).get("name") or "?",
+                "cve": r["cve_id"], "pkg": None, "installed": None, "fixed": None,
+                "cvss": r.get("cvss"), "epss": None, "kev": int(r.get("kev") or 0),
+                "priority": r.get("severity") or "", "first_seen": None, "age_days": None,
+                "confidence": r.get("confidence"), "summary": r.get("summary"),
+            })
+
+    # Summaries
+    sev = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0, "kev": 0}
+    for r in rows:
+        if r["kev"]: sev["kev"] += 1
+        c = r.get("cvss")
+        try: c = float(c) if c is not None else None
+        except Exception: c = None
+        if c is None: sev["unknown"] += 1
+        elif c >= 9: sev["critical"] += 1
+        elif c >= 7: sev["high"] += 1
+        elif c >= 4: sev["medium"] += 1
+        else: sev["low"] += 1
+
+    by_asset = {}
+    for r in rows:
+        by_asset.setdefault(r["asset_id"], {"asset": r["asset"], "n": 0, "kev": 0, "crit": 0})
+        by_asset[r["asset_id"]]["n"] += 1
+        if r["kev"]: by_asset[r["asset_id"]]["kev"] += 1
+        try:
+            if float(r.get("cvss") or 0) >= 9: by_asset[r["asset_id"]]["crit"] += 1
+        except Exception: pass
+
+    return {
+        "assets": assets, "rows": rows, "sev": sev,
+        "by_asset": sorted(by_asset.values(), key=lambda x: (-x["kev"], -x["crit"], -x["n"], x["asset"])),
+        "generated": now(),
+    }
+
+def _age_days(ts):
+    if not ts: return None
+    try:
+        d = dt.datetime.fromisoformat(str(ts)[:19].replace(" ", "T"))
+        return max(0, (dt.datetime.now() - d).days)
+    except Exception:
+        return None
+
+@router.get("/posture/cve", response_class=HTMLResponse)
+def cve_posture(request: Request, u=Depends(user), org: int = 0, kev: int = 0, msg: str = ""):
+    require(u, *ROLES)
+    orgs = _orgs_for(u)
+    data = None; org_row = None
+    if org:
+        org_row = _require_org(u, org)
+        data = build_posture(org)
+        if kev and data:
+            data = {**data, "rows": [r for r in data["rows"] if r["kev"]]}
+    return render(request, "cve_posture.html", u, orgs=orgs, org=org, org_row=org_row,
+                  data=data, kev=kev, msg=msg)
+
+JINJA = {}

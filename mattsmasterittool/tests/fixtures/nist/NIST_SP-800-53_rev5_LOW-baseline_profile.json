@@ -1,0 +1,23 @@
+{
+  "profile": {
+    "uuid": "00000000-0000-4000-8000-000000004c4f",
+    "metadata": {
+      "title": "NIST SP 800-53 Rev 5 LOW Baseline (MMIT e2e fixture)",
+      "version": "e2e-fixture",
+      "oscal-version": "1.1.2"
+    },
+    "imports": [
+      {
+        "href": "#catalog",
+        "include-controls": [
+          {
+            "with-ids": [
+              "ac-2",
+              "au-2"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

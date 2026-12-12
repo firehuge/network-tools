@@ -1,0 +1,7 @@
+{
+  "url": "https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_SRG-STIG_Library_October_2026.zip",
+  "release_label": "October 2026",
+  "note": "subset fixture extracted from official Oct 2026 library for unit test; full sha of parent library is in library_meta.json",
+  "parent_library_sha256": "ea581eb2d5c4a210440852b67ea4dd9564fffdf57c8c94aec971047fe0c01d1d",
+  "fixture_sha256": "bb96b8853067a9a4bdea010b8ea971612c31ed17043877e94e6b8a20db1ca4cf"
+}

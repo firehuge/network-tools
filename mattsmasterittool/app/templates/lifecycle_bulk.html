@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block body %}
+<h1>Bulk lifecycle preview</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Nothing is written to the CMDB until you accept selected rows. Dates keep the vendor’s original term, source URL, and checked-at.</p>
+<form method="post" action="/assets/lifecycle/bulk/{{prev.id}}/accept">
+<label><input type="checkbox" name="update_eol_date" value="1"> Also update each asset’s <code>eol_date</code> when Overall EOL is accepted</label>
+<table>
+<tr><th></th><th>Asset</th><th>Scope</th><th>Field</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Would overwrite?</th></tr>
+{% for it in items %}
+  {% for r in it.rows %}
+  {% if r.date %}
+  <tr>
+    <td><input type="checkbox" name="sel" value="{{it.preview_id}}|{{r.scope}}:{{r.field}}" checked></td>
+    <td><a href="/assets/{{it.asset_id}}">{{it.name}}</a><br><span class="muted">{{it.vendor}} {{it.model}}</span></td>
+    <td>{{r.scope}}</td>
+    <td>{{labels.get(r.field, r.field)}}</td>
+    <td>{{r.date}}</td>
+    <td>{{r.vendor_term}}</td>
+    <td>{% if r.source_url %}<a href="{{r.source_url}}" rel="noopener" target="_blank">{{r.source}}</a>{% else %}{{r.source}}{% endif %}<br><span class="muted">checked {{r.checked_at}}</span></td>
+    <td>{% if r.would_overwrite %}<span class="pill yellow">yes ({{r.current_date}} → {{r.date}})</span>{% else %}<span class="muted">no</span>{% endif %}</td>
+  </tr>
+  {% endif %}
+  {% else %}
+  <tr><td></td><td colspan="7"><a href="/assets/{{it.asset_id}}">{{it.name}}</a> — no dated matches in curated tables / endoflife.date</td></tr>
+  {% endfor %}
+{% else %}
+<tr><td colspan="8">No accessible assets in this bulk preview.</td></tr>
+{% endfor %}
+</table>
+{% if items %}<button class="btn green">Accept selected</button>{% endif %}
+<a class="btn" href="/assets">Cancel — discard</a>
+</form>
+{% endblock %}

@@ -1,0 +1,109 @@
+"""Certificate Automation (vendored ACR core): standalone import, level gates, inspection classification, staging keys."""
+import ast, datetime as dt, os, pathlib, ssl, socket, sys, tempfile, threading
+D = tempfile.mkdtemp(); os.environ.setdefault("ITOPS_DB", os.path.join(D, "t.db")); os.environ.setdefault("DATA_DIR", D)
+ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT))
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from app import certauto as ca
+
+# 1. zero external ACR dependency: every import inside app/certauto is stdlib/third-party or relative to the package
+bad = []
+for f in (ROOT / "app/certauto").rglob("*.py"):
+    src = f.read_text()
+    assert "subprocess" not in src or f.name == "opensslca.py", f  # no shelling out to an ACR CLI
+    for n in ast.walk(ast.parse(src)):
+        mods = [a.name for a in n.names] if isinstance(n, ast.Import) else ([n.module or ""] if isinstance(n, ast.ImportFrom) and n.level == 0 else [])
+        for m in mods:
+            if m.split(".")[0] in ("acr", "app", "auto_certificate_renewal"): bad.append((f.name, m))
+assert not bad, bad
+assert (ROOT / "app/certauto/VENDORED_FROM.md").read_text().count(ca.VENDORED_ACR_COMMIT) == 1
+print("PASS standalone: no import of an external ACR package, VENDORED_FROM.md records the source commit")
+
+# 2. encryption-level policy
+for lv in ("mldsa44", "mldsa65", "mldsa87"):
+    assert ca.check("panos", lv, "12.1.9", True)["verdict"] == "BLOCK"
+    assert ca.check("panos", lv, "11.1.6")["verdict"] == "BLOCK"      # PA-440 class (11.x)
+for lv in ("ec384", "rsa3072", "rsa4096", "ec256"):
+    assert ca.check("panos", lv, "12.1.9", True)["verdict"] == "PASS", lv
+    assert ca.check("panos", lv, "11.1.6")["verdict"] == "PASS", lv
+assert ca.check("fortigate", "mldsa65", "7.4.9", True)["verdict"] == "BLOCK"
+assert ca.check("panos", "rsa2048", "11.1.6")["verdict"] == "WARN"
+assert ca.check("cisco-iosxe", "ec384")["verdict"] == "BLOCK" and ca.check("f5", "ec521")["verdict"] == "BLOCK"
+assert ca.check("panos", "ec256", "11.1.6", require_cnsa="1.0")["verdict"] == "WARN"
+assert ca.check("panos", "ec384", "11.1.6", require_cnsa="1.0")["verdict"] == "PASS"
+r = ca.check("panos", "mldsa87", "12.1.9", True); assert r["plain"].startswith("MMIT will not stage") and "FIPS-CC" in r["reason"]
+m = ca.matrix(); assert [x["label"] for x in m] == sorted([x["label"] for x in m], key=str.casefold)
+print("PASS level gates: ML-DSA blocked on FIPS-CC 12.1 and 11.x; ECDSA P-384 / RSA 3072+ pass; RSA-2048 warns; CNSA 1.0 policy")
+
+# 3. adapters list alphabetical, no ACR-self / inferred
+labels = [a["label"] for a in ca.supported_adapters()]; assert labels == sorted(labels, key=str.casefold), labels
+assert not any(a["kind"] == "acr-self" for a in ca.supported_adapters()) and "Palo Alto PAN-OS / Panorama" in labels
+print("PASS adapters alphabetical (", len(labels), ")")
+
+# 4. inspection against a local TLS server + expiry classes
+assert [ca.expiry_class(d) for d in (None, -1, 5, 20, 45, 200)] == ["unknown", "expired", "critical", "warning", "renew-soon", "ok"]
+k = ec.generate_private_key(ec.SECP384R1()); nm = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "inspect.example.test")])
+now = dt.datetime.now(dt.timezone.utc)
+c = (x509.CertificateBuilder().subject_name(nm).issuer_name(nm).public_key(k.public_key()).serial_number(7)
+     .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=20)).sign(k, hashes.SHA384()))
+cp, kp = os.path.join(D, "c.pem"), os.path.join(D, "k.pem")
+open(cp, "wb").write(c.public_bytes(serialization.Encoding.PEM))
+open(kp, "wb").write(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sctx.load_cert_chain(cp, kp)
+srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(2); port = srv.getsockname()[1]
+def serve():
+    for _ in range(1):
+        s, _a = srv.accept()
+        try: sctx.wrap_socket(s, server_side=True).close()
+        except Exception: pass
+threading.Thread(target=serve, daemon=True).start()
+res = ca.inspect("127.0.0.1", port)
+assert res["key"] == "ECDSA secp384r1" and res["level"] == "ec384" and res["expiry"] == "warning" and res["fips_cc_ready"] and res["cnsa"] == "1.0", res
+assert any("self-signed" in f for f in res["findings"])
+print("PASS inspect: ECDSA P-384 / SHA-384 read, 20 days -> warning, FIPS-CC ready, CNSA 1.0, self-signed finding")
+
+# 5. staging key + CSR per level
+for lv, want in (("ec384", "secp384r1"), ("rsa3072", 3072)):
+    kpem, csr = ca.stage_key(lv, "stage.example.test")
+    pk = x509.load_pem_x509_csr(csr).public_key()
+    assert (pk.curve.name if hasattr(pk, "curve") else pk.key_size) == want
+print("PASS staging key + CSR (ec384, rsa3072)")
+# 6. Internal Lab CA signs a staged CSR (subject/SANs kept, SHA-384, serverAuth, CA key never leaves as plain text in the record)
+from app.certauto import signing, push as P
+from app.certauto.acr.adapters import AdapterError
+from app.certauto.acr.adapters.panos import PanOS
+ca_key, ca_pem = signing.new_ca("MMIT Lab CA - unit")
+kpem, csr = ca.stage_key("ec384", "push.example.test", ["push.example.test", "10.9.8.7"])
+leaf, chain = signing.sign_csr(ca_key, ca_pem, csr, 30)
+lc, cc = x509.load_pem_x509_certificate(leaf), x509.load_pem_x509_certificate(chain)
+assert lc.issuer == cc.subject and lc.signature_hash_algorithm.name == "sha384" and lc.public_key().curve.name == "secp384r1"
+lc.verify_directly_issued_by(cc)
+assert "push.example.test" in str(lc.extensions.get_extension_for_class(x509.SubjectAlternativeName).value)
+assert cc.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+try: signing.HOOKS["adcs"]({}, {}); raise SystemExit("adcs hook should not sign")
+except signing.SignerNotWired as e: assert "Upload signed certificate" in str(e)
+print("PASS internal lab CA signs a staged ec384 CSR (SHA-384, SANs kept, chain verifies); AD CS / ACME hooks point to manual upload")
+
+# 7. push gate inputs: ML-DSA blocked on FIPS-CC before any device call; FIPS-CC adapter check passes the lab-CA leaf
+assert ca.check("panos", "mldsa87", "12.1.9", True)["verdict"] == "BLOCK" and ca.check("simulated", "mldsa65", "", True)["verdict"] == "BLOCK"
+b = P.bundle("mmit-unit-ec384", leaf, chain, kpem)
+assert PanOS.fips_problems(b) == [], PanOS.fips_problems(b)
+print("PASS push gate: ML-DSA BLOCK on FIPS-CC for any adapter; lab-CA ec384 bundle has no FIPS-CC problems")
+
+# 8. mocked device push -> read-back -> rollback (simulated adapter), name guard, no overwrite
+a = P.make("simulated", "unit-dev", None, {})
+res = P.push(a, "simulated", b, "unit push")
+assert res["verified"] and res["readback"]["running_sha256"] == b.sha256 and res["previous"]["object_existed"] is False, res
+try: P.push(a, "simulated", b, "again"); raise SystemExit("overwrite should be refused")
+except P.PushError as e: assert "never overwrites" in str(e)
+for bad_name in ("acr-x", "Mmit-X", "mmit-", "mmit-a_b"):
+    try: P.push(a, "simulated", P.bundle(bad_name, leaf, chain, kpem), "x"); raise SystemExit(bad_name)
+    except P.PushError: pass
+rb = P.rollback(a, "simulated", "mmit-unit-ec384", res["previous"], "unit rollback")
+assert rb["verified_gone"] and not P.readback(a, "simulated", "mmit-unit-ec384")["running_present"]
+try: a.remove("acr-something"); raise SystemExit("guard")
+except AdapterError: pass
+print("PASS mocked push + read-back (fingerprint match) + rollback verified gone; mmit-* name guard; no overwrite")
+print("ALL CERTAUTO UNIT PASS")

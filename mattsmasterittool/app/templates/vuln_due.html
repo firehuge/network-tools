@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block body %}
+<h1>Vulnerability due dates</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Due dates follow <b>CISA BOD 26-04</b> (in force since June 10, 2026). It replaced BOD 22-01, which was revoked. Each due date depends on four things:
+is the device <b>reachable from the internet</b>, is the CVE on CISA's <b>known exploited (KEV)</b> list, can an attacker <b>automate</b> the attack, and does it give <b>total or partial control</b>.
+The clock starts when CISA added the CVE to the KEV list or when MMIT first found it on the device, whichever came first.</p>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+  <div class="tile"><div class="n">{{stats.open}}</div><div class="l">Open</div></div>
+  <div class="tile {{'red' if stats.overdue else ''}}"><div class="n">{{stats.overdue}}</div><div class="l">Past due</div></div>
+  <div class="tile {{'red' if stats.triage else ''}}"><div class="n">{{stats.triage}}</div><div class="l">Need forensic triage</div></div>
+  <div class="tile {{'yellow' if stats.assumed else ''}}"><div class="n">{{stats.assumed}}</div><div class="l">Using assumed inputs</div></div>
+  <div class="tile {{'yellow' if stats.unknown_exposure else ''}}"><div class="n">{{stats.unknown_exposure}}</div><div class="l">Devices with internet exposure not set</div></div>
+</div>
+{% if stats.unknown_exposure %}<p class="muted">Set <b>Reachable from the internet</b> on each device page (CMDB). Until it is set, MMIT {{ 'assumes the worst case (Yes), so dates may be earlier than needed' if unknown=='worst' else 'assumes No, so dates may be later than allowed' }}.</p>{% endif %}
+<div class="card row" style="gap:0.5rem;flex-wrap:wrap">
+  <a class="btn {{'' if overdue_only else 'sm'}}" href="/vuln-due">All open</a> <a class="btn sm" href="/vuln-due?overdue_only=1">Past due only</a>
+  <a class="btn sm" href="/vuln-due.csv">Download CSV</a> <a class="btn sm" href="/vuln-due/history">Due date history</a>
+  {% if can_edit %}<form method="post" action="/vuln-due/ssvc-sync"><button class="btn sm">Get CISA automatable / impact data</button></form>
+  <form method="post" action="/vuln-due/recalc"><button class="btn sm">Recalculate</button></form>{% endif %}
+</div>
+<table><tr><th>Device</th><th>CVE</th><th>Internet</th><th>KEV</th><th>Automatable</th><th>Control</th><th>Due</th><th>Rule</th>{% if can_edit %}<th>Set by hand</th>{% endif %}</tr>
+{% for r in rows %}<tr>
+<td><a href="/assets/{{r.asset_id}}">{{r.aname}}</a></td>
+<td><a href="https://nvd.nist.gov/vuln/detail/{{r.cve_id}}" target="_blank" rel="noopener">{{r.cve_id}}</a></td>
+<td>{{ {1:'Yes',0:'No'}.get(r.public_exposed, 'Not set') }}</td>
+<td>{% if r.kev %}<span class="pill red">Yes</span>{% else %}No{% endif %}{% if r.kev_due %}<br><small class="muted" title="Due date printed in CISA's KEV catalog">catalog {{r.kev_due}}</small>{% endif %}</td>
+<td>{{ r.automatable|capitalize if r.automatable else 'Unknown' }}</td>
+<td>{{ r.tech_impact|capitalize if r.tech_impact else 'Unknown' }}</td>
+<td>{% if r.bod_due %}<span class="pill {{'red' if r.overdue else 'yellow' if r.days_left is not none and r.days_left <= 7 else 'green'}}">{{r.bod_due}}</span><br><small class="muted">{% if r.overdue %}{{-r.days_left}} days late{% else %}{{r.days_left}} days left{% endif %}</small>{% else %}<span class="pill grey">Next upgrade</span>{% endif %}</td>
+<td><small>{{r.bod_rule or 'Not calculated yet'}}</small></td>
+{% if can_edit %}<td><form method="post" action="/vuln-due/cve/{{r.cve_id}}" class="row" style="gap:0.25rem">
+<select name="automatable" aria-label="Automatable"><option value="">Automatable?</option><option value="yes" {{'selected' if r.automatable=='yes'}}>Yes</option><option value="no" {{'selected' if r.automatable=='no'}}>No</option></select>
+<select name="tech_impact" aria-label="Control"><option value="">Control?</option><option value="total" {{'selected' if r.tech_impact=='total'}}>Total</option><option value="partial" {{'selected' if r.tech_impact=='partial'}}>Partial</option></select>
+<button class="btn sm">Save</button></form></td>{% endif %}
+</tr>{% else %}<tr><td colspan="9" class="muted">No open CVEs{{ ' past due' if overdue_only }}.</td></tr>{% endfor %}</table>
+<details class="card"><summary><b>How the due date is worked out</b> ({{table_version}})</summary>
+<table><tr><th>Row</th><th>Internet</th><th>KEV</th><th>Automatable</th><th>Control</th><th>Timeline</th></tr>
+{% for t in table %}<tr><td>{{t[0]}}</td><td>{{t[1]}}</td><td>{{t[2]}}</td><td>{{t[3]}}</td><td>{{t[4]}}</td><td>{{t[5]}}</td></tr>{% endfor %}</table>
+<p class="muted small">Days are calendar days. "Forensic triage" means fix within 3 days and check the device for signs it was already compromised. "Next upgrade" means fix at the next planned major upgrade or rebuild. CISA publishes Table 1 as an image and reviews it every fiscal year; check it against <a href="https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk" target="_blank" rel="noopener">cisa.gov</a> after each review.
+Automatable and control come from CISA's Vulnrichment data in the CVE record, or an ISSO can set them by hand. Unknown inputs use the {{unknown}} case.</p>
+{% if u.is_platform_admin %}<form method="post" action="/settings/bod2604" class="row"><label>When an input is unknown, assume <select name="unknown"><option value="worst" {{'selected' if unknown=='worst'}}>the worst case (safer)</option><option value="best" {{'selected' if unknown=='best'}}>the best case</option></select></label><button class="btn sm">Save</button></form>{% endif %}
+</details>
+{% endblock %}

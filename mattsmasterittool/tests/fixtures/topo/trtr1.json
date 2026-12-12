@@ -1,0 +1,2 @@
+{"lldp": [], "cdp": [{"local_port": "GigabitEthernet0/1", "remote_name": "tsw1.corp.example", "remote_port": "GigabitEthernet1/0/1"}],
+ "arp": [{"ip": "10.99.0.11", "mac": "00:50:56:aa:bb:01"}, {"ip": "10.99.0.12", "mac": "00:50:56:AA:BB:02"}, {"ip": "10.99.0.13", "mac": "00:50:56:aa:bb:03"}], "mac": []}

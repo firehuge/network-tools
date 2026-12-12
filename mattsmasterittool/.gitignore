@@ -1,0 +1,9 @@
+/data/
+.venv/
+__pycache__/
+*.pyc
+tests/out/
+*.db
+cis-samples/
+*.cis.pdf
+dist/

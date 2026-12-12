@@ -1,0 +1,370 @@
+"""Optional SSO: OIDC (auth code + PKCE), SAML 2.0 (SP-initiated, HTTP-Redirect AuthnRequest, signed POST response), CAC/PIV client
+certificates forwarded by nginx, and SCIM 2.0 user/group provisioning. Local username/password login is never turned off, and SSO/SCIM
+can never touch local accounts or remove the last active Admin, so an Admin can't be locked out."""
+import os, re, json, time, zlib, base64, hashlib, secrets, urllib.parse, datetime as dt
+import httpx, jwt
+from fastapi import APIRouter, Request, Form, Depends, HTTPException
+from fastapi.responses import RedirectResponse, JSONResponse, Response
+from ..db import q, ex, now, hashpw, DATA_DIR
+from ..main import user, require, render, audit
+from ..main_p2 import go, setting, setset
+from .. import cloud
+router = APIRouter()
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sso_replay(id TEXT PRIMARY KEY, exp REAL);
+"""
+def migrate():
+    cols = {r["name"] for r in q("PRAGMA table_info(users)")}
+    for c, d in [("active", "INTEGER DEFAULT 1"), ("ext_id", "TEXT"), ("cac_id", "TEXT"), ("scim_id", "TEXT")]:
+        if c not in cols: ex(f"ALTER TABLE users ADD COLUMN {c} {d}")
+
+def cfg(k, d=""): return setting("sso_" + k, d)
+def secret(k):
+    v = setting("sso_" + k + "_enc"); return cloud.dec(v).get("v", "") if v else ""
+def gmap(raw_groups, which):
+    try: m = json.loads(cfg(which + "_group_map", "{}") or "{}")
+    except Exception: m = {}
+    out = set()
+    for g in raw_groups:
+        t = m.get(g)
+        if t and (t != "Admin" or cfg(which + "_allow_admin") == "on"): out.add(t)
+    return ",".join(sorted(out))
+
+def provision(username, name, email, groups, source, ext_id=None):
+    """Find or create an SSO user. Local accounts are never taken over by SSO (prevents IdP-side account hijack of 'admin')."""
+    username = (username or "").strip().lower()[:120]
+    if not re.match(r"^[\w.@+-]+$", username): raise HTTPException(400, "IdP sent an unusable username")
+    u = q("SELECT * FROM users WHERE username=?", (username,), one=True)
+    if u and (u["source"] or "local") == "local": raise HTTPException(403, "A local account with this username exists; SSO can't sign in as it. Ask an admin to link it.")
+    if u:
+        if not u.get("active", 1): raise HTTPException(403, "Account disabled")
+        ex("UPDATE users SET name=?, email=?, groups=?, source=?, ext_id=COALESCE(?, ext_id) WHERE id=?", (name or u["name"], email or u["email"], groups, source, ext_id, u["id"]))
+        return q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
+    if cfg("auto_create", "on") != "on": raise HTTPException(403, "No MMIT account for this user (auto-create is off)")
+    ex("INSERT INTO users(username, pw_hash, name, email, groups, source, ext_id, active) VALUES(?,?,?,?,?,?,?,1)", (username, hashpw(secrets.token_hex(24)), name, email, groups, source, ext_id))
+    return q("SELECT * FROM users WHERE username=?", (username,), one=True)
+
+def start_session(request, u, how):
+    request.session.clear(); request.session["uid"] = u["id"]; request.session["auth"] = how; audit(u, f"login via {how}")
+    from .. import nav as _nav
+    return RedirectResponse("/catalog" if _nav.is_customer_only(u) and not _nav.has_no_role(u) else "/", 303)
+
+def enabled():
+    return {"oidc": cfg("oidc_enabled") == "on", "saml": cfg("saml_enabled") == "on", "cac": cfg("cac_enabled") == "on",
+            "oidc_label": cfg("oidc_label", "Single sign-on (OIDC)"), "saml_label": cfg("saml_label", "Single sign-on (SAML)")}
+
+def base_url(request): return (cfg("base_url") or str(request.base_url)).rstrip("/")
+
+# ---------------- OIDC ----------------
+_disc = {}
+def discovery():
+    iss = cfg("oidc_issuer").rstrip("/")
+    if iss not in _disc or _disc[iss][0] < time.time():
+        _disc[iss] = (time.time() + 3600, httpx.get(iss + "/.well-known/openid-configuration", timeout=10).json())
+    d = _disc[iss][1]
+    if d.get("issuer", "").rstrip("/") != iss: raise HTTPException(502, "OIDC discovery issuer mismatch")
+    return d
+
+@router.get("/sso/oidc/login")
+def oidc_login(request: Request):
+    if cfg("oidc_enabled") != "on": raise HTTPException(404)
+    d = discovery(); st, nonce, ver = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+    request.session["oidc"] = {"state": st, "nonce": nonce, "ver": ver, "ts": time.time()}
+    ch = base64.urlsafe_b64encode(hashlib.sha256(ver.encode()).digest()).rstrip(b"=").decode()
+    p = {"response_type": "code", "client_id": cfg("oidc_client_id"), "redirect_uri": base_url(request) + "/sso/oidc/callback", "scope": cfg("oidc_scopes", "openid profile email"),
+         "state": st, "nonce": nonce, "code_challenge": ch, "code_challenge_method": "S256"}
+    return RedirectResponse(d["authorization_endpoint"] + "?" + urllib.parse.urlencode(p), 303)
+
+@router.get("/sso/oidc/callback")
+def oidc_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    s = request.session.pop("oidc", None)
+    if error: raise HTTPException(401, f"IdP error: {error}")
+    if not s or not secrets.compare_digest(s["state"], state) or time.time() - s["ts"] > 600: raise HTTPException(400, "Bad or expired OIDC state")
+    d = discovery()
+    r = httpx.post(d["token_endpoint"], timeout=15, data={"grant_type": "authorization_code", "code": code, "redirect_uri": base_url(request) + "/sso/oidc/callback",
+                   "client_id": cfg("oidc_client_id"), "client_secret": secret("oidc_client_secret"), "code_verifier": s["ver"]})
+    if r.status_code != 200 or "id_token" not in r.json(): raise HTTPException(401, "Token exchange failed")
+    idt = r.json()["id_token"]
+    key = jwt.PyJWKClient(d["jwks_uri"]).get_signing_key_from_jwt(idt).key
+    try: c = jwt.decode(idt, key, algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"], audience=cfg("oidc_client_id"), issuer=d["issuer"], leeway=60,
+                        options={"require": ["exp", "iat", "iss", "aud", "sub"]})
+    except jwt.PyJWTError as e: raise HTTPException(401, f"Invalid ID token: {e}")
+    if not secrets.compare_digest(c.get("nonce", ""), s["nonce"]): raise HTTPException(401, "Nonce mismatch")
+    claim = cfg("oidc_username_claim", "preferred_username")
+    gs = c.get(cfg("oidc_groups_claim", "groups"), []) or []; gs = [gs] if isinstance(gs, str) else gs
+    u = provision(c.get(claim) or c.get("email"), c.get("name", ""), c.get("email", ""), gmap(gs, "oidc"), "oidc", c["iss"] + "|" + c["sub"])
+    return start_session(request, u, "oidc")
+
+# ---------------- SAML ----------------
+NS = {"samlp": "urn:oasis:names:tc:SAML:2.0:protocol", "saml": "urn:oasis:names:tc:SAML:2.0:assertion"}
+def sp_entity(request): return cfg("saml_sp_entity") or base_url(request) + "/sso/saml/metadata"
+
+@router.get("/sso/saml/metadata")
+def saml_meta(request: Request):
+    b = base_url(request)
+    x = f"""<?xml version="1.0"?><md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{sp_entity(request)}"><md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</md:NameIDFormat><md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="{b}/sso/saml/acs" index="0"/></md:SPSSODescriptor></md:EntityDescriptor>"""
+    return Response(x, media_type="application/samlmetadata+xml")
+
+@router.get("/sso/saml/login")
+def saml_login(request: Request):
+    if cfg("saml_enabled") != "on": raise HTTPException(404)
+    rid = "_" + secrets.token_hex(16); request.session["saml"] = {"id": rid, "ts": time.time()}
+    x = (f'<samlp:AuthnRequest xmlns:samlp="{NS["samlp"]}" xmlns:saml="{NS["saml"]}" ID="{rid}" Version="2.0" IssueInstant="{dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}" '
+         f'Destination="{cfg("saml_idp_sso_url")}" AssertionConsumerServiceURL="{base_url(request)}/sso/saml/acs" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">'
+         f'<saml:Issuer>{sp_entity(request)}</saml:Issuer></samlp:AuthnRequest>')
+    co = zlib.compressobj(9, zlib.DEFLATED, -15); enc = base64.b64encode(co.compress(x.encode()) + co.flush()).decode()
+    sep = "&" if "?" in cfg("saml_idp_sso_url") else "?"
+    return RedirectResponse(cfg("saml_idp_sso_url") + sep + urllib.parse.urlencode({"SAMLRequest": enc, "RelayState": "/"}), 303)
+
+def _t(s): return dt.datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp()
+
+def saml_verify(b64, expect_id, acs, sp):
+    """Returns (nameid, attrs). Only reads data from the XML that the signature covers (XSW-safe)."""
+    from signxml import XMLVerifier
+    from lxml import etree
+    raw = base64.b64decode(b64)
+    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw: raise HTTPException(400, "DTDs not allowed")
+    root = etree.fromstring(raw, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+    st = root.find("samlp:Status/samlp:StatusCode", NS)
+    if st is None or not st.get("Value", "").endswith(":Success"): raise HTTPException(401, "IdP did not return Success")
+    cert = cfg("saml_idp_cert")
+    if not cert: raise HTTPException(500, "IdP certificate not configured")
+    try: res = XMLVerifier().verify(raw, x509_cert=cert, expect_references=1)
+    except Exception as e: raise HTTPException(401, f"SAML signature invalid: {type(e).__name__}")
+    signed = res.signed_xml
+    a = signed if etree.QName(signed).localname == "Assertion" else signed.find("saml:Assertion", NS)
+    if a is None: raise HTTPException(401, "No signed assertion")
+    if etree.QName(signed).localname == "Response":
+        if signed.get("Destination") and signed.get("Destination") != acs: raise HTTPException(401, "Wrong Destination")
+    iss = a.findtext("saml:Issuer", namespaces=NS)
+    if iss != cfg("saml_idp_entity"): raise HTTPException(401, "Wrong Issuer")
+    nowt = time.time(); sk = 120
+    cnd = a.find("saml:Conditions", NS)
+    if cnd is None: raise HTTPException(401, "No Conditions")
+    if cnd.get("NotBefore") and nowt + sk < _t(cnd.get("NotBefore")): raise HTTPException(401, "Assertion not yet valid")
+    if not cnd.get("NotOnOrAfter") or nowt - sk >= _t(cnd.get("NotOnOrAfter")): raise HTTPException(401, "Assertion expired")
+    if sp not in [x.text for x in cnd.findall("saml:AudienceRestriction/saml:Audience", NS)]: raise HTTPException(401, "Wrong Audience")
+    scd = a.find("saml:Subject/saml:SubjectConfirmation/saml:SubjectConfirmationData", NS)
+    if scd is None or scd.get("Recipient") != acs or not scd.get("NotOnOrAfter") or nowt - sk >= _t(scd.get("NotOnOrAfter")): raise HTTPException(401, "Bad SubjectConfirmation")
+    if not expect_id or scd.get("InResponseTo") != expect_id: raise HTTPException(401, "InResponseTo mismatch (IdP-initiated SSO is not accepted)")
+    aid = a.get("ID")
+    ex("DELETE FROM sso_replay WHERE exp<?", (nowt,))
+    if q("SELECT 1 FROM sso_replay WHERE id=?", (aid,), one=True): raise HTTPException(401, "Assertion replay")
+    ex("INSERT INTO sso_replay(id, exp) VALUES(?,?)", (aid, _t(cnd.get("NotOnOrAfter")) + sk))
+    attrs = {}
+    for at in a.findall("saml:AttributeStatement/saml:Attribute", NS):
+        attrs[at.get("Name")] = [v.text or "" for v in at.findall("saml:AttributeValue", NS)]
+    return a.findtext("saml:Subject/saml:NameID", namespaces=NS), attrs
+
+@router.post("/sso/saml/acs")
+def saml_acs(request: Request, SAMLResponse: str = Form(...), RelayState: str = Form("")):
+    if cfg("saml_enabled") != "on": raise HTTPException(404)
+    s = request.session.pop("saml", None)
+    if not s or time.time() - s["ts"] > 600: raise HTTPException(400, "No pending SAML login (start from the MMIT login page)")
+    nid, at = saml_verify(SAMLResponse, s["id"], base_url(request) + "/sso/saml/acs", sp_entity(request))
+    f = lambda k, d="": (at.get(cfg(k), [d]) or [d])[0]
+    un = f("saml_username_attr") if cfg("saml_username_attr") else nid
+    u = provision(un, f("saml_name_attr", ""), f("saml_email_attr", ""), gmap(at.get(cfg("saml_groups_attr", "groups"), []), "saml"), "saml", nid)
+    return start_session(request, u, "saml")
+
+# ---------------- CAC / PIV ----------------
+def cac_key():
+    p = os.path.join(DATA_DIR, "cac_proxy_key")
+    if not os.path.exists(p):
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, secrets.token_hex(32).encode()); os.close(fd)
+    return open(p).read().strip()
+
+def cac_identity(dn, cert_pem=""):
+    """EDIPI from the CN (LAST.FIRST.MI.1234567890) or the UPN (1234567890@mil) in the SAN."""
+    m = re.search(r"CN=([^,/]+)", dn or "")
+    cn = m.group(1) if m else ""
+    m = re.search(r"\.(\d{10})$", cn)
+    if m: return m.group(1), cn
+    if cert_pem:
+        from cryptography import x509
+        try:
+            c = x509.load_pem_x509_certificate(urllib.parse.unquote(cert_pem).encode())
+            for o in c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.OtherName):
+                if o.type_id.dotted_string == "1.3.6.1.4.1.311.20.2.3":
+                    v = o.value.decode("utf-8", "ignore"); mm = re.search(r"(\d{10})@", v)
+                    if mm: return mm.group(1), cn
+        except Exception: pass
+    return None, cn
+
+@router.get("/sso/cac")
+def cac_login(request: Request):
+    if cfg("cac_enabled") != "on": raise HTTPException(404)
+    h = request.headers
+    if not secrets.compare_digest(h.get("x-mmit-proxy-key", ""), cac_key()): raise HTTPException(403, "CAC login must come through the MMIT nginx proxy")
+    if h.get("x-ssl-client-verify") != "SUCCESS": raise HTTPException(401, "No verified client certificate (insert your CAC and pick the authentication certificate)")
+    edipi, cn = cac_identity(h.get("x-ssl-client-s-dn", ""), h.get("x-ssl-client-cert", ""))
+    if not edipi: raise HTTPException(401, f"Could not read an EDIPI from the certificate ({cn})")
+    u = q("SELECT * FROM users WHERE cac_id=?", (edipi,), one=True)
+    if not u: audit(None, f"CAC login refused: EDIPI {edipi} not linked"); raise HTTPException(403, "This CAC isn't linked to an MMIT account. Ask an admin to link EDIPI " + edipi)
+    if not u.get("active", 1): raise HTTPException(403, "Account disabled")
+    return start_session(request, u, "cac")
+
+@router.post("/users/{uid}/cac")
+def cac_link(uid: int, u=Depends(user), edipi: str = Form("")):
+    require(u, "Admin")
+    if edipi and not re.match(r"^\d{10}$", edipi): return go("/settings/sso", "EDIPI must be 10 digits")
+    ex("UPDATE users SET cac_id=? WHERE id=?", (edipi or None, uid)); audit(u, f"CAC link user {uid} -> {edipi or 'none'}"); return go("/settings/sso", "CAC link saved")
+
+# ---------------- SCIM 2.0 ----------------
+SU = "urn:ietf:params:scim:schemas:core:2.0:User"; SG = "urn:ietf:params:scim:schemas:core:2.0:Group"; LR = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+ERR = "urn:ietf:params:scim:api:messages:2.0:Error"; PO = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+def scim_err(code, detail, st=None): return JSONResponse({"schemas": [ERR], "status": str(code), "detail": detail, **({"scimType": st} if st else {})}, code, media_type="application/scim+json")
+def scim_auth(request):
+    h = setting("scim_token_hash"); a = request.headers.get("authorization", "")
+    if cfg("scim_enabled") != "on" or not h or not a.lower().startswith("bearer ") or not secrets.compare_digest(hashlib.sha256(a[7:].strip().encode()).hexdigest(), h):
+        raise HTTPException(401, "SCIM bearer token required")
+def J(d, code=200, loc=None): return JSONResponse(d, code, media_type="application/scim+json", headers={"Location": loc} if loc else None)
+def scim_user(r, request):
+    return {"schemas": [SU], "id": r["scim_id"] or str(r["id"]), "externalId": r["ext_id"], "userName": r["username"], "displayName": r["name"], "active": bool(r.get("active", 1)),
+            "name": {"formatted": r["name"]}, "emails": [{"value": r["email"], "primary": True}] if r["email"] else [],
+            "groups": [{"value": g, "display": g} for g in (r["groups"] or "").split(",") if g], "meta": {"resourceType": "User", "location": f"{base_url(request)}/scim/v2/Users/{r['scim_id'] or r['id']}"}}
+def _find(sid): return q("SELECT * FROM users WHERE scim_id=? AND source='scim'", (sid,), one=True)
+def last_admin(r):
+    return "Admin" in (r["groups"] or "").split(",") and q("SELECT COUNT(*) n FROM users WHERE (','||groups||',') LIKE '%,Admin,%' AND COALESCE(active,1)=1", one=True)["n"] <= 1
+
+@router.get("/scim/v2/ServiceProviderConfig")
+def scim_spc(request: Request):
+    return J({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"], "patch": {"supported": True}, "bulk": {"supported": False, "maxOperations": 0, "maxPayloadSize": 0},
+              "filter": {"supported": True, "maxResults": 200}, "changePassword": {"supported": False}, "sort": {"supported": False}, "etag": {"supported": False},
+              "authenticationSchemes": [{"type": "oauthbearertoken", "name": "Bearer token", "description": "Token from Settings > SSO", "primary": True}]})
+@router.get("/scim/v2/ResourceTypes")
+def scim_rt(request: Request):
+    return J({"schemas": [LR], "totalResults": 2, "Resources": [{"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"], "id": "User", "name": "User", "endpoint": "/Users", "schema": SU},
+              {"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"], "id": "Group", "name": "Group", "endpoint": "/Groups", "schema": SG}]})
+
+@router.get("/scim/v2/Users")
+def scim_list(request: Request, filter: str = "", startIndex: int = 1, count: int = 100):
+    scim_auth(request); rows = q("SELECT * FROM users WHERE source='scim' ORDER BY id")
+    if filter:
+        m = re.match(r'^\s*(userName|externalId)\s+eq\s+"([^"]*)"\s*$', filter, re.I)
+        if not m: return scim_err(400, "Only 'userName eq' and 'externalId eq' filters are supported", "invalidFilter")
+        k = "username" if m.group(1).lower() == "username" else "ext_id"; rows = [r for r in rows if (r[k] or "").lower() == m.group(2).lower()]
+    page = rows[max(startIndex, 1) - 1:max(startIndex, 1) - 1 + max(min(count, 200), 0)]
+    return J({"schemas": [LR], "totalResults": len(rows), "startIndex": max(startIndex, 1), "itemsPerPage": len(page), "Resources": [scim_user(r, request) for r in page]})
+
+@router.get("/scim/v2/Users/{sid}")
+def scim_get(sid: str, request: Request):
+    scim_auth(request); r = _find(sid); return J(scim_user(r, request)) if r else scim_err(404, "User not found")
+
+def _apply(r, body, request, put=False):
+    un = (body.get("userName") or r and r["username"] or "").strip().lower()
+    em = next((e.get("value") for e in body.get("emails", []) if e.get("primary")), None) or (body.get("emails") or [{}])[0].get("value") if body.get("emails") else (r["email"] if r else "")
+    nm = body.get("displayName") or (body.get("name") or {}).get("formatted") or " ".join(x for x in [(body.get("name") or {}).get("givenName"), (body.get("name") or {}).get("familyName")] if x) or (r["name"] if r else un)
+    return un, em, nm
+
+@router.post("/scim/v2/Users")
+async def scim_create(request: Request):
+    scim_auth(request); b = await request.json(); un, em, nm = _apply(None, b, request)
+    if not re.match(r"^[\w.@+-]+$", un or ""): return scim_err(400, "Invalid userName", "invalidValue")
+    if q("SELECT 1 FROM users WHERE username=?", (un,), one=True): return scim_err(409, "userName already exists", "uniqueness")
+    sid = secrets.token_hex(12)
+    ex("INSERT INTO users(username, pw_hash, name, email, groups, source, ext_id, scim_id, active) VALUES(?,?,?,?,?,'scim',?,?,?)",
+       (un, hashpw(secrets.token_hex(24)), nm, em, cfg("scim_default_groups", ""), b.get("externalId"), sid, 1 if b.get("active", True) else 0))
+    audit(None, f"SCIM created user {un}"); r = _find(sid); return J(scim_user(r, request), 201, f"{base_url(request)}/scim/v2/Users/{sid}")
+
+@router.put("/scim/v2/Users/{sid}")
+async def scim_put(sid: str, request: Request):
+    scim_auth(request); r = _find(sid)
+    if not r: return scim_err(404, "User not found")
+    b = await request.json(); un, em, nm = _apply(r, b, request); act = 1 if b.get("active", True) else 0
+    if not act and last_admin(r): return scim_err(400, "Refusing to deactivate the last active Admin", "mutability")
+    ex("UPDATE users SET username=?, email=?, name=?, ext_id=COALESCE(?, ext_id), active=? WHERE id=?", (un, em, nm, b.get("externalId"), act, r["id"]))
+    audit(None, f"SCIM replaced user {un} (active={act})"); return J(scim_user(_find(sid), request))
+
+@router.patch("/scim/v2/Users/{sid}")
+async def scim_patch(sid: str, request: Request):
+    scim_auth(request); r = _find(sid)
+    if not r: return scim_err(404, "User not found")
+    b = await request.json(); upd = {}
+    for op in b.get("Operations", []):
+        o, path, val = op.get("op", "").lower(), (op.get("path") or ""), op.get("value")
+        if o not in ("replace", "add", "remove"): return scim_err(400, f"Unsupported op {o}", "invalidSyntax")
+        items = {path: val} if path else (val or {})
+        for k, v in items.items():
+            k2 = k.lower()
+            if k2 == "active": upd["active"] = 1 if (v if isinstance(v, bool) else str(v).lower() == "true") else 0
+            elif k2 == "username": upd["username"] = str(v).lower()
+            elif k2 in ("displayname", "name.formatted"): upd["name"] = v
+            elif k2.startswith("emails"): upd["email"] = v[0]["value"] if isinstance(v, list) else v
+            elif k2 == "externalid": upd["ext_id"] = v
+    if upd.get("active") == 0 and last_admin(r): return scim_err(400, "Refusing to deactivate the last active Admin", "mutability")
+    if upd: ex(f"UPDATE users SET {', '.join(k + '=?' for k in upd)} WHERE id=?", (*upd.values(), r["id"]))
+    audit(None, f"SCIM patched user {r['username']}: {sorted(upd)}"); return J(scim_user(_find(sid), request))
+
+@router.delete("/scim/v2/Users/{sid}")
+def scim_delete(sid: str, request: Request):
+    scim_auth(request); r = _find(sid)
+    if not r: return scim_err(404, "User not found")
+    if last_admin(r): return scim_err(400, "Refusing to remove the last active Admin", "mutability")
+    ex("UPDATE users SET active=0 WHERE id=?", (r["id"],)); audit(None, f"SCIM deprovisioned user {r['username']} (deactivated, history kept)")
+    return Response(status_code=204)
+
+def _groups():
+    from ..db import GROUPS; return [g for g in GROUPS if g != "Admin" or cfg("scim_allow_admin") == "on"]
+def scim_group(g, request):
+    mem = [{"value": r["scim_id"], "display": r["username"]} for r in q("SELECT * FROM users WHERE source='scim' AND (','||groups||',') LIKE ?", (f"%,{g},%",))]
+    return {"schemas": [SG], "id": g, "displayName": g, "members": mem, "meta": {"resourceType": "Group", "location": f"{base_url(request)}/scim/v2/Groups/{g}"}}
+@router.get("/scim/v2/Groups")
+def scim_groups(request: Request, filter: str = ""):
+    scim_auth(request); gs = _groups()
+    m = re.match(r'^\s*displayName\s+eq\s+"([^"]*)"\s*$', filter or "", re.I)
+    if m: gs = [g for g in gs if g.lower() == m.group(1).lower()]
+    return J({"schemas": [LR], "totalResults": len(gs), "startIndex": 1, "itemsPerPage": len(gs), "Resources": [scim_group(g, request) for g in gs]})
+@router.get("/scim/v2/Groups/{gid}")
+def scim_group_get(gid: str, request: Request):
+    scim_auth(request); return J(scim_group(gid, request)) if gid in _groups() else scim_err(404, "Group not found")
+@router.patch("/scim/v2/Groups/{gid}")
+async def scim_group_patch(gid: str, request: Request):
+    scim_auth(request)
+    if gid not in _groups(): return scim_err(404, "Group not found (Admin is not assignable via SCIM unless allowed)")
+    b = await request.json()
+    for op in b.get("Operations", []):
+        o = op.get("op", "").lower(); vals = op.get("value") or []
+        ids = [v["value"] for v in (vals if isinstance(vals, list) else [vals]) if isinstance(v, dict) and "value" in v]
+        m = re.match(r'members\[value eq "([^"]+)"\]', op.get("path") or "")
+        if m: ids.append(m.group(1))
+        for sid in ids:
+            r = _find(sid)
+            if not r: continue
+            gl = [g for g in (r["groups"] or "").split(",") if g]
+            if o == "add" and gid not in gl: gl.append(gid)
+            elif o == "remove" and gid in gl:
+                if gid == "Admin" and last_admin(r): continue
+                gl.remove(gid)
+            ex("UPDATE users SET groups=? WHERE id=?", (",".join(gl), r["id"]))
+    audit(None, f"SCIM group {gid} patched"); return J(scim_group(gid, request))
+
+# ---------------- settings UI ----------------
+KEYS = ["oidc_enabled", "oidc_label", "oidc_issuer", "oidc_client_id", "oidc_scopes", "oidc_username_claim", "oidc_groups_claim", "oidc_group_map", "oidc_allow_admin",
+        "saml_enabled", "saml_label", "saml_idp_entity", "saml_idp_sso_url", "saml_idp_cert", "saml_sp_entity", "saml_username_attr", "saml_name_attr", "saml_email_attr",
+        "saml_groups_attr", "saml_group_map", "saml_allow_admin", "cac_enabled", "scim_enabled", "scim_default_groups", "scim_allow_admin", "auto_create", "base_url"]
+@router.get("/settings/sso")
+def sso_page(request: Request, u=Depends(user)):
+    require(u, "Admin")
+    return render(request, "sso.html", u, c={k: cfg(k) for k in KEYS}, has_secret=bool(secret("oidc_client_secret")), scim_set=bool(setting("scim_token_hash")),
+                  users=q("SELECT id, username, source, cac_id, COALESCE(active,1) active FROM users ORDER BY username"), msg=request.query_params.get("msg", ""),
+                  new_token=request.session.pop("scim_token", None), base=base_url(request))
+@router.post("/settings/sso")
+async def sso_save(request: Request, u=Depends(user)):
+    require(u, "Admin"); f = await request.form()
+    for k in KEYS:
+        v = f.get(k, "")
+        if k.endswith(("_enabled", "_allow_admin")) or k == "auto_create": v = "on" if v else "off"
+        if k.endswith("_group_map") and v:
+            try: json.loads(v)
+            except Exception: return go("/settings/sso", f"{k} must be JSON like {{\"idp-group\": \"Network\"}}")
+        setset("sso_" + k, v)
+    if f.get("oidc_client_secret"): setset("sso_oidc_client_secret_enc", cloud.enc({"v": f.get("oidc_client_secret")}))
+    _disc.clear(); audit(u, "SSO settings saved"); return go("/settings/sso", "Saved. Local password login stays on.")
+@router.post("/settings/sso/scim-token")
+def scim_token(request: Request, u=Depends(user)):
+    require(u, "Admin"); t = "scim_" + secrets.token_urlsafe(32); setset("scim_token_hash", hashlib.sha256(t.encode()).hexdigest())
+    audit(u, "SCIM token rotated"); request.session["scim_token"] = t; return go("/settings/sso", "New SCIM token: copy it now, it is shown once")
+
+def tick(): pass
+JINJA = {}

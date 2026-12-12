@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<h1>Due date history</h1>
+<p class="muted">Every time a due date changes (for example a device is taken off the internet, or CISA adds a CVE to the KEV list), MMIT keeps the old and new date here. Nothing is overwritten. <a href="/vuln-due">Back to due dates</a> · <a href="/vuln-due/history?fmt=json{% if asset_id %}&asset_id={{asset_id}}{% endif %}{% if cve %}&cve={{cve}}{% endif %}">JSON</a></p>
+<table><tr><th>When</th><th>Where</th><th>Device</th><th>CVE</th><th>Before</th><th>After</th></tr>
+{% for r in rows %}<tr><td>{{r.ts}}</td><td>{{ {'asset_cves':'CVE list','vs_findings':'Credentialed scan','findings':'Findings'}.get(r.kind, r.kind) }}</td>
+<td><a href="/vuln-due/history?asset_id={{r.asset_id}}">{{r.asset_id}}</a></td><td><a href="/vuln-due/history?cve={{r.cve_id}}">{{r.cve_id}}</a></td>
+<td><small>{{r.old_due or ('none' if not r.old_rule else 'next upgrade')}}<br>{{r.old_rule or 'first calculation'}}</small></td><td><small>{{r.new_due or 'next upgrade'}}<br>{{r.new_rule}}</small></td></tr>
+{% else %}<tr><td colspan="6" class="muted">No changes yet.</td></tr>{% endfor %}</table>
+{% endblock %}

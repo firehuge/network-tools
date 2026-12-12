@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block body %}<p><a href="/findings">← Findings</a></p>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span> {{f.title}}</h1>
+{% include "_lifecycle.html" %}<div class="grid2"><div class="card"><table>
+<tr><th>Asset</th><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a> {{f.aip}} ({{f.atype}}{% if f.os_version %}, {{f.os_version}}{% endif %})</td></tr>
+<tr><th>Kind / source</th><td>{{f.kind}} · {{f.source}} · ref <code>{{f.ref}}</code>{% if f.port %} · port {{f.port}}{% endif %}</td></tr>
+{% if f.cve %}<tr><th>CVE</th><td><a href="https://nvd.nist.gov/vuln/detail/{{f.cve}}" target="_blank">{{f.cve}} on NVD</a> · <a href="/vulns?q={{f.cve}}">CVE page</a></td></tr>{% endif %}
+<tr><th>Status</th><td><b>{{f.status}}</b>{% if f.status_note %}<br><small>{{f.status_note}}</small>{% endif %}</td></tr>
+<tr><th>First / last seen</th><td>{{f.first_seen or f.ts}} → {{f.last_seen or f.ts}} (job #{{f.last_job or '-'}}){% if f.fixed_ts %}<br>Fixed {{f.fixed_ts}}{% endif %}</td></tr>
+<tr><th>Evidence</th><td><small>{{f.evidence or '—'}}</small></td></tr>
+<tr><th>Fix</th><td><small style="white-space:pre-wrap">{{f.solution or '—'}}</small></td></tr>
+<tr><th>Linked tickets</th><td>{% for t in ltk %}<a href="/tickets/{{t.id}}">🎫 #{{t.id}} {{t.title[:60]}}</a> <span class="pill grey">{{t.status}}</span><br>{% else %}—{% endfor %}</td></tr>
+<tr><th>Linked changes</th><td>{% for c in lch %}<a href="/changes/{{c.id}}">🔁 #{{c.id}} {{c.title[:60]}}</a> <span class="pill grey">{{c.status}}</span><br>{% else %}—{% endfor %}</td></tr>
+<tr><th>Remediation</th><td>{% if f.disposition %}<b>{{f.disposition}}</b> by {{f.disp_by}} {{f.disp_ts}}{% if f.milestone %} · milestone {{f.milestone}}{% endif %}<br><small>{{f.disp_just}}</small><br>{% endif %}
+Verification: <b>{{f.verify_result or '—'}}</b>{% if f.verify_job %} (<a href="/scans/jobs/{{f.verify_job}}">scan #{{f.verify_job}}</a>){% endif %} · ISSO: <b>{{f.isso_status or '—'}}</b>{% if f.isso_by %} by {{f.isso_by}} {{f.isso_ts}}<br><small>{{f.isso_comment}}</small>{% endif %}</td></tr>
+<tr><th>Vendor case</th><td>{% if f.case_id %}<a href="/cases/{{f.case_id}}">Vendor case #{{f.case_id}}</a>{% endif %}</td></tr></table>
+<form method="post" action="/findings/{{f.id}}/status" class="row"><select name="status">{% for s in statuses %}<option {{'selected' if s==f.status}}>{{s}}</option>{% endfor %}</select><input name="note" placeholder="justification / note" size="34"><button class="btn sm">Set status</button></form></div>
+<div class="card"><h3>Actions</h3>
+<form method="post" action="/findings/{{f.id}}/ticket" style="display:inline"><input type="hidden" name="new" value="1"><button class="btn">🎫 Create ticket (auto-linked)</button></form>
+<form method="post" action="/findings/{{f.id}}/link-ticket" class="row"><select name="ticket_id">{% for t in open_tickets %}<option value="{{t.id}}">#{{t.id}} {{t.title[:60]}}</option>{% endfor %}</select><button class="btn sm sec">Link to existing ticket</button></form><br>
+<form method="post" action="/findings/{{f.id}}/patch" class="card"><b>🩹 Schedule patch</b> — creates a Normal change (approvals as usual) + Ansible <code>patch_{{'windows' if 'windows' in (f.os_version or '')|lower else 'linux'}}.yml</code>; a <code>--check</code> preview runs now, the real run only after approval.<br>
+Window start <input type="datetime-local" name="start"> Credential <select name="cred_id"><option value="">(inventory default)</option>{% for c in creds %}<option value="{{c.id}}">{{c.name}} ({{c.kind}})</option>{% endfor %}</select> <label><input type="checkbox" name="reboot" value="1"> reboot if required</label><br><button class="btn sec">Schedule patch</button></form>
+{% if f.remed and f.remed!='patch' %}<form method="post" action="/findings/{{f.id}}/remediate" class="card"><b>🤖 Auto-remediate</b> — OpenSCAP-generated Ansible fix for the failed rules. Runs <code>--check --diff</code> immediately as a preview; applies for real only after the change is approved <i>and</i> Settings → Ansible live is on.<br>
+Credential <select name="cred_id"><option value="">(inventory default)</option>{% for c in creds %}<option value="{{c.id}}">{{c.name}} ({{c.kind}})</option>{% endfor %}</select><button class="btn sec">Create remediation change</button></form>{% endif %}
+<form method="post" action="/findings/{{f.id}}/case" class="row"><select name="vendor_id"><option value="">(match asset vendor)</option>{% for v in vendors %}<option value="{{v.id}}">{{v.name}}</option>{% endfor %}</select><button class="btn sec">🏢 {{'Open vendor case' if f.case_id else 'Draft vendor case'}}</button></form>
+<p class="muted small">Vendor cases are drafts only — MMIT never submits to a vendor.</p>
+<form method="post" action="/findings/{{f.id}}/disposition" class="card"><b>✋ Can't push an automated fix?</b><br><select name="kind">{% for d in dispositions %}<option>{{d}}</option>{% endfor %}</select>
+<input type="date" name="milestone" title="milestone / review date (required for Risk Acceptance and POA&M)"><br><textarea name="justification" rows="2" placeholder="justification (required)" style="width:100%"></textarea>
+<button class="btn sm sec">Record</button><br><small class="muted">Manual Fix still needs a verification rescan or uploaded evidence before the ISSO can sign off.</small></form>
+<form method="post" action="/findings/{{f.id}}/evidence" enctype="multipart/form-data" class="card"><b>📎 Evidence</b> {% for e in evid %}<br><a href="/findings/{{f.id}}/evidence/{{e.id}}">{{e.fname}}</a> <small>{{e.who}} {{e.ts}} {{e.note or ''}}</small>{% endfor %}<br>
+<input type="file" name="files" multiple> <input name="note" placeholder="what this shows"><button class="btn sm sec">Upload</button></form>
+<p><a class="btn sm sec" href="/remediation/package/finding/{{f.id}}.pdf">📄 Evidence PDF</a> <a class="btn sm sec" href="/remediation/package/finding/{{f.id}}.zip">🗜 Evidence package (zip)</a></p>
+<form method="post" action="/findings/{{f.id}}/poam-item" class="card"><b>📋 Can't apply a fix?</b> Create a formal POA&amp;M item from this finding + evidence package (tenant-isolated; no email).<br>
+{% if linked_poam %}{% for p in linked_poam %}<p class="muted">Already linked: <a href="/poam/{{p.plan_id}}">{{p.item_key}}</a></p>{% endfor %}{% endif %}
+<select name="plan_id"><option value="">(auto-pick / create)</option>{% for p in poam_plans %}<option value="{{p.id}}">#{{p.id}} {{p.system_name}}</option>{% endfor %}</select>
+<label><input type="checkbox" name="create_plan" value="1"> Create new plan if none</label>
+<input type="date" name="milestone" value="{{f.milestone or ''}}" title="scheduled completion" required>
+<textarea name="justification" rows="2" placeholder="why it cannot be remediated" style="width:100%">{{f.disp_just or ''}}</textarea>
+<button class="btn sm">Create POA&amp;M item</button>
+<br><small class="muted">Sets disposition to POA&amp;M, links evidence package path in comments, full audit via finding events.</small></form>
+</div></div>
+{% if events %}<h2>History</h2><table>{% for e in events %}<tr><td><small>{{e.ts}}</small></td><td>{{e.who}}</td><td>{{e.stage}}</td><td>{{e.text}}</td></tr>{% endfor %}</table>{% endif %}
+{% if jobs %}<h2>Ansible jobs on change #{{f.change_id}}</h2><table><tr><th>#</th><th>Playbook</th><th>Status</th><th>Finished</th></tr>{% for j in jobs %}<tr><td>{{j.id}}</td><td><small>{{j.playbook.split('/')[-1]}}</small></td><td>{{j.status}}</td><td>{{j.finished or ''}}</td></tr>
+{% if j.output %}<tr><td colspan="4"><details><summary>output</summary><pre class="log">{{j.output[-6000:]}}</pre></details></td></tr>{% endif %}{% endfor %}</table>{% endif %}{% with kb_kind="finding", kb_oid=f.id, kb_text=f.title ~ ' ' ~ (f.ref or '') %}{% include "_kb_panel.html" %}{% endwith %}{% endblock %}

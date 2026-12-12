@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<h1>Audit log</h1>
+<p class="muted">Every action in MMIT is recorded here. Each entry is locked into a chain of SHA-256 fingerprints, and the latest fingerprint is signed by this server every hour, so any change or deletion shows up when the log is checked.{% if scoped %} You see entries by people who work on your customers.{% endif %}</p>
+{% if v %}<div class="card row" style="gap:0.75rem;flex-wrap:wrap">
+{% if v.ok %}<span class="pill green">Log intact</span>{% else %}<span class="pill red">Log changed</span>{% endif %}
+<span>{{v.rows_checked}} entries checked{% if v.pending %}, {{v.pending}} waiting to be sealed{% endif %}. {{v.anchors_ok}} signed checkpoints OK{% if v.anchors_bad %}, <b>{{v.anchors_bad}} bad</b>{% endif %}.</span>
+<a class="btn sm" href="/audit/verify">Check now</a><a class="btn sm sec" href="/audit/verify?fmt=json">Check (JSON)</a><a class="btn sm sec" href="/audit/head">Signed fingerprint to keep</a>
+<a class="btn sm sec" href="/audit.csv?who={{who|urlencode}}&text={{text|urlencode}}&since={{since}}&until={{until}}">Download CSV</a></div>{% endif %}
+<form class="card row" method="get" style="gap:0.5rem;flex-wrap:wrap"><input name="who" value="{{who}}" placeholder="username"><input name="text" value="{{text}}" placeholder="words in the action" size="28">
+<label>From <input type="date" name="since" value="{{since}}"></label><label>To <input type="date" name="until" value="{{until}}"></label><button class="btn sm">Filter</button></form>
+<table class="small"><tr><th>#</th><th>When</th><th>Who</th><th>What</th><th>Fingerprint</th></tr>
+{% for r in rows %}<tr><td>{{r.id}}</td><td><small>{{r.ts}}</small></td><td>{{r.who}}</td><td>{{r.action}}</td><td><code class="small" title="{{r.hash or 'not sealed yet'}}">{{(r.hash or 'pending')[:12]}}</code></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No entries match.</td></tr>{% endfor %}</table>
+{% endblock %}

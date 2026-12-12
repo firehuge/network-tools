@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Approvals &amp; e-signatures</h1>
+<p class="muted">Each decision needs separation of duties (you can't approve your own request or sign two steps of the same change) and an e-signature: you re-enter your password, and a timestamped, Ed25519-signed, hash-chained record is written. Policy: <b>{{'enforced' if enforced else 'OFF'}}</b>{% if u.is_admin %} <form method="post" action="/approvals/policy" style="display:inline"><input type="hidden" name="enforce" value="{{'off' if enforced else 'on'}}"><button class="btn sec sm">{{'Turn off' if enforced else 'Turn on'}}</button></form>{% endif %}</p>
+<div class="card"><h3>Waiting for you</h3><table><tr><th>Type</th><th>Item</th><th>Step</th><th>Requested by</th><th></th></tr>
+{% for i in items %}<tr><td>{{i.kind}}</td><td>{{i.title}}</td><td>{{i.step}}</td><td>{{i.by or ''}}</td><td>{% if i.mine %}<small class="muted">your request: someone else must sign</small>{% else %}<a class="btn sm" href="{{i.url}}">Review &amp; sign</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5">Nothing waiting.</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Signature ledger</h3><p>Chain: {% if v.ok %}<span class="pill green">verified</span>{% else %}<span class="pill red">BROKEN</span>{% for p in v.problems %} #{{p.id}} {{p.problem}};{% endfor %}{% endif %} {{v.records}} records, head <code>{{v.head[:16]}}</code>
+ · {% if can_open(u, '/approvals/verify') %}<a href="/approvals/verify">Verify signature chain</a> (<a href="/approvals/verify?format=json">JSON</a>){% endif %} · <a href="/approvals/ledger.json">export ledger</a> · <a href="/approvals/pubkey.pem">public key</a></p>
+<table><tr><th>#</th><th>UTC time</th><th>Signer</th><th>Item</th><th>Decision</th><th>Meaning</th><th>Hash</th></tr>
+{% for s in sigs %}<tr><td>{{s.id}}</td><td><small>{{s.ts}}</small></td><td>{{s.signer_name}} <small>({{s.signer}})</small></td><td>{{s.kind}} {{s.ref}}</td><td>{{s.decision}}{% if s.comment %}<br><small>{{s.comment}}</small>{% endif %}</td><td><small>{{s.meaning}}</small></td><td><code title="prev {{s.prev_hash}}">{{s.hash[:12]}}</code></td></tr>{% endfor %}</table></div>
+{% endblock %}

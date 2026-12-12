@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block title %}MFA{% endblock %}{% block body %}
+<div class="card" style="max-width:560px">
+<h1>Multi-factor authentication (TOTP)</h1>
+<p class="muted">Optional unless your organization turns on <b>Require MFA</b>. Off by default for every tenant; existing accounts are never auto-enrolled.</p>
+{% if required and not enabled %}<div class="msg" style="border-color:var(--y);background:#fef9c3">Your organization requires multi-factor authentication. Set up an authenticator app to continue.</div>{% endif %}
+{% if required and enabled %}<p class="muted">Your organization requires MFA, so it cannot be disabled while that setting is on.</p>{% endif %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if recovery_once %}
+<div class="msg" style="border-color:var(--y);background:#fef9c3">
+<b>Recovery codes (shown once — save them now)</b>
+<pre style="white-space:pre-wrap">{% for c in recovery_once %}{{c}}
+{% endfor %}</pre>
+</div>
+{% endif %}
+{% if enabled %}
+<p><span class="pill" style="background:#dcfce7">MFA enabled</span></p>
+{% if not required %}
+<form method="post" action="/settings/mfa/disable">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<label>Password</label><input type="password" name="password" required>
+<label>Current TOTP or recovery code</label><input name="code" required autocomplete="one-time-code">
+<p><button class="btn sec">Disable MFA</button></p>
+</form>
+{% endif %}
+{% elif pending %}
+<p>Secret: <code>{{ pending }}</code></p>
+<p><img src="/settings/mfa/qr.png" alt="QR" style="background:#fff;padding:8px;border-radius:8px" onerror="this.style.display='none'"></p>
+<form method="post" action="/settings/mfa/confirm">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<label>Authenticator code</label><input name="code" autofocus required autocomplete="one-time-code">
+<p><button class="btn">Confirm &amp; enable</button></p>
+</form>
+{% else %}
+<form method="post" action="/settings/mfa/start">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<p><button class="btn">Set up authenticator app</button></p>
+</form>
+{% endif %}
+<p><a href="/settings">← Settings</a></p>
+</div>
+{% endblock %}

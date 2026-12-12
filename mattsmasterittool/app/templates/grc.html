@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}<h1>RMF systems — SSP &amp; POA&amp;M</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Each system has a NIST SP 800-53 Rev 5 (Release 5.2.0) baseline. Controls are System-Specific, Hybrid, or Common (inherited from a common-control-provider system such as an enterprise SOC or the data center). Exports: OSCAL 1.2.3 SSP / POA&amp;M / assessment results (checked against NIST's OSCAL schemas), and eMASS bulk-import workbooks.</p>
+<table><tr><th>System</th><th>Type</th><th>Baseline</th><th>Controls implemented</th><th>Inherited / hybrid</th><th>Boundary assets</th><th>Open POA&amp;M</th><th>eMASS ID</th></tr>
+{% for s in systems %}<tr><td><a href="/grc/{{s.id}}"><b>{{s.name}}</b></a> <small>{{s.acronym or ''}}</small></td><td><span class="pill {{'blue' if s.kind=='common' else 'grey'}}">{{'Common control provider' if s.kind=='common' else 'Information system'}}</span></td><td>{{s.baseline}}</td>
+<td style="min-width:150px">{{s.impl}} / {{s.n}}<div class="bar"><div class="green" style="width:{{(100*s.impl/s.n)|round|int if s.n else 0}}%"></div></div></td><td>{{s.inh}}</td><td>{{s.assets}}</td><td>{{s.poam if s.kind=='system' else '—'}}</td><td>{{s.emass_id or ''}}</td></tr>
+{% else %}<tr><td colspan="8">No systems yet. Add your first system (and any common-control providers) below.</td></tr>{% endfor %}</table>
+{% if u.is_admin or 'ISSO' in u.group_list %}<form method="post" action="/grc/systems" class="card"><h3>Add a system</h3><div class="grid3">
+<div><label>Name</label><input name="name" required></div><div><label>Acronym</label><input name="acronym"></div>
+<div><label>Type</label><select name="kind"><option value="system">Information system</option><option value="common">Common control provider</option></select></div>
+<div><label>Baseline</label><select name="baseline"><option>LOW</option><option selected>MODERATE</option><option>HIGH</option></select></div>
+<div><label>FIPS 199 C / I / A</label><div class="row">{% for k in ['c','i','a'] %}<select name="impact_{{k}}"><option>low</option><option selected>moderate</option><option>high</option></select>{% endfor %}</div></div>
+<div><label>eMASS system ID</label><input name="emass_id"></div></div><label>Description</label><textarea name="description" rows="2"></textarea><p><button class="btn">Create</button></p></form>{% endif %}{% endblock %}

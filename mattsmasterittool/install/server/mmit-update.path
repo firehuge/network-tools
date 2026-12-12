@@ -1,0 +1,6 @@
+[Unit]
+Description=Install an MMIT update an administrator approved in About > Check for updates
+[Path]
+PathChanged=/opt/mmit/data/updates/install-request.json
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block body %}<h1>System health <span class="pill {{overall}}">{{ {'green':'healthy','yellow':'warning','red':'attention'}[overall] }}</span></h1>
+<table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>{% for n, lvl, d in chk %}<tr><td><b>{{n}}</b></td><td><span class="pill {{lvl}}">{{ {'green':'OK','yellow':'Warn','red':'Fail'}[lvl] }}</span></td><td>{{d}}{% if n.startswith('Time') and u.is_admin %} · <a href="/settings/time">configure</a>{% endif %}</td></tr>{% endfor %}</table>{% endblock %}

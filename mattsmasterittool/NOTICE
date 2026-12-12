@@ -1,0 +1,24 @@
+Matt's Master IT Tool (MMIT)
+Copyright 2026 Matt (firehuge)
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for the full license text.
+Warranty disclaimer and limitation of liability: Apache License 2.0 §§ 7–8.
+
+This product includes software developed by third parties. See
+THIRD_PARTY_LICENSES for Python dependency licenses and bundled-component notes.
+
+Attributions (selected):
+  - STIG Manager (NUWCDIVNPT) — MIT License.
+    MMIT's STIG review carry-forward (Rule_Ver + check-digest keying) is a
+    reimplementation inspired by STIG Manager review-handling docs; ReviewParser.js
+    is not embedded. https://github.com/NUWCDIVNPT/stig-manager
+  - endoflife.date — MIT — https://endoflife.date/
+  - FastAPI / Starlette / Uvicorn — MIT / BSD
+  - cryptography — Apache-2.0 OR BSD-3-Clause
+  - SQLite — public domain
+
+DISA STIG / SRG content, when imported by the operator from
+dl.dod.cyber.mil / public.cyber.mil, remains U.S. Government work and is not
+relicensed by MMIT. CIS Benchmark content is licensed by CIS and is never
+redistributed with MMIT (operator upload only).

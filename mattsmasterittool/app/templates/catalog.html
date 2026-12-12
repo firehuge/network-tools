@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% import "_fields.html" as fx %}{% block body %}<h1>Service Store</h1>
+<p class="legend">Pick what you need. Your request goes straight to the right team, and changes get approvals automatically.{% if can_admin %} · <a class="btn small" href="/catalog/admin">✏️ Edit forms</a>{% endif %}</p>
+{% if errors %}<div class="card" style="border-left:4px solid #c0392b"><b>Please fix {{errors|length}} problem(s) below — nothing was submitted.</b></div>{% endif %}
+<div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">{% for i in items %}<div class="card" id="item{{i.id}}" {% if open_id == i.id %}style="grid-column:1/-1"{% endif %}><div style="font-size:40px">{{i.icon}}</div><h2 style="margin:4px 0">{{i.name}}</h2>
+<p class="muted">{{i.description}} · goes to <b>{{i.group_name}}</b> · SLA {{i.priority}}{% if i.needs_change %} · creates a change{% endif %}</p>
+<details {% if open_id == i.id %}open{% endif %} ontoggle="if(this.open)this.closest('.card').style.gridColumn='1/-1'"><summary class="btn">Request this</summary>
+<form class="sf" method="post" action="/catalog/{{i.id}}/order"><div class="ff"><label>Short title *</label><input name="title" required value="{{ vals.get('title','') if open_id == i.id else '' }}">{% if open_id == i.id and errors.get('title') %}<div class="err">⚠ {{errors.title}}</div>{% endif %}</div>
+{{ fx.form_fields(i, vals if open_id == i.id else {}, errors if open_id == i.id else {}, roles) }}
+<p><button class="btn green">Submit request</button></p></form></details></div>{% endfor %}</div>
+{{ fx.script(roles) }}{% if open_id %}<script>document.getElementById('item{{open_id}}').scrollIntoView()</script>{% endif %}{% endblock %}

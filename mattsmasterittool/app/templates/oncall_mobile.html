@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>On call</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;padding:12px;background:#111;color:#eee;font-size:17px}h1{font-size:20px;margin:4px 0 12px}h2{font-size:16px;color:#aaa;margin:18px 0 6px}
+.c{background:#1d1d1d;border-radius:10px;padding:12px;margin:8px 0}.t{border-left:5px solid #c33}.a{border-left:5px solid #c90}.b{display:flex;gap:8px;margin-top:10px}
+button,.btn{flex:1;padding:14px;font-size:17px;border:0;border-radius:8px;background:#2a6;color:#fff;text-align:center;text-decoration:none}.r{background:#357}.m{color:#999;font-size:14px}
+.msg{background:#264;padding:10px;border-radius:8px}a{color:#8cf}</style></head><body>
+<h1>On call · {{u.username}}</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="c">{% if oncall_now %}🟢 You are on call now: <b>{{ oncall_now|join(', ') }}</b>{% else %}You are not on call right now.{% endif %}</div>
+<h2>Open pages ({{pages|length}})</h2>
+{% for p in pages %}<div class="c {{ 't' if p.status=='Triggered' else 'a' }}"><b>#{{p.id}} {{p.title}}</b><div class="m">{{p.severity}} · {{p.status}}{% if p.acked_by %} by {{p.acked_by}}{% endif %} · {{p.ts}}</div>
+{% if p.detail %}<div>{{p.detail[:300]}}</div>{% endif %}<div class="b">{% if p.status=='Triggered' %}<form method="post" action="/m/oncall/pages/{{p.id}}/ack" style="flex:1;display:flex"><button>Acknowledge</button></form>{% endif %}
+<form method="post" action="/m/oncall/pages/{{p.id}}/resolve" style="flex:1;display:flex"><button class="r">Resolve</button></form></div></div>
+{% else %}<div class="c m">No open pages. 🎉</div>{% endfor %}
+<h2>Who's on call</h2>
+{% for s in scheds %}<div class="c"><b>{{s.name}}</b> <span class="m">{{s.group_name}}</span><br>{{s.now or '—'}}{% if s.phone %} · <a href="tel:{{s.phone}}">📞 {{s.phone}}</a>{% endif %}</div>{% else %}<div class="c m">No schedules.</div>{% endfor %}
+<h2>My shifts (next 14 days)</h2>
+{% for m in mine %}<div class="c">{{m.sched}}<div class="m">{{m.from}} → {{m.to}}</div></div>{% else %}<div class="c m">None scheduled.</div>{% endfor %}
+<p class="m"><a href="/oncall">Full on-call page</a> · auto-refreshes every minute</p></body></html>

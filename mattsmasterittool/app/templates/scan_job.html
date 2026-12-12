@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}<p><a href="/scans">← Scans</a></p>
+<h1>Scan job #{{j.id}}: {{j.name}}</h1>
+<div class="card"><div class="row"><span id="st" class="pill {{'green' if j.status=='Done' else 'red' if j.status=='Failed' else 'yellow'}}">{{j.status}}</span>
+<span>Types: <b>{{j.types}}</b></span><span>Targets: {{j.tlabel}}</span><span class="muted">queued {{j.created}} by {{j.who}}</span>
+{% if j.status in ['Queued','Running'] %}<form method="post" action="/scans/jobs/{{j.id}}/cancel" id="cf"><button class="btn sec sm">⛔ Cancel</button></form>{% endif %}</div>
+<progress id="pb" max="{{j.total or 1}}" value="{{j.progress}}" style="width:100%;height:22px"></progress>
+<div><b id="step">{{j.step or ''}}</b> <span id="pct"></span> <span id="sum" class="muted">{{j.summary or ''}}</span></div>
+<h3>Live log</h3><pre class="log" id="log">{{j.log}}</pre></div>
+{% if rep %}<h2>Compliance results</h2><table><tr><th>Asset</th><th>OS</th><th>Profile</th><th>Score</th><th>Summary</th><th></th></tr>{% for r in rep %}<tr><td><a href="/assets/{{r.asset_id}}">{{r.name}}</a></td><td>{{r.os or ''}}</td><td>{{r.profile or ''}}</td>
+<td>{% if r.score is not none %}<span class="pill {{'green' if r.score>=90 else 'yellow' if r.score>=70 else 'red'}}">{{r.score}}%</span>{% endif %}</td><td><small>{{r.summary or ''}}</small></td><td>{% if r.report %}<a href="/scans/report/{{r.asset_id}}" target="_blank">OpenSCAP report</a>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+<h2>Findings from this job ({{fs|length}})</h2><table><tr><th>Asset</th><th>Kind</th><th>Finding</th><th>Severity</th><th>Status</th></tr>
+{% for f in fs %}<tr><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a></td><td>{{f.kind}}</td><td><a href="/findings/{{f.id}}">{{f.title}}</a></td><td><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span></td><td>{{f.status}}</td></tr>{% else %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}</table>
+<script>
+const live={{'true' if j.status in ['Queued','Running'] else 'false'}};
+async function poll(){const r=await fetch('/scans/jobs/{{j.id}}/status');if(!r.ok)return;const j=await r.json();
+ const pb=document.getElementById('pb');pb.max=j.total||1;pb.value=j.progress;document.getElementById('pct').innerText=j.total?Math.round(100*j.progress/j.total)+'%':'';
+ document.getElementById('step').innerText=j.step||'';document.getElementById('st').innerText=j.status;document.getElementById('sum').innerText=j.summary||'';
+ const lg=document.getElementById('log');const atEnd=lg.scrollTop+lg.clientHeight>=lg.scrollHeight-20;lg.innerText=j.log||'';if(atEnd)lg.scrollTop=lg.scrollHeight;
+ if(['Queued','Running'].includes(j.status))setTimeout(poll,2000);else if(live)location.reload();}
+document.getElementById('log').scrollTop=1e9;if(live)setTimeout(poll,1500);
+</script>{% endblock %}

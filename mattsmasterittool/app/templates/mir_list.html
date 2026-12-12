@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% from "_list.html" import listview %}{% block body %}
+<div class="lv-head"><h1>Major incidents</h1>{% if can_open(u, '/mir/settings') %}<a class="btn sec sm" href="/mir/settings">Command center & DLs</a>{% endif %}</div>
+<form class="row" method="post" action="/mir/new"><select name="source"><option>NOC</option><option>SOC</option></select><input name="account" placeholder="Account"><input name="short" placeholder="Short description">
+<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(optional org)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select><select name="ticket"><option value="">— from scratch —</option>{% for t in tickets %}<option value="{{t.id}}">TKT{{'%07d'|format(t.id)}} {{t.title[:60]}}</option>{% endfor %}</select><button>New MIR</button></form>
+{% call listview(L, "/mir", "", "") %}{% for r in L.rows %}<tr><td><a href="/mir/{{r.id}}">{{r.number}}</a></td><td>{{r.source}}</td><td>{{r.account}}</td><td>{{r.short}}</td><td>{{r.status}}</td><td>{{r.last_version or ''}}</td><td class="muted">{{r.updated}}</td></tr>
+{% else %}<tr><td colspan="7">No records match.</td></tr>{% endfor %}{% endcall %}{% endblock %}

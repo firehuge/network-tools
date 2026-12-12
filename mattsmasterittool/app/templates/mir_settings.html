@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<p><a href="/mir">← MIRs</a></p>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}<h1>MIR command centers & distribution lists</h1>
+<form method="post" class="card">{% for s in sources %}<h3>{{s}} command center</h3>{% for k in keys %}<label>{{k|capitalize}} <input name="{{s}}_{{k}}" value="{{cc[s][k]}}"></label>{% endfor %}{% endfor %}<button>Save</button></form>
+<div class="card"><h3>Distribution lists</h3><table><tr><th>Account</th><th>Source</th><th>Name</th><th>Emails</th><th></th></tr>{% for d in dls %}<tr><td>{{d.account or 'any'}}</td><td>{{d.source}}</td><td>{{d.name}}</td><td>{{d.emails}}</td>
+<td><form method="post"><button name="dl_delete" value="{{d.id}}" class="btn sec sm">Delete</button></form></td></tr>{% endfor %}</table>
+<form method="post" class="row"><input name="dl_account" placeholder="Account (blank = any)"><select name="dl_source"><option>NOC</option><option>SOC</option></select><input name="dl_name" placeholder="DL name" required><input name="dl_emails" placeholder="a@x.com, b@x.com"><button>Add DL</button></form></div>{% endblock %}

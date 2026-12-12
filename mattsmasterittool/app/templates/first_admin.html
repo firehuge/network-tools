@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}
+<div class="card" style="max-width:420px;margin:60px auto">
+<h1>Create platform admin</h1>
+<p class="muted">This install has no users yet. Create the first global administrator. No default password is shipped.</p>
+{% if error %}<div class="msg" style="border-color:var(--r);background:#fee2e2;color:#7f1d1d">{{error}}</div>{% endif %}
+<form method="post" action="/setup/first-admin">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<label>Username</label><input name="username" autofocus required pattern="[A-Za-z0-9._@-]{2,64}">
+<label>Display name</label><input name="name">
+<label>Email</label><input name="email" type="email">
+<label>Password</label><input name="password" type="password" required minlength="12" autocomplete="new-password">
+<label>Confirm password</label><input name="password2" type="password" required minlength="12" autocomplete="new-password">
+<p class="muted" style="font-size:12px">Min 12 characters, at least one letter and one digit. Existing accounts (if any) are not changed.</p>
+<p><button class="btn" style="width:100%">Create admin &amp; sign in</button></p>
+</form>
+</div>{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}<p><a href="/vendors">← Vendors</a></p><h1>Vendor case #{{c.id}} — {{c.vname}} <span class="pill {{'yellow' if 'Draft' in c.status else 'blue'}}">{{c.status}}</span></h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p>Internal ticket: {% if t %}<a href="/tickets/{{t.id}}">#{{t.id}} {{t.title}}</a>{% endif %}{% if a %} · Device <a href="/assets/{{a.id}}">{{a.name}}</a>{% endif %}</p>
+<div class="card"><h2 style="margin-top:0">Send it yourself</h2><div class="row">{% if c.portal_url %}<a class="btn" href="{{c.portal_url}}" target="_blank">🌐 Open {{c.vname}} portal</a>{% endif %}<a class="btn sec" href="{{mailto}}">✉️ Open pre-filled email</a>{% if c.phone %}<span>📞 {{c.phone}}</span>{% endif %}{% if c.account_id %}<span class="muted">Account {{c.account_id}}</span>{% endif %}</div>
+<div class="copy"><button type="button" class="btn sm" onclick="cp(this)">Copy</button><pre>{{c.summary}}</pre></div></div>
+<div class="card"><h2 style="margin-top:0">Record what the vendor gave you</h2><form method="post" action="/cases/{{c.id}}/update" class="grid2">
+<label>Vendor case #<input name="case_no" value="{{c.case_no or ''}}"></label><label>RMA #<input name="rma_no" value="{{c.rma_no or ''}}"></label>
+<label>Status<select name="status">{% for s in ['Draft - not yet submitted to vendor','Submitted','Waiting on vendor','Waiting on us','RMA in transit','Closed - resolved','Closed - no fault found'] %}<option {{'selected' if s==c.status}}>{{s}}</option>{% endfor %}</select></label>
+<label>Vendor contact<input name="contact" value="{{c.contact or ''}}"></label><label style="grid-column:1/-1">Note<input name="note"></label><div><button class="btn">Update (adds a ticket note)</button></div></form></div>
+<h2>Notes</h2><table>{% for n in notes %}<tr><td class="muted">{{n.ts}}</td><td>{{n.author}}</td><td>{{n.note}}</td></tr>{% endfor %}</table>{% endblock %}

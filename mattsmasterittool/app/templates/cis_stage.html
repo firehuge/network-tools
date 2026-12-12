@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}<h1>CIS Benchmark import preview</h1>
+<p class="legend">From <b>{{st.fname}}</b>. Check the counts against the benchmark's own summary table, pick the product, version and device type, then import. Re-importing the same product + version updates it in place; a new version is kept as a separate checklist.</p>
+<form method="post">{% for p in st.parts %}{% set i = loop.index0 %}<div class="card">
+{% if p.kind == 'pdf' %}<h2>📄 {{p.fname}} — {{p.name}} v{{p.version}}</h2>
+{% set s = p.stats %}<div class="tiles">
+<div class="card"><div class="muted">Recommendations</div><div style="font-size:28px;font-weight:700">{{s.total}}</div><small>summary table lists {{s.summary}} {% if s.summary == s.total and not s.missing %}<span class="pill green">match</span>{% else %}<span class="pill red">mismatch</span>{% endif %}</small></div>
+<div class="card"><div class="muted">Automated / Manual</div><div style="font-size:28px;font-weight:700">{{s.automated}} / {{s.manual}}</div></div>
+<div class="card"><div class="muted">Level 1 / Level 2</div><div style="font-size:28px;font-weight:700">{{s.l1}} / {{s.l2}}</div><small>{{s.total - s.l1 - s.l2}} other profiles</small></div>
+<div class="card"><div class="muted">Fields present</div><small>description {{s.has_description}} · rationale {{s.has_rationale}} · audit {{s.has_audit}} · remediation {{s.has_remediation}} · default {{s.has_default}} · CIS Controls {{s.has_controls}}</small></div></div>
+{% if s.missing %}<p class="msg err">In the summary table but not parsed: {{s.missing|join(', ')}}</p>{% endif %}{% for n in p.notes or [] %}<p class="msg">⚠ {{n}}</p>{% endfor %}
+<div class="row"><label>Product <input name="product_{{i}}" value="{{p.product}}"></label><label>Version <input name="version_{{i}}" value="{{p.version}}" size="8"></label>
+<label>Name <input name="name_{{i}}" value="{{p.name}}" size="45"></label><label>Device type (auto-assign to matching assets) <select name="device_type_{{i}}">{% for d in dtypes %}<option value="{{d}}" {% if d == p.device_type %}selected{% endif %}>{{d or '(none — assign manually)'}}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="skip_{{i}}"> skip</label></div>
+{% if prior.get(p.fname) %}<p class="muted">Already in the library: {% for f in prior[p.fname] %}<a href="/library/{{f.id}}">{{f.name}} v{{f.version}} ({{f.n}})</a> {% endfor %}</p>{% endif %}
+<details><summary>First 25 recommendations</summary><table><tr><th>#</th><th>Title</th><th>Profile</th><th>Type</th><th>CIS Controls</th><th>Audit</th></tr>
+{% for r in p.recs[:25] %}<tr><td>{{r.number}}</td><td>{{r.title}}</td><td>{{r.level}}</td><td>{{r.assessment}}</td><td><small>{% for c in r.cis_controls %}{{c.version}} {{c.id}} {% endfor %}</small></td><td><small>{{(r.audit or '')[:120]}}</small></td></tr>{% endfor %}</table></details>
+{% elif p.kind == 'table' %}<h2>📊 {{p.fname}} — {{p.rows|length - 1}} rows</h2>
+<div class="row"><label>Product <input name="product_{{i}}" value="{{p.fname.rsplit('.',1)[0]}}"></label><label>Version <input name="version_{{i}}" value="1.0.0" size="8"></label>
+<label>Name <input name="name_{{i}}" value="CIS {{p.fname.rsplit('.',1)[0]}}"></label><label>Device type <select name="device_type_{{i}}">{% for d in dtypes %}<option value="{{d}}">{{d or '(none)'}}</option>{% endfor %}</select></label><label><input type="checkbox" name="skip_{{i}}"> skip</label></div>
+<h3>Column mapping</h3><div class="row">{% for f in fields %}<label>{{f}} <select name="map_{{i}}_{{f}}"><option value="-1">—</option>{% for h in p.header %}<option value="{{loop.index0}}" {% if p.mapping.get(f) == loop.index0 %}selected{% endif %}>{{h}}</option>{% endfor %}</select></label>{% endfor %}</div>
+<details><summary>Preview</summary><table>{% for r in p.rows[:8] %}<tr>{% for c in r %}<td><small>{{c[:60]}}</small></td>{% endfor %}</tr>{% endfor %}</table></details>
+{% elif p.kind == 'xccdf' %}<h2>🧾 {{p.fname}} — XCCDF ({{(p.size/1024)|round|int}} KB)</h2><p>Imported with the XCCDF importer (product/version come from the benchmark). <label><input type="checkbox" name="skip_{{i}}"> skip</label></p>
+{% else %}<p class="muted">{{p.fname}}: not a benchmark file — ignored.</p>{% endif %}</div>{% endfor %}
+<button class="btn">Import</button> <button class="btn sec" name="discard" value="1">Discard</button></form>
+<p class="muted small">CIS Benchmarks are licensed content. MMIT keeps the parsed recommendations in this server's database only; nothing is redistributed.</p>{% endblock %}

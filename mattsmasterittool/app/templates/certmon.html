@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}
+<h1>Monitored SSL Certificates</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Every certificate MMIT watches, from the right source for each device: <b>TLS Probe</b> (read-only handshake to a firewall, load balancer or appliance port), <b>Device API</b> (the device's own certificate store, read with its saved connection), <b>Windows Agent</b> (LocalMachine\My on check-in) and <b>Linux Agent</b> (watched certificate files on check-in). Sorted by soonest expiry. MMIT raises one alert per certificate &mdash; Expiring Soon at {{th[0]}} days, High at {{th[1]}}, Critical at {{th[2]}}, Expired at 0 &mdash; escalates it as the date gets closer, and closes it by itself when it sees the renewed certificate. <a href="/certs">Certificate inventory</a> · <a href="/certauto">Certificate Automation</a></p>
+{% set n_bad = rows|selectattr('tier','in',['expired','critical'])|list|length %}{% set n_soon = rows|selectattr('tier','in',['high','warning'])|list|length %}{% set n_ok = rows|selectattr('tier','equalto','ok')|list|length %}
+<div class="tiles"><div class="tile red"><div class="n">{{n_bad}}</div><div class="l">Critical / Expired</div></div><div class="tile yellow"><div class="n">{{n_soon}}</div><div class="l">Expiring Soon</div></div><div class="tile green"><div class="n">{{n_ok}}</div><div class="l">Healthy</div></div></div>
+<form method="post" action="/certmon/check" class="row"><button class="btn">Check all certificates now</button> <small class="muted">Read-only TLS handshakes to the ports already monitored on each asset. Agents report on their own every minute.</small></form>
+<table><tr><th>Status</th><th>Expires</th><th>Device</th><th>Certificate</th><th>Where</th><th>Source</th><th>Key</th><th>Last checked</th><th></th></tr>
+{% for r in rows %}<tr><td><span class="pill {{r.color}}">{{r.label}}</span></td>
+<td>{% if r.days is not none %}{% if r.days <= 0 %}<b>Expired {{-r.days}} days ago</b>{% else %}<b>{{r.days}} days</b>{% endif %}{% endif %}<br><small>{{(r.not_after or '')[:10]}}</small></td>
+<td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}#certs">{{r.aname}}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td><a href="/certs/{{r.id}}"><b>{{r.name}}</b></a><br><small class="muted">{{r.issuer or ''}}</small>{% if r.sans %}<br><small class="muted">SANs: {{r.sans[:120]}}</small>{% endif %}</td>
+<td><small>{{r.where}}</small>{% if r.check_error %}<br><span class="pill grey" title="{{r.check_error}}">last check failed</span>{% endif %}</td>
+<td><span class="pill blue">{{r.src_label}}</span></td>
+<td><small>{{r.key_type or ''}} {{r.key_size or ''}}</small>{% if r.fingerprint %}<br><small class="muted" title="SHA-256 {{r.fingerprint}}">SHA-256 {{r.fingerprint[:16]}}…</small>{% endif %}</td>
+<td class="muted"><small>{{r.last_seen or r.last_scan or ''}}</small></td>
+<td><a class="btn sm" href="{{r.renew}}">Renew in Cert Automation</a></td></tr>
+{% else %}<tr><td colspan="9" class="muted">No monitored certificates yet. Open an asset and click &lsquo;Check certificates now&rsquo;, or install agent 2.1.0+ (Linux) / 2.2.0+ (Windows).</td></tr>{% endfor %}</table>
+<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Alert thresholds &amp; schedule</h2>
+<form method="post" action="/certmon/settings" class="row" style="flex-wrap:wrap;gap:.5rem">
+<label>Expiring Soon (warning) at <input name="warn" value="{{th[0]}}" size="3" inputmode="numeric"> days</label>
+<label>High at <input name="high" value="{{th[1]}}" size="3" inputmode="numeric"> days</label>
+<label>Critical at <input name="crit" value="{{th[2]}}" size="3" inputmode="numeric"> days</label>
+<label>Scheduled check <select name="schedule"><option value="off" {{'selected' if schedule!='on'}}>Off (manual only)</option><option value="on" {{'selected' if schedule=='on'}}>On</option></select></label>
+<label>every <input name="hours" value="{{hours}}" size="3" inputmode="numeric"> hours</label><button class="btn sm sec">Save</button></form>
+<p class="muted small">The schedule is off by default and never runs at startup: after you turn it on, the first check happens one full interval later.{% if last %} Last scheduled check: {{last}}.{% endif %}</p></div>
+{% endblock %}

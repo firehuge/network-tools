@@ -1,0 +1,2 @@
+{"hasMore": false, "data": [{"latestEvent": {"objectId": "VirtualMachine:::vm-1", "objectName": "vm-web02", "eventStatus": "Success", "time": "2099-01-01T03:00:00.000Z", "eventInfo": "{\"message\":\"Completed backup of vm-web02\"}"}},
+ {"latestEvent": {"objectId": "VirtualMachine:::vm-2", "objectName": "vm-old01", "eventStatus": "Success", "time": "2020-01-01T03:00:00.000Z", "eventInfo": "{\"message\":\"Completed backup of vm-old01\"}"}}]}

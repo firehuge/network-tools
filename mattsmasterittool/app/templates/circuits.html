@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("circuits") }}<h1>Circuits</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}<p class="legend">Status comes from the linked router/firewall interface. Monthly total ${{'{:,.0f}'.format(total)}}.</p>
+<table><tr><th>Circuit</th><th>Type / speed</th><th>Sites</th><th>Status</th><th>Device / port</th><th>$/mo</th><th>Renewal</th><th>Support</th></tr>
+{% for c in rows %}<tr><td><a href="/circuits/{{c.id}}"><b>{{c.carrier}} {{c.circuit_id}}</b></a>{% if c.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{c.ctype}} {{c.bandwidth}}</td><td>{{c.a_site}} ↔ {{c.z_site}}</td>
+<td><span class="pill {{c.color}}">{{c.why}}</span></td><td>{% if c.asset_id %}<a href="/assets/{{c.asset_id}}">{{c.aname}}</a> {{c.ifname or ''}}{% endif %}</td><td>${{'{:,.0f}'.format(c.monthly_cost or 0)}}</td>
+<td><span class="pill {{c.rcolor}}">{{c.renewal_date or '—'}}</span></td><td><small>{{c.support_phone or ''}}</small></td></tr>{% endfor %}</table>
+<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Add circuit</h2>{% set c = {} %}{% include "_circuit_form.html" %}</div>{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block body %}{% set s = sla_info(t) %}
+{% if new %}<div class="msg">✅ Request submitted as ticket #{{t.id}} and routed to <b>{{t.group_name}}</b>.{% if t.change_id %} A change request (#{{t.change_id}}) was opened for approvals.{% endif %}</div>{% endif %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<form method="post" action="/tickets/{{t.id}}/save" id="recform">
+<div class="rec-hdr"><a href="/tickets" class="btn sec sm" title="Back to list">‹</a><div><div class="rec-kind">Ticket #{{t.id}}</div><h1>TKT{{'%07d'|format(t.id)}} <span class="rec-t">{{t.title}}</span></h1></div>
+<span class="pill {{s[0]}}">{{s[1]}}</span><span class="rec-act">{% if not cust %}<button class="btn" name="go" value="list">Update</button><button class="btn sec" name="go" value="">Save</button>
+<details class="rel"><summary class="btn sec">Related actions ▾</summary><div class="menu"><button form="newchg" class="btn sec sm">➕ New change from this ticket</button>
+{% if t.status not in ('Resolved','Closed') %}<a href="/statuspage?ticket={{t.id}}">🚦 Publish to status page</a>{% endif %}<a href="/tickets?f_group_name=%3D{{t.group_name|urlencode}}">☰ Same-group tickets</a></div></details>{% endif %}</span></div>
+<div class="rec-grid">
+<div class="f"><label>Number</label><input value="TKT{{'%07d'|format(t.id)}}" readonly></div><div class="f"><label>Requester</label><input value="{{t.requester}}" readonly></div>
+<div class="f"><label>State</label>{% if cust %}<input value="{{t.status}}" readonly>{% else %}<select name="status">{% for x in ['New','In Progress','Waiting','Resolved','Closed'] %}<option {{'selected' if x==t.status}}>{{x}}</option>{% endfor %}</select>{% endif %}</div>
+<div class="f"><label>Opened</label><input value="{{t.created}}" readonly></div>
+<div class="f"><label>Priority</label>{% if cust %}<input value="{{t.priority}}" readonly>{% else %}<select name="priority">{% for x in ['P1','P2','P3','P4'] %}<option {{'selected' if x==t.priority}}>{{x}}</option>{% endfor %}</select>{% endif %}</div>
+<div class="f"><label>Due (SLA)</label><input value="{{t.due or ''}}" readonly></div>
+<div class="f"><label>Assignment group</label>{% if cust %}<input value="{{t.group_name}}" readonly>{% else %}<select name="group_name">{% for g in groups %}<option {{'selected' if g==t.group_name}}>{{g}}</option>{% endfor %}</select>{% endif %}</div>
+<div class="f"><label>Assigned to</label>{% if cust %}<input value="{{t.assignee or ''}}" readonly>{% else %}<select name="assignee"><option value="">—</option>{% for x in users %}<option value="{{x.username}}" {{'selected' if x.username==t.assignee}}>{{x.name}}</option>{% endfor %}</select>{% endif %}</div>
+<div class="f wide"><label>Short description</label><input name="title" value="{{t.title}}" {{'readonly' if cust}} required></div>
+<div class="f wide"><label>Description</label><textarea name="description" rows="4" {{'readonly' if cust}}>{{t.description or ''}}</textarea></div>
+{% if not cust %}<div class="f"><label>Charge code (optional)</label>
+<select name="charge_code_id"><option value="">—</option>
+{% for cc in charge_codes or [] %}<option value="{{cc.id}}" {% if t.charge_code_id==cc.id %}selected{% endif %}>{{cc.code}}{% if cc.description %} — {{cc.description}}{% endif %}{% if cc.is_default %} (default){% endif %}</option>{% endfor %}
+</select></div>{% endif %}
+{% if not cust %}<div class="f wide"><label>Work note (internal, added on Save/Update)</label><textarea name="note" rows="2"></textarea></div><div class="f wide">{% if lf|selectattr('status','equalto','Open')|list %}<label><input type="checkbox" name="verify_findings" value="1" checked> When Resolved/Closed: set {{ lf|selectattr('status','equalto','Open')|list|length }} open linked finding(s) to “Pending Verification” until a re-scan confirms</label>{% endif %}
+</div>{% endif %}
+</div></form>
+{% if not cust %}<form method="post" action="/tickets/{{t.id}}/new-change" id="newchg"><input type="hidden" name="change_type" value="Normal"></form>{% endif %}
+<div class="tabs" role="tablist"><a href="#tab-notes" class="on">Notes{% if notes %} ({{notes|length}}){% endif %}</a><a href="#tab-related">Related</a>{% if not cust %}<a href="#tab-approvals">Approvals</a><a href="#tab-history">History</a>{% endif %}</div>
+<section class="tab" id="tab-notes"><div class="card"><h2>Timeline</h2>
+{% for n in notes %}<div class="note {{'sys' if n.kind=='system'}}" style="border-left:4px solid {{'#999' if n.kind=='system' else '#2a7' if n.visibility=='customer' else '#c80'}};padding:6px 10px;margin:8px 0">
+<b>{{n.author}}</b> <span class="muted">{{n.ts}}</span> {% if n.kind=='system' %}<span class="pill grey">update</span>{% elif n.visibility=='customer' %}<span class="pill green">customer-visible</span>{% else %}<span class="pill yellow">internal</span>{% endif %}
+{% if n.edited %}<span class="muted small">edited {{n.edited}}</span>{% endif %}<div style="white-space:pre-wrap">{{n.note}}</div>
+{% for a in atts.get(n.id, []) %}<div>📎 <a href="/tickets/{{t.id}}/attachments/{{a.id}}">{{a.fname}}</a> <small class="muted">{{(a.size/1024)|round(1)}} KB</small></div>{% endfor %}
+{% if hist.get(n.id) and not cust %}<details><summary class="small">edit history ({{hist[n.id]|length}})</summary>{% for h in hist[n.id] %}<div class="small muted">{{h.ts}} {{h.who}}: <s>{{h.old}}</s></div>{% endfor %}</details>{% endif %}
+{% if n.kind!='system' and (n.author==u.username or u.is_admin) %}<details><summary class="small">edit</summary><form method="post" action="/tickets/{{t.id}}/notes/{{n.id}}/edit"><textarea name="note" rows="2">{{n.note}}</textarea>
+{% if not cust %}<select name="visibility"><option value="internal" {{'selected' if n.visibility=='internal'}}>internal</option><option value="customer" {{'selected' if n.visibility=='customer'}}>customer-visible</option></select>{% endif %}<button class="btn sm sec">Save edit</button></form></details>{% endif %}</div>
+{% else %}<p class="muted">No updates yet.</p>{% endfor %}
+<form method="post" action="/tickets/{{t.id}}/notes" enctype="multipart/form-data"><h3>Add note</h3><textarea name="note" rows="3" placeholder="Work notes, troubleshooting, customer update…"></textarea>
+{% if not cust %}<label><input type="radio" name="visibility" value="internal" checked> Internal (staff only)</label> <label><input type="radio" name="visibility" value="customer"> Customer-visible</label>{% endif %}
+<input type="file" name="files" multiple> <button class="btn">Add note</button><span class="muted small"> max 25 MB per file</span></form></div></div>
+</section>
+<section class="tab" id="tab-related">{% with kb_kind="ticket", kb_oid=t.id, kb_text=t.title ~ ' ' ~ (t.description or '') %}{% include "_kb_panel.html" %}{% endwith %}{% if cust and links %}<div class="card"><h3>🔁 Related changes</h3>{% for c in links %}<p>Change request #{{c.id}} — <span class="pill {{'green' if c.status in ['Approved','Completed'] else 'red' if c.status=='Rejected' else 'yellow'}}">{{c.status}}</span> {{c.start or 'not yet scheduled'}}</p>{% endfor %}</div>{% endif %}{% if not cust %}<div class="card"><h3>🔁 Linked changes ({{links|length}})</h3><table>{% for c in links %}<tr><td><a href="/changes/{{c.id}}">#{{c.id}} {{c.title}}</a></td><td><span class="pill {{'green' if c.status in ['Approved','Completed'] else 'red' if c.status=='Rejected' else 'yellow'}}">{{c.status}}</span></td><td><small>{{c.start or 'unscheduled'}}</small></td>
+<td><form method="post" action="/tickets/{{t.id}}/unlink/{{c.id}}"><button class="btn sec sm" title="unlink">✕</button></form></td></tr>{% else %}<tr><td class="muted">None</td></tr>{% endfor %}</table>
+<form class="row" method="post" action="/tickets/{{t.id}}/link"><select name="change_id">{% for c in open_changes %}<option value="{{c.id}}">#{{c.id}} {{c.title[:50]}} ({{c.status}})</option>{% endfor %}</select><button class="btn sm sec">Link existing change</button></form>
+<form class="row" method="post" action="/tickets/{{t.id}}/new-change"><select name="change_type"><option>Normal</option><option>Standard</option><option>Emergency</option></select><button class="btn sm">➕ New change from this ticket</button></form></div>{% endif %}
+{% if not cust %}{% set kind = "tickets" %}{% set oid = t.id %}{% include "_linked_findings.html" %}{% endif %}
+{% if t.asset_id %}<div class="card"><h3>🧩 Configuration item</h3><a href="/assets/{{t.asset_id}}">Asset #{{t.asset_id}}</a></div>{% endif %}</section>
+{% if not cust %}<section class="tab" id="tab-approvals"><div class="card"><h3>Approvals on linked changes</h3>{% for c in links %}{% for a in change_steps(c.id) %}<div class="row"><a href="/changes/{{c.id}}">CHG{{'%07d'|format(c.id)}}</a> step {{a.step}} · {{a.group_name}} · <span class="pill {{'green' if a.decision=='Approved' else 'red' if a.decision=='Rejected' else 'yellow'}}">{{a.decision}}</span> <span class="muted">{{a.approver or ''}} {{a.ts or ''}}</span></div>{% endfor %}{% else %}<p class="muted">No linked changes, so no approvals.</p>{% endfor %}</div></section>
+<section class="tab" id="tab-history"><div class="card"><h3>History</h3><table class="dense"><tr><th>When</th><th>Who</th><th>What</th></tr>{% for n in notes|reverse if n.kind=='system' %}<tr><td class="muted">{{n.ts}}</td><td>{{n.author}}</td><td>{{n.note}}</td></tr>{% endfor %}
+{% for h in rec_history('ticket', t.id) %}<tr><td class="muted">{{h.ts}}</td><td>{{h.who}}</td><td>{{h.action}}</td></tr>{% endfor %}</table></div></section>{% endif %}
+{% endblock %}

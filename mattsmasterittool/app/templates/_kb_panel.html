@@ -1,0 +1,7 @@
+{% set kp = kb_panel(kb_kind, kb_oid, kb_text) %}<div class="card"><h3>📚 Knowledge base</h3>
+{% for a in kp.linked %}<div>{{ '🧭' if a.kind == 'Runbook' else '📄' }} <a href="/kb/a/{{a.id}}{% if kb_kind == 'ticket' %}?ticket={{kb_oid}}{% endif %}">{{a.title}}</a></div>{% else %}<div class="muted small">No linked articles.</div>{% endfor %}
+{% if kp.suggested %}<div class="small" style="margin-top:6px"><b>Suggested:</b>{% for a in kp.suggested %}<form method="post" action="/kb/link" style="display:inline"><input type="hidden" name="article_id" value="{{a.id}}"><input type="hidden" name="kind" value="{{kb_kind}}"><input type="hidden" name="oid" value="{{kb_oid}}"><input type="hidden" name="back" value="{{request.url.path}}">
+<a href="/kb/a/{{a.id}}">{{a.title}}</a> <button class="btn sm sec" title="link">+</button></form> {% endfor %}</div>{% endif %}
+<form method="post" action="/kb/link" class="row" style="margin-top:6px"><input type="hidden" name="kind" value="{{kb_kind}}"><input type="hidden" name="oid" value="{{kb_oid}}"><input type="hidden" name="back" value="{{request.url.path}}">
+<select name="article_id">{% for a in kp.all %}<option value="{{a.id}}">{{a.title}}</option>{% endfor %}</select><button class="btn sm sec">Link</button>
+<a class="btn sm sec" href="/kb/new?link_kind={{kb_kind}}&link_id={{kb_oid}}">+ new</a>{% if kb_kind == 'ticket' %}</form><form method="post" action="/kb/from-ticket/{{kb_oid}}" style="display:inline"><button class="btn sm sec">Draft article from this ticket</button>{% endif %}</form></div>

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Patch job #{{j.id}}{% endblock %}{% block body %}
+<h1>Patch job #{{j.id}}: {{kinds.get(j.kind, j.kind)}}</h1>
+<div class="card"><p>Server <a href="/assets/{{j.asset_id}}#patching"><b>{{j.aname}}</b></a> · status <span class="pill {{ {'Done':'green','Failed':'red','Refused':'red'}.get(j.status,'blue') }}">{{j.status}}</span>
+{% if j.exit_code is not none %} · exit code {{j.exit_code}}{% endif %}{% if j.change_id %} · <a href="/changes/{{j.change_id}}">Change #{{j.change_id}}</a>{% endif %}</p>
+<p class="muted">Requested {{j.created}} by {{j.requested_by}} · picked up {{j.sent or '—'}} · finished {{j.finished or '—'}} · reboot policy {{j.reboot_policy or 'manual'}}</p></div>
+<h2>Output</h2><pre class="log">{{ j.output or 'Waiting for the agent (it checks in about every minute).' }}</pre>
+<p><a href="/patching">← Server patching</a></p>{% endblock %}

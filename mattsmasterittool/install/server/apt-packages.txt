@@ -1,0 +1,27 @@
+# apt dependencies read by install.sh: <package> <required|standalone|optional> (standalone = minimum for --standalone)  # Ubuntu 24.04 (noble) version seen 2026-11-03 — purpose
+# install.sh installs the current archive version; versions are for reference. Optional packages are skipped if unavailable.
+python3                  standalone # 3.12.3-0ubuntu2.1 — runtime
+python3-venv             standalone # 3.12.3-0ubuntu2.1 — app virtualenv
+python3-pip              standalone # 24.0+dfsg-1ubuntu1.3 — pip in venv
+nginx                    required  # 1.24.0-2ubuntu7.19 — TLS reverse proxy 80/443
+snmp                     required  # 5.9.4+dfsg-1.1ubuntu3.2 — SNMP polling tools
+openssl                  standalone # 3.0.13-0ubuntu3.16 — self-signed cert, CA
+sqlite3                  standalone # 3.45.1-1ubuntu2.8 — DB CLI / backups
+rsync                    standalone # 3.2.7-1ubuntu1.5 — code copy + legacy migration
+libcap2-bin              required  # 1:2.66-5ubuntu2.4 — setcap for UDP 514 / raw sockets
+curl                     standalone # 8.5.0-2ubuntu10.16 — health checks, content download
+unzip                    required  # 6.0-28ubuntu4.1 — content bundles
+poppler-utils            required  # 24.02.0-1ubuntu9.11 — pdftotext for CIS PDF import
+chrony                   required  # 4.5-1ubuntu4 — NTP server/client (UDP 123)
+nmap                     optional  # 7.94+git20230807.3be01efb1+dfsg-3build2 — discovery / -sV scans
+ansible-core             optional  # 2.16.3-0ubuntu2 — STIG/CIS remediation, agentless collection
+openscap-scanner         optional  # 1.3.9+dfsg-1.1ubuntu2 — SCAP scans
+openscap-utils           optional  # 1.3.9+dfsg-1.1ubuntu2 — SCAP tooling
+ssg-base                 optional  # 0.1.71-1 — SCAP Security Guide
+ssg-debderived           optional  # 0.1.71-1 — SSG Ubuntu content
+ssg-debian               optional  # 0.1.71-1 — SSG Debian content
+ssg-nondebian            optional  # 0.1.71-1 — SSG RHEL etc. content
+sshpass                  optional  # 1.09-1 — Ansible password SSH
+python3-winrm            optional  # 0.4.3-2 — Ansible WinRM (Windows)
+python3-requests-ntlm    optional  # 1.1.0-3 — WinRM NTLM auth
+snmp-mibs-downloader     optional  # 1.6 — MIB names (multiverse)

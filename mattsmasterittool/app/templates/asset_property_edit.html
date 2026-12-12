@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<h1>Property record: {{a.name}}</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p><a href="/assets/lifecycle/property">Back to property register</a> · <a href="/assets/{{a.id}}">Device page</a></p>
+<form method="post" action="/assets/lifecycle/property/{{a.id}}" class="card">
+<fieldset {{'' if can_edit else 'disabled'}} style="border:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:0.5rem">
+<label>Property tag<input name="property_tag" value="{{p.property_tag or ''}}"></label>
+<label>Acquired (YYYY-MM-DD)<input name="acq_date" value="{{p.acq_date or ''}}" placeholder="2025-10-01"></label>
+<label>Acquisition cost ($)<input name="acq_cost" value="{{p.acq_cost if p.acq_cost is not none else (a.cost or '')}}"></label>
+<label>Funding source<select name="funding_source">{% for f in FUNDING %}<option value="{{f}}" {{'selected' if f == (p.funding_source or '') }}>{{f or '—'}}</option>{% endfor %}</select></label>
+<label>Fund code / appropriation<input name="fund_code" value="{{p.fund_code or ''}}"></label>
+<label>PO number<input name="po_number" value="{{p.po_number or ''}}"></label>
+<label>Contract<input name="contract_ref" value="{{p.contract_ref or ''}}"></label>
+<label>Custodian (hand receipt holder)<input name="custodian" value="{{p.custodian or ''}}"></label>
+<label>Location<input name="location" value="{{p.location or ''}}"></label>
+<label>Capitalized<select name="capitalized"><option value="0">No</option><option value="1" {{'selected' if p.capitalized }}>Yes</option></select></label>
+<label>Useful life (years)<input name="useful_life_years" value="{{p.useful_life_years or ''}}"></label>
+<label>Disposition<select name="disposition">{% for d in DISPOSITION %}<option value="{{d}}" {{'selected' if d == (p.disposition or '') }}>{{d or '—'}}</option>{% endfor %}</select></label>
+<label>Disposition date<input name="disposition_date" value="{{p.disposition_date or ''}}"></label>
+<label style="grid-column:1/-1">Notes<textarea name="notes" rows="2">{{p.notes or ''}}</textarea></label>
+</fieldset>
+{% if can_edit %}<button class="btn">Save</button>{% else %}<p class="muted">Read-only.</p>{% endif %}
+</form>
+<p class="muted">Last physical inventory: {{p.last_inventory or 'never'}}{% if p.inventoried_by %} by {{p.inventoried_by}}{% endif %}. Last change: {{p.updated_ts or '—'}}{% if p.updated_by %} by {{p.updated_by}}{% endif %}.</p>
+{% endblock %}

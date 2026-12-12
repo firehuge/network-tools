@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}<p><a href="/assets/{{a.id}}">← {{a.name}}</a> · <a href="/library/{{f.id}}">{{f.name}}</a></p>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>{{f.name}} — {{a.name}}</h1>
+<div class="row"><span class="pill {{sc.color}}" style="font-size:1.3em">{{sc.pct if sc.pct is not none else '—'}}%</span>
+<a class="pill red" href="?st=Open">{{sc.open}} Open</a><a class="pill green" href="?st=NotAFinding">{{sc.naf}} Not a Finding</a><a class="pill grey" href="?st=Not_Applicable">{{sc.na}} N/A</a><a class="pill yellow" href="?st=Not_Reviewed">{{sc.nr}} Not Reviewed</a>
+<span class="exports">Export: <a class="btn sec sm" href="/checklist/{{a.id}}/{{f.id}}/export?fmt=ckl">.ckl (STIG Viewer 2)</a><a class="btn sec sm" href="/checklist/{{a.id}}/{{f.id}}/export?fmt=cklb">.cklb (STIG Viewer 3)</a><a class="btn sec sm" href="/checklist/{{a.id}}/{{f.id}}/export?fmt=xlsx">Excel</a></span></div>
+<form class="row" method="get"><select name="st"><option value="">any status</option>{% for s in statuses %}<option value="{{s}}" {{'selected' if s==st}}>{{labels[s]}}</option>{% endfor %}</select>
+<select name="sev"><option value="">any severity</option>{% for s in ['CAT I','CAT II','CAT III'] %}<option {{'selected' if s==sev}}>{{s}}</option>{% endfor %}</select><input type="search" name="qs" value="{{qs}}" placeholder="V-/SV- ID, title, CCI"><button class="btn sm">Filter</button> <span class="muted">{{nrows}} rows{% if nrows>800 %} (first 800){% endif %}</span></form>
+<form method="post"><div class="row noprint">Bulk: <select name="bulk_status"><option value="">—</option>{% for s in statuses %}<option value="{{s}}">{{labels[s]}}</option>{% endfor %}</select> for selected · <button class="btn">💾 Save changes</button></div>
+<table><tr><th><input type="checkbox" onclick="for(const c of document.querySelectorAll('.sx'))c.checked=this.checked"></th><th>ID</th><th>Sev</th><th>Title</th><th>Status</th><th>Comments / evidence</th><th>Source</th></tr>
+{% for r in rows %}{% set m = meta.get(r.id, {}) %}<tr><td><input type="checkbox" class="sx" name="sel" value="{{r.id}}"></td><td><b>{{r.ctrl_id}}</b><br><small class="muted">{{r.vuln_id}}</small></td>
+<td><span class="pill {{'red' if r.severity=='CAT I' else 'yellow' if r.severity=='CAT II' else 'grey'}}">{{r.severity or ''}}</span></td>
+<td>{{r.title}}<details><summary class="small">check / fix{% if r.finding_details %} / scan details{% endif %}</summary><small style="white-space:pre-wrap">{% if r.finding_details %}<b>Scan:</b> {{r.finding_details}}
+
+{% endif %}{{(r.check_text or '')[:2000]}}
+
+FIX: {{(r.fix_text or '')[:2000]}}
+CCI: {{r.ccis or ''}} NIST: {{r.nist or ''}}</small></details></td>
+<td><select name="st_{{r.id}}" class="{{'red' if r.status=='Open' else ''}}">{% for s in statuses %}<option value="{{s}}" {{'selected' if s==r.status}}>{{labels[s]}}</option>{% endfor %}</select></td>
+<td><input name="c_{{r.id}}" value="{{r.comments or ''}}" placeholder="comments" style="width:180px"><br><input name="e_{{r.id}}" value="{{m.evidence or ''}}" placeholder="evidence (file/link/CMVP cert #)" style="width:180px"></td>
+<td><small>{{m.source or ''}}<br>{{m.who or ''}} {{(m.ts or '')[:16]}}</small></td></tr>{% endfor %}</table><button class="btn">💾 Save changes</button></form>
+{% if hist %}<h3>Recent history</h3><table>{% for h in hist %}<tr><td><small>{{h.ts}}</small></td><td>{{h.ctrl_id}}</td><td>{{labels.get(h.old,h.old) or '—'}} → <b>{{labels.get(h.new,h.new)}}</b></td><td>{{h.who}}</td></tr>{% endfor %}</table>{% endif %}{% endblock %}

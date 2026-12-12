@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}<h1>Credential Vault</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Reusable scan &amp; automation credentials. Secrets are encrypted at rest (Fernet, key in the data directory) and are <b>never displayed again</b>, logged or put on a command line. Scans pass them via environment/temporary 0600 files.</p>
+<table><tr><th>Name</th><th>Type</th><th>Username</th><th>Port</th><th>sudo</th><th>Note</th><th>Created</th><th>Last used</th><th></th></tr>
+{% for c in creds %}<tr><td>{{c.name}}</td><td>{{kinds.get(c.kind,c.kind)}}</td><td>{{c.username}}</td><td>{{c.port or ''}}</td><td>{{'yes' if c.sudo else ''}}</td><td>{{c.note or ''}}</td><td><small>{{c.created}} {{c.who}}</small></td><td><small>{{c.last_used or 'never'}}</small></td>
+<td>{% if u.is_admin or 'ISSO' in u.group_list %}<form method="post" action="/vault/{{c.id}}/delete" onsubmit="return confirm('Delete credential?')"><button class="btn sec sm">Delete</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="9">No credentials yet.</td></tr>{% endfor %}</table>
+<form method="post" action="/vault" class="card" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><h3>Add / replace credential</h3>
+<div class="grid2"><div>Name <input name="name" required placeholder="linux-scan-svc"><br>Type <select name="kind">{% for k,l in kinds.items() %}<option value="{{k}}">{{l}}</option>{% endfor %}</select><br>
+Username <input name="username"><br>Port <input name="port" size="6" placeholder="22 / 5986"><br><label><input type="checkbox" name="sudo" value="1" checked> use sudo for OpenSCAP</label><br>Note <input name="note"></div>
+<div>Password / private key (PEM) / API token<br><textarea name="secret" rows="8" style="width:100%;font-family:monospace" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+<p class="muted small">For type <b>SNMP v3</b>, leave this blank and fill the fields below. Community strings are not accepted. Passphrases are never shown again.</p>
+<label>SNMPv3 security level</label>
+<select name="snmp_sec_level"><option value="authPriv" selected>authPriv (default)</option><option value="authNoPriv">authNoPriv (acknowledge below)</option></select>
+<label class="muted"><input type="checkbox" name="snmp_authnopriv_ack" value="1"> I understand authNoPriv does not encrypt SNMP traffic</label>
+<label>Auth protocol</label>
+<select name="snmp_auth_proto"><option value="SHA256" selected>SHA-256 (preferred)</option><option value="SHA512">SHA-512 (preferred)</option><option value="SHA">SHA-1 (legacy)</option></select>
+<label>Auth passphrase</label><input type="password" name="snmp_auth_pass" autocomplete="new-password">
+<label>Privacy protocol</label>
+<select name="snmp_priv_proto"><option value="AES" selected>AES-128</option><option value="AES256">AES-256</option></select>
+<label>Privacy passphrase</label><input type="password" name="snmp_priv_pass" autocomplete="new-password">
+</div></div>
+<button class="btn">Save encrypted</button><p class="muted small">Tip: create a dedicated <code>mmit-scan</code> account with sudo limited to <code>/usr/bin/oscap</code> (see README → Scanning).</p></form>{% endblock %}

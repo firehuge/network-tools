@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}<h1>Time / NTP</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if st.container %}<div class="card"><b>Container install:</b> the container uses the Docker host's clock. Keep time sync (chrony/systemd-timesyncd) running on the host; this page shows the measured skew against your primary server.</div>{% endif %}
+<div class="tiles"><div class="tile {{st.level or 'red'}}"><div class="n">{{st.state}}</div><div class="l">chrony{% if st.ref %} · {{st.ref}} · stratum {{st.stratum}}{% endif %}</div></div>
+<div class="tile {{st.level or 'red'}}"><div class="n">{{st.offset_ms if st.offset_ms is not none else '—'}} ms</div><div class="l">System clock offset{% if st.probe %} (SNTP probe — chrony not running){% endif %}</div></div>
+{% if st.rms_ms is defined %}<div class="tile blue"><div class="n">{{st.rms_ms}} ms</div><div class="l">RMS offset · root delay {{st.root_delay_ms}} ms</div></div>{% endif %}</div>
+<div class="grid2"><form method="post" class="card"><h3>Servers</h3>
+<label>Primary (preferred)</label><input name="primary" value="{{primary}}" required>
+<label>Backup</label><input name="backup" value="{{backup}}">
+<label>Custom servers (space or comma separated — e.g. your domain controllers or a GPS appliance)</label><textarea name="custom" rows="3">{{custom}}</textarea>
+<p class="row"><button class="btn">Save &amp; apply</button><button class="btn sec" name="preset" value="default">Reset to NIST + Google</button><a class="btn sec" href="?test=1">Test servers</a></p>
+<p class="muted">Applied by the root helper <code>/usr/local/sbin/mmit-ntp-apply</code> (systemd path unit watching <code>{{desired}}</code>). {% if applied %}Last apply: {{applied}}{% endif %}</p></form>
+<div class="card"><h3>chrony sources</h3><table><tr><th></th><th>Server</th><th>Stratum</th><th>Reach</th><th>Offset</th><th>± error</th></tr>
+{% for s in st.sources %}<tr><td><span class="pill {{'green' if s.state=='*' else 'blue' if s.state=='+' else 'red' if s.state in 'x?' else 'grey'}}">{{ {'*':'selected','+':'combined','-':'not combined','?':'unreachable','x':'falseticker','~':'too variable'}.get(s.state, s.state) }}</span></td><td>{{s.name}}</td><td>{{s.stratum}}</td><td>{{s.reach}}</td><td>{{s.offset_ms}} ms</td><td>{{s.err_ms}} ms</td></tr>
+{% else %}<tr><td colspan="6">{{st.state}}{% if st.detail %} — {{st.detail}}{% endif %}</td></tr>{% endfor %}</table>
+{% if tests %}<h3>Test (one SNTP query each)</h3><table><tr><th>Server</th><th>Result</th></tr>{% for h, r in tests.items() %}<tr><td>{{h}}</td><td>{% if r.error %}<span class="pill red">{{r.error}}</span>{% else %}<span class="pill green">ok</span> offset {{r.offset_ms}} ms · delay {{r.delay_ms}} ms · stratum {{r.stratum}}{% endif %}</td></tr>{% endfor %}</table>{% endif %}</div></div>{% endblock %}

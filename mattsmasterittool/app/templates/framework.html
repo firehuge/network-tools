@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}<p><a href="/library">← Control libraries</a></p><h1>{{f.name}}</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p>{{f.kind|upper}} · {{f.version or ''}} · {{f.n}} controls · source {{f.source}}{% if f.device_type %} · auto-assigns to <code>{{f.device_type}}</code>{% endif %}</p>{% if f.license_note %}<div class="msg">{{f.license_note}}</div>{% endif %}
+<div class="grid2"><div class="card"><h3>Assigned assets ({{assigned|length}})</h3><table>{% for a in assigned %}<tr><td><a href="/checklist/{{a.id}}/{{f.id}}">{{a.name}}</a> <small class="muted">{{a.type}} {{a.ip or ''}}</small></td>
+<td>{% if a.sc.pct is not none %}<span class="pill {{a.sc.color}}">{{a.sc.pct}}%</span>{% endif %} <small>{{a.sc.open}} open · {{a.sc.naf}} NaF · {{a.sc.nr}} not reviewed</small></td>
+<td><form method="post" action="/library/{{f.id}}/unassign/{{a.id}}"><button class="btn sec sm">✕</button></form></td></tr>{% else %}<tr><td class="muted">None</td></tr>{% endfor %}</table></div>
+<form class="card" method="post" action="/library/{{f.id}}/assign"><h3>Assign to assets</h3>{% if f.device_type %}<label><input type="checkbox" name="auto" value="1"> all assets matching <code>{{f.device_type}}</code></label><br>{% endif %}
+By type <select name="type"><option value=""></option>{% for t in atypes %}<option>{{t}}</option>{% endfor %}</select> site <select name="site"><option value=""></option>{% for s in sites %}<option>{{s}}</option>{% endfor %}</select>
+group <select name="group"><option value=""></option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select><br>
+<select name="assets" multiple size="6" style="min-width:320px">{% for a in assets %}<option value="{{a.id}}">{{a.name}} ({{a.type}} {{a.ip or ''}})</option>{% endfor %}</select><br><button class="btn">Assign</button></form></div>
+<form class="row" method="get"><input type="search" name="qs" value="{{qs}}" placeholder="ID, title, CCI, NIST…"><select name="sev"><option value="">all</option>{% for s in ['CAT I','CAT II','CAT III','LOW','MODERATE','HIGH'] %}<option {{'selected' if s==sev}}>{{s}}</option>{% endfor %}</select><button class="btn sm">Search</button></form>
+<table><tr><th>ID</th><th>Sev / baseline</th><th>Title</th><th>CCI</th><th>NIST</th><th>Check / fix</th></tr>
+{% for c in ctr %}<tr><td><b>{{c.ctrl_id}}</b><br><small class="muted">{{c.vuln_id if c.vuln_id!=c.ctrl_id else ''}}</small></td><td>{{c.severity or ''}} <small>{{c.baselines or ''}}</small>{% if c.automated %}<br><span class="pill green" title="auto-filled by scans">auto</span>{% endif %}</td><td>{{c.title}}{% if c.family %}<br><small class="muted">{{c.family}}</small>{% endif %}</td>
+<td><small>{{(c.ccis or '').replace(',',', ')}}</small></td><td><small>{{c.nist or ''}}</small></td><td><details><summary class="small">show</summary><small style="white-space:pre-wrap">{{(c.check_text or '')[:2500]}}{% if c.fix_text %}
+
+FIX: {{c.fix_text[:2500]}}{% endif %}</small></details></td></tr>{% endfor %}</table>{% if ctr|length>=1500 %}<p class="muted">First 1500 shown — refine the search.</p>{% endif %}{% endblock %}

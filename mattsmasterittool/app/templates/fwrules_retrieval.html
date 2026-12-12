@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}{% if r.status in ('Queued','Running') %}<meta http-equiv="refresh" content="3">{% endif %}
+<h1>Config retrieval #{{r.id}}</h1>
+<div class="card"><table>
+<tr><th>Device</th><td>{{r.name}} <span class="muted">{{r.ip}}</span></td></tr>
+<tr><th>Source</th><td>{{r.vendor}} / {{r.method}} (read-only{% if r.method=='api' %} XML/REST API{% else %} SSH show command{% endif %})</td></tr>
+<tr><th>Requested</th><td>{{r.ts}} by {{r.who}}</td></tr>
+<tr><th>Finished</th><td>{{r.finished or '…'}}</td></tr>
+<tr><th>Status</th><td><span class="pill {{ 'green' if r.status=='Success' else 'yellow' if r.status in ('Partial','Queued','Running') else 'red' }}">{{r.status}}</span>{% if r.status=='Partial' %} — analysis covers only what the device returned{% endif %}</td></tr>
+{% if r.error %}<tr><th>{{ 'Why partial' if r.status=='Partial' else 'Error' }}</th><td>{{r.error}}</td></tr>{% endif %}
+{% if r.device_info %}<tr><th>Device version</th><td>{{r.device_info}}</td></tr>{% endif %}
+{% if r.stats %}<tr><th>Parsed</th><td>{{r.stats.rules}} security rules · {{r.stats.addresses}} addresses · {{r.stats.groups}} groups · {{r.stats.services}} services · {{r.stats.nat}} NAT entries{% if r.stats.unresolved %} · <b>{{r.stats.unresolved}} unresolved references</b>{% endif %}{% if r.stats.predefined_regions %} · {{r.stats.predefined_regions|length}} PAN-OS predefined region(s) referenced ({{r.stats.predefined_regions|join(', ')}}; built-in country codes, resolved by the firewall's GeoIP database){% endif %} · {{r.fmt}}</td></tr>{% endif %}
+</table>
+{% if r.attempts %}<h3>Connection attempts</h3><table><tr><th>#</th><th>Saved connection</th><th>Method</th><th>Outcome</th><th>Detail</th></tr>
+{% for x in r.attempts %}<tr><td>{{loop.index}}</td><td>{{x.source}}</td><td>{{x.method|upper}}</td><td><span class="pill {{ 'green' if x.outcome=='success' else 'yellow' if x.outcome in ('partial','skipped') else 'red' }}">{{ {'success':'Success','partial':'Partial','invalid':'Invalid / incomplete payload','denied':'Denied by device','unreachable':'Unreachable','timeout':'Timed out','not_configured':'Not configured','unauthorized':'Not authorized (not tried)','unsupported':'Unsupported','skipped':'Skipped'}.get(x.outcome, x.outcome) }}</span></td><td>{{x.detail}}</td></tr>{% endfor %}</table>
+<p class="legend">Saved connections are tried in order (Config-backup connection, then API, then SSH), once each. A connection is only tried if it is this device's own saved credential, in the device's organization, pointed at the device's CMDB IP.</p>{% endif %}
+{% if r.analysis_id %}<p><a class="btn" href="/fwrules/{{r.analysis_id}}">Open analysis #{{r.analysis_id}}</a>{% if can_raw %} <a class="btn sec" href="/fwrules/retrievals/{{r.id}}/config">View retrieved config (secrets redacted)</a>{% endif %}</p>{% endif %}
+{% if r.status=='Failed' %}<p class="legend">Nothing was replaced. {% if prev %}The previous analysis <a href="/fwrules/{{prev.id}}">#{{prev.id}}</a> ({{prev.ts}}, {{prev.source}}) is still current.{% else %}No earlier analysis exists for this device.{% endif %}</p>{% endif %}
+</div><p class="legend">Retrieval only runs allow-listed read-only operations (PAN-OS <code>show config running</code> / <code>show system info</code>; FortiGate config backup GET or <code>show full-configuration</code>). It never changes the device and never runs on a schedule.</p>
+<p><a href="/fwrules">← Rule analyzer</a></p>{% endblock %}

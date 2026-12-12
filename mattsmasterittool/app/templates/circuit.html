@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}<p><a href="/circuits">← Circuits</a></p><h1>{{c.carrier}} {{c.circuit_id}} <span class="pill {{c.color}}">{{c.why}}</span></h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="row card"><form method="post" action="/tickets/quick"><input type="hidden" name="circuit_id" value="{{c.id}}"><button class="btn">🎫 Open internal ticket</button></form>
+<a class="btn sec" href="/cases/new?circuit_id={{c.id}}">🏢 Open carrier case (draft)</a>{% if vendor %}<span class="muted">Carrier support: {{vendor.phone or c.support_phone or ''}} {{vendor.email or c.support_email or ''}}{% if vendor.portal_url %} · <a href="{{vendor.portal_url}}" target="_blank">portal</a>{% endif %}</span>{% endif %}</div>
+<h2>Timeline</h2><table>{% for ts,k,t,link in tl %}<tr><td class="muted">{{ts}}</td><td>{{k}}</td><td>{% if link %}<a href="{{link}}">{{t}}</a>{% else %}{{t}}{% endif %}</td></tr>{% else %}<tr><td>Nothing yet.</td></tr>{% endfor %}</table>
+<details class="card"><summary><b>Edit circuit</b></summary>{% include "_circuit_form.html" %}</details>{% endblock %}

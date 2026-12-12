@@ -1,0 +1,89 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("certs") }}
+<h1>Certificates</h1>
+<p><a class="btn sm" href="/certauto">Certificate Automation &rarr;</a> <small class="muted">encryption-level policy, live inspect, staging</small> <a class="btn sm sec" href="/certmon">Monitored SSL Certificates &rarr;</a></p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Inventory and expiry for TLS certificates. Discovery uses a <b>read-only handshake</b> on ports MMIT already knows (asset_ports) — it never port-scans. Auto-renew and email are off on this page; renew is an explicit action only.</p>
+
+{% if u.is_platform_admin and orgs %}
+<form method="get" action="/certs" class="row"><label>Tenant filter
+<select name="org" onchange="this.form.submit()"><option value="0">All</option>{% for o in orgs %}<option value="{{o.id}}" {{"selected" if filter_org==o.id}}>{{o.name}}</option>{% endfor %}</select></label>
+{% if expiring %}<input type="hidden" name="expiring" value="1">{% endif %}
+</form>
+{% endif %}
+
+<div class="tiles">
+<a class="tile red" href="/certs?expiring=1{% if filter_org %}&org={{filter_org}}{% endif %}" style="text-decoration:none;color:inherit"><div class="n">{{cnt.red}}</div><div class="l">Expired / &lt;30 days</div></a>
+<a class="tile yellow" href="/certs?expiring=1{% if filter_org %}&org={{filter_org}}{% endif %}" style="text-decoration:none;color:inherit"><div class="n">{{cnt.yellow}}</div><div class="l">30–60 days</div></a>
+<a class="tile green" href="/certs{% if filter_org %}?org={{filter_org}}{% endif %}" style="text-decoration:none;color:inherit"><div class="n">{{cnt.green}}</div><div class="l">OK (&gt;60 days)</div></a>
+<div class="tile {{'red' if weak else 'green'}}"><div class="n">{{weak}}</div><div class="l">Weak crypto</div></div>
+</div>
+
+{% if expiring %}<p><b>Expiring soon</b> · <a href="/certs{% if filter_org %}?org={{filter_org}}{% endif %}">Show all</a></p>
+{% else %}<p><a href="/certs?expiring=1{% if filter_org %}&org={{filter_org}}{% endif %}">Jump to expiring soon →</a></p>{% endif %}
+
+<table>
+<tr><th>Name</th><th>Expires</th><th>Issuer</th><th>Key</th><th>Where</th><th>Owner</th><th>Source</th></tr>
+{% for c in rows %}
+<tr>
+  <td><a href="/certs/{{c.id}}"><b>{{c.name}}</b></a>{% if c.demo %} <span class="demo">DEMO</span>{% endif %}<br><small class="muted">{{c.sans or ''}}</small></td>
+  <td><span class="pill {{c.color}}">{% if c.days is none %}{{c.status or 'pending'}}{% elif c.days<0 %}EXPIRED {{-c.days}}d ago{% else %}{{c.days}} days{% endif %}</span><br><small>{{(c.not_after or '')[:10]}}</small></td>
+  <td><small>{{c.issuer or ''}}</small></td>
+  <td>{{c.key_type or ''}} {{c.key_size or ''}}{% for w in c.weak %}<br><span class="pill red">{{w}}</span>{% endfor %}</td>
+  <td>{% if c.host %}{{c.host}}:{{c.port}}{% endif %}{% if c.aname %}<br><a href="/assets/{{c.asset_id}}">{{c.aname}}</a>{% endif %}</td>
+  <td>{{c.owner_group or ''}}</td>
+  <td>{{c.source}}</td>
+</tr>
+{% else %}
+<tr><td colspan="7" class="muted">{% if expiring %}Nothing expiring in the next 60 days.{% else %}No certificates yet — discover from known ports or upload a PEM.{% endif %}</td></tr>
+{% endfor %}
+</table>
+
+<div class="grid2" style="margin-top:16px">
+<div class="card">
+  <h2 style="margin-top:0">🔎 Discover from known ports</h2>
+  <p class="muted small">Handshakes TLS on ports already recorded for monitored assets ({{ known_ports|join(', ') }}). Does not scan or invent ports.</p>
+  <form method="post" action="/certs/discover">
+    {% if orgs %}<label>Tenant (optional for global admin)<select name="org_id"><option value="">All in scope</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+    <button class="btn">Discover certificates</button>
+  </form>
+  <details style="margin-top:10px"><summary>Advanced: typed host:port (CMDB assets only)</summary>
+  <form method="post" action="/certs/scan"><label>Hosts<textarea name="targets" rows="3" placeholder="web01&#10;10.1.1.20:8443"></textarea></label>
+  <button class="btn sec sm">Scan listed CMDB hosts</button></form></details>
+  <form method="post" action="/certs/check-now" style="margin-top:8px"><button class="btn sec sm">Refresh expiry view</button></form>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">⬆️ Add an existing cert (PEM)</h2>
+  <form method="post" action="/certs/upload" enctype="multipart/form-data">
+    <input type="file" name="file"><label>…or paste PEM<textarea name="pem" rows="3"></textarea></label>
+    {% if orgs %}<label>Tenant<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(unowned)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+    <label>Owner group<select name="owner_group"><option></option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select></label>
+    <label>Asset<select name="asset_id"><option value=""></option>{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label>
+    <button class="btn">Add</button>
+  </form>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">🏛️ Internal CA</h2>
+  {% if ca %}<p><b>{{ca.subject}}</b><br>valid to {{ca.not_after[:10]}} · <a href="/certs-ca.pem">download ca.pem</a></p>
+  <form method="post" action="/certs/ca/issue">
+    <label>Common name<input name="cn" required placeholder="app01.lab.local"></label>
+    <label>SANs (comma)<input name="sans" placeholder="app01, 10.1.1.20"></label>
+    <label>Days<input name="days" type="number" value="397"></label>
+    {% if orgs %}<label>Tenant<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(unowned)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+    <label>Owner<select name="owner_group"><option></option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select></label>
+    <label>Asset<select name="asset_id"><option value=""></option>{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label>
+    <button class="btn">Issue certificate</button>
+  </form>
+  <p class="muted small">New issues have auto-renew OFF and no deploy hook.</p>
+  {% else %}<form method="post" action="/certs/ca/create"><label>CA name<input name="name" value="MMIT Internal Root CA"></label><button class="btn">Create internal CA</button></form>{% endif %}
+</div>
+<div class="card">
+  <h2 style="margin-top:0">📝 CSR for an outside CA</h2>
+  <form method="post" action="/certs/csr">
+    <label>Common name<input name="cn" required></label><label>SANs<input name="sans"></label><label>Organization<input name="org"></label>
+    {% if orgs %}<label>Tenant<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(unowned)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+    <label>Owner<select name="owner_group"><option></option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select></label>
+    <button class="btn">Generate CSR</button>
+  </form>
+</div>
+</div>
+{% endblock %}

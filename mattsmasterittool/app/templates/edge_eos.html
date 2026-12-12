@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% block body %}
+<h1>Edge devices past end of support</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">CISA <b>BOD 26-02</b> (Feb 5, 2026): devices on the network edge that the vendor no longer supports must be replaced.
+An edge device is a firewall, router, switch, load balancer, VPN, wireless or other network device that can be reached from the internet.
+Dates come from the end-of-life data on each device (hardware EOL, OS EOL, vendor milestones).</p>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+  <div class="tile"><div class="n">{{s.edge}}</div><div class="l">Edge devices</div></div>
+  <a class="tile {{'red' if s.past else ''}}" href="?show=past"><div class="n">{{s.past}}</div><div class="l">Past end of support</div></a>
+  <a class="tile {{'yellow' if s.soon else ''}}" href="?show=soon"><div class="n">{{s.soon}}</div><div class="l">End of support within 12 months</div></a>
+  <a class="tile {{'yellow' if s.unknown else ''}}" href="?show=unknown"><div class="n">{{s.unknown}}</div><div class="l">No end-of-support date</div></a>
+  <div class="tile {{'red' if s.cisa_feb27 else ''}}"><div class="n">{{s.cisa_feb27}}</div><div class="l">On CISA list, due Feb 5, 2027</div></div>
+  <div class="tile {{'yellow' if s.no_plan else ''}}"><div class="n">{{s.no_plan}}</div><div class="l">Need a plan</div></div>
+  <div class="tile"><div class="n">{{s.done}}</div><div class="l">Replaced or removed</div></div>
+</div>
+<div class="card"><b>Deadlines</b>
+<ul class="small">
+<li><b>Now:</b> update supported devices that run end-of-support software{% if s.update_now %} ({{s.update_now}} device{{'s' if s.update_now != 1}}){% endif %}.</li>
+<li><b>{{d.inv.strftime('%b %-d, %Y')}}:</b> inventory devices on CISA's EOS Edge Device List (passed).</li>
+<li><b>{{d.feb27.strftime('%b %-d, %Y')}}</b> ({{s.days_feb27}} days): remove devices on the CISA list with end of support on or before that date, and send CISA the inventory of edge devices that are, or within 12 months will be, past end of support.</li>
+<li><b>{{d.aug27.strftime('%b %-d, %Y')}}</b> ({{s.days_aug27}} days): remove all edge devices past end of support.</li>
+<li><b>{{d.feb28.strftime('%b %-d, %Y')}}:</b> keep finding edge devices all the time, and remove each one on or before its end-of-support date.</li>
+</ul>
+{% if s.exposure_unset %}<p class="muted small">{{s.exposure_unset}} network device{{'s' if s.exposure_unset != 1}} have <b>Reachable from the internet</b> not set, so they are counted as edge devices to be safe. Set it on the device page.</p>{% endif %}
+</div>
+<div class="card row" style="gap:0.5rem;flex-wrap:wrap">
+  <a class="btn sm" href="/assets/lifecycle/edge">Edge devices</a> <a class="btn sm" href="/assets/lifecycle/edge?show=all">All devices</a>
+  <a class="btn sm" href="/assets/lifecycle/edge.csv?kind=inventory">Inventory CSV for CISA</a>
+  <a class="btn sm" href="/assets/lifecycle/edge.csv?kind=removed">Removed devices CSV</a>
+  <a class="btn sm" href="/assets/lifecycle/eol">Lifecycle / EOL</a>
+</div>
+<table><tr><th>Device</th><th>Vendor / model</th><th>Software</th><th>Edge?</th><th>End of support</th><th>Deadline</th><th>Plan</th></tr>
+{% for r in rows %}<tr>
+<td><a href="/assets/{{r.id}}">{{r.name}}</a><br><small class="muted">{{r.type or ''}}{% if r.site %} · {{r.site}}{% endif %}</small></td>
+<td>{{r.vendor or ''}} {{r.model or ''}}{% if r.on_list %}<br><span class="pill red" title="{{r.list_row.product}} {{r.list_row.version or ''}}">On CISA list</span>{% endif %}</td>
+<td>{{r.os_version or ''}}{% if r.update_now %}<br><span class="pill yellow">Update software now</span>{% endif %}</td>
+<td>{{ 'Yes' if r.edge else 'No' }}<br><small class="muted">{{r.edge_why}}</small></td>
+<td>{% if r.eos %}<span class="pill {{'red' if r.state=='past' else 'yellow' if r.state=='soon' else 'green'}}">{{r.eos}}</span>{% else %}<span class="pill grey">Unknown</span>{% endif %}</td>
+<td>{% if r.done %}<span class="pill green">Done</span>{% elif r.deadline %}<b class="{{'red' if r.late else ''}}">{{r.deadline}}</b><br><small class="muted">{{r.rule}}{% if r.days_left is not none and r.state in ('past','soon') %} · {{r.days_left}} days{% endif %}</small>{% else %}<small class="muted">{{r.rule}}</small>{% endif %}</td>
+<td>{% if r.can_edit %}<form method="post" action="/assets/lifecycle/edge/{{r.id}}/plan" class="row" style="gap:0.25rem;flex-wrap:wrap">
+<select name="status" aria-label="Plan">{% for k, v in PLAN_STATUS.items() %}<option value="{{k}}" {{'selected' if (r.plan.status or '')==k}}>{{v}}</option>{% endfor %}</select>
+<input type="date" name="plan_date" value="{{r.plan.plan_date or ''}}" aria-label="Planned date" title="Planned date">
+<input type="date" name="done_date" value="{{r.plan.done_date or ''}}" aria-label="Done date" title="Done date">
+<input name="note" value="{{r.plan.note or ''}}" placeholder="Note" aria-label="Note" style="width:9rem">
+<button class="btn sm">Save</button></form>{% else %}{{PLAN_STATUS.get(r.plan.status or '', '')}}{% if r.plan.plan_date %} by {{r.plan.plan_date}}{% endif %}{% endif %}</td>
+</tr>{% else %}<tr><td colspan="7" class="muted">No edge devices found. Network devices count as edge devices unless marked internal only.</td></tr>{% endfor %}</table>
+<details class="card"><summary><b>CISA EOS Edge Device List</b> ({{nlist.n}} rows{% if nlist.ts %}, imported {{nlist.ts}}{% endif %})</summary>
+<p class="muted small">CISA gives agencies a list of products that are, or soon will be, end of support. Upload it as CSV (columns: vendor, product or model, version, end-of-support date). MMIT matches it to devices by vendor and model, and by version when the list gives one. A match uses the earlier date.</p>
+{% if 'ISSO' in u.group_list or u.is_admin %}<form method="post" action="/assets/lifecycle/edge/cisa-list" enctype="multipart/form-data" class="row" style="gap:0.5rem">
+<input type="file" name="file" accept=".csv" required> <label><input type="checkbox" name="replace" value="1" checked> Replace the current list</label> <button class="btn sm">Import</button></form>{% endif %}
+</details>
+{% endblock %}

@@ -1,0 +1,119 @@
+{
+  "catalog": {
+    "uuid": "00000000-0000-4000-8000-000000000053",
+    "metadata": {
+      "title": "NIST Special Publication 800-53 Revision 5 (MMIT e2e fixture)",
+      "version": "e2e-fixture-derived-from-oscal-content",
+      "last-modified": "2026-11-09T00:00:00Z",
+      "oscal-version": "1.1.2"
+    },
+    "groups": [
+      {
+        "id": "ac",
+        "class": "family",
+        "title": "Access Control",
+        "controls": [
+          {
+            "id": "ac-2",
+            "title": "Account Management",
+            "props": [
+              {
+                "name": "label",
+                "value": "AC-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ac-2_smt",
+                "name": "statement",
+                "prose": "The organization manages system accounts."
+              },
+              {
+                "id": "ac-2_gdn",
+                "name": "guidance",
+                "prose": "Fixture guidance for e2e only."
+              }
+            ],
+            "controls": [
+              {
+                "id": "ac-2.1",
+                "title": "Automated System Account Management",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "AC-2 (1)"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ac-2.1_smt",
+                    "name": "statement",
+                    "prose": "Support automated account management."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "ac-3",
+            "title": "Access Enforcement",
+            "props": [
+              {
+                "name": "label",
+                "value": "AC-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ac-3_smt",
+                "name": "statement",
+                "prose": "Enforce approved authorizations."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "au",
+        "class": "family",
+        "title": "Audit and Accountability",
+        "controls": [
+          {
+            "id": "au-2",
+            "title": "Event Logging",
+            "props": [
+              {
+                "name": "label",
+                "value": "AU-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "au-2_smt",
+                "name": "statement",
+                "prose": "The system logs events."
+              }
+            ]
+          },
+          {
+            "id": "au-6",
+            "title": "Audit Record Review, Analysis, and Reporting",
+            "props": [
+              {
+                "name": "label",
+                "value": "AU-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "au-6_smt",
+                "name": "statement",
+                "prose": "Review and analyze audit records."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

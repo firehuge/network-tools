@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<h1>Manual CIS checks: {{asset.name}}</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">These CIS items need a person: MMIT cannot decide them from the device config. For each one, attach the evidence, then send it to an ISSO to sign. Signed items expire and come back here. {% if vendor not in ('paloalto','fortinet') %}Read-only evidence plans are only built for Palo Alto and FortiGate.{% endif %}</p>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+{% for k, l, c in (('needs','Not started','red'),('rereview','Device changed: check again','red'),('expired','Expired','red'),('proposed','Waiting for ISSO','yellow'),('expiring','Expiring in 30 days','yellow'),('signed','Signed','green')) %}
+<div class="tile {{c if cnt[k] else ''}}"><div class="n">{{cnt[k]}}</div><div class="l">{{l}}</div></div>{% endfor %}
+</div>
+<p class="small"><a href="/devices/{{asset.id}}/checklist?fwk=cis">Full checklist</a> · <a href="/devices/{{asset.id}}/checklist/evidence">Evidence hashes</a> · <a href="/checklists/manual">All devices</a></p>
+<table><tr><th>Control</th><th>What to check</th><th>Evidence to attach</th><th>Evidence</th><th>State</th><th>POA&amp;M</th></tr>
+{% for i in items %}<tr>
+<td><a href="/devices/{{asset.id}}/checklist?pk={{i.id}}&fwk=cis">{{i.ctrl_id}}</a> <small class="muted">{{i.lvl}}</small><br><small class="muted">{{ {'semi':'Device facts + person','human':'Person only','manual':'Manual'}[i.mode] }}</small></td>
+<td>{{i.title}}{% if i.plan %}<br><small class="muted">Read-only plan: {{i.plan.title}}</small>{% endif %}</td>
+<td><small>{{i.evidence or 'Screenshot or export showing the setting, and who checked it'}}</small></td>
+<td>{% if i.n_ev %}{{i.n_ev}} item{{'s' if i.n_ev != 1}}{% else %}<span class="pill yellow">None yet</span>{% endif %}</td>
+<td>{% set lab = {'needs':'Not started','rereview':'Check again','expired':'Expired','proposed':'Waiting for ISSO','expiring':'Expiring soon','signed':'Signed'} %}
+<span class="pill {{'red' if i.aq in ('needs','rereview','expired') else 'yellow' if i.aq in ('proposed','expiring') else 'green'}}">{{lab.get(i.aq, i.aq)}}</span>{% if i.att and i.att.expires and i.aq in ('signed','expiring') %}<br><small class="muted">until {{i.att.expires[:10]}}</small>{% endif %}</td>
+<td>{% if i.poam %}<a href="/poam/{{i.poam.plan_id}}">{{i.poam.item_key}}</a>{% elif can_edit and i.aq in ('needs','rereview','expired') %}<form method="post" action="/devices/{{asset.id}}/checklist/{{i.id}}/poam"><button class="btn sm">Add to POA&amp;M</button></form>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="6" class="muted">No manual CIS items on this device. Assign a CIS benchmark on the checklist page first.</td></tr>{% endfor %}</table>
+{% endblock %}

@@ -1,0 +1,18 @@
+[Unit]
+Description=Matt's Master IT Tool (MMIT)
+After=network.target
+[Service]
+User=mmit
+WorkingDirectory=/opt/mmit
+Environment=ITOPS_DB=/opt/mmit/data/itops.db
+ExecStart=/opt/mmit/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+# NoNewPrivileges must stay off so the capability-enabled /opt/mmit/bin/nmap works; the bounding set below
+# caps what any child can ever gain to raw sockets only.
+NoNewPrivileges=false
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/mmit/data
+[Install]
+WantedBy=multi-user.target

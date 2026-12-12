@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}<p><a href="/ipam">← IPAM</a></p><h1>DNS audit &amp; zone export</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Checks that every named IP in IPAM has a matching forward (A) record and reverse (PTR) record, using this server's DNS resolver. Global VRF only.</p>
+<form method="post" action="/ipam/dns/audit" class="row card">Domain <input name="domain" value="{{domain}}" placeholder="corp.example.gov"> Windows DNS server <input name="server" value="{{server}}" placeholder="dc01">
+<select name="subnet"><option value="0">all subnets</option>{% for s in subs %}<option value="{{s.id}}" {{'selected' if s.id==subnet}}>{{s.cidr}}</option>{% endfor %}</select><button class="btn">Run DNS audit</button></form>
+<p>Export from IPAM: <a href="/ipam/dns/export?fmt=bind-forward">BIND forward zone</a> · <a href="/ipam/dns/export?fmt=windows">Windows DNS PowerShell</a> · reverse zone: {% for s in subs %}<a href="/ipam/dns/export?fmt=bind-reverse&amp;cidr={{s.cidr}}">{{s.cidr}}</a> {% endfor %}</p>
+<table><tr><th>IP</th><th>Name in IPAM</th><th>A record</th><th>PTR record</th><th>Status</th><th>Checked</th></tr>
+{% for r in rows %}<tr><td><a href="/ipam/{{r.subnet_id}}">{{r.ip}}</a></td><td>{{r.fqdn or r.hostname}}</td><td>{{r.a_result or '—'}}</td><td>{{r.ptr_result or '—'}}</td>
+<td>{% if r.status %}<span class="pill {{'green' if r.status=='OK' else 'red'}}">{{r.status}}</span>{% else %}<span class="muted">not checked</span>{% endif %}</td><td class="muted">{{r.checked or ''}}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No named IPs yet.</td></tr>{% endfor %}</table>{% endblock %}

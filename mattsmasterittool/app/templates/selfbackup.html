@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>MMIT backup, restore &amp; HA</h1>
+{% if role=='standby' %}<div class="msg" style="border-color:#c90">⚠ This node is a <b>read-only warm standby</b>. Last sync: {{ha.last_sync and (ha.lag_s|string + ' s ago') or 'never'}} {% if ha.last_error %}· last error: {{ha.last_error}}{% endif %}</div>{% endif %}
+<p class="muted">Backups contain the database <b>and the server keys</b> (secrets.key, session secret, CA keys). Keep downloads safe; set a passphrase to encrypt them. Downloads are audited.</p>
+<form method="post" action="/settings/backup/run"><button>Back up now</button></form>
+
+<form method="post" action="/settings/backup/download-full" class="card"><h3>Download full backup (encrypted)</h3>
+<p class="muted">One-click FortiGate-style archive: database, settings, uploaded files, and encryption keys. Always password-encrypted (.mmitbk). Keep it safe.</p>
+<label>Encryption passphrase (min 12 chars)</label><input type="password" name="passphrase_new" autocomplete="new-password">
+<label><input type="checkbox" name="use_saved" value="1"> Use saved backup passphrase instead</label>
+<button class="btn green">Download full backup</button></form>
+<form method="post" action="/settings/backup/restore-preview" enctype="multipart/form-data" class="card"><h3>Restore from file — preview first</h3>
+<p class="muted">Validates the archive and shows a summary. Nothing is restored until you confirm on the next screen. A safety backup of the current state is taken automatically before restore.</p>
+<input type="file" name="file" required>
+<label>Your password</label><input type="password" name="password" required>
+<label>Archive passphrase</label><input type="password" name="passphrase_in">
+<button>Preview restore</button></form>
+
+<table><tr><th>Backup</th><th>Created</th><th>Size</th><th></th></tr>{% for b in backups %}<tr><td>{{b.name}}{% if b.name.endswith('.mmitbk') %} 🔒{% endif %}</td><td>{{b.ts}}</td><td>{{ (b.size/1048576)|round(1) }} MB</td>
+<td><a href="/settings/backup/download/{{b.name}}">Download</a>
+<details style="display:inline"><summary>Restore</summary><form method="post" action="/settings/backup/restore/{{b.name}}"><label>Your password</label><input type="password" name="password" required>
+{% if b.name.endswith('.mmitbk') %}<label>Passphrase (blank = current)</label><input type="password" name="passphrase_in">{% endif %}<label>Type RESTORE</label><input name="confirm" required><button>Restore this backup</button></form></details>
+<form method="post" action="/settings/backup/delete/{{b.name}}" style="display:inline"><button>Delete</button></form></td></tr>{% else %}<tr><td colspan="4" class="muted">No backups yet.</td></tr>{% endfor %}</table>
+<form method="post" action="/settings/backup/upload-restore" enctype="multipart/form-data" class="card"><h3>Restore from file (DR / new server)</h3><input type="file" name="file" required>
+<label>Your password</label><input type="password" name="password" required><label>Passphrase (if encrypted)</label><input type="password" name="passphrase_in"><label>Type RESTORE</label><input name="confirm" required><button>Upload &amp; restore</button></form>
+<form method="post" action="/settings/backup/settings" class="card"><h3>Schedule, encryption &amp; Postgres</h3><label>Every N hours (0 = off)</label><input name="hours" value="{{c.hours}}"><label>Keep newest</label><input name="keep" value="{{c.keep}}">
+<label>Encryption passphrase {% if has_pass %}(set; blank keeps){% endif %}</label><input type="password" name="passphrase_new" autocomplete="new-password"><label><input type="checkbox" name="clear_pass"> Remove passphrase</label>
+<label>PostgreSQL mirror URL {% if has_pg %}(set; blank keeps){% endif %}</label><input type="password" name="pg_url" placeholder="postgresql://user:pass@host/db"><label><input type="checkbox" name="clear_pg"> Remove Postgres mirror</label>
+<p class="muted">Stored in {{c.dir}}</p><button>Save</button></form>
+<div class="card"><h3>High availability (warm standby)</h3><p>Role: <b>{{role}}</b>. Health check for keepalived / load balancer: <code>/ha/health</code> (200 only on the primary).</p>
+{% if new_token %}<div class="msg">🔑 Standby token (shown once): <code>{{new_token}}</code></div>{% endif %}
+{% if role=='primary' %}<form method="post" action="/settings/backup/ha"><input type="hidden" name="mode" value="primary-token"><button>{{'Rotate' if has_token else 'Issue'}} standby token</button></form>
+<form method="post" action="/settings/backup/ha"><input type="hidden" name="mode" value="standby"><h4>Make this node a standby</h4><label>Primary URL</label><input name="primary_url" placeholder="https://mmit1.example.mil">
+<label>Standby token</label><input type="password" name="token"><label>Sync interval (s)</label><input name="interval" value="{{interval}}"><label><input type="checkbox" name="verify" checked> Verify TLS</label><button>Become standby</button></form>
+{% else %}<p>Primary: {{primary_url}}</p><form method="post" action="/settings/backup/ha/sync"><button>Sync now</button></form>
+<form method="post" action="/settings/backup/promote"><label>Your password</label><input type="password" name="password" required><button>Promote to primary</button></form>{% endif %}</div>
+<h3>History</h3><table><tr><th>Time</th><th>Kind</th><th>Name</th><th>By</th><th>OK</th><th>Note</th></tr>{% for l in log %}<tr><td>{{l.ts}}</td><td>{{l.kind}}</td><td>{{l.name}}</td><td>{{l.who}}</td><td>{{'✓' if l.ok else '✗'}}</td><td>{{l.note or ''}}</td></tr>{% endfor %}</table>
+{% endblock %}

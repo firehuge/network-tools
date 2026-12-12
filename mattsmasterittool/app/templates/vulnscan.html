@@ -1,0 +1,65 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Credentialed vulnerability scanning</h1>
+<p class="muted">SSH (dpkg/rpm/apk) and WinRM (installed programs + OS build) inventory, matched to CVEs via {{ 'imported OSV feed' if c.source=='offline' else 'OSV.dev' + (' + imported feed' if c.source=='both' else '') }}; prioritized by CVSS, EPSS (FIRST) and CISA KEV. Offline feed: {{feed}} advisories · EPSS scores: {{epss_n}} · KEV entries: {{kev_n}}</p>
+<div class="card"><b>Open:</b> {% for p in ['P1','P2','P3','P4'] %}<a href="?priority={{p}}">{{p}}: {{summ.get(p,0)}}</a> &nbsp; {% endfor %}
+<a href="?kev=1">KEV only</a> · <a href="?status=Fixed">Fixed</a> · <a href="?status=Accepted">Accepted</a> · <a href="/vulnscan/findings.csv">CSV</a> · <a href="/api/vulnscan/findings">JSON</a>
+<form method="post" action="/vulnscan/run" style="display:inline"><button id="vs_run" {{'disabled' if running}}>{{ 'Scan running…' if running else 'Scan now' }}</button></form>
+<form method="post" action="/vulnscan/kev-sync" style="display:inline"><button>Sync CISA KEV</button></form>
+<div id="vs_prog" class="vs-prog" {{'' if running else 'hidden'}} aria-live="polite"><div class="bar"><span id="vs_bar" style="width:{{ ((prog.done or 0) * 100 // (prog.total or 1)) if prog.total else 5 }}%"></span></div>
+<span id="vs_phase">{{ prog.phase or 'Scan running…' }}</span> <span class="muted small" id="vs_count">{% if prog.total %}{{prog.done}}/{{prog.total}} hosts{% endif %}</span></div>
+<p class="muted small" style="margin:.4rem 0 0">{% if c.schedule_hours|float > 0 %}Scheduled: every {{c.schedule_hours}} h.{% else %}Scheduled scans: <b>Off</b>. Scans run only when someone clicks Scan now.{% endif %}</p></div>
+<div class="seg" style="margin:.6rem 0"><a class="{{'on' if view=='packages'}}" href="?view=packages">Fix available, by package</a><a class="{{'on' if view=='all'}}" href="?view=all">All findings{% if nofix %} (incl. {{nofix}} with no fix yet){% endif %}</a></div>
+{% if view == 'packages' %}
+<p class="muted small">What to patch, most urgent first. One ticket per package covers all of its CVEs; completing the ticket's change re-scans the host.</p>
+<table><tr><th>Pri</th><th>Host</th><th>Package</th><th>Worst CVSS</th><th>CVEs</th><th>Installed → fixed</th><th></th></tr>
+{% for g in pkg_groups %}<tr><td><b>{{g.priority}}</b>{% if g.kev %} <span class="pill red" title="On the CISA Known Exploited list">KEV</span>{% endif %}</td><td>{{g.host}}</td><td><b>{{g.pkg}}</b></td>
+<td>{{ g.cvss if g.cvss is not none else '—' }}</td><td><details><summary>{{g.cves|length}}</summary><span class="small">{{ g.cves|join(', ') }}</span></details></td>
+<td><code>{{g.installed}}</code> → <code>{{g.fixed}}</code></td>
+<td>{% if g.ticket_id %}<a class="btn sm sec" href="/tickets/{{g.ticket_id}}">Ticket #{{g.ticket_id}}</a>{% else %}<form method="post" action="/vulnscan/packages/ticket" style="display:inline"><input type="hidden" name="target_id" value="{{g.target_id}}"><input type="hidden" name="pkg" value="{{g.pkg}}"><button class="btn sm">Open remediation ticket</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Nothing to patch: no open findings with a fix available.{% if nofix %} {{nofix}} finding(s) are waiting on a vendor fix (<a href="?view=all">see all</a>).{% endif %}</td></tr>{% endfor %}</table>
+{% else %}
+<table><tr><th>Pri</th><th>Risk</th><th>Host</th><th>CVE</th><th>Package</th><th>Installed</th><th>Fixed in</th><th>CVSS</th><th>EPSS</th><th>KEV</th><th>Status</th></tr>
+{% for f in findings %}<tr><td><b>{{f.priority}}</b></td><td>{{f.risk}}</td><td>{{f.host}}</td><td>{{f.cve}}</td><td>{{f.pkg}}</td><td>{{f.installed}}</td><td>{{f.fixed or '—'}}</td>
+<td>{{f.cvss if f.cvss is not none else '—'}}</td><td>{{ '%.3f'|format(f.epss) if f.epss is not none else '—' }}{% if f.epss_pct %} ({{ (f.epss_pct*100)|round|int }}th pct){% endif %}</td><td>{{ '⚠ KEV' if f.kev }}</td>
+<td>{% if f.status == 'Fixed' %}<span class="pill green" title="Set by a scan that no longer sees this package version">Fixed</span>{% else %}<form method="post" action="/vulnscan/findings/{{f.id}}/status"><select name="status" onchange="this.form.submit()" aria-label="Finding status">{% for s in ['Open','Accepted','False positive'] %}<option {{'selected' if s==f.status}}>{{s}}</option>{% endfor %}</select></form>{% endif %}
+{% if f.ticket_id %}<a class="btn sm sec" href="/tickets/{{f.ticket_id}}">Ticket #{{f.ticket_id}}</a>{% elif f.status == 'Open' %}<form method="post" action="/vulnscan/findings/{{f.id}}/ticket" style="display:inline"><button class="btn sm" title="Open a remediation ticket with the fix spelled out; completing its change re-scans the host">Open ticket</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="11" class="muted">No findings.</td></tr>{% endfor %}</table>
+{% endif %}
+<h3>Targets</h3><table><tr><th>Host</th><th>Credential</th><th>OS</th><th>Packages</th><th>Last scan</th><th>Status</th><th></th></tr>
+{% for t in targets %}<tr><td>{{t.host}}</td><td>{{t.cname}}</td><td>{{t.os or ''}}</td><td>{{t.pkg_count}}</td><td>{{t.last_scan or ''}}</td><td>{{t.last_status or ''}}</td>
+<td><form method="post" action="/vulnscan/targets/{{t.id}}/delete" style="display:inline"><button>Remove</button></form>
+<form method="post" action="/vulnscan/hostkey/{{t.id}}/reset" style="display:inline"><button title="Admin">Reset host key</button></form></td></tr>{% endfor %}</table>
+<form method="post" action="/vulnscan/targets" class="card"><label>Hosts (IPs / names, comma or space separated)</label><input name="hosts">
+<label>Or pick assets</label><select name="asset_ids" multiple size="5">{% for a in assets %}<option value="{{a.id}}">{{a.name}} ({{a.ip}})</option>{% endfor %}</select>
+<label>Credential</label><select name="cred_id">{% for c2 in creds %}<option value="{{c2.id}}">{{c2.name}} ({{c2.kind}})</option>{% endfor %}</select><button>Add targets</button></form>
+<h3>Credentials</h3><table>{% for c2 in creds %}<tr><td>{{c2.name}}</td><td>{{c2.kind}}</td><td>{{c2.username}}</td><td>port {{c2.port}}</td><td>secret: encrypted</td>
+<td><form method="post" action="/vulnscan/creds/{{c2.id}}/delete"><button>Delete</button></form></td></tr>{% endfor %}</table>
+<form method="post" action="/vulnscan/creds" class="card"><label>Name</label><input name="name" required><label>Type</label><select name="kind"><option value="ssh">SSH</option><option value="winrm">WinRM</option></select>
+<label>Username</label><input name="username" required><label>Password</label><input type="password" name="password" autocomplete="new-password">
+<label>SSH private key (optional)</label><textarea name="key" rows="3"></textarea><label>Key passphrase</label><input type="password" name="passphrase" autocomplete="new-password">
+<label>Port</label><input name="port" placeholder="22 / 5986"><button>Save credential</button></form>
+<h3>Feeds &amp; settings</h3><form method="post" action="/vulnscan/settings" class="card">
+<label>CVE source</label><select name="source">{% for s in ['online','offline','both'] %}<option {{'selected' if c.source==s}}>{{s}}</option>{% endfor %}</select>
+<label>Parallel workers</label><input name="workers" value="{{c.workers}}"><label>Schedule (hours, 0 = manual)</label><input name="schedule_hours" value="{{c.schedule_hours}}">
+<label>Timeout (s)</label><input name="timeout" value="{{c.timeout}}"><label>OSV API URL</label><input name="osv_url" value="{{c.osv_url}}"><label>EPSS API URL</label><input name="epss_url" value="{{c.epss_url}}">
+<label>WinRM transport</label><input name="winrm_transport" value="{{c.winrm_transport}}"><label><input type="checkbox" name="winrm_verify" {{'checked' if c.winrm_verify=='on'}}> Verify WinRM TLS certificate</label><button>Save (Admin)</button></form>
+<form method="post" action="/vulnscan/import" enctype="multipart/form-data" class="card"><label>Import (air-gapped)</label><select name="kind"><option value="osv">OSV advisories (.json / .zip)</option><option value="epss">EPSS scores (epss_scores-current.csv[.gz])</option><option value="rules">Product rules CSV (product_re,fixed,cve,cvss,summary)</option></select>
+<input type="file" name="file" required><button>Import</button></form>
+<h3>Recent runs</h3><table><tr><th>#</th><th>Started</th><th>Finished</th><th>By</th><th>Targets</th><th>OK</th><th>Failed</th><th>Lookups</th><th>Findings</th><th>Note</th></tr>
+{% for r in runs %}<tr><td>{{r.id}}</td><td>{{r.started}}</td><td>{{r.finished or 'running'}}</td><td>{{r.who}}</td><td>{{r.targets}}</td><td>{{r.ok}}</td><td>{{r.failed}}</td><td>{{r.lookups}}</td><td>{{r.findings}}</td><td>{{r.note or ''}}</td></tr>{% endfor %}</table>
+<style>.vs-prog{margin:.5rem 0 0}.vs-prog .bar{height:8px;background:#e6e9ef;border-radius:4px;overflow:hidden;max-width:420px}.vs-prog .bar span{display:block;height:100%;background:#2457c5;transition:width .4s}</style>
+<script>
+(function(){
+  const box=document.getElementById("vs_prog"); if(!box||box.hidden) return;
+  async function poll(){
+    try{ const r=await fetch("/vulnscan/progress",{headers:{Accept:"application/json"}}); const d=await r.json();
+      if(!d.running){ location.href="/vulnscan?msg="+encodeURIComponent("Scan finished"); return; }
+      document.getElementById("vs_phase").textContent=d.phase||"Scan running…";
+      if(d.total){ document.getElementById("vs_count").textContent=d.done+"/"+d.total+" hosts"; document.getElementById("vs_bar").style.width=Math.max(5,Math.round(100*d.done/d.total))+"%"; }
+    }catch(e){}
+    setTimeout(poll,2000);
+  }
+  setTimeout(poll,1500);
+})();
+</script>
+{% endblock %}

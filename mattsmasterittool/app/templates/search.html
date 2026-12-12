@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block title %}Search{% endblock %}{% block body %}
+<h1>Search</h1>
+<form method="get" action="/search" class="card row" role="search"><input type="search" name="q" value="{{term}}" placeholder="Device name, IP, serial, ticket or change number, KB title…" aria-label="Search" style="flex:1" autofocus><button class="btn">Search</button></form>
+{% if term|length < 2 %}<p class="muted">Type at least 2 characters. Search covers devices (name, IP, serial, model), tickets and changes (title or number, e.g. TKT0000012), and knowledge articles. You only see records of customers you have access to.</p>
+{% elif not n %}<div class="card"><b>No matches for “{{term}}”.</b><p class="muted" style="margin:6px 0 0">Try part of a name or an IP. To find a page instead of a record, use <b>Find a page</b> at the top of the menu.</p></div>
+{% else %}<p class="muted">{{n}} match{{'es' if n != 1}} for “{{term}}” (up to 25 per type).</p>
+{% for sec, rows in res.items() if rows %}<div class="srch-sec"><h2>{{sec}} ({{rows|length}})</h2><table>{% for r in rows %}<tr><td><a href="{{r.href}}">{{r.title}}</a>{% if r.sub %}<br><small>{{r.sub}}</small>{% endif %}</td></tr>{% endfor %}</table></div>{% endfor %}{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block body %}
+<p><a href="/assets/{{a.id}}/lifecycle">← Lifecycle</a> · <a href="/assets/{{a.id}}">{{a.name}}</a></p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Lifecycle preview — {{a.name}}</h1>
+<p>Vendor <b>{{payload.vendor}}</b> · Model <b>{{payload.model or '—'}}</b> · OS <b>{{payload.os_version or '—'}}</b></p>
+<p class="pill yellow">Nothing is written until you Accept selected rows. Unchecked rows are ignored. Existing CMDB values are never silently overwritten.</p>
+{% if prev.status!='pending' %}<p class="pill grey">This preview is {{prev.status}}.</p>{% endif %}
+<form method="post" action="/assets/{{a.id}}/lifecycle/preview/{{prev.id}}/accept">
+<table><tr><th></th><th>Scope</th><th>Field</th><th>Proposed date</th><th>Vendor term</th><th>Current</th><th>Source</th></tr>
+{% for r in payload.rows %}
+<tr {% if r.would_overwrite %}style="background:#fef3c7"{% endif %}>
+<td>{% if r.date and prev.status=='pending' and can_write %}<input type="checkbox" name="sel" value="{{r.scope}}:{{r.field}}" {% if not r.would_overwrite %}checked{% endif %}>{% endif %}</td>
+<td>{{r.scope}}</td><td>{{labels.get(r.field,r.field)}}</td>
+<td><b>{{r.date or '—'}}</b>{% if r.error %}<br><small class="muted">{{r.error}}</small>{% endif %}{% if r.guidance %}<br><small class="muted">{{r.guidance}}</small>{% endif %}</td>
+<td>{{r.vendor_term or ''}}</td>
+<td>{% if r.current_date %}{{r.current_date}}{% if r.would_overwrite %} <span class="pill yellow">differs</span>{% endif %}{% else %}—{% endif %}</td>
+<td><small>{% if r.source_url %}<a href="{{r.source_url}}" target="_blank" rel="noopener">{{r.source}}</a>{% else %}{{r.source}}{% endif %}<br>checked {{r.checked_at}} · match {{r.match or ''}}</small></td>
+</tr>{% else %}<tr><td colspan="7">No matches from configured sources.</td></tr>{% endfor %}</table>
+{% if prev.status=='pending' and can_write and payload.rows %}
+<p><label><input type="checkbox" name="update_eol_date" value="1"> Also set CMDB <code>eol_date</code> from selected Overall EOL (hardware preferred)</label></p>
+<button class="btn">✅ Accept selected</button> <a class="btn sec" href="/assets/{{a.id}}/lifecycle">Cancel</a>
+{% endif %}
+</form>
+{% endblock %}

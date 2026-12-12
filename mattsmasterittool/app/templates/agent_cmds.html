@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<p><a href="/monitoring/agents">← Agents</a></p><h1>Install the agent — {{plat}}</h1>
+<div class="msg">⚠️ This command contains a one-time enrollment token. <b>It is shown only once</b>, is valid for {{hours}} h and {{max_uses}} machine(s). Do not paste it into chat or tickets.</div>
+{% for title, cmd in cmds %}<h3>{{title}}</h3><div class="copy"><button type="button" class="btn sm" onclick="cp(this)">📋 Copy</button><pre>{{cmd}}</pre></div>{% endfor %}
+<div class="card"><h2 style="margin-top:0">What happens next</h2><ol><li>The installer enrolls with <code>{{base}}</code> and receives its own agent key. The enrollment token is then used up.</li>
+<li>The machine appears in the CMDB automatically on its first check-in (within 1 minute).</li><li>Check <a href="/monitoring/agents">Agents</a> for "last seen". Rotate or revoke the key there at any time.</li></ol></div>{% endblock %}

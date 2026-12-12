@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("contracts") }}<h1>Finance — FY{{fy}}</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="row"><a class="btn sm" href="/finance/tbm?fy={{fy}}">Cost showback (TBM)</a> <a class="btn sm sec" href="/finance?fy={{fy-1}}">← FY{{fy-1}}</a><a class="btn sm sec" href="/finance?fy={{fy+1}}">FY{{fy+1}} →</a> <span class="legend">Federal FY: Oct 1 – Sep 30. 🟢 ≤85% of budget · 🟡 86–100% · 🔴 over. {{circuits_note}}</span></p>
+<h2>Budget vs actual</h2><table><tr><th>Category</th><th>Budget</th><th>Actual / committed</th><th>Used</th></tr>
+{% for r in bva %}<tr><td>{{r.cat}}</td><td>${{'{:,.0f}'.format(r.budget)}}</td><td>${{'{:,.0f}'.format(r.actual)}}</td><td><span class="pill {{r.color}}">{{r.pct}}%</span></td></tr>{% else %}<tr><td colspan="4">No budgets set for FY{{fy}}.</td></tr>{% endfor %}</table>
+<div class="grid2" style="margin-top:16px"><div class="card"><h2 style="margin-top:0">Hardware refresh forecast (EOL)</h2>
+{% for y,v in fc %}<div class="row" style="align-items:center"><span style="width:70px">FY{{y}}</span><div style="flex:1;background:var(--line,#e2e8f0);border-radius:6px"><div style="width:{{(100*v/mx)|round(0)}}%;background:#2563eb;height:18px;border-radius:6px"></div></div><span style="width:110px;text-align:right">${{'{:,.0f}'.format(v)}}</span></div>{% else %}<p class="muted">No EOL dates in CMDB.</p>{% endfor %}</div>
+{% if can_write %}<div class="card"><h2 style="margin-top:0">Set budget</h2><form method="post" action="/finance/budget"><input type="hidden" name="fy" value="{{fy}}">
+<label>Organization <select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(platform)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Category<select name="category">{% for c in ['Network','Server','Software','Cloud','Security','Hardware refresh','Other'] %}<option>{{c}}</option>{% endfor %}</select></label><label>Amount ($)<input name="amount" required></label>
+<label>Charge code (optional)<select name="charge_code_id"><option value="">—</option>
+{% for o in orgs %}{% for cc in (codes_by_org or {}).get(o.id, []) %}<option value="{{cc.id}}">{{o.name}}: {{cc.code}}</option>{% endfor %}{% endfor %}
+</select></label>
+<button class="btn">Save</button></form></div>{% endif %}</div>
+<h2>Contracts & renewals</h2><p class="legend">🔴 renews in &lt;30 days · 🟡 30–90 days. Finance group is alerted at 90/60/30 days.</p>
+<table><tr><th>Contract</th><th>Vendor</th><th>Kind</th><th>Category</th><th>Cost</th><th>Renewal</th><th>Owner</th><th>Asset</th><th>Charge code</th><th></th></tr>
+{% for c in contracts %}<tr><td>{{c.name}}{% if c.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{c.vendor}}</td><td>{{c.kind}}</td><td>{{c.category}}</td><td>${{'{:,.0f}'.format(c.cost or 0)}}</td>
+<td><span class="pill {{c.color}}">{{c.renewal_date or '—'}}{% if c.days is not none %} ({{c.days}}d){% endif %}</span></td><td>{{c.owner or ''}}</td><td>{% if c.asset_id %}<a href="/assets/{{c.asset_id}}">{{c.aname}}</a>{% endif %}</td>
+<td>{{c.charge_code or ''}}</td>
+<td>{% if can_write %}<form method="post" action="/finance/contract/{{c.id}}/delete" onsubmit="return confirm('Delete?')"><button class="btn sm sec">✕</button></form>{% endif %}</td></tr>{% endfor %}</table>
+{% if can_write %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Add contract</h2><form method="post" action="/finance/contract" class="grid2">
+<label>Organization <select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(platform / unassigned)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Name<input name="name" required></label><label>Vendor<input name="vendor"></label><label>Kind<select name="kind">{% for k in ['Support','License','Subscription','Circuit','Lease','Other'] %}<option>{{k}}</option>{% endfor %}</select></label>
+<label>Category<select name="category">{% for c in ['Network','Server','Software','Cloud','Security','Other'] %}<option>{{c}}</option>{% endfor %}</select></label><label>Annual cost<input name="cost"></label><label>Start<input type="date" name="start"></label>
+<label>Renewal date<input type="date" name="renewal_date"></label><label>Owner<input name="owner"></label><label>Asset<select name="asset_id"><option value=""></option>{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label><label>Notes<input name="notes"></label>
+<label>Charge code (optional)<select name="charge_code_id"><option value="">—</option>
+{% for o in orgs %}{% for cc in (codes_by_org or {}).get(o.id, []) %}<option value="{{cc.id}}">{{o.name}}: {{cc.code}}</option>{% endfor %}{% endfor %}
+</select></label>
+<div><button class="btn">Add</button></div></form></div>{% endif %}{% endblock %}

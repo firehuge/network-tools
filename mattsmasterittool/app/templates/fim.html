@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>File integrity monitoring</h1>
+<p class="muted">Each enrolled host runs a small agent (hourly) that hashes the watched files and reports to MMIT. The first report is the baseline; after that every added, changed or deleted file shows up below until someone reviews and accepts it.</p>
+{% if newtok %}<div class="card"><b>Agent install — copy now, the token is only shown once.</b>
+<p><b>Linux</b> (as root):</p><pre class="log">curl -sk '{{base}}/api/fim/agent?token={{newtok}}' -o /usr/local/sbin/mmit-fim && chmod 700 /usr/local/sbin/mmit-fim && /usr/local/sbin/mmit-fim
+(crontab -l 2>/dev/null; echo '17 * * * * /usr/local/sbin/mmit-fim >/dev/null 2>&amp;1') | crontab -</pre>
+<p><b>Windows</b> (elevated PowerShell):</p><pre class="log">New-Item -ItemType Directory -Force C:\ProgramData\MMIT | Out-Null
+[System.Net.ServicePointManager]::ServerCertificateValidationCallback = {$true}; (New-Object Net.WebClient).DownloadFile('{{base}}/api/fim/agent?os=windows&amp;token={{newtok}}', 'C:\ProgramData\MMIT\mmit-fim.ps1')
+schtasks /Create /TN "MMIT FIM" /SC HOURLY /RU SYSTEM /F /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\MMIT\mmit-fim.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\MMIT\mmit-fim.ps1</pre></div>{% endif %}
+<h2>Changes {% for s in ('open','accepted','all') %}<a href="/fim?status={{s}}" style="font-size:.7em;margin-left:8px;{{'font-weight:bold' if s==status}}">{{s}}</a>{% endfor %}</h2>
+{% if can_edit and events and status=='open' %}<form method="post" action="/fim/events/accept-all"><input type="hidden" name="host_id" value="{{host_id}}"><button>Accept all shown</button></form>{% endif %}
+<table><tr><th>When</th><th>Host</th><th>File</th><th>Change</th><th>Detail</th><th>Status</th><th></th></tr>
+{% for e in events %}<tr><td>{{e.ts}}</td><td>{{e.host}}</td><td>{% if e.critical %}<b style="color:#c33">CRITICAL</b> {% endif %}<code>{{e.path}}</code></td><td>{{e.change}}</td>
+<td class="muted" style="font-size:.85em">{% if e.old %}was {{e.old[:120]}}{% endif %}{% if e.new %}<br>now {{e.new[:120]}}{% endif %}</td><td>{{e.status}}{% if e.who %} by {{e.who}}{% endif %}</td>
+<td>{% if can_edit and e.status=='open' %}<form method="post" action="/fim/events/{{e.id}}/accept"><button>Accept</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No changes.</td></tr>{% endfor %}</table>
+<h2>Hosts</h2>
+<table><tr><th>Host</th><th>OS</th><th>Files watched</th><th>Last report</th><th>Open changes</th><th></th></tr>
+{% for h in hosts %}<tr><td><a href="/fim?host_id={{h.id}}&amp;status=all">{{h.name}}</a></td><td>{{h.os}}</td><td>{{h.files}}</td><td>{{h.last_seen or 'never'}}</td><td>{{h.open_n}}</td>
+<td>{% if can_edit %}<form method="post" action="/fim/hosts/{{h.id}}/rekey" style="display:inline"><button>Re-key</button></form> <form method="post" action="/fim/hosts/{{h.id}}/delete" style="display:inline"><button>Remove</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No hosts enrolled yet.</td></tr>{% endfor %}</table>
+{% if can_edit %}<form method="post" action="/fim/hosts" class="card"><b>Enroll a host</b> <input name="name" placeholder="hostname" required> <select name="os"><option value="linux">Linux</option><option value="windows">Windows</option></select> <button>Enroll</button></form>
+<details class="card"><summary>Watched paths &amp; settings</summary><form method="post" action="/fim/settings">
+<p>Linux paths (one per line, * allowed)<br><textarea name="linux" rows="8" cols="70">{{cfg.linux}}</textarea></p>
+<p>Windows paths<br><textarea name="windows" rows="6" cols="70">{{cfg.windows}}</textarea></p>
+<p>Critical paths (glob; changes raise Critical alerts)<br><textarea name="critical" rows="5" cols="70">{{cfg.critical}}</textarea></p>
+<p>Alert when an agent is silent for <input name="silent" value="{{cfg.silent}}" size="3"> hours · <label><input type="checkbox" name="insecure" {{'checked' if cfg.insecure=='1'}}> agents accept MMIT's self-signed cert</label></p>
+<button>Save</button></form></details>{% endif %}
+{% endblock %}

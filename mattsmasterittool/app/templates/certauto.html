@@ -1,0 +1,87 @@
+{% extends "base.html" %}{% block body %}
+<h1>Certificate Automation</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Standalone certificate automation built into MMIT (vendored ACR {{acr_version}} core, <code>{{acr_commit}}</code>; no separate ACR install needed).
+Everything here is a <b>manual click</b>: nothing runs on boot or on a schedule, inspection is one read-only TLS handshake to a CMDB asset, and staging never pushes to a device &mdash; it creates a key/CSR in MMIT and a <b>Pending Approval</b> change. A push needs that change approved. <a href="/certs">&larr; Certificate inventory</a> · <a href="/certmon">Monitored SSL Certificates</a></p>
+
+<div class="card" id="policy"><h2 style="margin-top:0">1. Encryption-level compatibility &amp; policy</h2>
+<p class="muted">Pick a device and a key type. MMIT answers in plain English: <span class="pill green">PASS</span> safe, <span class="pill yellow">WARN</span> read the note, <span class="pill red">BLOCK</span> the device would reject it or policy forbids it, <span class="pill grey">UNTESTED</span> not lab-tested.</p>
+<form method="post" action="/certauto/check" class="row">
+<label>Device type <select name="kind">{% for a in adapters %}<option value="{{a.kind}}">{{a.label}}</option>{% endfor %}</select></label>
+<label>Software version <input name="version" placeholder="e.g. 12.1.9" size="10"></label>
+<label>Key type <select name="level">{% for lid, label in levels %}<option value="{{lid}}" {{'selected' if lid=='ec384'}}>{{label}}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="fips_cc" value="1"> Device in FIPS-CC mode</label>
+<label><input type="checkbox" name="browser_facing" value="1"> Browser-facing GUI</label>
+<label>Policy <select name="require_cnsa"><option value="">FIPS 140-3 baseline</option><option value="1.0">Require CNSA 1.0</option><option value="2.0">Require CNSA 2.0</option></select></label>
+<button class="btn sm">Check</button></form>
+{% if check %}<div class="card" id="check-result"><p><span class="pill {{ {'PASS':'green','WARN':'yellow','BLOCK':'red','UNTESTED':'grey'}[check.verdict] }}">{{check.verdict}}</span> <b>{{check.label}}</b> on {{check.kind}} {{check.version}}{% if check.fips_cc %} (FIPS-CC){% endif %}</p>
+<p><b>{{check.plain}}</b></p><p>{{check.reason}}</p>{% for n in check.notes %}<p class="muted">{{n}}</p>{% endfor %}
+<p class="muted">Strength {{check.flags.security_bits}}-bit · FIPS-approved: {{'yes' if check.flags.fips_approved else 'no'}} · Works on today's FIPS-CC stacks: {{'yes' if check.flags.fips_cc_classic else 'no'}} · CNSA: {{check.flags.cnsa or '—'}} · Post-quantum: {{'yes' if check.flags.pqc else 'no'}}</p></div>{% endif %}
+<details><summary>Compatibility matrix (lab-tested where marked "lab")</summary>
+<div style="overflow-x:auto"><table><tr><th>Device</th>{% for lid in lids %}<th><small>{{lid}}</small></th>{% endfor %}</tr>
+{% for row in matrix %}<tr><td>{{row.label}}</td>{% for c in row.cells %}<td title="{{c.reason}}"><span class="pill {{ {'PASS':'green','WARN':'yellow','BLOCK':'red','UNTESTED':'grey'}[c.verdict] }}">{{c.verdict}}</span></td>{% endfor %}</tr>{% endfor %}</table></div>
+<p class="muted">Hover a cell for the reason. ML-DSA = FIPS 204 post-quantum signatures; CNSA 2.0 = ML-DSA-87. RSA-2048 is a flagged exception only.</p></details>
+</div>
+
+<div class="card" id="inspect"><h2 style="margin-top:0">2. Live certificate inspection &amp; staging</h2>
+<p class="muted">Read the certificate a CMDB asset serves (issuer, expiry, key type/size, FIPS-CC / CNSA readiness). "Read device facts" logs in read-only with the asset's saved Config-backup connection to learn its version and FIPS-CC mode, so the gate uses live facts.</p>
+<form method="post" action="/certauto/inspect" class="row">
+<label>Asset <select name="asset_id">{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label>
+<label>Port <input name="port" value="443" size="5"></label><label>SNI (optional) <input name="sni" size="18"></label>
+<button class="btn sm">Inspect certificate</button></form>
+{% if can_edit %}
+<form method="post" action="/certauto/facts" class="row">
+<label>Asset <select name="asset_id">{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label>
+<button class="btn sm sec">Read device facts (read-only)</button></form>
+<form method="post" action="/certauto/stage" class="row">
+<label>Asset <select name="asset_id">{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label>
+<label>Key type <select name="level">{% for lid, label in levels %}<option value="{{lid}}" {{'selected' if lid=='ec384'}}>{{label}}</option>{% endfor %}</select></label>
+<label>Common name <input name="cn" size="18" placeholder="asset name"></label><label>SANs <input name="sans" size="18" placeholder="comma separated"></label>
+<label><select name="dry_run"><option value="1">Dry run (plan only)</option><option value="0">Renew / Stage cert (key + CSR + change)</option></select></label>
+<label><input type="checkbox" name="confirm_untested" value="1"> I understand UNTESTED levels may be refused</label>
+<button class="btn sm">Run</button></form>
+{% endif %}
+<table><tr><th>#</th><th>When</th><th>Asset</th><th>Result</th><th>Certificate</th><th>Gate</th><th>By</th><th></th></tr>
+{% for r in runs %}<tr><td>{{r.id}}</td><td><small>{{r.ts}}</small></td><td>{{r.aname}}{% if r.port %}:{{r.port}}{% endif %}</td><td>{{r.status}}</td>
+<td>{% if r.res.key %}{{r.res.key}} {{r.res.sig_hash}}<br><small>{{r.res.issuer}}</small><br><span class="pill {{ {'ok':'green','renew-soon':'yellow','warning':'yellow','critical':'red','expired':'red'}.get(r.res.expiry,'grey') }}">{{r.res.expiry}} ({{r.res.days_left}} d)</span> {% if r.res.fips_cc_ready %}<span class="pill green">FIPS-CC ready</span>{% else %}<span class="pill yellow">not FIPS-CC ready</span>{% endif %}{% if r.res.cnsa %} <span class="pill green">CNSA {{r.res.cnsa}}</span>{% endif %}{% for f in r.res.findings %}<br><small>{{f}}</small>{% endfor %}{% elif r.res.error %}<small>{{r.res.error}}</small>{% endif %}</td>
+<td>{% set g = r.res.gate %}{% if g %}<span class="pill {{ {'PASS':'green','WARN':'yellow','BLOCK':'red','UNTESTED':'grey'}[g.verdict] }}">{{g.verdict}}</span> {{g.label}}<br><small>{{g.reason}}</small>{% endif %}</td>
+<td>{{r.who}}</td><td>{% if r.change_id %}<a href="/changes/{{r.change_id}}">Change #{{r.change_id}}</a>{% elif can_edit and r.status in ('inspected','dry-run') %}<form method="post" action="/certauto/runs/{{r.id}}/change"><button class="btn sm sec">Open renewal change request</button></form>{% endif %}{% if r.cert_id %}<br><a href="/certs/{{r.cert_id}}">Cert #{{r.cert_id}}</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">Nothing inspected yet.</td></tr>{% endfor %}</table>
+</div>
+
+
+<div class="card" id="deploy"><h2 style="margin-top:0">2b. Sign, push, verify &amp; roll back (change-gated)</h2>
+<p class="muted">A staged certificate goes to a device only after its change request is <b>Approved</b> (or Scheduled / In Progress) and the encryption-level gate passes again against the device's live facts. MMIT imports it under a new <code>mmit-*</code> object name, reads it back (fingerprint must match), and never binds it to the management UI or any service. <b>Roll back</b> removes the object and any CA it added, then reads back to prove it is gone.</p>
+<table><tr><th>Cert</th><th>Device</th><th>Key</th><th>Change</th><th>Signed</th><th></th></tr>
+{% for c in staged %}<tr><td><a href="/certs/{{c.id}}">#{{c.id}}</a> {{c.name}}</td><td>{{c.aname}}</td><td>{{c.key_type}} {{c.key_size}}</td>
+<td>{% if c.change_id %}<a href="/changes/{{c.change_id}}">#{{c.change_id}}</a> <span class="pill {{ 'green' if c.change_status in push_ok_states else 'yellow' }}">{{c.change_status}}</span>{% else %}<span class="pill grey">no change</span>{% endif %}</td>
+<td>{% if c.smethod %}<span class="pill green">{{c.smethod}}</span><br><small>{{(c.ssha or '')[:16]}}&hellip;</small>{% else %}<span class="pill grey">not signed</span>{% endif %}</td>
+<td>{% if can_edit %}{% if not c.smethod %}<form method="post" action="/certauto/certs/{{c.id}}/sign" class="row"><select name="profile_id">{% for p in profiles %}<option value="{{p.id}}">{{p.name}} ({{p.kind}})</option>{% endfor %}</select><input name="days" value="90" size="3" title="days"><button class="btn sm">Sign CSR</button></form>
+<details><summary><small>Upload signed certificate (AD CS / ACME / manual)</small></summary><form method="post" action="/certauto/certs/{{c.id}}/upload"><textarea name="pem" rows="4" cols="50" placeholder="-----BEGIN CERTIFICATE-----"></textarea><br><button class="btn sm sec">Store signed certificate</button></form></details>
+{% else %}<form method="post" action="/certauto/certs/{{c.id}}/push" class="row"><label>Device object <input name="object_name" value="{{c.default_name}}" size="24"></label><button class="btn sm" {{ '' if c.change_status in push_ok_states else 'disabled title="Change must be Approved first"' }}>Push &amp; verify</button></form>{% endif %}{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">Nothing staged yet. Use "Renew / Stage cert" above.</td></tr>{% endfor %}</table>
+<h3>Pushes</h3>
+<table><tr><th>#</th><th>When</th><th>Device</th><th>Object</th><th>Change</th><th>Status</th><th>By</th><th></th></tr>
+{% for p in pushes %}<tr><td>{{p.id}}</td><td><small>{{p.ts}}</small></td><td>{{p.aname}}</td><td><code>{{p.object_name}}</code><br><small>{{(p.sha256 or '')[:16]}}&hellip;</small></td><td>{% if p.change_id %}<a href="/changes/{{p.change_id}}">#{{p.change_id}}</a>{% endif %}</td>
+<td><span class="pill {{ {'pushed':'green','rolled-back':'grey','failed':'red','blocked':'red','rollback-unverified':'red'}.get(p.status,'yellow') }}">{{p.status}}</span>{% if p.rolled_back_by %}<br><small>by {{p.rolled_back_by}} {{p.rolled_back_ts}}</small>{% endif %}</td><td>{{p.who}}</td>
+<td>{% if can_edit and p.status == 'pushed' %}<form method="post" action="/certauto/pushes/{{p.id}}/rollback" onsubmit="return confirm('Remove {{p.object_name}} from {{p.aname}} and commit?')"><button class="btn sm sec">Roll back</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No pushes yet.</td></tr>{% endfor %}</table>
+</div>
+<div class="card" id="adapters"><h2 style="margin-top:0">3. Supported device adapters</h2>
+<table><tr><th>Device / platform</th><th>Status</th><th>Bindings</th><th>Credentials</th></tr>
+{% for a in adapters %}<tr><td>{{a.label}}</td><td>{{a.status}}</td><td><small>{{a.bindings|join(', ')}}</small></td><td><small>{{a.creds|join(', ') or '—'}}</small></td></tr>{% endfor %}</table></div>
+
+<div class="card" id="profiles"><h2 style="margin-top:0">4. CA profiles</h2>
+<p class="muted">Where staged CSRs get signed. Secrets are never stored here: pick a credential from the encrypted <a href="/vault">credential vault</a>.</p>
+<table><tr><th>Name</th><th>Type</th><th>Settings</th><th>Credential</th><th>By</th><th></th></tr>
+{% for p in profiles %}<tr><td>{{p.name}}</td><td>{{ca_kinds.get(p.kind, p.kind)}}</td><td><small>{{p.settings}}</small></td><td>{{p.cred_name or '—'}}</td><td>{{p.created_by}}</td>
+<td>{% if can_edit %}<form method="post" action="/certauto/profiles/{{p.id}}/delete"><button class="btn sm sec">Delete</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No CA profiles yet.</td></tr>{% endfor %}</table>
+{% if can_edit %}<form method="post" action="/certauto/profiles" class="row">
+<label>Name <input name="name" required size="16"></label>
+<label>Type <select name="kind">{% for k, v in ca_kinds|dictsort(by='value') %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
+<label>ACME directory / AD CS host <input name="directory" size="22"></label><label>Template <input name="template" size="12"></label>
+<label>Credential <select name="cred_id"><option value="">none</option>{% for c in creds %}<option value="{{c.id}}">{{c.name}} ({{c.kind}})</option>{% endfor %}</select></label>
+<button class="btn sm">Save profile</button></form>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted"><a href="/poam">← All POA&amp;Ms</a></p>
+<h1>POA&amp;M — {{p.system_name}}</h1>
+<p class="legend">{{p.org_display}} · org #{{p.org_id}} · ISSO <b>{{p.isso_username or '—'}}</b> · Tech <b>{{p.tech_resource or '—'}}</b>
+· <a href="/poam/{{p.id}}/export.xlsx">Export XLSX (DoW)</a>
+· <a href="/poam/{{p.id}}/export.csv">CSV open</a>
+· <a href="/poam/{{p.id}}/export.csv?completed=1">CSV completed</a></p>
+
+{% if can_write %}<details class="card"><summary><b>Edit header</b></summary>
+<form method="post" action="/poam/{{p.id}}/meta" class="grid2">
+<label>System name<input name="system_name" value="{{p.system_name}}" required></label>
+<label>Organization display<input name="org_display" value="{{p.org_display or ''}}"></label>
+<label>Owning technical resource<input name="tech_resource" value="{{p.tech_resource or ''}}"></label>
+<label>Assigned ISSO<select name="isso_username"><option value="">—</option>{% for i in issos %}<option value="{{i.username}}" {% if p.isso_username==i.username %}selected{% endif %}>{{i.username}}</option>{% endfor %}</select></label>
+<label>ISSM name<input name="issm_name" value="{{p.issm_name or ''}}"></label>
+<label>ISSM phone<input name="issm_phone" value="{{p.issm_phone or ''}}"></label>
+<label>ISSM email<input name="issm_email" value="{{p.issm_email or ''}}"></label>
+<label>IS type<input name="is_type" value="{{p.is_type or ''}}"></label>
+<label>UID<input name="uid" value="{{p.uid or ''}}"></label>
+<label>Original POA&amp;M date<input type="date" name="date_original" value="{{p.date_original or ''}}"></label>
+<div><button class="btn">Save header</button></div>
+</form></details>{% endif %}
+
+<p class="row"><a class="btn sm {{'sec' if tab!='open'}}" href="/poam/{{p.id}}?tab=open">Open ({{open_items|length}})</a>
+<a class="btn sm {{'sec' if tab!='done'}}" href="/poam/{{p.id}}?tab=done">Completed ({{done_items|length}})</a></p>
+
+{% if tab!='done' %}
+<h2>Open items</h2>
+<table><tr><th>ID</th><th>Weakness</th><th>Control</th><th>Risk</th><th>Status</th><th>Due</th><th>Asset</th><th></th></tr>
+{% for it in open_items %}<tr>
+<td><code>{{it.item_key}}</code></td>
+<td>{{it.weakness[:120]}}{% if it.weakness|length>120 %}…{% endif %}</td>
+<td>{{it.security_control or ''}}</td>
+<td><span class="pill {{it.risk_color}}">{{it.risk_level}} {% if it.risk_level=='High' %}(High){% elif it.risk_level=='Med' %}(Med){% elif it.risk_level=='Low' %}(Low){% endif %}</span></td>
+<td><span class="pill {{it.status_color}}">{{it.status}}</span></td>
+<td>{{it.scheduled_completion or '—'}}</td>
+<td>{% if it.asset_id %}<a href="/assets/{{it.asset_id}}">{{it.asset_name or it.asset_id}}</a>{% endif %}</td>
+<td class="row">{% if can_write %}
+<form method="post" action="/poam/items/{{it.id}}/complete" onsubmit="return confirm('Move to Completed?')"><button class="btn sm">Complete</button></form>
+<details><summary class="btn sm sec">Edit</summary>
+<form method="post" action="/poam/items/{{it.id}}/update" class="card">
+<label>Weakness<textarea name="weakness" rows="2" required>{{it.weakness}}</textarea></label>
+<label>Security control<input name="security_control" value="{{it.security_control or ''}}"></label>
+<label>POC<input name="poc" value="{{it.poc or ''}}"></label>
+<label>Resources<input name="resources" value="{{it.resources or ''}}"></label>
+<label>Scheduled completion<input type="date" name="scheduled_completion" value="{{it.scheduled_completion or ''}}"></label>
+<label>Milestones<textarea name="milestones" rows="2">{{it.milestones or ''}}</textarea></label>
+<label>Milestone changes<textarea name="milestone_changes" rows="2">{{it.milestone_changes or ''}}</textarea></label>
+<label>Identified by<input name="identified_by" value="{{it.identified_by or ''}}"></label>
+<label>Risk<select name="risk_level">{% for r in risks %}<option {% if r==it.risk_level %}selected{% endif %}>{{r}}</option>{% endfor %}</select></label>
+<label>Est. cost<input name="est_cost" value="{{it.est_cost or ''}}"></label>
+<label>Status<select name="status">{% for s in statuses if s!='Completed' %}<option {% if s==it.status %}selected{% endif %}>{{s}}</option>{% endfor %}<option>Completed</option></select></label>
+<label>Comments<textarea name="comments" rows="2">{{it.comments or ''}}</textarea></label>
+<label>Asset<select name="asset_id"><option value="">—</option>{% for a in assets %}<option value="{{a.id}}" {% if it.asset_id==a.id %}selected{% endif %}>{{a.name}}</option>{% endfor %}</select></label>
+<button class="btn sm">Save</button>
+</form>
+<form method="post" action="/poam/items/{{it.id}}/milestone" class="row"><input type="hidden" name="kind" value="milestone"><input name="text" placeholder="Add milestone…" required><button class="btn sm sec">+ Milestone</button></form>
+<form method="post" action="/poam/items/{{it.id}}/milestone" class="row"><input type="hidden" name="kind" value="change"><input name="text" placeholder="Milestone change…" required><button class="btn sm sec">+ Change</button></form>
+</details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8">No open items.</td></tr>{% endfor %}</table>
+
+{% if can_write %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Add item</h2>
+<form method="post" action="/poam/{{p.id}}/items" class="grid2">
+<label>Weakness / deficiency<textarea name="weakness" rows="2" required></textarea></label>
+<label>Security control<input name="security_control" placeholder="e.g. AC-2"></label>
+<label>POC<input name="poc"></label><label>Resources required<input name="resources"></label>
+<label>Scheduled completion<input type="date" name="scheduled_completion"></label>
+<label>Initial milestones<textarea name="milestones" rows="2"></textarea></label>
+<label>Identified by<input name="identified_by"></label>
+<label>Risk level<select name="risk_level">{% for r in risks %}<option {% if r=='Med' %}selected{% endif %}>{{r}}</option>{% endfor %}</select></label>
+<label>Est. cost<input name="est_cost"></label>
+<label>Status<select name="status">{% for s in statuses if s!='Completed' %}<option {% if s=='Ongoing' %}selected{% endif %}>{{s}}</option>{% endfor %}</select></label>
+<label>Comments<textarea name="comments" rows="2"></textarea></label>
+<label>Link asset<select name="asset_id"><option value="">—</option>{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select></label>
+<label>From finding (optional)<select name="finding_id"><option value="">— manual —</option>{% for f in findings %}<option value="{{f.id}}">#{{f.id}} {{f.title[:60]}} ({{f.severity}})</option>{% endfor %}</select></label>
+<label>Item ID override<input name="item_key" placeholder="auto POAM-…"></label>
+<div><button class="btn">Add item</button></div>
+</form></div>{% endif %}
+{% else %}
+<h2>Completed items</h2>
+<table><tr><th>ID</th><th>Weakness</th><th>Control</th><th>Risk</th><th>Completed</th><th>Comments</th><th></th></tr>
+{% for it in done_items %}<tr>
+<td><code>{{it.item_key}}</code></td><td>{{it.weakness[:120]}}</td><td>{{it.security_control or ''}}</td>
+<td><span class="pill {{it.risk_color}}">{{it.risk_level}}</span></td>
+<td><span class="pill green">Completed</span> <small>{{(it.completed_ts or '')[:10]}}</small></td>
+<td><small>{{(it.comments or '')[:160]}}</small></td>
+<td>{% if can_write %}<form method="post" action="/poam/items/{{it.id}}/reopen" class="row" style="gap:4px;align-items:center" onsubmit="return confirm('Reopen this item? History will record the reopen.')">
+<input name="reason" placeholder="Reason (optional)" size="18"><button class="btn sm sec">Reopen</button></form>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="7">None completed yet.</td></tr>{% endfor %}</table>
+{% endif %}
+
+<h2>Milestone history</h2>
+<table><tr><th>When</th><th>Item</th><th>Kind</th><th>Who</th><th>Text</th></tr>
+{% for h in hist %}<tr><td><small>{{h.ts}}</small></td><td>{{h.item_id}}</td><td>{{h.kind}}</td><td>{{h.who}}</td><td>{{h.text}}</td></tr>
+{% else %}<tr><td colspan="5">No history yet.</td></tr>{% endfor %}</table>
+{% endblock %}

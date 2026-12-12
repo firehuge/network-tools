@@ -1,0 +1,31 @@
+#!/bin/sh
+# Root helper: apply the NTP servers chosen in MMIT (Settings > Time / NTP) to chrony.
+# Triggered by mmit-ntp.path when /opt/mmit/data/ntp/desired.conf changes (the service itself runs unprivileged and
+# can't sudo: its CapabilityBoundingSet drops setuid). Admins can also run it by hand: sudo /usr/local/sbin/mmit-ntp-apply
+# Input lines: "primary|backup|custom <host>". Every host is validated; nothing else from the file reaches chrony.
+set -eu
+ROOT="${MMIT_NTP_ROOT:-}"                       # test hook: write under a fake root
+DATA="${MMIT_NTP_DATA:-/opt/mmit/data/ntp}"
+IN="$DATA/desired.conf"; OUT="$ROOT/etc/chrony/sources.d/mmit.sources"; CONF="$ROOT/etc/chrony/chrony.conf"
+[ -f "$IN" ] || exit 0
+mkdir -p "$(dirname "$OUT")"; TMP="$OUT.tmp"
+echo "# Managed by MMIT (Settings > Time / NTP) — $(date -u +%FT%TZ). Edits here are overwritten." > "$TMP"
+n=0
+while read -r role host rest; do
+  case "$role" in primary|backup|custom) ;; *) continue ;; esac
+  printf '%s' "$host" | grep -Eq '^([A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*\.?|[0-9A-Fa-f:.]{2,45})$' || { echo "skip invalid host" >&2; continue; }
+  opt="iburst"; [ "$role" = primary ] && opt="iburst prefer"
+  echo "server $host $opt" >> "$TMP"; n=$((n+1))
+done < "$IN"
+[ "$n" -gt 0 ] || { rm -f "$TMP"; echo "no valid servers" > "$DATA/applied.status"; exit 1; }
+mv "$TMP" "$OUT"; chmod 644 "$OUT"
+if [ -f "$CONF" ]; then
+  grep -q '^sourcedir /etc/chrony/sources.d' "$CONF" || echo 'sourcedir /etc/chrony/sources.d' >> "$CONF"
+  # our servers replace the distro pool lines (kept, commented, for easy rollback)
+  sed -i -E 's/^(pool |server )/#mmit-disabled# \1/' "$CONF"
+fi
+if [ -z "$ROOT" ]; then
+  systemctl enable --now chrony >/dev/null 2>&1 || true
+  chronyc reload sources >/dev/null 2>&1 || systemctl restart chrony
+fi
+echo "applied $n server(s) $(date -u +%FT%TZ)" > "$DATA/applied.status"

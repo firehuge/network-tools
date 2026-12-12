@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}<p><a href="/ipam">← IPAM</a></p><h1>DHCP scopes &amp; leases</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if conflicts %}<div class="card"><h3>Problems</h3><table>{% for c in conflicts %}<tr><td><span class="pill {{c[0]}}">{{c[1]}}</span></td><td><b>{{c[2]}}</b></td><td>{{c[3]}}</td></tr>{% endfor %}</table></div>{% endif %}
+<h2>Scopes</h2><table><tr><th>Subnet</th><th>Range</th><th>Server</th><th>Leased</th><th></th></tr>
+{% for s in scopes %}<tr><td>{{s.cidr}}{% if s.vrf!='global' %} <span class="pill">VRF {{s.vrf}}</span>{% endif %}</td><td>{{s.start_ip}} – {{s.end_ip}} {{s.name or ''}}</td><td>{{s.server or ''}}</td>
+<td><span class="pill {{'red' if s.pct>=90 else 'yellow' if s.pct>=75 else 'green'}}">{{s.leased}}/{{s.size}} ({{s.pct}}%)</span></td>
+<td><form method="post" action="/ipam/dhcp/scopes/{{s.id}}/delete"><button class="btn sec sm">Remove</button></form></td></tr>{% else %}<tr><td colspan="5" class="muted">No scopes defined.</td></tr>{% endfor %}</table>
+<form method="post" action="/ipam/dhcp/scopes" class="row card"><select name="subnet_id">{% for s in subs %}<option value="{{s.id}}" {{'selected' if s.id==subnet}}>{{s.cidr}}{{' ('~s.vrf~')' if s.vrf!='global'}}</option>{% endfor %}</select>
+<input name="start_ip" placeholder="start IP" required><input name="end_ip" placeholder="end IP" required><input name="server" placeholder="DHCP server"><input name="name" placeholder="scope name"><button class="btn">Add scope</button></form>
+<div class="card"><h3>Import leases</h3><form method="post" action="/ipam/dhcp/import" enctype="multipart/form-data" class="row"><input type="file" name="file" required> VRF <input name="vrf" value="global" size="8"> Source <input name="source" placeholder="server name" size="10"> <label><input type="checkbox" name="replace" checked> replace this source</label><button class="btn">Import</button></form>
+<p class="muted">Accepts ISC <code>dhcpd.leases</code>, Kea lease CSV (<code>kea-leases4.csv</code>) or Windows: <code>Get-DhcpServerv4Scope | Get-DhcpServerv4Lease | Export-Csv leases.csv -NoTypeInformation</code></p>
+<p>Reservations from IPAM (IPs with a MAC): <a href="/ipam/dhcp/reservations?fmt=isc">ISC dhcpd hosts</a> · <a href="/ipam/dhcp/reservations?fmt=kea">Kea JSON</a> · <a href="/ipam/dhcp/reservations?fmt=windows">Windows PowerShell</a></p></div>
+<h2>Leases ({{nleases}})</h2><table><tr><th>IP</th><th>VRF</th><th>MAC</th><th>Hostname</th><th>Expires</th><th>State</th><th>Source</th></tr>
+{% for l in leases %}<tr><td>{{l.ip}}</td><td>{{l.vrf}}</td><td>{{l.mac}}</td><td>{{l.hostname}}</td><td>{{l.ends}}</td><td>{{l.state}}</td><td class="muted">{{l.source}}</td></tr>{% endfor %}</table>{% endblock %}

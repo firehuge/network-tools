@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}
+<h1>Log retention</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">OMB <b>M-26-14</b> (May 22, 2026) replaced M-21-31. It asks agencies to keep logs <b>searchable for 6 months</b> and <b>retrievable for 1 year</b>.
+MMIT keeps recent logs in search, then moves each older day into a compressed archive file with a SHA-256 fingerprint, and deletes archives after the archive period.</p>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+  <div class="tile {{'green' if s >= M_S else 'red'}}"><div class="n">{{s}} days</div><div class="l">Searchable (M-26-14: {{M_S}})</div></div>
+  <div class="tile {{'green' if a >= M_A else 'red'}}"><div class="n">{{a or 'Off'}}{{' days' if a}}</div><div class="l">Retrievable archive (M-26-14: {{M_A}})</div></div>
+  <div class="tile"><div class="n">{{st.per_day}}</div><div class="l">Log lines per day (last 7 days)</div></div>
+  <div class="tile"><div class="n">{{oldest[:10] if oldest else '—'}}</div><div class="l">Oldest searchable line</div></div>
+</div>
+{% if not ok %}<div class="msg">These settings are shorter than M-26-14.{% if fwd %} Logs are also forwarded to another system (Splunk or syslog); if that system keeps them for 6 months searchable and 1 year retrievable, record that in your SSP (AU-11) and this is acceptable.{% endif %}</div>{% endif %}
+<div class="card"><h3 style="margin-top:0">Storage</h3>
+<p>Estimated space for these settings: <b>{{human(st.search_bytes)}}</b> for searchable logs and <b>{{human(st.archive_bytes)}}</b> for archives. Archives use {{human(st.archive_used)}} today. Free disk: <b>{{human(st.free)}}</b> of {{human(st.total)}}.</p>
+{% if st.level == 'danger' %}<div class="msg">Not enough disk space: the estimate is close to or more than the free space. Add disk, forward logs to a SIEM, or shorten retention.</div>
+{% elif st.level == 'warn' %}<div class="msg">Watch disk space: the estimate is more than half of the free space.</div>{% else %}<p class="muted small">Enough space at the current log rate. The estimate uses the last 7 days and grows if you add devices.</p>{% endif %}
+</div>
+{% if u.is_platform_admin %}<div class="card"><h3 style="margin-top:0">Settings</h3>
+<form method="post" action="/logs/retention" class="row" style="gap:0.75rem;flex-wrap:wrap">
+<label>Searchable for <input name="searchable_days" type="number" min="1" value="{{s}}" style="width:80px"> days</label>
+<label>Keep archive for <input name="archive_days" type="number" min="0" value="{{a}}" style="width:80px"> days (0 = no archive)</label>
+<button class="btn">Save</button></form>
+<div class="row" style="gap:0.5rem;margin-top:0.5rem"><form method="post" action="/logs/retention/m2614"><button class="btn sec">Use M-26-14 (183 / 365 days)</button></form>
+<form method="post" action="/logs/retention/run"><button class="btn sec">Archive old logs now</button></form></div>
+<p class="muted small">MMIT does this every hour on its own. Archives are in the MMIT data folder under <code>log-archive</code>; include it in your backups.</p></div>{% endif %}
+<h2>Archived days</h2>
+<p class="muted">Find something in an archived day without restoring it: <code>/logs/archive/&lt;file&gt;/search?q=words</code> (customer staff only see their own devices). Whole-file downloads are for global administrators.</p>
+<table><tr><th>Day</th><th>File</th><th>Lines</th><th>Size</th><th>SHA-256</th></tr>
+{% for f in files %}<tr><td>{{f.day}}</td><td>{% if u.is_platform_admin %}<a href="/logs/archive/{{f.name}}">{{f.name}}</a>{% else %}{{f.name}}{% endif %} · <a href="/logs/archive/{{f.name}}/search">search</a></td><td>{{f.rows or ''}}</td><td>{{human(f.bytes)}}</td><td><code class="small">{{(f.sha256 or '')[:16]}}…</code></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No archives yet. Logs move here once they are older than {{s}} days.</td></tr>{% endfor %}</table>
+{% endblock %}

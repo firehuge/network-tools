@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Knowledge {{ a.kind|lower }}</div><h1>{{ a.title if a.id else 'New ' ~ a.kind|lower }}</h1></div>
+<span style="margin-left:auto" class="row"><a class="btn sec" href="/kb{% if a.id %}/a/{{a.id}}{% endif %}">Cancel</a><button class="btn" form="kbform">{{ 'Update' if a.id else 'Submit' }}</button></span></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<form method="post" action="/kb/save" id="kbform"><input type="hidden" name="id" value="{{a.id}}"><input type="hidden" name="link_kind" value="{{link_kind}}"><input type="hidden" name="link_id" value="{{link_id}}">
+<div class="rec-grid">
+<div class="f wide"><label for="kb_title">Title *</label><input id="kb_title" name="title" value="{{a.title}}" required placeholder="Short, searchable title"></div>
+<div class="f"><label for="kb_kind">Type</label><select id="kb_kind" name="kind">{% for k in ['Article','Runbook'] %}<option {% if a.kind == k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></div>
+<div class="f"><label for="kb_status">State</label><select id="kb_status" name="status">{% for k in ['Published','Draft','Retired'] %}<option {% if a.status == k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></div>
+<div class="f"><label for="kb_owner">Owner group</label><input id="kb_owner" name="owner_group" value="{{a.owner_group or ''}}" placeholder="e.g. Network"></div>
+{% if not a.id and orgs %}<div class="f"><label for="kb_org">Customer</label><select id="kb_org" name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">— internal / all —</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {% if a.org_id == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></div>{% elif a.org_id %}<div class="f"><label>Customer</label><input readonly value="Org #{{a.org_id}}"></div>{% endif %}
+<div class="f wide"><label for="kb_tags">Tags</label><input id="kb_tags" name="tags" value="{{a.tags or ''}}" placeholder="comma separated, e.g. paloalto, vpn, bgp"></div>
+<div class="f wide"><label for="kb_body">Body</label><textarea id="kb_body" name="body" rows="20" style="font-family:monospace">{{a.body}}</textarea></div>
+<div class="f wide"><label></label><p class="muted small" style="margin:0">Markdown: <code>## heading</code>, <code>- list</code>, <code>1. numbered</code>, <code>- [ ] runbook step</code>, <code>**bold**</code>, <code>`code`</code>, <code>```</code> blocks, <code>[text](https://…)</code>, <code>#ticket-12</code> / <code>#asset-3</code> links. Raw HTML is shown as text, never run.</p></div>
+<div class="f wide"><label for="kb_note">Change note</label><input id="kb_note" name="note" placeholder="What changed (kept in the article history)"></div>
+</div>
+<p class="row"><button class="btn">{{ 'Update' if a.id else 'Submit' }}</button></p></form>{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<h1>Restore preview</h1>
+<p class="msg">Nothing has been changed yet. Review the summary, then type RESTORE to apply. A pre-restore safety backup will be taken first.</p>
+<div class="card">
+<p>Source: <code>{{src}}</code></p>
+<p>Backup created: {{summary.created or 'unknown'}} · files in archive: {{summary.n_files}} · users: {{summary.users}} · assets: {{summary.assets}} · admins: {{summary.admins}}</p>
+<details><summary>Tables</summary><pre>{{summary.tables}}</pre></details>
+<details><summary>Archive paths</summary><pre>{{summary.files|join('\n')}}</pre></details>
+</div>
+<form method="post" action="/settings/backup/restore-confirm" class="card">
+<input type="hidden" name="tok" value="{{tok}}">
+<label>Your password</label><input type="password" name="password" required>
+<label>Archive passphrase</label><input type="password" name="passphrase_in">
+<label>Type RESTORE</label><input name="confirm" required autocomplete="off">
+<label><input type="checkbox" name="restart" value="1" checked> Remind me to restart the service after restore</label>
+<button class="btn" style="background:#dc2626;color:#fff">Confirm restore</button>
+<a class="btn" href="/settings/backup">Cancel</a>
+</form>
+{% endblock %}

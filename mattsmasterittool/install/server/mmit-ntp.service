@@ -1,0 +1,5 @@
+[Unit]
+Description=Apply MMIT NTP settings to chrony
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mmit-ntp-apply

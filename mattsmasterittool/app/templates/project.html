@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}<p><a href="/projects">← Projects</a></p><h1>{{p.name}}</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">{{p.owner}} · {{p.start}} → {{p.finish}} · {{p.description or ''}}
+ · Charge code: {% if charge_code %}<b>{{charge_code.code}}</b>{% else %}—{% endif %}</p>
+{% if can_write and p.org_id %}
+<form method="post" action="/projects/{{p.id}}/charge-code" class="row">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<label>Charge code (optional) <select name="charge_code_id"><option value="">—</option>
+{% for cc in charge_codes or [] %}<option value="{{cc.id}}" {% if p.charge_code_id==cc.id %}selected{% endif %}>{{cc.code}}{% if cc.description %} — {{cc.description}}{% endif %}</option>{% endfor %}
+</select></label>
+<button class="btn sm">Save charge code</button>
+</form>
+{% endif %}
+<p class="row"><a class="btn sm" href="/projects/{{p.id}}/export?fmt=xml">⬇️ MS Project (.xml)</a><a class="btn sm sec" href="/projects/{{p.id}}/export?fmt=xlsx">⬇️ Excel</a></p>
+<div class="card">{{gantt|safe}}</div>
+<h2>Tasks (WBS)</h2><table><tr><th>WBS</th><th>Task</th><th>Owner</th><th>Start</th><th>Finish</th><th>% done</th><th>Hours</th><th>Log time</th></tr>
+{% for t in tasks %}{% set late = t.finish and t.finish < now_date and t.pct < 100 %}<tr><td>{{t.wbs}}</td><td>{{t.name}}</td><td>{{t.owner or ''}}</td><td>{{t.start}}</td><td>{% if late %}<span class="pill red">{{t.finish}}</span>{% else %}{{t.finish}}{% endif %}</td>
+<td><form method="post" action="/tasks/{{t.id}}/update" class="row"><input type="number" name="pct" value="{{t.pct}}" min="0" max="100" style="width:70px"><button class="btn sm sec">Set</button></form></td>
+<td><span class="pill {{'red' if t.est_hours and t.actual > t.est_hours else 'grey'}}">{{t.actual}} / {{t.est_hours}}</span></td>
+<td><form method="post" action="/tasks/{{t.id}}/time" class="row"><input name="hours" type="number" step="0.25" placeholder="h" style="width:60px" required><input type="date" name="day" style="width:140px"><input name="note" placeholder="note" style="width:120px"><button class="btn sm">+</button></form></td></tr>{% endfor %}</table>
+<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Add task</h2><form method="post" action="/projects/{{p.id}}/task" class="row"><input name="wbs" placeholder="1.3" style="width:70px" required><input name="name" placeholder="Task" required>
+<select name="owner"><option></option>{% for x in users %}<option>{{x.username}}</option>{% endfor %}</select><input type="date" name="start" required><input type="date" name="finish" required><input name="est_hours" placeholder="est h" style="width:70px"><button class="btn">Add</button></form></div>
+<h2>RACI</h2><p class="legend">R = does the work · A = accountable (exactly one per task) · C = consulted · I = informed</p>
+<form method="post" action="/projects/{{p.id}}/raci"><table><tr><th>Task</th>{% for g in rgroups %}<th>{{g}}</th>{% endfor %}</tr>
+{% for t in tasks %}<tr><td>{{t.wbs}} {{t.name}}</td>{% for g in rgroups %}<td><select name="r_{{t.id}}_{{g}}">{% for v in ['','R','A','C','I'] %}<option {{'selected' if raci.get((t.id,g))==v}}>{{v}}</option>{% endfor %}</select></td>{% endfor %}</tr>{% endfor %}</table><button class="btn" style="margin-top:8px">Save RACI</button></form>
+<h2>Time log</h2><table><tr><th>Day</th><th>Who</th><th>Task</th><th>Hours</th><th>Note</th></tr>{% for e in te[:50] %}<tr><td>{{e.day}}</td><td>{{e.who}}</td><td>{{e.wbs}} {{e.tname}}</td><td>{{e.hours}}</td><td>{{e.note or ''}}</td></tr>{% endfor %}</table>{% endblock %}

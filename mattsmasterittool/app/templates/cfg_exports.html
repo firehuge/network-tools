@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% block title %}Config backup export{% endblock %}{% block body %}
+<p><a href="/netcfg">← Config backups</a> · <a href="/netcfg/destinations">Offsite copy destinations (S3)</a></p>
+<div class="lv-head"><h1>Config backup export</h1><span class="exports">
+<form method="post" action="/netcfg/exports/sync-all" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn green sm" {{'disabled' if not dests}}>Sync all enabled destinations</button></form></span></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Admins only. Copies the latest stored config of every device ({{devices}} with backups) off this server to <b>FTP / FTPS</b>, <b>Git</b> or <b>SFTP</b>, in a top-down folder tree:
+<code>&lt;base prefix&gt;/&lt;site&gt;/&lt;vendor&gt;/&lt;device&gt;/YYYY/MM/DD/&lt;device&gt;_&lt;date-time&gt;_v&lt;version&gt;.cfg</code> plus <code>…/&lt;device&gt;/latest.cfg</code> (Git history of latest.cfg shows every change). Unchanged devices are skipped, so a repeat sync uploads nothing and makes no empty commit. Nothing runs until you click <b>Sync now</b>; schedules are <b>off by default</b>, never run when MMIT starts and skip a missed time. Passwords, tokens and keys are stored encrypted and never shown again.</p>
+<table class="dense"><tr><th>Label</th><th>Type</th><th>Target</th><th>Base prefix</th><th>Auth</th><th>Last test</th><th>Schedule</th><th></th></tr>
+{% for d in dests %}<tr>
+<td>{{d.label}} {% if not d.enabled %}<span class="pill grey">disabled</span>{% endif %}{% if d.busy %} <span class="pill blue">exporting…</span>{% endif %}</td>
+<td>{{ kinds[d.kind] }}{% if d.kind == 'ftp' %} <small>({{ 'explicit TLS' if d.tls_mode == 'explicit' else 'plain FTP — unencrypted' }})</small>{% endif %}</td>
+<td><small>{% if d.kind == 'git' %}<code>{{d.repo_url}}</code> · branch <code>{{d.branch}}</code>{% else %}{{d.username}}@{{d.host}}:{{d.port}} <code>{{d.remote_dir or '(home)'}}</code>{% endif %}</small></td>
+<td><code>{{d.base_prefix or '/'}}</code></td>
+<td><small>{{d.auth}} · {{ 'saved' if (d.has_secret or d.has_key) else ('none' if d.auth == 'none' else 'missing') }}{% if d.host_fp %} · host key pinned{% endif %}</small></td>
+<td>{% if d.last_test %}<span class="pill {{'green' if d.last_test_ok else 'red'}}">{{'ok' if d.last_test_ok else 'failed'}}</span> <small>{{d.last_test}}<br>{{d.last_test_msg}}</small>{% else %}—{% endif %}</td>
+<td><small>{{ 'ON' if d.sched_enabled else 'OFF' }} · next: {{d.next_run}}</small></td>
+<td>
+<form method="post" action="/netcfg/exports/{{d.id}}/test" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">Test connection</button></form>
+<form method="post" action="/netcfg/exports/{{d.id}}/sync" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm" {{'disabled' if d.busy or not d.enabled}}>Sync now</button></form>
+<a class="btn sm sec" href="/netcfg/exports?edit={{d.id}}">Edit</a>
+<form method="post" action="/netcfg/exports/{{d.id}}/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
+<form method="post" action="/netcfg/exports/{{d.id}}/delete" style="display:inline" onsubmit="return confirm('Delete this destination? Files already exported stay where they are.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm red">Delete</button></form>
+<details><summary class="small">Schedule</summary><form method="post" action="/netcfg/exports/{{d.id}}/schedule"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if d.sched_enabled}}> Enable scheduled export</label>
+<label style="font-weight:400"><input type="radio" name="mode" value="interval" {{'checked' if d.sched_mode != 'time'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if d.sched_hours == h}}>{{h}}</option>{% endfor %}</select> hours</label>
+<label style="font-weight:400"><input type="radio" name="mode" value="time" {{'checked' if d.sched_mode == 'time'}}> Daily at <input name="time" value="{{d.sched_time or '02:00'}}" pattern="[0-2][0-9]:[0-5][0-9]" style="width:6em"> local time</label>
+<p class="muted small">Off by default. Never runs at startup; a missed time is skipped.</p><button class="btn sm">Save schedule</button></form></details>
+</td></tr>{% else %}<tr><td colspan="8" class="muted">No export destinations yet.</td></tr>{% endfor %}</table>
+
+<div class="card" id="dest-form"><b>{{ 'Edit destination #' ~ ed.id if ed else 'Add destination' }}</b>
+<form method="post" action="/netcfg/exports{{ '/' ~ ed.id if ed }}" class="grid2"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Label <input name="label" required value="{{ ed.label if ed }}" placeholder="Lab Git repo"></label>
+<label>Type <select name="kind" id="xkind" {{'disabled' if ed}}>{% for k, l in kinds.items() %}<option value="{{k}}" {{'selected' if ed and ed.kind == k}}>{{l}}</option>{% endfor %}</select>{% if ed %}<input type="hidden" name="kind" value="{{ed.kind}}">{% endif %}</label>
+<label>Base prefix (folder inside the repo / remote directory) <input name="base_prefix" value="{{ ed.base_prefix if ed }}" placeholder="network-configs"></label>
+<label class="x-ftp x-sftp">Host <input name="host" value="{{ ed.host if ed and ed.host }}"></label>
+<label class="x-ftp x-sftp">Port <input name="port" value="{{ ed.port if ed and ed.port }}" placeholder="21 (FTP) / 22 (SFTP)"></label>
+<label class="x-ftp">TLS mode <select name="tls_mode">{% for k, l in tls_modes.items() %}<option value="{{k}}" {{'selected' if ed and ed.tls_mode == k}}>{{l}}</option>{% endfor %}</select></label>
+<p class="x-ftp muted small">⚠ Plain FTP sends the password and every config in clear text. Use FTPS explicit TLS unless the link is already protected.</p>
+<label class="x-ftp"><input type="checkbox" name="passive" value="1" {{'checked' if not ed or ed.passive}}> Passive mode</label>
+<label class="x-ftp"><input type="checkbox" name="tls_verify" value="1" {{'checked' if not ed or ed.tls_verify}}> Verify the server TLS certificate</label>
+<label class="x-ftp x-sftp">Remote base directory <input name="remote_dir" value="{{ ed.remote_dir if ed and ed.remote_dir }}" placeholder="/backups/mmit"></label>
+<label class="x-git">Repository URL (HTTPS or SSH) <input name="repo_url" value="{{ ed.repo_url if ed and ed.repo_url }}" placeholder="https://git.example.com/netops/configs.git or git@git.example.com:netops/configs.git"></label>
+<label class="x-git">Branch <input name="branch" value="{{ ed.branch if ed and ed.branch else 'main' }}"></label>
+<label>Authentication <select name="auth">
+<option value="key" {{'selected' if ed and ed.auth == 'key'}}>SSH private key (Git deploy key / SFTP key)</option>
+<option value="none" class="x-git" {{'selected' if ed and ed.auth == 'none'}}>None (Git only)</option>
+<option value="password" {{'selected' if ed and ed.auth == 'password'}}>Password (FTP / SFTP)</option>
+<option value="token" class="x-git" {{'selected' if ed and ed.auth == 'token'}}>Token / PAT over HTTPS (Git)</option></select></label>
+<label>Username <input name="username" value="{{ ed.username if ed and ed.username }}" placeholder="FTP/SFTP login; Git HTTPS user (blank = x-access-token)" autocomplete="off"></label>
+<label>Password / token <input name="secret" type="password" autocomplete="new-password" placeholder="{{ 'Saved — leave blank to keep' if ed and ed.has_secret else '' }}"></label>
+<label>SSH private key <textarea name="ssh_key" rows="3" autocomplete="off" placeholder="{{ 'Saved — leave blank to keep' if ed and ed.has_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}"></textarea></label>
+<label class="x-git x-sftp">Host key (optional: SHA256:… fingerprint, or a known_hosts line) <input name="host_fp" value="{{ ed.host_fp if ed and ed.host_fp }}"></label>
+<label class="x-git">Commit author name <input name="author_name" value="{{ ed.author_name if ed and ed.author_name else 'MMIT Config Export' }}"></label>
+<label class="x-git">Commit author email <input name="author_email" value="{{ ed.author_email if ed and ed.author_email else 'mmit-export@localhost' }}"></label>
+<p><button class="btn">{{ 'Save changes' if ed else 'Save destination' }}</button>{% if ed %} <a class="btn sec" href="/netcfg/exports">Cancel</a>{% endif %}</p></form></div>
+<script>(function(){var s=document.getElementById('xkind');if(!s)return;function f(){var k=s.value;document.querySelectorAll('#dest-form .x-ftp,#dest-form .x-git,#dest-form .x-sftp').forEach(function(e){e.style.display=e.classList.contains('x-'+k)?'':'none'})}s.addEventListener('change',f);f()})()<\/script>
+
+<div class="card"><h2>Run history</h2><table class="dense"><tr><th>Run</th><th>Destination</th><th>Trigger</th><th>Who</th><th>Started</th><th>Status</th><th>Exported</th><th>Unchanged</th><th>Skipped</th><th>Errors</th><th>ms</th><th>Commit</th><th>Error summary</th></tr>
+{% for r in runs %}<tr {% if r.id == cur %}class="hl"{% endif %}><td>#{{r.id}}</td><td>{{r.dest_label}}</td><td>{{r.trigger}}</td><td>{{r.who}}</td><td>{{r.started}}</td><td>{{r.status}}</td><td>{{r.exported}}</td><td>{{r.unchanged}}</td><td>{{r.skipped}}</td><td>{{r.errors}}</td><td>{{r.duration_ms or ''}}</td><td><code>{{r.commit_id or ''}}</code></td><td><small>{{r.error_summary or ''}}</small></td></tr>
+{% else %}<tr><td colspan="13" class="muted">No export runs yet.</td></tr>{% endfor %}</table></div>
+{% if running %}<script>setTimeout(function(){location.reload()},3000)<\/script>{% endif %}
+{% endblock %}

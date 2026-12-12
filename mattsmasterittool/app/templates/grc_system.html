@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% block body %}<p class="muted"><a href="/grc">RMF systems</a></p><h1>{{s.name}} <small class="muted">{{s.acronym or ''}} · {{s.baseline}} · {{'Common control provider' if s.kind=='common' else 'Information system'}}</small></h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% set impl_n = all_rows|selectattr('status','in',['Implemented','Not Applicable','Alternative Implementation'])|list|length %}
+<div class="tiles"><div class="tile green"><div class="n">{{impl_n}} / {{all_rows|length}}</div><div class="l">Controls implemented / N/A</div></div>
+<div class="tile blue"><div class="n">{{all_rows|selectattr('designation','eq','Common')|list|length}} · {{all_rows|selectattr('designation','eq','Hybrid')|list|length}}</div><div class="l">Common · Hybrid</div></div>
+<div class="tile {{'yellow' if npoam else 'green'}}"><div class="n">{{npoam}}</div><div class="l">Open POA&amp;M items (boundary findings)</div></div>
+<div class="tile blue"><div class="n">{{assets|length}}</div><div class="l">Assets in boundary</div></div></div>
+<div class="card"><h3>Exports</h3><div class="row"><a class="btn" href="/grc/{{s.id}}/export/ssp.json">OSCAL SSP</a><a class="btn" href="/grc/{{s.id}}/export/poam.json">OSCAL POA&amp;M</a><a class="btn" href="/grc/{{s.id}}/export/ar.json">OSCAL assessment results</a>
+<a class="btn sec" href="/grc/{{s.id}}/export/emass-controls.xlsx">eMASS Control Information (.xlsx)</a><a class="btn sec" href="/grc/{{s.id}}/export/emass-poam.xlsx">eMASS POA&amp;M (.xlsx)</a></div>
+<p class="muted">eMASS workbooks use the bulk-import column layout; check them against your eMASS instance's current template before uploading. Nothing is sent to eMASS automatically.</p></div>
+{% if can_edit %}<div class="grid2"><form method="post" action="/grc/{{s.id}}/meta" class="card"><h3>System details</h3><div class="grid2">
+<div><label>System owner</label><input name="owner" value="{{s.owner or ''}}"></div><div><label>ISSO</label><input name="isso" value="{{s.isso or ''}}"></div>
+<div><label>Authorizing official</label><input name="ao" value="{{s.ao or ''}}"></div><div><label>eMASS ID</label><input name="emass_id" value="{{s.emass_id or ''}}"></div>
+<div><label>ATO date</label><input type="date" name="ato_date" value="{{s.ato_date or ''}}"></div><div><label>ATO expires</label><input type="date" name="ato_exp" value="{{s.ato_exp or ''}}"></div></div>
+<label>Description</label><textarea name="description" rows="2">{{s.description or ''}}</textarea><label>Authorization boundary</label><textarea name="boundary" rows="2">{{s.boundary or ''}}</textarea><p><button class="btn">Save</button></p></form>
+<div class="card"><h3>Boundary inventory</h3><form method="post" action="/grc/{{s.id}}/assets" class="row"><select name="asset_ids" multiple size="5" style="min-width:240px">{% for a in allassets %}<option value="{{a.id}}">{{a.name}} ({{a.type}}{{', ' ~ a.site if a.site}})</option>{% endfor %}</select>
+<div><input name="site" placeholder="…or add every asset at site" size="16"><br><button class="btn sec sm" style="margin-top:6px">Add</button></div></form>
+<table><tr><th>Asset</th><th>Type</th><th></th></tr>{% for a in assets[:50] %}<tr><td><a href="/assets/{{a.id}}">{{a.name}}</a></td><td>{{a.type}}</td><td><form method="post" action="/grc/{{s.id}}/assets"><input type="hidden" name="remove" value="{{a.id}}"><button class="btn sec sm">Remove</button></form></td></tr>{% else %}<tr><td colspan="3">No assets in the boundary yet.</td></tr>{% endfor %}</table>{% if assets|length > 50 %}<small>+ {{assets|length-50}} more</small>{% endif %}</div></div>
+<form method="post" action="/grc/{{s.id}}/policy" class="card" id="remed-policy"><h3>Remediation deadlines</h3>
+{% set pol = s.remed_policy or 'bod2604' %}
+{% if pol == 'legacy' %}<div class="msg">This system still uses the old fixed windows (30/90/180 days). Federal agencies now follow CISA BOD 26-04, and FedRAMP cloud providers follow the FedRAMP 2026 rules. Pick one below.</div>{% endif %}
+<p class="muted">The POA&amp;M, ConMon package and eMASS/OSCAL exports use this rule for each finding's due date. A milestone date set on a finding always wins.</p>
+<div class="grid2"><div><label>Rule</label><select name="remed_policy">
+<option value="bod2604" {{'selected' if pol=='bod2604'}}>CISA BOD 26-04 (federal agencies)</option>
+<option value="fedramp2026" {{'selected' if pol=='fedramp2026'}}>FedRAMP 2026 (cloud service providers)</option>
+<option value="custom" {{'selected' if pol=='custom'}}>Custom days per severity</option>
+<option value="legacy" {{'selected' if pol=='legacy'}}>Old fixed windows 30/90/180 (not current)</option></select></div>
+<div><label>FedRAMP class (FedRAMP 2026 only)</label><select name="fedramp_class">{% for c in ['A','B','C','D'] %}<option {{'selected' if (s.fedramp_class or 'B')==c}}>{{c}}</option>{% endfor %}</select></div></div>
+<details {{'open' if pol=='custom'}}><summary>Custom days</summary><div class="grid2">
+<div><label>Critical</label><input name="c_critical" type="number" min="1" value="{{cd.Critical or 15}}"></div><div><label>High</label><input name="c_high" type="number" min="1" value="{{cd.High or 30}}"></div>
+<div><label>Moderate</label><input name="c_moderate" type="number" min="1" value="{{cd.Moderate or 90}}"></div><div><label>Low</label><input name="c_low" type="number" min="1" value="{{cd.Low or 180}}"></div></div></details>
+<p class="muted small">BOD 26-04 uses internet exposure, KEV, automatable and impact (see <a href="/vuln-due">Vulnerability due dates</a>); findings with no CVE use the old windows. FedRAMP 2026 uses the impact rating (from severity), likely exploitable (KEV or automatable) and internet reachable, by class; KEVs are never later than their BOD 26-04 date.{% if s.remed_set_by %} Last changed {{s.remed_set_ts}} by {{s.remed_set_by}}.{% endif %}</p>
+<p><button class="btn">Save rule</button></p></form>
+<form method="post" action="/grc/{{s.id}}/bulk" class="card row"><b>Bulk inheritance</b><select name="family"><option value="">All families</option>{% for f in fams %}<option {% if f==fam %}selected{% endif %}>{{f}}</option>{% endfor %}</select>
+<select name="designation">{% for d in DESIG %}<option>{{d}}</option>{% endfor %}</select><select name="provider_id"><option value="">— provider —</option>{% for p in providers %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select>
+<select name="status"><option value="">(keep status)</option>{% for x in STATUS %}<option>{{x}}</option>{% endfor %}</select><button class="btn sec">Apply</button></form>{% endif %}
+<div class="sect"><h2>Inheritance editor</h2><form class="row"><select name="fam" onchange="this.form.submit()"><option value="">All families ({{all_rows|length}})</option>{% for f in fams %}<option {% if f==fam %}selected{% endif %}>{{f}}</option>{% endfor %}</select></form></div>
+<table id="ie"><tr><th>Control</th><th>Designation</th><th>Provider</th><th>Status</th><th>Narrative (system part)</th></tr>
+{% for r in rows %}<tr data-c="{{r.control_id}}"><td><b>{{r.control_id}}</b><br><small>{{r.title}}</small></td>
+<td><select data-f="designation" {% if not can_edit %}disabled{% endif %}>{% for d in DESIG %}<option {% if d==r.designation %}selected{% endif %}>{{d}}</option>{% endfor %}</select></td>
+<td><select data-f="provider_id" {% if not can_edit %}disabled{% endif %}><option value="">—</option>{% for p in providers %}<option value="{{p.id}}" {% if p.id==r.provider_id %}selected{% endif %}>{{p.name}}</option>{% endfor %}</select>{% if r.prov_narr %}<br><small class="muted" title="{{r.prov_narr}}">↳ {{r.prov_narr[:80]}}</small>{% endif %}</td>
+<td><select data-f="status" {% if not can_edit or r.designation=='Common' %}disabled title="Common controls take the provider's status"{% endif %}>{% for x in STATUS %}<option {% if x==r.status %}selected{% endif %}>{{x}}</option>{% endfor %}</select></td>
+<td><textarea data-f="narrative" rows="2" style="min-width:280px" {% if not can_edit %}disabled{% endif %}>{{r.narrative or ''}}</textarea></td></tr>{% else %}<tr><td colspan="5">No NIST SP 800-53 Rev 5 content loaded — import it under Compliance › Control libraries.</td></tr>{% endfor %}</table>
+<script>document.querySelectorAll('#ie [data-f]').forEach(el=>el.addEventListener('change',()=>{const tr=el.closest('tr'),b={control_id:tr.dataset.c};tr.querySelectorAll('[data-f]').forEach(x=>{if(!x.disabled)b[x.dataset.f]=x.value;});
+fetch('/grc/{{s.id}}/impl',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':(window.mmitCsrf&&mmitCsrf())||''},body:JSON.stringify(b)}).then(r=>r.json()).then(r=>{tr.style.background=r.ok?'color-mix(in srgb,var(--g) 15%,transparent)':'';if(!r.ok)alert(r.error);});}));</script>{% endblock %}

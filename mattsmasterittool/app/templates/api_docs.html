@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}<h1>{{spec.info.title}} {{spec.info.version}}</h1><p>{{spec.info.description}}</p>
+<p>Machine-readable spec: <a href="/api/v1/openapi.json">/api/v1/openapi.json</a> (OpenAPI 3.1). Auth: OAuth2 client credentials at <code>/oauth/token</code>.</p>
+<div class="card"><h3>Scopes</h3><table>{% for s,d in spec.components.securitySchemes.oauth2.flows.clientCredentials.scopes.items() %}<tr><td><code>{{s}}</code></td><td>{{d}}</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Endpoints</h3><table><tr><th>Method</th><th>Path</th><th>Summary</th><th>Scope</th></tr>{% for p,ops in spec.paths.items() %}{% for m,o in ops.items() %}<tr><td>{{m|upper}}</td><td><code>{{p}}</code></td><td>{{o.summary}}</td><td>{% for s in o.security or [] %}{{s.oauth2|join(', ')}}{% endfor %}</td></tr>{% endfor %}{% endfor %}</table>
+<pre>curl -s -u CLIENT_ID:CLIENT_SECRET -d grant_type=client_credentials https://HOST/oauth/token
+curl -s -H "Authorization: Bearer TOKEN" https://HOST/api/v1/assets</pre></div>{% endblock %}

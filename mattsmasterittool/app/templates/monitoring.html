@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block body %}<h1>Monitoring</h1><div class="row card"><a class="btn" href="/monitoring/agents">➕ Add Agent (servers & PCs)</a><a class="btn" href="/monitoring/add">🛡️ Add Device — agentless (firewalls & appliances: API / service account / SNMP)</a>{% if u.is_platform_admin %}<a class="btn" href="/cmdb/sync">Sync All to CMDB</a>{% endif %}<a class="btn sec" href="/monitoring/snmp">📶 SNMP discovery (IP / range)</a><a class="btn sec" href="/monitoring/library">📚 SNMP &amp; API vendor library (52)</a></div>
+<p class="legend">SNMP polls network gear every 60 s over <b>SNMPv3 only</b> (firewalls, switches, appliances). Servers report through the agent. Firewalls and appliances never get agents: API, read-only service account, or SNMP. Worst problems first by default; click a column heading to sort.</p>
+{% if snmp_needs_v3 %}
+<div class="card" style="border-color:var(--y);background:#fef9c3">
+<b>SNMP needs v3 setup ({{snmp_needs_v3|length}})</b> — retired v2c communities are not polled.
+<ul>{% for a in snmp_needs_v3 %}<li><a href="/assets/{{a.id}}">{{a.name}}</a> {{a.ip or ''}}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+<form method="get" class="row mon-f" role="search">
+<input type="hidden" name="sort" value="{{L.p.sort}}"><input type="hidden" name="dir" value="{{L.p.dir}}">
+<label>Search <input name="q" value="{{L.p.q}}" placeholder="Hostname or IP"></label>
+<label>Device type <select name="type"><option value="">All</option>{% for t in L.types %}<option {{'selected' if t==L.p.type}}>{{t}}</option>{% endfor %}</select></label>
+<label>Status <select name="status"><option value="">All</option>{% for t in L.statuses %}<option {{'selected' if t==L.p.status}}>{{t}}</option>{% endfor %}</select></label>
+<label>Collection <select name="coll"><option value="">All</option>{% for t in L.collections %}<option {{'selected' if t==L.p.coll}}>{{t}}</option>{% endfor %}</select></label>
+<button class="btn sm">Apply</button>{% if L.filtered %}<a class="btn sec sm" href="/monitoring">Clear filters</a>{% endif %}
+<a class="btn sec sm" href="{{L.csv}}">⬇ Export CSV</a></form>
+<p class="lv-count" aria-live="polite">{% if L.total %}Showing {{L.first}}–{{L.last}} of {{L.total}}{% else %}No devices match{% endif %}{% if L.filtered %} (filtered from {{L.overall}}){% endif %}
+{% if L.pages > 1 %} · {% if L.prev %}<a href="{{L.prev}}">‹ Prev</a>{% endif %} Page {{L.p.page}}/{{L.pages}} {% if L.next %}<a href="{{L.next}}">Next ›</a>{% endif %}{% endif %}</p>
+<div class="mon-wrap"><table class="dense mon"><caption class="sr-only">Monitored devices</caption><thead><tr>
+{% for h in L.hdr %}<th scope="col" aria-sort="{{h.aria}}"><a href="{{h.url}}">{{h.label}}{% if h.sorted %} <span aria-hidden="true">{{'▲' if h.sorted=='asc' else '▼'}}</span>{% endif %}</a></th>{% endfor %}<th scope="col">Last seen</th></tr></thead>
+<tbody>{% for r in L.page_rows %}<tr>
+<td><a href="/assets/{{r.id}}">{{r.hostname}}</a>{% if r.host_src=='agent' and r.name and r.name!=r.hostname %}<br><small class="muted">asset: {{r.name}}</small>{% endif %}{% if r.demo %} <span class="demo">DEMO</span>{% endif %}</td>
+<td><code>{{r.ip or '—'}}</code></td><td>{{r.type}}</td>
+<td class="{{r.color}}">{{r.status}}{% if r.status=='Not monitored' %}<br><small>saved: {{r.saved}}</small>{% endif %}</td><td>{{r.collection}}</td><td><small>{{r.last_seen or 'never'}}</small></td></tr>
+{% else %}<tr><td colspan="6" class="muted">No devices match these filters.</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted small">Hostname is the name the agent reported; otherwise the saved asset name. Device type comes from the asset record (Unknown if blank). Stale = last good data older than 15 minutes. Not monitored = no agent, SNMP, API or SSH is set up, so there is no live health; the saved inventory status is shown underneath but is not proof the device is up. MMIT has no ping-only monitor, so collection shows Agent, API, SSH, SNMP, Multiple or Not configured.</p>
+<style>.mon-f label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.mon-f{align-items:flex-end;flex-wrap:wrap}.mon-wrap{overflow-x:auto}.mon th a{color:inherit}.mon td.grey{font-weight:600}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+{% endblock %}

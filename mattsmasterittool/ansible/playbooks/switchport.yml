@@ -1,0 +1,15 @@
+# Applies a generated switch-port config snippet. Vars come from the MMIT job file:
+#   vendor (cisco|juniper|arista), lines (list of config lines), ifname
+- hosts: targets
+  gather_facts: false
+  connection: ansible.netcommon.network_cli
+  tasks:
+    - name: Cisco IOS / IOS-XE
+      when: vendor == 'cisco'
+      cisco.ios.ios_config: { lines: "{{ lines }}" }
+    - name: Arista EOS
+      when: vendor == 'arista'
+      arista.eos.eos_config: { lines: "{{ lines }}" }
+    - name: Juniper Junos (set commands)
+      when: vendor == 'juniper'
+      junipernetworks.junos.junos_config: { lines: "{{ lines }}" }

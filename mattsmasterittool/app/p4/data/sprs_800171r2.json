@@ -1,0 +1,562 @@
+[
+{
+"id": "3.1.1",
+"title": "Limit system access to authorized users",
+"w": "5"
+},
+{
+"id": "3.1.2",
+"title": "Limit access to permitted transactions and functions",
+"w": "5"
+},
+{
+"id": "3.1.3",
+"title": "Control the flow of CUI",
+"w": "1"
+},
+{
+"id": "3.1.4",
+"title": "Separate duties of individuals",
+"w": "1"
+},
+{
+"id": "3.1.5",
+"title": "Employ least privilege",
+"w": "3"
+},
+{
+"id": "3.1.6",
+"title": "Use non-privileged accounts for non-security functions",
+"w": "1"
+},
+{
+"id": "3.1.7",
+"title": "Prevent non-privileged users executing privileged functions",
+"w": "1"
+},
+{
+"id": "3.1.8",
+"title": "Limit unsuccessful logon attempts",
+"w": "1"
+},
+{
+"id": "3.1.9",
+"title": "Provide privacy and security notices",
+"w": "1"
+},
+{
+"id": "3.1.10",
+"title": "Session lock with pattern-hiding displays",
+"w": "1"
+},
+{
+"id": "3.1.11",
+"title": "Terminate user sessions automatically",
+"w": "1"
+},
+{
+"id": "3.1.12",
+"title": "Monitor and control remote access sessions",
+"w": "5",
+"na": "remote access not permitted"
+},
+{
+"id": "3.1.13",
+"title": "Cryptography for remote access confidentiality",
+"w": "5",
+"na": "remote access not permitted"
+},
+{
+"id": "3.1.14",
+"title": "Route remote access via managed access points",
+"w": "1",
+"na": "remote access not permitted"
+},
+{
+"id": "3.1.15",
+"title": "Authorize remote privileged commands",
+"w": "1",
+"na": "remote access not permitted"
+},
+{
+"id": "3.1.16",
+"title": "Authorize wireless access before connections",
+"w": "5",
+"na": "wireless not permitted"
+},
+{
+"id": "3.1.17",
+"title": "Protect wireless access (authentication and encryption)",
+"w": "5",
+"na": "wireless not permitted"
+},
+{
+"id": "3.1.18",
+"title": "Control connection of mobile devices",
+"w": "5",
+"na": "mobile devices not permitted"
+},
+{
+"id": "3.1.19",
+"title": "Encrypt CUI on mobile devices",
+"w": "3",
+"na": "mobile devices not permitted"
+},
+{
+"id": "3.1.20",
+"title": "Verify and control connections to external systems",
+"w": "1"
+},
+{
+"id": "3.1.21",
+"title": "Limit use of portable storage on external systems",
+"w": "1"
+},
+{
+"id": "3.1.22",
+"title": "Control CUI posted on publicly accessible systems",
+"w": "1"
+},
+{
+"id": "3.2.1",
+"title": "Security awareness training",
+"w": "5"
+},
+{
+"id": "3.2.2",
+"title": "Role-based security training",
+"w": "5"
+},
+{
+"id": "3.2.3",
+"title": "Insider threat awareness training",
+"w": "1"
+},
+{
+"id": "3.3.1",
+"title": "Create and retain system audit logs",
+"w": "5"
+},
+{
+"id": "3.3.2",
+"title": "Trace actions to individual users",
+"w": "3"
+},
+{
+"id": "3.3.3",
+"title": "Review and update logged events",
+"w": "1"
+},
+{
+"id": "3.3.4",
+"title": "Alert on audit logging process failure",
+"w": "1"
+},
+{
+"id": "3.3.5",
+"title": "Correlate audit records for investigation",
+"w": "5"
+},
+{
+"id": "3.3.6",
+"title": "Audit record reduction and report generation",
+"w": "1"
+},
+{
+"id": "3.3.7",
+"title": "Synchronized system clocks for audit records",
+"w": "1"
+},
+{
+"id": "3.3.8",
+"title": "Protect audit information from unauthorized access",
+"w": "1"
+},
+{
+"id": "3.3.9",
+"title": "Limit audit management to privileged subset",
+"w": "1"
+},
+{
+"id": "3.4.1",
+"title": "Establish and maintain baseline configurations",
+"w": "5"
+},
+{
+"id": "3.4.2",
+"title": "Enforce security configuration settings",
+"w": "5"
+},
+{
+"id": "3.4.3",
+"title": "Track, review and approve system changes",
+"w": "1"
+},
+{
+"id": "3.4.4",
+"title": "Analyze security impact of changes",
+"w": "1"
+},
+{
+"id": "3.4.5",
+"title": "Access restrictions for changes",
+"w": "5"
+},
+{
+"id": "3.4.6",
+"title": "Employ least functionality",
+"w": "5"
+},
+{
+"id": "3.4.7",
+"title": "Restrict nonessential programs, ports and services",
+"w": "5"
+},
+{
+"id": "3.4.8",
+"title": "Deny-by-exception software policy",
+"w": "5"
+},
+{
+"id": "3.4.9",
+"title": "Control and monitor user-installed software",
+"w": "1"
+},
+{
+"id": "3.5.1",
+"title": "Identify system users and devices",
+"w": "5"
+},
+{
+"id": "3.5.2",
+"title": "Authenticate users, processes and devices",
+"w": "5"
+},
+{
+"id": "3.5.3",
+"title": "Multi-factor authentication (MFA)",
+"w": "S"
+},
+{
+"id": "3.5.4",
+"title": "Replay-resistant authentication",
+"w": "1"
+},
+{
+"id": "3.5.5",
+"title": "Prevent reuse of identifiers",
+"w": "1"
+},
+{
+"id": "3.5.6",
+"title": "Disable identifiers after inactivity",
+"w": "1"
+},
+{
+"id": "3.5.7",
+"title": "Enforce password complexity",
+"w": "1"
+},
+{
+"id": "3.5.8",
+"title": "Prohibit password reuse",
+"w": "1"
+},
+{
+"id": "3.5.9",
+"title": "Temporary passwords with immediate change",
+"w": "1"
+},
+{
+"id": "3.5.10",
+"title": "Store and transmit only protected passwords",
+"w": "5"
+},
+{
+"id": "3.5.11",
+"title": "Obscure authentication feedback",
+"w": "1"
+},
+{
+"id": "3.6.1",
+"title": "Operational incident-handling capability",
+"w": "5"
+},
+{
+"id": "3.6.2",
+"title": "Track, document and report incidents",
+"w": "5"
+},
+{
+"id": "3.6.3",
+"title": "Test incident response capability",
+"w": "1"
+},
+{
+"id": "3.7.1",
+"title": "Perform system maintenance",
+"w": "3"
+},
+{
+"id": "3.7.2",
+"title": "Controls on maintenance tools and personnel",
+"w": "5"
+},
+{
+"id": "3.7.3",
+"title": "Sanitize equipment removed for maintenance",
+"w": "1"
+},
+{
+"id": "3.7.4",
+"title": "Check diagnostic media for malicious code",
+"w": "3"
+},
+{
+"id": "3.7.5",
+"title": "MFA for nonlocal maintenance sessions",
+"w": "5",
+"na": "no nonlocal maintenance"
+},
+{
+"id": "3.7.6",
+"title": "Supervise unescorted maintenance personnel",
+"w": "1"
+},
+{
+"id": "3.8.1",
+"title": "Protect and store media containing CUI",
+"w": "3"
+},
+{
+"id": "3.8.2",
+"title": "Limit media access to authorized users",
+"w": "3"
+},
+{
+"id": "3.8.3",
+"title": "Sanitize or destroy media before disposal",
+"w": "5"
+},
+{
+"id": "3.8.4",
+"title": "Mark media with CUI markings",
+"w": "1"
+},
+{
+"id": "3.8.5",
+"title": "Control and account for media during transport",
+"w": "1"
+},
+{
+"id": "3.8.6",
+"title": "Cryptography on media during transport",
+"w": "1"
+},
+{
+"id": "3.8.7",
+"title": "Control use of removable media",
+"w": "5"
+},
+{
+"id": "3.8.8",
+"title": "Prohibit portable storage without identifiable owner",
+"w": "3"
+},
+{
+"id": "3.8.9",
+"title": "Protect confidentiality of backup CUI",
+"w": "1"
+},
+{
+"id": "3.9.1",
+"title": "Screen individuals prior to CUI access",
+"w": "3"
+},
+{
+"id": "3.9.2",
+"title": "Protect CUI during personnel actions",
+"w": "5"
+},
+{
+"id": "3.10.1",
+"title": "Limit physical access to authorized individuals",
+"w": "5"
+},
+{
+"id": "3.10.2",
+"title": "Protect and monitor the physical facility",
+"w": "5"
+},
+{
+"id": "3.10.3",
+"title": "Escort and monitor visitors",
+"w": "1"
+},
+{
+"id": "3.10.4",
+"title": "Keep physical access audit logs",
+"w": "1"
+},
+{
+"id": "3.10.5",
+"title": "Control physical access devices",
+"w": "1"
+},
+{
+"id": "3.10.6",
+"title": "Safeguard CUI at alternate work sites",
+"w": "1"
+},
+{
+"id": "3.11.1",
+"title": "Periodically assess risk",
+"w": "3"
+},
+{
+"id": "3.11.2",
+"title": "Scan for vulnerabilities periodically",
+"w": "5"
+},
+{
+"id": "3.11.3",
+"title": "Remediate vulnerabilities per risk assessments",
+"w": "1"
+},
+{
+"id": "3.12.1",
+"title": "Periodically assess security controls",
+"w": "5"
+},
+{
+"id": "3.12.2",
+"title": "Develop and implement plans of action (POA&M)",
+"w": "3"
+},
+{
+"id": "3.12.3",
+"title": "Monitor controls on an ongoing basis",
+"w": "5"
+},
+{
+"id": "3.12.4",
+"title": "System Security Plan (SSP)",
+"w": "R"
+},
+{
+"id": "3.13.1",
+"title": "Monitor and protect communications at boundaries",
+"w": "5"
+},
+{
+"id": "3.13.2",
+"title": "Secure architectural and engineering principles",
+"w": "5"
+},
+{
+"id": "3.13.3",
+"title": "Separate user and system management functionality",
+"w": "1"
+},
+{
+"id": "3.13.4",
+"title": "Prevent unauthorized transfer via shared resources",
+"w": "1"
+},
+{
+"id": "3.13.5",
+"title": "Public-access subnetworks separated from internal",
+"w": "5"
+},
+{
+"id": "3.13.6",
+"title": "Deny-all, permit-by-exception network traffic",
+"w": "5"
+},
+{
+"id": "3.13.7",
+"title": "Prevent split tunneling on remote devices",
+"w": "1"
+},
+{
+"id": "3.13.8",
+"title": "Cryptography to protect CUI in transit",
+"w": "3"
+},
+{
+"id": "3.13.9",
+"title": "Terminate network connections after sessions",
+"w": "1"
+},
+{
+"id": "3.13.10",
+"title": "Establish and manage cryptographic keys",
+"w": "1"
+},
+{
+"id": "3.13.11",
+"title": "FIPS-validated cryptography for CUI",
+"w": "F"
+},
+{
+"id": "3.13.12",
+"title": "Control collaborative computing devices",
+"w": "1"
+},
+{
+"id": "3.13.13",
+"title": "Control and monitor mobile code",
+"w": "1"
+},
+{
+"id": "3.13.14",
+"title": "Control and monitor VoIP",
+"w": "1",
+"na": "no VoIP"
+},
+{
+"id": "3.13.15",
+"title": "Protect authenticity of communications sessions",
+"w": "5"
+},
+{
+"id": "3.13.16",
+"title": "Protect confidentiality of CUI at rest",
+"w": "1"
+},
+{
+"id": "3.14.1",
+"title": "Identify, report and correct system flaws",
+"w": "5"
+},
+{
+"id": "3.14.2",
+"title": "Malicious code protection at designated locations",
+"w": "5"
+},
+{
+"id": "3.14.3",
+"title": "Monitor security alerts and advisories",
+"w": "5"
+},
+{
+"id": "3.14.4",
+"title": "Update malicious code protection mechanisms",
+"w": "5"
+},
+{
+"id": "3.14.5",
+"title": "Periodic and real-time system scans",
+"w": "3"
+},
+{
+"id": "3.14.6",
+"title": "Monitor traffic for attacks and indicators",
+"w": "5"
+},
+{
+"id": "3.14.7",
+"title": "Identify unauthorized use of systems",
+"w": "3"
+}
+]

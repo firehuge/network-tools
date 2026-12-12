@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block body %}
+<h1>First-run setup checklist</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">For new MMIT installs. Progress is derived from what’s already in this instance — no separate tracker to keep in sync. Links open the existing guided flows.</p>
+<div class="card">
+  <div class="row" style="align-items:center;gap:1rem">
+    <div style="flex:1;background:#e2e8f0;border-radius:8px;height:14px;overflow:hidden">
+      <div style="width:{{prog.pct}}%;background:#16a34a;height:100%"></div>
+    </div>
+    <b>{{prog.done}} / {{prog.total}}</b>
+  </div>
+</div>
+<ol style="list-style:none;padding:0;margin:1rem 0">
+{% for s in prog.steps %}
+<li class="card" style="margin:.6rem 0;display:flex;gap:1rem;align-items:flex-start">
+  <div style="font-size:1.4rem">{% if s.done %}✅{% else %}⬜{% endif %}</div>
+  <div style="flex:1">
+    <h3 style="margin:0 0 .25rem">{{s.title}}</h3>
+    <p class="muted" style="margin:0 0 .5rem">{{s.blurb}}</p>
+    {% if s.done %}<span class="pill green">Done</span> {% endif %}
+    <a class="btn sm {% if s.done %}sec{% endif %}" href="{{s.href}}">{% if s.done %}Review{% else %}Open{% endif %} →</a>
+    {% if s.about_href %}<a class="btn sm sec" href="{{s.about_href}}">About</a>{% endif %}
+  </div>
+</li>
+{% endfor %}
+</ol>
+<p class="muted small">Platform administrators only. Tenants use Customer setup outcomes after step 1.</p>
+{% endblock %}

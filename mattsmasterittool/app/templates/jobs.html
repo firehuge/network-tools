@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("ansible_jobs") }}<h1>Automation (Ansible)</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if not exe %}<div class="msg" style="border-color:#b91c1c"><span class="pill red">ANSIBLE NOT INSTALLED</span> Jobs are queued and their config is saved, but nothing runs. Install with <code>sudo apt install ansible</code> (or <code>pip install ansible</code>) and set the path below.</div>
+{% else %}<p><span class="pill green">Ansible found</span> <code>{{exe}}</code></p>{% endif %}
+<p><span class="pill {{'red' if live else 'green'}}">{{'LIVE MODE — approved changes push config' if live else 'DRY-RUN (--check --diff) — devices are not changed'}}</span></p>
+<table><tr><th>#</th><th>Change</th><th>Playbook</th><th>Mode</th><th>Status</th><th>Queued</th><th>Finished</th><th></th></tr>
+{% for j in jobs %}<tr><td>{{j.id}}</td><td>{% if j.change_id %}<a href="/changes/{{j.change_id}}">#{{j.change_id}} {{j.title}}</a> <small>({{j.cstatus}})</small>{% endif %}</td><td>{{j.playbook}}</td><td>{{'check' if j.check_mode else 'LIVE'}}</td>
+<td><span class="pill {{'green' if j.status in ['OK','Success','Done'] else 'red' if 'fail' in (j.status or '').lower() or 'error' in (j.status or '').lower() else 'yellow'}}">{{j.status}}</span></td><td>{{j.ts}}</td><td>{{j.finished or ''}}</td>
+<td><form method="post" action="/jobs/{{j.id}}/run"><button class="btn sm sec">Run now</button></form></td></tr>{% if j.output %}<tr><td></td><td colspan="7"><details><summary>Output</summary><pre>{{j.output[-4000:]}}</pre></details></td></tr>{% endif %}{% else %}<tr><td colspan="8">No jobs yet. Switch-port changes and cert deploys create jobs.</td></tr>{% endfor %}</table>
+{% if 'Admin' in u.group_list %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Settings (Admin)</h2><form method="post" action="/jobs/settings"><label>ansible-playbook path<input name="ansible_path" value="{{path or ''}}" placeholder="/usr/bin/ansible-playbook"></label>
+<label><input type="checkbox" name="ansible_live" value="on" {{'checked' if live}}> LIVE mode (runs without --check after the change is approved)</label><button class="btn">Save</button></form></div>{% endif %}{% endblock %}

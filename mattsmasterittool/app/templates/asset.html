@@ -1,0 +1,146 @@
+{% extends "base.html" %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Configuration item</div><h1>{{ a.name or 'New asset' }} {% if a.demo %}<span class="demo">DEMO</span>{% endif %}</h1></div>
+{% if a.id %}{% set lv = live_status %}{% if lv %}<span class="pill {{lv.color}}" title="{{ 'Last check-in ' ~ lv.last_seen if lv.last_seen else 'No check-in yet' }}">{{lv.status}}</span>{% else %}<span class="pill grey">{{a.status|upper}}</span>{% endif %}{% endif %}
+<span style="margin-left:auto" class="row">{% if a.id and u.is_platform_admin %}<button class="btn green" form="cmdbsyncform" title="Refresh this asset from every source now (read-only device reads, agent inventory refresh)">Sync Now</button>{% endif %}<a class="btn sec" href="/assets">Cancel</a><button class="btn" form="assetform">{{ 'Update' if a.id else 'Submit' }}</button></span></div>
+{% if msg %}<div class="msg">{{msg}}{% if a.id and "Connect device" in msg %} <a href="/monitoring/add?asset_id={{a.id}}">Connect device →</a>{% endif %}</div>{% endif %}
+{% if a.id %}{% include "_asset_lifecycle.html" %}{% endif %}
+<div class="grid2"><form class="card" method="post" action="/assets/save" id="assetform"><input type="hidden" name="id" value="{{a.id}}"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<div class="grid2"><div class="rec-grid" style="grid-column:1/-1;grid-template-columns:1fr;margin:0;border:0;padding:0">{% for k,l in [("name","Name"),("type","Type"),("vendor","Vendor"),("model","Model"),("os_version","OS / firmware"),("serial","Serial number"),("ip","IP / hostname"),("site","Site"),("owner_group","Owner team"),("cost","Replacement cost $")] %}
+<div class="f"><label for="f_{{k}}">{{l}}{% if k == 'name' %} *{% endif %}</label><input id="f_{{k}}" name="{{k}}" value="{{a.get(k) if a.get(k) is not none else ''}}"{% if k == 'name' %} required{% endif %}{% if k == 'type' %} list="asset_types" placeholder="Firewall, Switch, Router, Server…"{% endif %}{% if k == 'cost' %} inputmode="decimal"{% endif %}></div>{% endfor %}
+{% if not a.id %}<div class="f"><label for="f_org">Customer{% if not new_plat %} *{% endif %}</label><select id="f_org" name="org_id" {% if not new_plat %}required{% endif %}>{% if new_plat %}<option value="">No customer (internal — global administrators only)</option>{% endif %}{% for o in new_orgs or [] %}<option value="{{o.id}}" {{'selected' if (new_orgs|length == 1 and not new_plat) or (new_orgs|length == 1 and loop.first and new_plat) }}>{{o.name}}</option>{% endfor %}</select></div>{% endif %}
+<datalist id="asset_types">{% for t in ["Firewall","Switch","Router","Server","Hypervisor","Load Balancer","Wireless","Storage","Appliance","Workstation"] %}<option value="{{t}}">{% endfor %}</datalist></div>
+<div class="card" style="grid-column:1/-1;margin:0.5rem 0">
+<h3 style="margin-top:0">SNMPv3</h3>
+<p class="muted">SNMPv2c is not supported. Passphrases are encrypted at rest and are never shown again. Leave a passphrase blank to keep the one already saved.</p>
+{% if a.snmp_needs_v3 %}<div class="msg" style="border-color:var(--y);background:#fef9c3">SNMP needs v3 setup. A v2c community was previously stored and has been retired; it is not used for polling. Enter SNMPv3 settings below.</div>{% endif %}
+{% if snmp_view and snmp_view.configured %}
+<p>Configured user <b>{{snmp_view.user}}</b> · {{snmp_view.sec_level}} · auth {{snmp_view.auth_label}}{% if snmp_view.auth_legacy %} <span class="pill yellow">legacy SHA-1 — prefer SHA-256 or SHA-512</span>{% endif %}{% if snmp_view.priv_label %} · priv {{snmp_view.priv_label}}{% endif %} · passphrases set, not displayed.</p>
+{% elif a.id and not a.snmp_needs_v3 %}<p class="muted">No SNMPv3 credentials on this asset yet.</p>{% endif %}
+<div class="grid2">
+<div><label>Username</label><input name="snmp_user" value="{{snmp_view.user if snmp_view and snmp_view.user else ''}}" autocomplete="off"></div>
+<div><label>Security level</label>
+<select name="snmp_sec_level">
+<option value="authPriv" {% if not snmp_view or snmp_view.sec_level!='authNoPriv' %}selected{% endif %}>authPriv (default — authentication and encryption)</option>
+<option value="authNoPriv" {% if snmp_view and snmp_view.sec_level=='authNoPriv' %}selected{% endif %}>authNoPriv (authentication only — not encrypted)</option>
+</select>
+<label class="muted"><input type="checkbox" name="snmp_authnopriv_ack" value="1"> I understand authNoPriv does not encrypt SNMP traffic</label>
+</div>
+<div><label>Auth protocol</label>
+<select name="snmp_auth_proto">
+<option value="SHA256" {% if not snmp_view or snmp_view.auth_proto=='SHA256' %}selected{% endif %}>SHA-256 (preferred)</option>
+<option value="SHA512" {% if snmp_view and snmp_view.auth_proto=='SHA512' %}selected{% endif %}>SHA-512 (preferred)</option>
+<option value="SHA" {% if snmp_view and snmp_view.auth_proto=='SHA' %}selected{% endif %}>SHA-1 (legacy — warned)</option>
+</select></div>
+<div><label>Privacy protocol</label>
+<select name="snmp_priv_proto">
+<option value="AES" {% if not snmp_view or snmp_view.priv_proto!='AES256' %}selected{% endif %}>AES-128</option>
+<option value="AES256" {% if snmp_view and snmp_view.priv_proto=='AES256' %}selected{% endif %}>AES-256</option>
+</select></div>
+<div><label>Auth passphrase</label><input type="password" name="snmp_auth_pass" autocomplete="new-password" placeholder="{{ 'leave blank to keep saved' if snmp_view and snmp_view.auth_set else 'required to enable SNMP' }}"></div>
+<div><label>Privacy passphrase</label><input type="password" name="snmp_priv_pass" autocomplete="new-password" placeholder="{{ 'leave blank to keep saved' if snmp_view and snmp_view.priv_set else 'required for authPriv' }}"></div>
+{% if snmp_profiles %}
+<div><label>Or use a tenant SNMPv3 credential profile</label>
+<select name="snmp_cred_id"><option value="">— per-asset settings above —</option>
+{% for p in snmp_profiles %}<option value="{{p.id}}" {% if a.snmp_cred_id==p.id %}selected{% endif %}>{{p.name}} ({{p.username}})</option>{% endfor %}
+</select></div>
+{% endif %}
+<div><label class="muted"><input type="checkbox" name="snmp_clear" value="1"> Remove SNMPv3 settings from this asset</label></div>
+</div>
+</div>
+<div class="card" style="grid-column:1/-1;margin:0.5rem 0">
+<h3 style="margin-top:0">Internet exposure</h3>
+<label>Reachable from the internet? <select name="public_exposed">
+<option value="" {{'selected' if a.public_exposed is none}}>Not set</option><option value="1" {{'selected' if a.public_exposed==1}}>Yes: people outside our network can reach it</option><option value="0" {{'selected' if a.public_exposed==0}}>No: internal only</option></select></label>
+<label>Edge device (network boundary)? <select name="edge_device">
+<option value="" {{'selected' if a.edge_device is none}}>Decide from type and internet exposure</option><option value="1" {{'selected' if a.edge_device==1}}>Yes</option><option value="0" {{'selected' if a.edge_device==0}}>No</option></select></label>
+<p class="muted small">Used for vulnerability due dates (CISA BOD 26-04) and the end-of-support edge device report (BOD 26-02). Choose Yes if any check (scanner, NAT or VIP rule, CISA Cyber Hygiene) shows it can be reached from the internet. Not set uses the worst case.{% if a.exposure_ts %} Last set {{a.exposure_ts}} by {{a.exposure_by}}.{% endif %}</p>
+</div>
+<div class="card" style="grid-column:1/-1;margin:0.5rem 0">
+<h3 style="margin-top:0">End of life</h3>
+<label class="muted"><input type="checkbox" name="is_virtual" value="1" {% if life and life.is_virtual or a.is_virtual %}checked{% endif %}> Virtual asset (VM, cloud instance, or container) — Hardware EOL is N/A and is excluded from Overall EOL</label>
+{% if life and life.eol_date_migrated and life.eol_date_migrated.startswith('ambiguous') %}<p class="muted small">The previous single EOL date was migrated to {% if life.eol_date_migrated=='ambiguous-os' %}OS EOL{% else %}Hardware EOL{% endif %} because the original field was ambiguous. Confirm or use Accept and fill.</p>{% endif %}
+<div class="grid2">
+<div><label>Hardware EOL</label>
+{% if life and life.is_virtual %}
+<p><b>N/A (virtual)</b></p>
+<input type="hidden" name="hw_eol_date" value="">
+{% else %}
+<input name="hw_eol_date" type="date" value="{{a.get('hw_eol_date') or ''}}">
+<p class="muted small">{% if life and life.hw_meta and (life.hw_meta.tier or life.hw_meta.source) %}Source: {{life.hw_meta.source or '—'}} · tier: <b>{{life.hw_meta.tier or '—'}}</b> · checked {{life.hw_meta.checked_at or '—'}}{% else %}Type a date or use Look up / Accept and fill.{% endif %}</p>
+{% endif %}</div>
+<div><label>OS / firmware EOL</label>
+<input name="os_eol_date" type="date" value="{{a.get('os_eol_date') or ''}}">
+<p class="muted small">{% if life and life.os_meta and (life.os_meta.tier or life.os_meta.source) %}Source: {{life.os_meta.source or '—'}} · tier: <b>{{life.os_meta.tier or '—'}}</b> · checked {{life.os_meta.checked_at or '—'}}{% else %}Type a date or use Look up / Accept and fill.{% endif %}</p>
+</div>
+</div>
+<p><label>Overall EOL</label> <b>{{ (life.overall_eol if life and life.overall_eol else a.get('eol_date')) or '—' }}</b>
+<span class="muted small">— earliest of Hardware EOL (if this is not virtual) and OS EOL. Stored as the CMDB Overall EOL.</span></p>
+<input type="hidden" name="eol_date" value="{{a.get('eol_date') or ''}}">
+</div>
+</div>
+<p class="row"><button class="btn">{{ "Update" if a.id else "Submit" }}</button>{% if a.id %}<a class="btn sec" href="/compliance/{{a.id}}">✅ Compliance checklist</a>{% endif %}</p></form>
+{% if a.id %}<div><div class="card"><h2 style="margin-top:0">Health</h2>
+<div class="grid3">{% for k in ['cpu','mem','disk'] %}{% set v=a.get(k) %}<div class="tile {{'grey' if v is none else 'red' if v>=90 else 'yellow' if v>=75 else 'green'}}"><div class="n">{{ '%.0f'|format(v) ~ '%' if v is not none else '—' }}</div><div class="l">{{k|upper}}</div></div>{% endfor %}</div>
+<p>Last seen: <b>{{a.last_seen or 'never'}}</b> · Uptime: {{a.uptime or '—'}} · Interfaces up/down: {{a.iface_up if a.iface_up is not none else '—'}} / {{a.iface_down if a.iface_down is not none else '—'}}</p>
+{% if metrics %}<svg viewBox="0 0 600 120" class="chart" style="width:100%;border-radius:8px">{% for k,c in [('cpu','#2563eb'),('mem','#16a34a'),('disk','#eab308')] %}<polyline fill="none" stroke="{{c}}" stroke-width="2" points="{% for x in metrics %}{% if x[k] is not none %}{{ loop.index0 * 600 / ([metrics|length-1,1]|max) }},{{120 - x[k]*1.15}} {% endif %}{% endfor %}"/>{% endfor %}</svg><p class="legend">Blue CPU · Green Memory · Yellow Disk (last {{metrics|length}} samples)</p>{% endif %}
+<div class="row">{% if snmp_can_poll %}<form method="post" action="/monitoring/poll/{{a.id}}"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><button class="btn sm">📡 Poll SNMP now</button></form>{% endif %}
+<form method="post" action="/vulns/nvd/{{a.id}}"><button class="btn sm sec">🐞 Search NVD for CVEs</button></form></div></div>
+<div class="card"><h2 style="margin-top:0">Monitoring method</h2>
+{% if appliance %}<p><span class="pill blue">AGENTLESS</span> This is a firewall / hardened appliance: <b>agents are never installed</b>. Monitor via vendor API, a read-only service account, and/or SNMP.</p>
+{% for c in creds %}<p>{{ c.method|upper }} → {{c.host}}:{{c.port}} · <span class="pill {{'green' if c.last_ok else 'red' if c.last_ok==0 else 'grey'}}">{{'OK' if c.last_ok else 'FAIL' if c.last_ok==0 else 'not tested'}}</span> <span class="muted">{{c.last_test or ''}}</span></p>{% endfor %}
+<a class="btn sm" href="/monitoring/add?asset_id={{a.id}}">➕ Add / edit agentless monitoring</a>
+{% elif agent %}<p><span class="pill green">AGENT</span> v{{agent.version}} · last seen {{agent.last_seen}} · <a href="/monitoring/agents">manage</a></p>
+{% else %}<p class="muted">No agent yet.</p><a class="btn sm" href="/monitoring/agents">➕ Add Agent (Linux / Windows / macOS / API)</a> <a class="btn sm sec" href="/monitoring/add?asset_id={{a.id}}">Agentless instead</a>{% endif %}</div>
+<div class="card"><h2 style="margin-top:0">Need help?</h2><div class="row">
+<form method="post" action="/tickets/quick"><input type="hidden" name="asset_id" value="{{a.id}}"><button class="btn sm">🎫 Open internal ticket</button></form>
+<a class="btn sm sec" href="/cases/new?asset_id={{a.id}}">🏢 Open vendor case</a>
+<a class="btn sm sec" href="/assets/{{a.id}}/lifecycle">📦 Vendor lifecycle</a>
+<form method="post" action="/vulns/verify/{{a.id}}"><button class="btn sm sec">🔎 Verify CVEs by version (NVD CPE)</button></form></div>
+{% for e in ents %}<p class="muted">Support: {{e.vname}} · contract {{e.contract_id}} · {{e.level}} · expires {{e.expires}}</p>{% endfor %}
+{% if ips %}<p class="muted">IPAM: {% for i in ips %}{{i.ip}} ({{i.cidr}}{% if i.vlan_id %}, VLAN {{i.vlan_id}}{% endif %}) {% endfor %}</p>{% endif %}
+{% if certs_ %}<p class="muted">Certificates: {% for c in certs_ %}<a href="/certs/{{c.id}}">{{c.name}}</a> (exp {{(c.not_after or '')[:10]}}) {% endfor %}</p>{% endif %}
+{% if circuits_ %}<p class="muted">Circuits: {% for c in circuits_ %}<a href="/circuits/{{c.id}}">{{c.carrier}} {{c.circuit_id}}</a> {% endfor %}</p>{% endif %}</div>
+{% if u.is_admin %}<form method="post" action="/assets/{{a.id}}/delete" onsubmit="return confirm('Delete this asset?')"><button class="btn red sm">Delete asset</button></form>{% endif %}</div>{% endif %}</div>
+{% if a.id %}{% set svcs = svc_rows(a.id) %}{% if svcs or 'windows' in (a.os or '')|lower %}<div class="card" id="services"><h2 style="margin-top:0">Windows services</h2>
+<p class="muted">Reported by the MMIT agent every minute. MMIT alerts when a watched service that should be running stops, and closes the alert when it runs again.</p>
+{% if svcs %}<table><tr><th>Service</th><th>Status</th><th>Starts</th><th>Last report</th><th>What to do</th></tr>{% for s in svcs %}<tr><td>{{s.display}} <small class="muted">({{s.name}})</small></td><td><span class="pill {{s.color}}">{{s.label}}</span></td><td>{{s.start_type or '—'}}</td><td class="muted">{{s.last_seen}}</td><td><small>{{s.guide}}</small></td></tr>{% endfor %}</table>{% else %}<p class="muted">No service report yet (needs Windows agent 2.1.0 or later).</p>{% endif %}
+<form method="post" action="/assets/{{a.id}}/services" class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap"><label>Also watch (service names, comma separated) <input name="names" value="{{ svc_watch_extra(a.id)|join(', ') }}" placeholder="e.g. Spooler, MSSQLSERVER" size="40"></label><button class="btn sm sec">Save</button>
+<small class="muted">Always watched when installed: CertSvc, cloudflared, DNS, NTDS, W3SVC, WinRM.</small></form></div>{% endif %}{% endif %}
+{% if a.id %}{% include "_asset_patch.html" %}{% endif %}
+{% if a.id %}{% set crows = certmon_rows(a.id) %}{% set cw = certmon_watch(a.id) %}<div class="card" id="certs"><h2 style="margin-top:0">SSL certificates</h2>
+<p class="muted">Certificates this device serves or stores. Firewalls and appliances: <b>Check certificates now</b> reads them with a TLS handshake (and the device's certificate store when a Config-backup connection is saved). Servers with the MMIT agent report them by themselves on every check-in.</p>
+<table><tr><th>Status</th><th>Expires</th><th>Device</th><th>Certificate</th><th>Where</th><th>Source</th><th>Key</th><th>Last checked</th><th></th></tr>
+{% for r in crows %}<tr><td><span class="pill {{r.color}}">{{r.label}}</span></td>
+<td>{% if r.days is not none %}{% if r.days <= 0 %}<b>Expired {{-r.days}} days ago</b>{% else %}<b>{{r.days}} days</b>{% endif %}{% endif %}<br><small>{{(r.not_after or '')[:10]}}</small></td>
+<td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}#certs">{{r.aname}}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td><a href="/certs/{{r.id}}"><b>{{r.name}}</b></a><br><small class="muted">{{r.issuer or ''}}</small>{% if r.sans %}<br><small class="muted">SANs: {{r.sans[:120]}}</small>{% endif %}</td>
+<td><small>{{r.where}}</small>{% if r.check_error %}<br><span class="pill grey" title="{{r.check_error}}">last check failed</span>{% endif %}</td>
+<td><span class="pill blue">{{r.src_label}}</span></td>
+<td><small>{{r.key_type or ''}} {{r.key_size or ''}}</small>{% if r.fingerprint %}<br><small class="muted" title="SHA-256 {{r.fingerprint}}">SHA-256 {{r.fingerprint[:16]}}…</small>{% endif %}</td>
+<td class="muted"><small>{{r.last_seen or r.last_scan or ''}}</small></td>
+<td><a class="btn sm" href="{{r.renew}}">Renew in Cert Automation</a></td></tr>
+{% else %}<tr><td colspan="9" class="muted">No certificates seen yet.</td></tr>{% endfor %}</table>
+<form method="post" action="/assets/{{a.id}}/certs/check" class="row"><button class="btn sm">Check certificates now</button></form>
+<form method="post" action="/assets/{{a.id}}/certs/watch" class="row" style="gap:.5rem;align-items:flex-start;flex-wrap:wrap">
+<label>TLS ports to watch <input name="ports" value="{{cw.ports|join(', ')}}" placeholder="443, 8443" size="14"></label>
+<label>Certificate files (Linux agent, one per line) <textarea name="paths" rows="2" cols="40" placeholder="/etc/nginx/ssl/site.crt">{{cw.paths|join('\n')}}</textarea></label>
+<button class="btn sm sec">Save</button><small class="muted">Public certificate files only (.crt / .pem / .cer); key files are refused.</small></form></div>{% endif %}
+{% if a.id %}<h2>🛰️ Latest scan results</h2><div class="grid2"><div class="card">
+{% if scan %}<p>Last scan <b>{{scan.last_scan}}</b> (<a href="/scans/jobs/{{scan.last_job}}">job #{{scan.last_job}}</a>){% if scan.os %} · {{scan.os}}{% endif %}</p>
+{% if scan.score is not none %}<p>Compliance score: <span class="pill {{'green' if scan.score>=90 else 'yellow' if scan.score>=70 else 'red'}}" style="font-size:1.3em">{{scan.score}}%</span> {{scan.profile or ''}}<br><small>{{scan.summary or ''}}</small>{% if scan.report %} · <a href="/scans/report/{{a.id}}" target="_blank">OpenSCAP HTML report</a>{% endif %}</p>{% endif %}
+{% else %}<p class="muted">Never scanned.</p>{% endif %}
+<form method="post" action="/scans/run" class="row"><input type="hidden" name="assets" value="{{a.id}}">{% if a.org_id %}<input type="hidden" name="org_id" value="{{a.org_id}}">{% endif %}<input type="hidden" name="name" value="Asset scan {{a.name}}">{% for t in ['vuln','compliance','cert'] %}<input type="hidden" name="types" value="{{t}}">{% endfor %}<button class="btn sm">▶ Scan this asset now</button> <span class="muted small">uses no vault credential — set up a policy for authenticated scans</span></form>
+<p>Open findings: {% for s,n in fcount.items() %}<a class="pill {{'red' if s in ['Critical','CAT I','High'] else 'yellow' if s in ['Medium','CAT II'] else 'grey'}}" href="/findings?status=Open&asset={{a.id}}&sev={{s}}">{{n}} {{s}}</a> {% else %}<span class="pill green">none</span>{% endfor %} · {{npkgs}} packages inventoried</p>
+{% if ports %}<small>Open ports: {% for p in ports %}<code title="{{p.product}} {{p.version}}">{{p.port}}/{{p.proto}} {{p.service}}</code> {% endfor %}</small>{% endif %}</div>
+<div class="card"><b>Control frameworks / checklists</b> · <a href="/devices/{{a.id}}/checklist">Device checklist (STIG Viewer)</a>{% if fws %}<table>{% for f in fws %}<tr><td><a href="/checklist/{{a.id}}/{{f.id}}">{{f.name}}</a><br><small class="muted">{{f.kind}} {{f.version or ''}}</small></td>
+<td>{% if f.sc.pct is not none %}<span class="pill {{'green' if f.sc.pct>=90 else 'yellow' if f.sc.pct>=70 else 'red'}}">{{f.sc.pct}}%</span>{% endif %}<br><small>{{f.sc.open}} open · {{f.sc.nr}} not reviewed</small></td></tr>{% endfor %}</table>{% else %}<p class="muted">No checklists assigned. <a href="/library">Assign from the control library</a>.</p>{% endif %}</div></div>
+{% if afind %}<table><tr><th>Severity</th><th>Kind</th><th>Finding</th><th>Last seen</th></tr>{% for f in afind %}<tr><td><span class="pill {{'red' if f.severity in ['Critical','CAT I','High'] else 'yellow' if f.severity in ['Medium','CAT II'] else 'grey'}}">{{f.severity}}</span></td><td>{{f.kind}}</td><td><a href="/findings/{{f.id}}">{{f.title}}</a></td><td><small>{{f.last_seen}}</small></td></tr>{% endfor %}</table>{% endif %}
+<form class="row" method="post" action="/assets/{{a.id}}/criticality">Criticality <select name="criticality">{% for x in ["","High","Medium","Low"] %}<option value="{{x}}" {{"selected" if (a.criticality or "")==x}}>{{x or "auto (by type)"}}</option>{% endfor %}</select><button class="btn sm sec">Save</button></form><h2>🔁 Changes affecting this asset</h2>{% if achanges %}<table><tr><th>#</th><th>Change</th><th>Window</th><th>Status</th></tr>{% for c in achanges %}<tr><td><a href="/changes/{{c.id}}">{{c.id}}</a></td><td><a href="/changes/{{c.id}}">{{c.title}}</a></td><td>{{c.start or 'unscheduled'}} → {{c.end or ''}} {% if c.start and c.start[:10] >= now_date %}<span class="pill yellow">upcoming</span>{% else %}<span class="pill grey">past</span>{% endif %}</td><td>{{c.status}}</td></tr>{% endfor %}</table>{% else %}<p class="muted">None.</p>{% endif %}{% endif %}
+{% if vulns %}<h2>Vulnerabilities on this asset</h2><table><tr><th>CVE</th><th>Match</th><th>Score</th><th>KEV</th><th>Due (BOD 26-04)</th><th>Status</th><th>Summary</th></tr>{% for v in vulns %}<tr><td><a href="https://nvd.nist.gov/vuln/detail/{{v.cve_id}}" target="_blank">{{v.cve_id}}</a></td><td><span class="pill {{ {'confirmed':'red','scanner':'red','not affected':'grey'}.get(v.confidence,'yellow') }}" title="confirmed = version in NVD CPE range; scanner = seen by Nessus/ACAS; possible = name match only">{{v.confidence or 'possible'}}</span></td><td>{{v.cvss or ''}}</td><td>{% if v.kev %}<span class="pill red">KEV</span>{% endif %}</td><td><small title="{{v.bod_rule or ''}}">{{ v.bod_due or ('Next upgrade' if v.bod_rule else '') }}</small></td><td>{{v.ast}} {{v.patch_date or ''}}</td><td>{{v.summary}}</td></tr>{% endfor %}</table>{% endif %}
+{% if timeline %}<h2>Timeline</h2><table><tr><th>When</th><th>What</th><th>Detail</th></tr>{% for ts,k,t,link in timeline %}<tr><td class="muted">{{ts}}</td><td>{{k}}</td><td>{% if link %}<a href="{{link}}">{{t}}</a>{% else %}{{t}}{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% set al = asset_logs(a.id) %}{% if al %}<div class="card"><h3>📜 Recent logs <a class="small" href="/logs?host={{a.ip}}">all</a></h3><table class="small">{% for r in al %}<tr><td><small>{{r.ts}}</small></td><td>{{syslog_sevs[r.severity]}}</td><td>{{r.app}}</td><td data-raw style="font-family:monospace">{{r.msg}}</td></tr>{% endfor %}</table></div>{% endif %}
+{% set loc = dcim_location(a.id) if dcim_location is defined else none %}{% if loc %}<div class="card"><h3>📍 Rack location</h3><p><a href="/dcim/racks/{{loc.rack_id}}"><b>{{loc.path.site}} / {{loc.path.room}} / Row {{loc.path.row}} / {{loc.rack}}</b></a> · U{{loc.u_start}}{% if loc.u_size>1 %}–{{loc.u_start+loc.u_size-1}}{% endif %} ({{loc.face}}) · {{loc.power_w|int}} W</p>
+{% if loc.cables %}<table><tr><th>Port</th><th>Connects to</th><th>Hops</th></tr>{% for c in loc.cables %}<tr><td><a href="/dcim/cables?mount={{loc.id}}&port={{c.port|urlencode}}">{{c.port}}</a></td><td>{{c.end}} : {{c.end_port}}</td><td>{{c.hops}}</td></tr>{% endfor %}</table>{% endif %}</div>{% endif %}
+{% if a.id %}{% with kb_kind="asset", kb_oid=a.id, kb_text=a.name ~ ' ' ~ (a.type or '') ~ ' ' ~ (a.get('vendor') or '') ~ ' ' ~ (a.get('model') or '') %}{% include "_kb_panel.html" %}{% endwith %}{% endif %}{% if a.id and u.is_platform_admin %}<form method="post" action="/cmdb/{{a.id}}/sync" id="cmdbsyncform"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"></form>{% endif %}
+{% if a.id %}{% set _facts = cmdb_facts(a.id) %}{% if _facts %}<div class="card"><h2>Synced facts</h2><table><tr><th>Source</th><th>Fact</th><th>Value</th><th>Updated</th></tr>{% for f in _facts %}<tr><td>{{f.source}}</td><td>{{f.k}}</td><td>{{f.v}}</td><td>{{f.ts}}</td></tr>{% endfor %}</table></div>{% endif %}{% endif %}
+{% endblock %}

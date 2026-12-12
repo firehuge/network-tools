@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<div class="card" style="max-width:380px;margin:80px auto">
+<h1>Two-factor authentication</h1>
+{% if error %}<div class="msg" style="border-color:var(--r);background:#fee2e2;color:#7f1d1d">{{error}}</div>{% endif %}
+<form method="post" action="/login/mfa">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<label>Authenticator or recovery code</label><input name="code" autofocus autocomplete="one-time-code">
+<p><button class="btn" style="width:100%">Verify</button></p>
+</form>
+<p class="muted" style="text-align:center"><a href="/login">← Back to login</a></p>
+</div>{% endblock %}

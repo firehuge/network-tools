@@ -1,0 +1,101 @@
+{% extends "base.html" %}{% block title %}New change<style>.ready-card{margin:.6rem 0 1rem;padding:.7rem 1rem}.checklist{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem 1.2rem}
+.checklist li::before{content:"○ ";color:#a33}.checklist li.ok::before{content:"✓ ";color:#1a7f37}.checklist li.ok{color:#1a7f37}.checklist li.opt::before{content:"– ";color:#667}.req{color:#a33}
+.field-miss textarea,.field-miss input{border-color:#d33;box-shadow:0 0 0 2px #fdd}</style>
+<script>
+(function(){
+  const $=id=>document.getElementById(id), f=$("cnew");
+  const val=id=>($(id)&&$(id).value||"").trim();
+  function state(){
+    const emerg=val("c_type")==="Emergency", high=val("c_risk")==="High", s=val("c_start"), e=val("c_end");
+    const r={title:!!val("c_title"), window:emerg||(!!s&&!!e&&e>s), impl:emerg||!!val("c_impl")||!!val("c_desc"), backout:emerg||!!val("c_back"), test:!!val("c_test")||(!high)};
+    return {r, high, emerg};
+  }
+  const fieldOf={title:"c_title",window:"c_start",impl:"c_impl",backout:"c_back",test:"c_test"};
+  function paint(){
+    const {r,high}=state(); let miss=0;
+    document.querySelectorAll("#c_ready_list li").forEach(li=>{const k=li.dataset.k, ok=r[k]&&!(k==="test"&&!val("c_test")&&high);
+      li.classList.toggle("ok", k==="test"? !!val("c_test") : ok); li.classList.toggle("opt", k==="test"&&!val("c_test")&&!high); if(!ok) miss++;});
+    $("c_test_req").textContent = high ? "required for High risk" : "recommended";
+    $("c_ready_sum").textContent = miss ? miss+" item(s) left before it can go to approval" : "All set: it will go straight to Pending Approval";
+    $("c_submit").textContent = miss ? "Submit for approval ("+miss+" missing)" : "Submit for approval";
+    return miss;
+  }
+  f.addEventListener("input", paint); f.addEventListener("change", paint);
+  ["c_type","c_risk"].forEach(id=>$(id)&&$(id).addEventListener("change", paint));
+  $("c_next").addEventListener("click", ()=>{const d=new Date(); d.setMinutes(0,0,0); d.setHours(d.getHours()+1);
+    const fmt=x=>new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,16); $("c_start").value=fmt(d); d.setHours(d.getHours()+1); $("c_end").value=fmt(d); paint();});
+  f.addEventListener("submit", ev=>{
+    if(ev.submitter && ev.submitter.id==="c_draft") return;
+    const {r}=state(); const missing=Object.keys(r).filter(k=>!r[k]);
+    document.querySelectorAll(".field-miss").forEach(x=>x.classList.remove("field-miss"));
+    if(missing.length){ ev.preventDefault(); missing.forEach(k=>{const el=$(fieldOf[k]); if(el) el.closest(".f").classList.add("field-miss");});
+      const first=$(fieldOf[missing[0]]); if(first) first.focus();
+      $("c_ready_sum").textContent="Fill in the items marked ○ to submit for approval, or use Save as draft."; $("c_ready").scrollIntoView({block:"nearest"}); }
+  });
+  paint();
+})();
+</script>
+{% endblock %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Change request</div><h1>New change</h1></div><div class="rec-act"><a class="btn sec" href="/changes">Cancel</a><button class="btn sec" form="cnew" name="draft" value="1" id="c_draft" formnovalidate>Save as draft</button> <button class="btn" form="cnew" id="c_submit">Submit for approval</button></div></div>
+<div class="card ready-card" id="c_ready" aria-live="polite"><b>Ready for approval?</b> <span class="muted small" id="c_ready_sum"></span>
+<ul class="checklist" id="c_ready_list">
+<li data-k="title">Short description</li>
+<li data-k="window">Planned window (start and end, end after start)</li>
+<li data-k="impl">Implementation plan (the steps, in order)</li>
+<li data-k="backout">Backout plan (how to undo it)</li>
+<li data-k="test">Test plan (<span id="c_test_req">recommended; required for High risk</span>)</li>
+</ul><p class="muted small" style="margin:.2rem 0 0">Emergency changes can be submitted without plans or a window; add them before the review.
+<button type="button" class="btn sm sec" id="c_next">Use next hour as the window</button></p></div>
+<form id="cnew" method="post" action="/changes/new">
+<div class="rec-grid">
+<div class="f wide"><label for="c_title">Short description *</label><input id="c_title" name="title" required maxlength="150" placeholder="What will change, on what" autofocus></div>
+<div class="f"><label for="c_type">Type</label><select id="c_type" name="change_type">{% for t in ["Normal","Standard","Emergency"] %}<option>{{t}}</option>{% endfor %}</select></div>
+<div class="f"><label for="c_risk">Risk</label><select id="c_risk" name="risk">{% for r in ["Low","Medium","High"] %}<option {{'selected' if r == 'Medium'}}>{{r}}</option>{% endfor %}</select></div>
+<div class="f"><label for="c_start">Planned start <span class="req">*</span></label><input id="c_start" type="datetime-local" name="start"></div>
+<div class="f"><label for="c_end">Planned end <span class="req">*</span></label><input id="c_end" type="datetime-local" name="end"></div>
+<div class="f"><label for="c_grp">Approval group</label><select id="c_grp" name="owner_group">{% for g in grp_choices %}<option {{'selected' if g == 'Network'}}>{{g}}</option>{% endfor %}</select></div>
+{% if orgs %}<div class="f"><label for="c_org">Customer</label><select id="c_org" name="org_id">{% if plat %}<option value="">— internal / none —</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>{% endif %}
+<div class="f wide"><label for="c_desc">Description</label><textarea id="c_desc" name="description" rows="5" placeholder="Why, what exactly, expected impact"></textarea></div>
+<div class="f wide"><label for="c_impl">Implementation plan <span class="req">*</span></label><textarea id="c_impl" name="impl_plan" rows="3" placeholder="Steps, in order"></textarea></div>
+<div class="f wide"><label for="c_test">Test plan</label><textarea id="c_test" name="test_plan" rows="3" placeholder="How you will confirm it worked"></textarea></div>
+<div class="f wide"><label for="c_back">Backout plan <span class="req">*</span></label><textarea id="c_back" name="backout" rows="3" placeholder="How to roll back if it goes wrong"></textarea></div>
+</div></form>
+<p class="muted small">Times are {{ local_tz_label() }}. When the readiness checks pass (window, plans, risk) the change goes to <b>Pending Approval</b>; otherwise it is saved as <b>Draft</b> and the change page lists what is missing.</p>
+<style>.ready-card{margin:.6rem 0 1rem;padding:.7rem 1rem}.checklist{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem 1.2rem}
+.checklist li::before{content:"○ ";color:#a33}.checklist li.ok::before{content:"✓ ";color:#1a7f37}.checklist li.ok{color:#1a7f37}.checklist li.opt::before{content:"– ";color:#667}.req{color:#a33}
+.field-miss textarea,.field-miss input{border-color:#d33;box-shadow:0 0 0 2px #fdd}</style>
+<script>
+(function(){
+  const $=id=>document.getElementById(id), f=$("cnew");
+  const val=id=>($(id)&&$(id).value||"").trim();
+  function state(){
+    const emerg=val("c_type")==="Emergency", high=val("c_risk")==="High", s=val("c_start"), e=val("c_end");
+    const r={title:!!val("c_title"), window:emerg||(!!s&&!!e&&e>s), impl:emerg||!!val("c_impl")||!!val("c_desc"), backout:emerg||!!val("c_back"), test:!!val("c_test")||(!high)};
+    return {r, high, emerg};
+  }
+  const fieldOf={title:"c_title",window:"c_start",impl:"c_impl",backout:"c_back",test:"c_test"};
+  function paint(){
+    const {r,high}=state(); let miss=0;
+    document.querySelectorAll("#c_ready_list li").forEach(li=>{const k=li.dataset.k, ok=r[k]&&!(k==="test"&&!val("c_test")&&high);
+      li.classList.toggle("ok", k==="test"? !!val("c_test") : ok); li.classList.toggle("opt", k==="test"&&!val("c_test")&&!high); if(!ok) miss++;});
+    $("c_test_req").textContent = high ? "required for High risk" : "recommended";
+    $("c_ready_sum").textContent = miss ? miss+" item(s) left before it can go to approval" : "All set: it will go straight to Pending Approval";
+    $("c_submit").textContent = miss ? "Submit for approval ("+miss+" missing)" : "Submit for approval";
+    return miss;
+  }
+  f.addEventListener("input", paint); f.addEventListener("change", paint);
+  ["c_type","c_risk"].forEach(id=>$(id)&&$(id).addEventListener("change", paint));
+  $("c_next").addEventListener("click", ()=>{const d=new Date(); d.setMinutes(0,0,0); d.setHours(d.getHours()+1);
+    const fmt=x=>new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,16); $("c_start").value=fmt(d); d.setHours(d.getHours()+1); $("c_end").value=fmt(d); paint();});
+  f.addEventListener("submit", ev=>{
+    if(ev.submitter && ev.submitter.id==="c_draft") return;
+    const {r}=state(); const missing=Object.keys(r).filter(k=>!r[k]);
+    document.querySelectorAll(".field-miss").forEach(x=>x.classList.remove("field-miss"));
+    if(missing.length){ ev.preventDefault(); missing.forEach(k=>{const el=$(fieldOf[k]); if(el) el.closest(".f").classList.add("field-miss");});
+      const first=$(fieldOf[missing[0]]); if(first) first.focus();
+      $("c_ready_sum").textContent="Fill in the items marked ○ to submit for approval, or use Save as draft."; $("c_ready").scrollIntoView({block:"nearest"}); }
+  });
+  paint();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>DCIM device library</h1><p class="muted">Pick a model when placing a device in a rack and its size, power and ports fill in automatically. <a href="/dcim">Back to DCIM</a> · <a href="/dcim/pdus">PDU polling</a></p>
+<table><tr><th>Manufacturer</th><th>Model</th><th>Kind</th><th>U</th><th>Depth</th><th>Typical W</th><th>Ports</th><th></th></tr>
+{% for m in models %}<tr><td>{{m.manufacturer}}</td><td>{{m.model}}</td><td>{{m.kind}}</td><td>{{m.u_size}}</td><td>{{m.depth}}</td><td>{{m.power_w|int}}</td><td>{{m.ports}}</td>
+<td>{% if can_edit %}<form method="post" action="/dcim/library/{{m.id}}/delete"><button class="btn sec sm">Delete</button></form>{% endif %}</td></tr>{% endfor %}</table>
+{% if can_edit %}<div class="card"><h3>Add / update a model</h3><form method="post" action="/dcim/library" class="row"><input name="manufacturer" placeholder="Manufacturer" required><input name="model" placeholder="Model" required>
+<select name="kind"><option>device</option><option>patch</option><option>blank</option><option>shelf</option></select><input name="u_size" type="number" value="1" style="width:4em" title="U">
+<select name="depth"><option>full</option><option>half</option></select><input name="power_w" type="number" placeholder="Typical W" style="width:7em"><input name="ports" type="number" placeholder="Ports" style="width:5em"><button class="btn">Save</button></form>
+<form method="post" action="/dcim/library/import" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".csv" required><button class="btn sec">Import CSV</button> <span class="muted">columns: manufacturer, model, kind, u_size, depth, power_w, ports</span></form></div>{% endif %}
+{% endblock %}

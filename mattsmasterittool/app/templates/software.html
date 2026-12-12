@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block title %}Software inventory{% endblock %}{% block body %}
+<div class="lv-head"><h1>Software inventory</h1><span class="exports"><a class="btn sm sec" href="/software.csv?{{qs}}{% if 'view=' not in qs %}{{'&' if qs else ''}}view={{view}}{% endif %}">Export CSV</a></span></div>
+<p class="muted">Installed software on servers, reported by the MMIT agent (Linux 2.2.0+: dpkg / rpm packages; Windows 2.3.0+: installed programs from the registry) and by credentialed scans. Feeds the CMDB asset page, CVE checks, license compliance (Finance / TBM) and ISSO reviews.</p>
+<form method="get" class="card row" action="/software"><input type="hidden" name="view" value="{{view}}">
+<label>Software name <input name="q" value="{{f.q}}" placeholder="e.g. openssl, Chrome" size="18"></label>
+<label>Server / asset <select name="asset"><option value="">All servers</option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if f.asset == a.id|string}}>{{a.name}}</option>{% endfor %}</select></label>
+<label>Patch group <select name="group"><option value="">All groups</option>{% for g in pgroups %}<option value="{{g.id}}" {{'selected' if f.group == g.id|string}}>{{g.name}}</option>{% endfor %}</select></label>
+<label>OS family <select name="os"><option value="">All</option><option value="linux" {{'selected' if f.os=='linux'}}>Linux</option><option value="windows" {{'selected' if f.os=='windows'}}>Windows</option></select></label>
+<label>Publisher / vendor <input name="publisher" value="{{f.publisher}}" size="14"></label>
+{% if f.name %}<input type="hidden" name="name" value="{{f.name}}"><span class="chip">Exact: {{f.name}} <a href="/software?view={{view}}">×</a></span>{% endif %}
+<button class="btn sm">Filter</button> <a class="btn sm sec" href="/software?view={{view}}">Clear</a></form>
+<div class="tabs">{% for k, l in [("software", "By Software"), ("server", "By Server")] %}<a href="/software?{{ qs|replace('view=software','')|replace('view=server','') }}&view={{k}}" class="{{'on' if view == k}}">{{l}}</a>{% endfor %}</div>
+<p class="muted">{{total}} install rows{% if capped %} (first 5,000 shown; narrow the filter or use Export CSV for all){% endif %}.</p>
+{% if view == "software" %}<table><tr><th>Software</th><th>Version</th><th>Publisher</th><th>OS family</th><th>Installs</th><th>Servers</th></tr>
+{% for e in titles %}<tr><td><a href="/software?view=server&name={{e.name|urlencode}}"><b>{{e.name}}</b></a></td><td>{{e.version}}</td><td><small>{{e.publisher}}</small></td><td>{{e.os_family|title}}</td><td>{{e.count}}</td>
+<td><small>{{ e.servers[:5]|join(', ') }}{% if e.servers|length > 5 %} +{{e.servers|length - 5}} more{% endif %}</small></td></tr>
+{% else %}<tr><td colspan="6">No software inventory yet. Install or upgrade the MMIT agent (Monitoring → Agents) or run a credentialed scan.</td></tr>{% endfor %}</table>
+{% else %}<table><tr><th>Server</th><th>Software</th><th>Version</th><th>Publisher</th><th>Arch</th><th>OS family</th><th>Source</th><th>Last seen</th></tr>
+{% for r in rows %}<tr><td><a href="/assets/{{r.asset_id}}#software">{{r.aname}}</a></td><td>{{r.name}}</td><td>{{r.version}}</td><td><small>{{r.publisher}}</small></td><td>{{r.arch}}</td><td>{{r.os_family|title}}</td><td><span class="pill {{'blue' if r.source=='agent' else 'grey'}}">{{r.source}}</span></td><td class="muted"><small>{{r.last_seen}}</small></td></tr>
+{% else %}<tr><td colspan="8">No software matches.</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

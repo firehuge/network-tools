@@ -1,0 +1,34 @@
+{
+  "catalog": {
+    "uuid": "00000000-0000-4000-8000-000000000171",
+    "metadata": {
+      "title": "NIST SP 800-171 Rev 3 (MMIT e2e fixture)",
+      "version": "e2e-fixture",
+      "oscal-version": "1.1.2"
+    },
+    "groups": [
+      {
+        "id": "3.1",
+        "title": "Access Control",
+        "controls": [
+          {
+            "id": "3.1.1",
+            "title": "Limit system access",
+            "props": [
+              {
+                "name": "label",
+                "value": "3.1.1"
+              }
+            ],
+            "parts": [
+              {
+                "name": "statement",
+                "prose": "Limit system access to authorized users."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

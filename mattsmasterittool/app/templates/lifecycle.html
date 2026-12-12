@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<p><a href="/assets/{{a.id}}">← {{a.name}}</a></p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Vendor lifecycle — {{a.name}}</h1>
+<p class="muted">{{a.vendor}} · {{a.model or 'no model'}} · OS/firmware {{a.os_version or 'unknown'}} · CMDB eol_date: <b>{{a.eol_date or '—'}}</b></p>
+{% if can_write %}<form method="post" action="/assets/{{a.id}}/lifecycle/lookup"><button class="btn">🔍 Look up lifecycle</button>
+<span class="muted small">Matches hardware (vendor+model) and OS version separately. Shows a preview you must accept — never auto-overwrites CMDB.</span></form>{% endif %}
+{% if flags %}<div class="card"><h3>Refresh flags (dates changed upstream — not applied)</h3>
+<table><tr><th>Scope</th><th>Field</th><th>Was</th><th>Now</th><th>When</th><th></th></tr>
+{% for f in flags %}<tr><td>{{f.scope}}</td><td>{{labels.get(f.field,f.field)}}</td><td>{{f.old_date}}</td><td>{{f.new_date}}</td><td>{{f.ts}}</td>
+<td>{% if can_write %}<form method="post" action="/assets/{{a.id}}/lifecycle/flags/{{f.id}}/ack"><button class="btn sm sec">Ack</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+<div class="card"><h3>Accepted lifecycle dates</h3>
+<table><tr><th>Scope</th><th>Field</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th><th>Accepted</th></tr>
+{% for r in rows %}<tr><td>{{r.scope}}</td><td>{{labels.get(r.field,r.field)}}</td><td><b>{{r.date or '—'}}</b></td>
+<td>{{r.vendor_term or ''}}</td><td><small>{% if r.source_url %}<a href="{{r.source_url}}" target="_blank" rel="noopener">{{r.source}}</a>{% else %}{{r.source}}{% endif %}</small></td>
+<td>{{r.checked_at}}</td><td>{{r.accepted_by}} {{(r.accepted_ts or '')[:16]}}</td></tr>
+{% else %}<tr><td colspan="7">None yet — run Look up lifecycle.</td></tr>{% endfor %}</table></div>
+{% if previews %}<p class="muted">Recent previews: {% for p in previews %}<a href="/assets/{{a.id}}/lifecycle/preview/{{p.id}}">#{{p.id}}</a> {{p.status}} {{p.ts}} · {% endfor %}</p>{% endif %}
+<p class="muted small">Cisco EoX adapter: {{'enabled' if cisco_on else 'off (default)'}}{% if cisco_on %}, credentials {{'configured' if cisco_cfg else 'missing'}}{% endif %}. Platform admin: <a href="/settings/lifecycle">Lifecycle settings</a>.</p>
+{% endblock %}

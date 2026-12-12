@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<h1>CIS manual checks</h1>
+<p class="muted">Palo Alto and FortiGate devices with a CIS benchmark: how many checks still need a person. Open a device to see what to check and what evidence to attach.</p>
+<table><tr><th>Device</th><th>Vendor</th><th>Manual items</th><th>Not started</th><th>Check again / expired</th><th>Waiting for ISSO</th><th>Signed</th><th>No evidence yet</th></tr>
+{% for d in devs %}<tr><td><a href="/devices/{{d.id}}/checklist/manual">{{d.name}}</a></td><td>{{ 'Palo Alto' if d.vendor_key=='paloalto' else 'FortiGate' }} {{d.model or ''}}</td>
+<td>{{d.total}}</td><td>{% if d.c.needs %}<span class="pill red">{{d.c.needs}}</span>{% else %}0{% endif %}</td><td>{{d.c.rereview + d.c.expired}}</td><td>{{d.c.proposed}}</td><td>{{d.c.signed + d.c.expiring}}</td><td>{{d.no_ev}}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No Palo Alto or FortiGate devices have a CIS benchmark yet.</td></tr>{% endfor %}</table>
+{% endblock %}

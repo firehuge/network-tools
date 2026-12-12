@@ -1,0 +1,40 @@
+{% macro opts(f, val) %}{% set vals = val if val is iterable and val is not string else [val] %}{% set ns = namespace(g=None) %}{% for o in f._opts or [] %}{% if o|length > 2 and o[2] != ns.g %}{% if ns.g %}</optgroup>{% endif %}<optgroup label="{{o[2]}}">{% set ns.g = o[2] %}{% endif %}<option value="{{o[0]}}" {% if o[0] in vals %}selected{% endif %}>{{o[1]}}</option>{% endfor %}{% if ns.g %}</optgroup>{% endif %}{% endmacro %}
+{% macro input(f, name, val, roles) %}{% set t = f.type %}{% set ph = f.placeholder or {'ip':'10.0.0.5','cidr':'10.0.0.0/24','ipcidr':'10.0.0.0/24, 10.1.1.5','port':'tcp/443, udp/53'}.get(t, '') %}
+{% if t in ('dropdown','asset','user','group','multiselect') %}{% set multi = f.multiple or t == 'multiselect' %}
+<select name="{{name}}" {% if multi %}multiple size="{{ [ (f._opts or [])|length, 6 ]|min if (f._opts or [])|length > 1 else 2 }}"{% endif %} {% if f.source == 'app_roles' %}data-roles="1"{% endif %} {% if f.required and not multi %}data-req="1"{% endif %}>
+{% if not multi %}<option value="">— select —</option>{% endif %}
+{% if f.source == 'app_roles' %}{% for r in (roles or {}).values()|sum(start=[])|unique %}<option {% if r == val %}selected{% endif %}>{{r}}</option>{% endfor %}{% else %}{{ opts(f, val) }}{% endif %}</select>
+{% elif t == 'textarea' %}<textarea name="{{name}}" rows="3" placeholder="{{ph}}">{{val or ''}}</textarea>
+{% elif t == 'checkbox' %}<input type="checkbox" name="{{name}}" value="yes" {% if val %}checked{% endif %} style="width:auto">
+{% elif t == 'date' %}<input type="date" name="{{name}}" value="{{val or ''}}">
+{% elif t == 'number' %}<input type="number" name="{{name}}" value="{{val or ''}}" {% if f.min is defined %}min="{{f.min}}"{% endif %} {% if f.max is defined %}max="{{f.max}}"{% endif %}>
+{% else %}<input name="{{name}}" value="{{val or ''}}" placeholder="{{ph}}" data-kind="{{t}}">{% endif %}{% endmacro %}
+
+{% macro form_fields(item, vals, errors, roles) %}
+{% for f in item.form %}<div class="ff" data-name="{{f.name}}" {% if f.show_if %}data-show-field="{{f.show_if.field}}" data-show-in='{{ f.show_if["in"]|tojson }}'{% endif %}>
+{% if f.type == 'rows' %}<label>{{f.label}}{% if f.required %} *{% endif %}</label>{% if f.help %}<div class="muted small">{{f.help}}</div>{% endif %}
+<table class="rows" data-rows="{{f.name}}" data-max="{{f.max_rows or 50}}"><thead><tr><th>#</th>{% for s in f.fields %}<th>{{s.label}}{% if s.required %} *{% endif %}</th>{% endfor %}<th></th></tr></thead><tbody>
+{% set rows = (vals.get(f.name) or [{}]) %}{% for r in rows %}{% set ri = loop.index0 %}<tr><td class="rn">{{loop.index}}</td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__' ~ ri ~ '__' ~ s.name, r.get(s.name), roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" onclick="rowDel(this)">✕</button></td></tr>{% endfor %}</tbody></table>
+<template data-tpl="{{f.name}}"><tr><td class="rn"></td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__IDX__' ~ s.name, '', roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" onclick="rowDel(this)">✕</button></td></tr></template>
+<button type="button" class="btn small" onclick="rowAdd(this, '{{f.name}}')">＋ Add another {{ f.row_label or 'row' }}</button>
+<button type="button" class="btn small" onclick="rowDup(this, '{{f.name}}')">⧉ Duplicate last</button>
+{% for k, e in errors.items() if k.startswith(f.name ~ '.') or k == f.name %}<div class="err">⚠ {{e}}</div>{% endfor %}
+{% else %}<label>{{f.label}}{% if f.required %} *{% endif %}</label>{{ input(f, f.name, vals.get(f.name), roles) }}{% if f.help %}<div class="muted small">{{f.help}}</div>{% endif %}
+{% if errors.get(f.name) %}<div class="err">⚠ {{errors[f.name]}}</div>{% endif %}{% endif %}</div>{% endfor %}
+{% endmacro %}
+
+{% macro script(roles) %}<style>.err{color:#c0392b;font-size:13px;margin:2px 0}.rows td{padding:2px}.rows input,.rows select{min-width:110px}.small{font-size:12px}.ff{margin-bottom:6px}</style>
+<script>
+const ROLES = {{ (roles or {})|tojson }};
+function renum(tb){[...tb.rows].forEach((tr,i)=>{tr.querySelector('.rn').textContent=i+1;tr.querySelectorAll('[name]').forEach(e=>{e.name=e.name.replace(/__(\d+|IDX)__(?!.*__\d+__)/,'__'+i+'__')})})}
+function rowAdd(b,n,copy){const box=b.closest('.ff'),tb=box.querySelector('table[data-rows] tbody'),max=+box.querySelector('table').dataset.max;if(tb.rows.length>=max){alert('Maximum '+max+' rows');return}
+ let tr;if(copy&&tb.rows.length){tr=tb.rows[tb.rows.length-1].cloneNode(true);const src=tb.rows[tb.rows.length-1].querySelectorAll('select');tr.querySelectorAll('select').forEach((s,i)=>s.value=src[i].value)}else{tr=box.querySelector('template').content.firstElementChild.cloneNode(true)}
+ tb.appendChild(tr);renum(tb);tr.querySelectorAll('[name]').forEach(e=>e.name=e.name.replace('__IDX__','__'+(tb.rows.length-1)+'__'));const f=tr.querySelector('input,select');if(f)f.focus()}
+function rowDup(b,n){rowAdd(b,n,true)}
+function rowDel(b){const tb=b.closest('tbody');if(tb.rows.length<=1){b.closest('tr').querySelectorAll('input,select').forEach(e=>e.value='');return}b.closest('tr').remove();renum(tb)}
+function vals(form,name){return [...form.querySelectorAll('[name="'+name+'"]')].flatMap(e=>e.type=='checkbox'?(e.checked?[e.value]:[]):e.multiple?[...e.selectedOptions].map(o=>o.value):[e.value])}
+function refresh(form){form.querySelectorAll('.ff[data-show-field]').forEach(d=>{const want=JSON.parse(d.dataset.showIn),cur=vals(form,d.dataset.showField),on=cur.some(v=>want.includes(v));d.style.display=on?'':'none';d.querySelectorAll('input,select,textarea').forEach(e=>e.disabled=!on)})
+ const sys=form.querySelector('[name="system"]');form.querySelectorAll('select[data-roles]').forEach(s=>{const key=sys?sys.value:'',list=ROLES[key];if(s.dataset.for===key)return;s.dataset.for=key;const keep=s.value;
+  s.innerHTML='<option value="">— select —</option>'+(list&&list.length?list:[...new Set(Object.values(ROLES).flat())]).map(r=>`<option${r==keep?' selected':''}>${r.replace(/</g,'&lt;')}</option>`).join('')})}
+document.querySelectorAll('form.sf').forEach(f=>{f.addEventListener('change',()=>refresh(f));refresh(f)});
+</script>{% endmacro %}

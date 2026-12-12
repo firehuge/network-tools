@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}<p><a href="/monitoring">← Monitoring</a></p><h1>Add SNMP device(s)</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="grid2"><div class="card"><form method="post" action="/monitoring/snmp">
+<label>IP, range, or CIDR<input name="target" value="{{f.target or ''}}" placeholder="10.1.1.1  ·  10.1.1.10-40  ·  10.1.1.0/28" required></label>
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<input type="hidden" name="version" value="3">
+<p class="muted">SNMPv3 only (authPriv default). v2c communities, MD5, and DES are not accepted.</p>
+<label>Username<input name="v3_user" value="{{f.v3_user or 'mmit'}}"></label>
+<label>Security level<select name="sec_level"><option value="authPriv" selected>authPriv (default)</option><option value="authNoPriv">authNoPriv (not encrypted — acknowledge below)</option></select></label>
+<label class="muted"><input type="checkbox" name="snmp_authnopriv_ack" value="1"> I understand authNoPriv does not encrypt SNMP traffic</label>
+<div class="grid2"><label>Auth<select name="auth_proto">{% for x,l in [('SHA256','SHA-256 (preferred)'),('SHA512','SHA-512 (preferred)'),('SHA','SHA-1 (legacy)')] %}<option value="{{x}}" {{'selected' if x==(f.auth_proto or 'SHA256')}}>{{l}}</option>{% endfor %}</select></label><label>Auth password<input name="auth_key" type="password" autocomplete="new-password"></label>
+<label>Privacy<select name="priv_proto">{% for x,l in [('AES','AES-128'),('AES256','AES-256')] %}<option value="{{x}}" {{'selected' if x==(f.priv_proto or 'AES')}}>{{l}}</option>{% endfor %}</select></label><label>Privacy password<input name="priv_key" type="password" autocomplete="new-password"></label></div>
+<div class="grid2"><label>Owner group<select name="owner_group"><option></option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select></label><label>Site<input name="site" value="{{f.site or ''}}"></label></div>
+<div class="row"><button class="btn sec" name="action" value="test">🔌 Test first IP</button><button class="btn" name="action" value="discover">🔎 Discover + add to CMDB</button></div>
+<p class="muted">Reads sysName, sysDescr, model, and serial (ENTITY-MIB). SNMPv3 secrets are stored encrypted; nothing is echoed back. v2c is not used.</p></form>
+{% if results %}<h2>Results</h2><table><tr><th>IP</th><th>Found</th><th>Detail</th></tr>{% for ip,d,err in results %}<tr><td>{{ip}}</td><td><span class="pill {{'green' if d else 'grey'}}">{{'yes' if d else 'no answer'}}</span></td>
+<td>{% if d %}<b>{{d.sysName or ''}}</b> {{d.vendor or ''}} {{d.model or ''}} {{d.serial or ''}}<br><small>{{(d.sysDescr or '')[:140]}}</small>{% else %}<small>{{err}}</small>{% endif %}</td></tr>{% endfor %}</table>{% endif %}</div>
+<div class="card"><h2 style="margin-top:0">Device-side config (copy & paste)</h2><p class="muted">Replace &lt;authpass&gt;/&lt;privpass&gt; on the device. Only this server is allowed to poll.</p>
+{% for vname, text in snip.items() %}<details><summary><b>{{vname}}</b></summary><div class="copy"><button type="button" class="btn sm" onclick="cp(this)">📋 Copy</button><pre>{{text}}</pre></div></details>{% endfor %}</div></div>{% endblock %}

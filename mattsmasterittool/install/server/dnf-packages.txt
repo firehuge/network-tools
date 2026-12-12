@@ -1,0 +1,19 @@
+# dnf dependencies read by install.sh on Fedora / RHEL / Rocky / Alma: <package> <required|standalone|optional>
+# "standalone" packages are the minimum for the app alone (--standalone); "required" adds nginx TLS, SNMP tools and NTP.
+chrony                   required    # NTP server/client (UDP 123)
+libcap                   required    # setcap for raw sockets
+net-snmp-utils           required    # SNMP polling tools
+nginx                    required    # TLS reverse proxy 80/443
+poppler-utils            required    # pdftotext for CIS PDF import
+unzip                    required    # content bundles
+curl                     standalone  # health checks, content download
+openssl                  standalone  # self-signed cert, CA
+python3                  standalone  # runtime (venv is built in)
+python3-pip              standalone  # pip in venv
+rsync                    standalone  # code copy
+sqlite                   standalone  # DB CLI / backups
+ansible-core             optional    # STIG/CIS remediation, agentless collection
+nmap                     optional    # discovery / -sV scans
+openscap-scanner         optional    # SCAP scans
+scap-security-guide      optional    # SCAP Security Guide content
+sshpass                  optional    # Ansible password SSH

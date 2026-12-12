@@ -1,0 +1,10 @@
+# Example stub playbook for CIS L1 Linux item 5.2.8 (SSH root login)
+- hosts: all
+  become: true
+  tasks:
+    - name: Disable SSH root login
+      ansible.builtin.lineinfile: {path: /etc/ssh/sshd_config, regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no'}
+      notify: restart sshd
+  handlers:
+    - name: restart sshd
+      ansible.builtin.service: {name: ssh, state: restarted}

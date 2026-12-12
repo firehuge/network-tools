@@ -1,0 +1,29 @@
+# MMIT live test cases
+
+Live end-to-end drills run against the lab (TEST server, real lab hosts and a lab firewall). Each file lists the
+setup, every step with the record IDs and state changes MMIT produced, how the result was checked on the device,
+the cleanup, and what the drill taught us. Lab labels are generic; no addresses, secrets or customer data.
+
+| Test case | What it proves |
+|---|---|
+| [agent-self-update.md](agent-self-update.md) | Click-only agent self-update: admin queues agent_update, Linux and Windows agents pull it over outbound 443, verify SHA-256 + syntax, keep .bak, swap atomically and report Done; older agents told to re-run the installer once; nothing automatic |
+| [cert-renewal-push.md](cert-renewal-push.md) | Staged cert → Internal Lab CA signs → push refused while the change is pending → approved push to a FIPS-CC PA-VM with fingerprint read-back → rollback proves it is gone; management cert untouched |
+| [config-drift-remediation.md](config-drift-remediation.md) | Out-of-band firewall change → drift + diff → linked change → revert on device → re-pull verifies → closed |
+| [cve-remediation.md](cve-remediation.md) | Credentialed vulnerability scan → finding → ticket → approved change → patch → automatic re-scan marks it fixed |
+| [enterprise-governance-pack.md](enterprise-governance-pack.md) | BOD 26-02 edge report, CIS extras, OSCAL 1.2.3, per-user time zones, signed evidence package, scoped read API, TBM, property register |
+| [fedora-rpm-vuln-scan.md](fedora-rpm-vuln-scan.md) | Fedora/RHEL-family host: RPM packages + DNF security advisories → grouped findings → patch → re-scan marks fixed |
+| [ipsec-tunnels.md](ipsec-tunnels.md) | IPsec tunnels: Managed <-> Managed and Managed <-> External partner, matching vendor configs (7 vendors + Generic / Other vendor-neutral), Partner Handoff Sheet with PSK omitted, Change Request, topology links, read-only status check; no device changed |
+| [itil-ticket-change.md](itil-ticket-change.md) | Ticket → change → two-step approval → execution → closeout, for a Linux server and a firewall |
+| [master-cmdb-sync.md](master-cmdb-sync.md) | Admin Master CMDB Sync: agents (refresh jobs), Device API, SSH, SNMP, certificates, topology into the CMDB; hand-typed values kept; schedule OFF |
+| [monitoring-incident.md](monitoring-incident.md) | Outage alert → incident → approved change → live fix → recovery detected → alert resolved → closeout |
+| [no-auto-scan.md](no-auto-scan.md) | MMIT never scans or sweeps the network unless a person starts it or turns on a schedule |
+| [oscal-and-palo-hardening.md](oscal-and-palo-hardening.md) | OSCAL 1.2.3 SSP / POA&M / Assessment Results from the full NIST 800-53 Rev 5 catalog pass NIST's own schemas; read-only Palo Alto hardening check on a Panorama-managed and two standalone firewalls with zero changes |
+| [patching-and-software.md](patching-and-software.md) | Agent software inventory + pending updates (Ubuntu, Fedora, Windows) into the CMDB, /software search + CSV, /patching compliance, dry-run through the outbound-443 job queue; nothing installed |
+| [ssl-cert-monitoring.md](ssl-cert-monitoring.md) | SSL certificate monitoring from the right source per device (TLS probe, device API, Linux and Windows agents): 5-day test cert → Critical alert → renewed cert auto-resolves; tiered 30/14/7/expired alerts without spam; device-API inventory of 10 lab devices with CA/vendor-default noise rules |
+| [standalone-cert-automation.md](standalone-cert-automation.md) | Built-in certificate automation (vendored ACR core): live inspect, read-only device facts, ML-DSA blocked on FIPS-CC / 11.x before any change, dry run, audit |
+| [topology-map.md](topology-map.md) | Topology map from every source: read-only device API and SSH reads, stored config backups, IPAM subnets and IPsec tunnels; per-source banner; dark-mode canvas; view filters, tiered layout, per-source toggles; PNG / JPEG / SVG / Visio / Lucidchart exports; no device changed |
+| [updates-verified-install.md](updates-verified-install.md) | Click-only update check → signed + hashed download → admin Install (disclaimer, now or later) through a root helper that re-verifies |
+| [windows-agent-monitoring.md](windows-agent-monitoring.md) | Windows Server agent: outbound-only enrollment, accurate OS + metrics, "Agent stopped" alert and automatic recovery, watched services (stop alert → auto-resolve) |
+
+Lab users for the drills: an engineer (Server + Network teams), a team lead (Server + Network), an ISSO and an admin (emergency change authority). Every
+approval is an e-signature (password re-entry) and the same person cannot approve their own change.

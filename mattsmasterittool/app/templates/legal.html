@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Legal notice</h1>
+<p class="muted">Apache License 2.0 — warranty and liability per §§ 7–8. Not a substitute for reading LICENSE.</p>
+<pre class="card" style="white-space:pre-wrap;font-family:inherit">{{text}}</pre>
+{% if is_ga and must_ack %}
+<form method="post" action="/legal/ack" class="card">
+<p>As a global administrator you must acknowledge this notice (install also required typing ACCEPT or MMIT_ACCEPT_LICENSE=yes).</p>
+<label>Type <b>I ACKNOWLEDGE</b></label>
+<input name="confirm" required autocomplete="off">
+<button class="btn green">Acknowledge and continue</button>
+</form>
+{% elif ack %}
+<p class="muted">You acknowledged version <code>{{ack.version}}</code> at {{ack.ts}}.</p>
+{% elif u %}
+<p class="muted">Only global administrators must acknowledge this notice in-app.</p>
+{% else %}
+<p><a href="/login">Sign in</a> as a global administrator to acknowledge. Installers also require ACCEPT / MMIT_ACCEPT_LICENSE=yes.</p>
+{% endif %}
+<p><a href="/about">About</a></p>
+{% endblock %}

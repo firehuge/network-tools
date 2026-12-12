@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("vulnerabilities") }}<h1>Vulnerabilities</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="card row"><form method="post" action="/vulns/sync-kev"><button class="btn">⬇️ Sync CISA KEV (actively exploited list)</button></form>
+<a class="btn sm" href="/vuln-due">Due dates (BOD 26-04)</a>
+<span class="muted">{{kev_total}} KEV CVEs in database. Per-asset NVD search and <b>Verify by version</b> are on each asset page. Match: <span class="pill red">confirmed</span> version inside NVD CPE range · <span class="pill red">scanner</span> seen by ACAS/Nessus · <span class="pill yellow">possible</span> product-name match only. <span class="pill red">KEV</span> = being exploited in the wild, fix first.</span></div>
+<table><tr><th>Asset</th><th>CVE</th><th>Match</th><th>Score</th><th>Risk</th><th>Status</th><th>Schedule patch</th><th>Summary</th></tr>
+{% for v in rows %}{% set col = 'red' if v.kev else 'red' if (v.cvss or 0)>=9 else 'yellow' if (v.cvss or 0)>=7 else 'grey' %}<tr>
+<td><a href="/assets/{{v.aid}}">{{v.aname}}</a></td><td><a href="https://nvd.nist.gov/vuln/detail/{{v.cve_id}}" target="_blank">{{v.cve_id}}</a>{% if v.source=='demo' %} <span class="demo">DEMO</span>{% endif %}</td><td><span class="pill {{ {'confirmed':'red','scanner':'red','not affected':'grey'}.get(v.confidence,'yellow') }}">{{v.confidence or 'possible'}}</span></td><td>{{v.cvss or '—'}}</td>
+<td><span class="pill {{col}}">{{'KEV - EXPLOITED' if v.kev else v.severity or '?'}}</span>{% if v.bod_due %}<br><small title="{{v.bod_rule}}">Due {{v.bod_due}} (BOD 26-04)</small>{% elif v.bod_rule %}<br><small title="{{v.bod_rule}}">Fix at next upgrade</small>{% endif %}</td>
+<td><form method="post" action="/vulns/status" class="row"><input type="hidden" name="asset_id" value="{{v.aid}}"><input type="hidden" name="cve_id" value="{{v.cve_id}}">
+<select name="status" onchange="this.form.submit()">{% for s in ['Open','Patch Scheduled','Patched','Risk Accepted','False Positive'] %}<option {{'selected' if s==v.ast}}>{{s}}</option>{% endfor %}</select></form></td>
+<td>{% if v.ast=='Open' %}<form method="post" action="/vulns/patch" class="row"><input type="hidden" name="asset_id" value="{{v.aid}}"><input type="hidden" name="cve_id" value="{{v.cve_id}}"><input type="date" name="patch_date" required style="width:140px"><button class="btn sm">Schedule</button></form>{% else %}{{v.patch_date or ''}}{% endif %}</td>
+<td style="max-width:380px">{{v.summary[:180]}}</td></tr>{% endfor %}</table>{% endblock %}

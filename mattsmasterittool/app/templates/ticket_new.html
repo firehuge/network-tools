@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}New ticket{% endblock %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Ticket</div><h1>New ticket</h1></div><div class="rec-act"><a class="btn sec" href="/tickets">Cancel</a><button class="btn" form="tnew">Submit</button></div></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<form id="tnew" method="post" action="/tickets/new">
+<div class="rec-grid">
+<div class="f wide"><label for="t_title">Short description *</label><input id="t_title" name="title" required maxlength="150" placeholder="What is wrong, or what do you need?" autofocus></div>
+<div class="f"><label for="t_prio">Priority</label><select id="t_prio" name="priority">{% for v, l in prios %}<option value="{{v}}" {{'selected' if v == 'P3'}}>{{l}}</option>{% endfor %}</select></div>
+<div class="f"><label for="t_grp">Assignment group</label><select id="t_grp" name="group_name"><option value="">From the device (or Network)</option>{% for g in grp_choices %}<option>{{g}}</option>{% endfor %}</select></div>
+<div class="f"><label for="t_asset">Device (optional)</label><select id="t_asset" name="asset_id"><option value="">— none —</option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if a.id == asset_id}}>{{a.name}}{% if a.ip %} · {{a.ip}}{% endif %}</option>{% endfor %}</select></div>
+{% if orgs %}<div class="f"><label for="t_org">Customer</label><select id="t_org" name="org_id">{% if plat %}<option value="">— internal / none —</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>{% endif %}
+<div class="f wide"><label for="t_desc">Description</label><textarea id="t_desc" name="description" rows="8" placeholder="Steps to reproduce, impact, when it started, anything you already tried."></textarea></div>
+</div>
+<p class="muted">P1 tickets raise a critical alert to on-call. When a device is chosen, the ticket belongs to that device's customer. SLA due time is set from the priority.</p>
+</form>{% endblock %}

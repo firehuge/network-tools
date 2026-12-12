@@ -1,0 +1,1 @@
+{"lldp": [{"local_port": "Gi1/0/48", "remote_name": "tsw1", "remote_port": "Gi1/0/48"}], "cdp": [], "arp": [], "mac": [{"mac": "00:50:56:aa:bb:02", "port": "Gi1/0/5"}, {"mac": "00:50:56:aa:bb:01", "port": "Gi1/0/48"}]}

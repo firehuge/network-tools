@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>SBOM &amp; vendor risk</h1>
+{% if orgs and (u.is_platform_admin or orgs|length > 1) %}<form method="get" class="card"><select name="org"><option value="0">{{ 'All tenants + global' if u.is_platform_admin else 'All my tenants' }}</option>{% for o in orgs %}<option value="{{o.id}}" {% if filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select><button>Filter</button></form>{% endif %}
+<div class="card"><a href="/api/sbom/summary?org={{filter_org}}">JSON</a>{% if can_edit %} · <form method="post" action="/sbom/rematch" style="display:inline"><button>Re-match vulns</button></form>
+<form method="post" action="/sbom/check" style="display:inline"><button>Run check &amp; alert</button></form>{% endif %}</div>
+<h2>Vendor risk</h2>
+<table><tr><th>Vendor</th><th>Score</th><th>Tier</th><th>Criticality</th><th>Data</th><th>Attestation</th><th>Assessed / due</th><th>Flags</th></tr>
+{% for v in risk %}<tr><td><b>{{v.name}}</b>{% if v.org_id %} <span class="muted">[org {{v.org_id}}]</span>{% endif %}</td><td>{{v.score}}</td><td style="color:{{ '#c33' if v.tier=='High' else '#c90' if v.tier=='Medium' else '#3a3' }}">{{v.tier}}</td>
+<td>{{v.criticality or 2}}</td><td>{{v.data_access or 'none'}}</td><td>{{v.cert or '—'}} {{v.cert_expiry or ''}}</td><td>{{v.last_assessed or '—'}} / {{v.next_due or '—'}}</td><td>{{ v.flags|join('; ') }}</td></tr>
+{% if can_edit %}<tr><td colspan="8"><details><summary>Edit</summary><form method="post" action="/sbom/vendor/{{v.id}}"><select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(global/legacy)</option>{% endif %}{% for o in worgs %}<option value="{{o.id}}" {% if (v is defined and v.org_id == o.id) or filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select>
+<label>Criticality (1-4)</label><input name="criticality" value="{{v.criticality or 2}}" size="2"><label>Data access</label><select name="data_access">{% for d in data %}<option {{'selected' if d==v.data_access}}>{{d}}</option>{% endfor %}</select>
+<label>Attestation</label><input name="cert" value="{{v.cert or ''}}" placeholder="SOC 2 Type II"><label>Expires</label><input name="cert_expiry" value="{{v.cert_expiry or ''}}" placeholder="YYYY-MM-DD">
+<label>Last assessed</label><input name="last_assessed" value="{{v.last_assessed or ''}}"><label>Next due (blank = auto)</label><input name="next_due" value="{{v.next_due or ''}}"><label>Notes</label><input name="notes" value="{{v.notes or ''}}"><button>Save</button></form></details></td></tr>{% endif %}
+{% else %}<tr><td colspan="8" class="muted">No vendors yet. Add them on <a href="/vendors">Vendors &amp; cases</a>.</td></tr>{% endfor %}</table>
+<h2>SBOMs</h2>
+{% if can_edit %}<form method="post" action="/sbom/upload" enctype="multipart/form-data" class="card"><b>Upload CycloneDX / SPDX JSON</b> <select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(global/legacy)</option>{% endif %}{% for o in worgs %}<option value="{{o.id}}" {% if filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select><input name="product" placeholder="product name (optional)">
+<select name="vendor_id"><option value="">no vendor</option>{% for v in vendors %}<option value="{{v.id}}">{{v.name}}</option>{% endfor %}</select><input type="file" name="file" required><button>Upload</button></form>{% endif %}
+{% for d in docs %}<div class="card"><b>{{d.product}}</b> {{d.version}} · {{d.fmt}} · {{d.vendor or 'no vendor'}} · {{d.n}} components · <b style="color:{{ '#c33' if d.crit else 'inherit' }}">{{d.vulns|length}} vulns ({{d.crit}} critical)</b> · {{d.uploaded}}
+{% if can_edit %}<form method="post" action="/sbom/{{d.id}}/delete" style="display:inline"><button>×</button></form>{% endif %}
+{% if d.vulns %}<table><tr><th>Vuln</th><th>CVSS</th><th>Component</th><th>Summary</th></tr>{% for x in d.vulns %}<tr><td>{{x.id}} {{x.cves|join(' ')}}</td><td>{{x.cvss}}</td><td>{{x.comp}} {{x.ver}}</td><td>{{x.summary}}</td></tr>{% endfor %}</table>{% endif %}
+<details><summary>Components</summary><table>{% for c in d.comps %}<tr><td>{{c.name}}</td><td>{{c.version}}</td><td class="muted">{{c.purl}}</td><td>{{c.license}}</td></tr>{% endfor %}</table></details></div>
+{% else %}<p class="muted">No SBOMs uploaded.</p>{% endfor %}
+{% endblock %}

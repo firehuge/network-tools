@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<h1>Auditor accounts</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Give an outside or internal auditor a sign-in that can <b>look but not change</b> anything, only sees the customers you pick, and <b>stops working on its end date</b> (at most {{max_days}} days; you can extend it). Everything they open is in the <a href="/audit">audit log</a>.</p>
+<form method="post" action="/auditors/new" class="card"><h3 style="margin-top:0">Add an auditor</h3><div class="grid2">
+<div><label>Username</label><input name="username" required pattern="[a-z0-9._-]{3,40}" placeholder="e.g. jdoe.audit"></div>
+<div><label>Full name</label><input name="name" required></div>
+<div><label>Email</label><input name="email" type="email"></div>
+<div><label>Password (12+ characters; give it to them privately)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"></div>
+<div><label>Access ends</label><input name="expires" type="date" value="{{default_exp}}" max="{{max_exp}}" required></div>
+<div><label>Customers they can see</label><select name="org_ids" multiple size="5" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>
+</div><p><button class="btn">Add auditor</button></p></form>
+<table><tr><th>Auditor</th><th>Customers</th><th>Access ends</th><th>Status</th><th>Added by</th><th></th></tr>
+{% for r in rows %}<tr><td>{{r.name}}<br><small class="muted">{{r.username}}{% if r.email %} · {{r.email}}{% endif %}</small></td>
+<td>{% for o in r.orgs %}{{o.name}}{{', ' if not loop.last}}{% endfor %}</td><td>{{(r.expires_at or '')[:10]}}</td>
+<td>{% if not r.active or r.expired %}<span class="pill grey">Ended</span>{% else %}<span class="pill green">Active</span>{% endif %}</td><td>{{r.created_by or ''}}</td>
+<td><form method="post" action="/auditors/{{r.username}}/extend" class="row" style="gap:0.25rem"><input type="date" name="expires" max="{{max_exp}}" required aria-label="New end date"><button class="btn sm sec">Extend</button></form>
+{% if r.active and not r.expired %}<form method="post" action="/auditors/{{r.username}}/revoke"><button class="btn sm sec">End access now</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No auditor accounts yet.</td></tr>{% endfor %}</table>
+{% endblock %}

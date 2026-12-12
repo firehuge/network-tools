@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}<h1>New vendor case (draft)</h1>
+<div class="msg">Nothing is sent to the vendor. You will get a ready-to-paste summary, an email link, and a place to record their case number.</div>
+<form method="post" action="/cases/new"><input type="hidden" name="asset_id" value="{{asset_id or ''}}"><input type="hidden" name="circuit_id" value="{{circuit_id or ''}}"><input type="hidden" name="alert_id" value="{{alert_id or ''}}"><input type="hidden" name="ticket_id" value="{{ticket_id or ''}}">
+<div class="grid2"><label>Vendor<select name="vendor_id" required>{% for v in vendors %}<option value="{{v.id}}" {{'selected' if ctx.v and v.id==ctx.v.id}}>{{v.name}}</option>{% endfor %}</select></label>
+<label>Severity<select name="severity">{% for s in ['P1','P2','P3','P4'] %}<option {{'selected' if s==ctx.sev}}>{{s}}</option>{% endfor %}</select></label></div>
+{% if ctx.a %}<p>Device: <a href="/assets/{{ctx.a.id}}">{{ctx.a.name}}</a> · serial {{(ctx.ent or {}).get('serial') or ctx.a.serial or '?'}}{% if ctx.ent %} · contract {{ctx.ent.contract_id}} {{ctx.ent.level}} exp {{ctx.ent.expires}}{% else %} · <span class="pill yellow">no entitlement on file</span>{% endif %}</p>{% endif %}
+{% if ctx.c %}<p>Circuit: {{ctx.c.carrier}} {{ctx.c.circuit_id}}</p>{% endif %}
+<label>Summary (edit freely)<textarea name="summary" rows="18" style="font-family:monospace">{{draft}}</textarea></label><label>Our contact<input name="contact" value="{{u.name}}"></label>
+<button class="btn">Save draft + link to ticket</button></form>{% endblock %}

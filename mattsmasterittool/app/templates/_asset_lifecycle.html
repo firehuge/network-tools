@@ -1,0 +1,92 @@
+<div class="card" id="lifecycle">
+  <h2 style="margin-top:0">Vendor lifecycle dates</h2>
+  <p class="muted">End of Sale, End of Software Updates, End of Support, and Overall EOL with the vendor’s term, source, and when it was checked. Nothing is written to this asset until you click <b>Accept and fill</b>.</p>
+  {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+
+  <div class="grid2">
+    <div>
+      <h3 style="margin-top:0">Hardware{% if a.model %} · {{a.model}}{% endif %}</h3>
+      <table>
+        <tr><th>Milestone</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th></tr>
+        {% for f in (life.fields if life else []) %}
+          {% set r = life.accepted.get('hardware', {}).get(f) if life else none %}
+          <tr>
+            <td>{{ life.labels.get(f,f) if life else f }}</td>
+            <td><b>{{ r.date if r and r.date else '—' }}</b></td>
+            <td>{{ r.vendor_term if r else '' }}</td>
+            <td><small>{% if r and r.source_url %}<a href="{{r.source_url}}" target="_blank" rel="noopener">{{r.source or 'source'}}</a>{% elif r %}{{r.source or ''}}{% endif %}</small></td>
+            <td>{{ r.checked_at if r else '' }}</td>
+          </tr>
+        {% endfor %}
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Software{% if a.os_version %} · {{a.os_version}}{% endif %}</h3>
+      <p class="muted small">PAN-OS / OS version EOL when a lookup finds data (from endoflife.date or an accepted row).</p>
+      <table>
+        <tr><th>Milestone</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th></tr>
+        {% for f in (life.fields if life else []) %}
+          {% set r = life.accepted.get('software', {}).get(f) if life else none %}
+          <tr>
+            <td>{{ life.labels.get(f,f) if life else f }}</td>
+            <td><b>{{ r.date if r and r.date else '—' }}</b></td>
+            <td>{{ r.vendor_term if r else '' }}</td>
+            <td><small>{% if r and r.source_url %}<a href="{{r.source_url}}" target="_blank" rel="noopener">{{r.source or 'source'}}</a>{% elif r %}{{r.source or ''}}{% endif %}</small></td>
+            <td>{{ r.checked_at if r else '' }}</td>
+          </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+  {% if can_write_life %}
+  <form method="post" action="/assets/{{a.id}}/lifecycle/lookup" class="row" style="margin:12px 0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+    <input type="hidden" name="return" value="asset">
+    <button class="btn" type="submit">Look up lifecycle dates</button>
+    <span class="muted">Runs a preview only. Dates stay off this asset until you accept.</span>
+  </form>
+  {% else %}
+  <p class="muted"><a href="/assets/{{a.id}}/lifecycle">Vendor lifecycle page</a></p>
+  {% endif %}
+
+  {% if life and life.pending %}
+    {% for prev in life.pending %}
+    <div class="card" style="background:var(--msg);margin-top:12px" id="lifecycle-preview-{{prev.id}}">
+      <h3 style="margin-top:0">Pending preview #{{prev.id}} <span class="pill yellow">unaccepted</span></h3>
+      <p class="muted">{{prev.ts}} · {{prev.who or ''}} · {{prev.payload.vendor or a.vendor}} · {{prev.payload.model or a.model}} · {{prev.payload.os_version or a.os_version}}</p>
+      <p class="pill yellow">Nothing is written until you click Accept and fill.</p>
+      <form method="post" action="/assets/{{a.id}}/lifecycle/preview/{{prev.id}}/accept">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+        <input type="hidden" name="return" value="asset">
+        <input type="hidden" name="update_eol_date" value="1">
+        <table>
+          <tr><th></th><th>Scope</th><th>Field</th><th>Proposed date</th><th>Vendor term</th><th>Current</th><th>Source</th></tr>
+          {% for r in prev.payload.rows or [] %}
+          <tr {% if r.would_overwrite %}style="background:#fef3c7"{% endif %}>
+            <td>{% if r.date and can_write_life %}<input type="checkbox" name="sel" value="{{r.scope}}:{{r.field}}" {% if not r.would_overwrite %}checked{% endif %}>{% endif %}</td>
+            <td>{{r.scope}}</td>
+            <td>{{ life.labels.get(r.field, r.field) }}</td>
+            <td><b>{{ r.date or '—' }}</b>{% if r.error %}<br><small class="muted">{{r.error}}</small>{% endif %}{% if r.guidance %}<br><small class="muted">{{r.guidance}}</small>{% endif %}</td>
+            <td>{{ r.vendor_term or '' }}</td>
+            <td>{% if r.current_date %}{{r.current_date}}{% if r.would_overwrite %} <span class="pill yellow">differs</span>{% endif %}{% else %}—{% endif %}</td>
+            <td><small>{% if r.source_url %}<a href="{{r.source_url}}" target="_blank" rel="noopener">{{r.source}}</a>{% else %}{{r.source or ''}}{% endif %}{% if r.checked_at %}<br>checked {{r.checked_at}}{% endif %}</small></td>
+          </tr>
+          {% else %}<tr><td colspan="7">No matches from configured sources.</td></tr>{% endfor %}
+        </table>
+        {% if can_write_life and prev.payload.rows %}
+        <p class="muted small">Accept and fill writes the checked dates into this asset and fills Hardware EOL and OS EOL separately, then sets Overall EOL to the earliest applicable date (hardware is excluded when the asset is virtual). Source tier (including third-party unofficial) is stored with each date. Uncheck any row you do not want.</p>
+        <button class="btn" type="submit">Accept and fill</button>
+        <a class="btn sec" href="/assets/{{a.id}}/lifecycle/preview/{{prev.id}}">Open full preview page</a>
+        {% endif %}
+      </form>
+    </div>
+    {% endfor %}
+  {% endif %}
+
+  {% set others = (life.previews | rejectattr('status','equalto','pending') | list) if life and life.previews else [] %}
+  {% if others %}
+  <p class="muted small">Earlier previews (not applied): {% for p in others %}<a href="/assets/{{a.id}}/lifecycle/preview/{{p.id}}">#{{p.id}}</a> {{p.status}} {{p.ts}}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {% endif %}
+  <p class="muted small"><a href="/assets/{{a.id}}/lifecycle">Open the dedicated vendor lifecycle page</a></p>
+</div>

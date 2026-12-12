@@ -1,0 +1,25 @@
+{% set H = 'style="background:#DBE5F1;font-weight:bold;width:28%;padding:4px;border:1px solid #999"' %}{% set V = 'style="padding:4px;border:1px solid #999"' %}{% set N = 'style="background:#D9D9D9;font-weight:bold;width:4%;text-align:center;border:1px solid #999"' %}
+<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt"><table style="border-collapse:collapse;width:100%;max-width:900px">
+<tr><td colspan="3" style="background:#B6DDE8;padding:6px;border:1px solid #999"><b style="font-size:14pt">{{cc.name or (m.source ~ ' Command Center')}}</b> ( Bridge info in Section 11 )<br>
+{% if cc.phone %}<b>{{cc.phone}}</b> Primary : Command Center Operations contact number, 24/7.<br>{% endif %}{% if cc.email %}Email {{cc.email}}{% endif %}{% if cc.dl %} · DL {{cc.dl}}{% endif %}{% if cc.address %}<br>{{cc.address}}{% endif %}</td></tr>
+<tr><td colspan="3" style="background:#FABF8F;padding:4px;border:1px solid #999"><b>{{subject}}</b> · Source: {{m.source}}</td></tr>
+<tr><td {{N}}>1</td><td {{H}}>Account Name</td><td {{V}}>{{d.account or m.account}}</td></tr>
+<tr><td {{N}}>2</td><td {{H}}>Short Description</td><td {{V}}>{{d.short or m.short}}</td></tr>
+{% if m.source == 'SOC' %}<tr><td {{N}}>2a</td><td {{H}}>Incident Category</td><td {{V}}>{{d.inc_category}}</td></tr>
+<tr><td {{N}}>2b</td><td {{H}}>Reported to CISA / US-CERT</td><td {{V}}>{{d.cisa_reported or 'No'}}{% if d.cisa_time %} at {{d.cisa_time|replace('T',' ')}} ET{% endif %}</td></tr>{% endif %}
+<tr><td {{N}}>3</td><td {{H}}>Impact location and/or Business Unit, Country</td><td {{V}}>{{d.impact_loc}}<br>Site Code: {{d.site_code}} · Program: {{d.program}}</td></tr>
+<tr><td {{N}}>4</td><td {{H}}>Business Impact</td><td {{V}}>{{d.business_impact}}<br><b>Priority</b> {{d.priority}} · <b>SLA Impact</b> {{d.sla_impact or 'No'}}<br><b>Impacted Items &amp; Status</b> {{d.impacted_items}}</td></tr>
+<tr><td {{N}}>5</td><td {{H}}>Executive Summary</td><td {{V}} style="background:#EAF1DD">{{d.exec_summary}}</td></tr>
+<tr><td {{N}}>6</td><td {{H}}>Possible Cause</td><td {{V}}>{{d.cause}}{% if d.related_change %}<br>Related change: {{d.related_change}}{% endif %}</td></tr>
+<tr><td {{N}}>7</td><td {{H}}>Assignment Group</td><td {{V}}>{{d.assignment_group}}</td></tr>
+<tr><td {{N}}>8</td><td {{H}}>Timeline (ET)</td><td {{V}}>Initial contact: {{(d.initial_contact or '')|replace('T',' ')}} · Bridge opened: {{(d.bridge_opened or '')|replace('T',' ')}}
+<table style="border-collapse:collapse;width:100%;margin-top:4px">{% for t in d.timeline %}<tr><td style="border:1px solid #ccc;padding:2px;width:22%;background:#F2F2F2">{{t.ts}}</td><td style="border:1px solid #ccc;padding:2px">{{t.text}}</td></tr>{% endfor %}</table></td></tr>
+<tr><td {{N}}>9</td><td {{H}}>Problem Management</td><td {{V}}>PRB / RCA required: {{d.prb or 'No'}} · Owner: {{d.prb_owner}}</td></tr>
+<tr><td {{N}}>10a</td><td {{H}}>Related Tickets</td><td {{V}}><table style="border-collapse:collapse;width:100%"><tr style="background:#D6E3BC"><th>Organization</th><th>Incident</th><th>Problem</th><th>Change</th></tr>
+{% for t in d.tickets %}<tr><td>{{t.org}}</td><td>{{t.incident}}</td><td>{{t.problem}}</td><td>{{t.change}}</td></tr>{% endfor %}</table></td></tr>
+<tr><td {{N}}>10c</td><td {{H}}>POC</td><td {{V}}>Primary: {{d.poc_primary}}<br>Secondary: {{d.poc_secondary}}</td></tr>
+<tr><td {{N}}>10d</td><td {{H}}>Attendees</td><td {{V}}>Internal: {{d.att_internal}}<br>Other: {{d.att_other}}</td></tr>
+<tr><td {{N}}>11</td><td {{H}} style="background:#F2DBDB">Bridge</td><td {{V}}>Bridge #: {{d.bridge_number}} · Passcode: {{d.passcode}}{% if d.join_link %} · <a href="{{d.join_link}}">Join</a>{% endif %} · In progress: {{d.in_progress or 'No'}}<br>
+Outage: {{(d.outage_start or '')|replace('T',' ')}} → {{(d.outage_end or '')|replace('T',' ')}} ET · Duration (DD:HH:MM) {{od or '—'}}<br>
+Bridge: {{(d.bridge_start or '')|replace('T',' ')}} → {{(d.bridge_end or '')|replace('T',' ')}} ET · Duration (DD:HH:MM) {{bd or '—'}}<br>Lead: {{d.lead}} · Scribe: {{d.scribe}}</td></tr>
+</table></body></html>

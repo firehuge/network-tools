@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block body %}
+<h1>IT cost showback (TBM 5.0.1) — FY{{fy}}</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Costs grouped the way federal IT spend is reported: <b>cost pool</b> (what was bought), <b>tower</b> (what it is used for) and <b>solution</b> (the service).
+Showback only, nothing is billed. Sources: contracts renewing this fiscal year, circuits without a contract (monthly x 12), device cost spread over {{HW_YEARS}} years, and cloud costs.
+Tags marked "default" were guessed from the contract kind, device type or cloud service. Set a tag to override.</p>
+<p class="row"><a class="btn sm sec" href="?fy={{fy-1}}">FY{{fy-1}}</a><a class="btn sm sec" href="?fy={{fy+1}}">FY{{fy+1}}</a>
+<a class="btn sm" href="/finance/tbm.csv?fy={{fy}}">Download CSV</a> <a class="btn sm sec" href="/finance">Back to Finance</a></p>
+{% for s in sums %}<div class="card"><h2 style="margin-top:0">{{s.org}} — ${{'{:,.0f}'.format(s.total)}}</h2>
+{% if s.unassigned %}<p><span class="pill yellow">${{'{:,.0f}'.format(s.unassigned)}} not yet assigned to a tower</span></p>{% endif %}
+<div class="grid2"><table><tr><th>Cost pool</th><th>Amount</th></tr>{% for k,v in s.pools|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table>
+<table><tr><th>Tower</th><th>Amount</th></tr>{% for k,v in s.towers|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table></div>
+<table><tr><th>Solution / service</th><th>Amount</th></tr>{% for k,v in s.solutions|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table></div>
+{% else %}<p>No costs for FY{{fy}}.</p>{% endfor %}
+<h2>Items</h2>
+<table><tr><th>Item</th><th>Source</th><th>Amount</th><th>Cost pool</th><th>Tower</th><th>Solution</th><th></th></tr>
+{% for r in rows %}<tr><td>{{r.name}}</td><td>{{r.source}}</td><td>${{'{:,.0f}'.format(r.amount)}}</td>
+{% if r.can_edit %}<td colspan="4"><form method="post" action="/finance/tbm/tag" class="row" style="gap:0.25rem;flex-wrap:wrap"><input type="hidden" name="source" value="{{r.source}}"><input type="hidden" name="ref_id" value="{{r.ref_id}}"><input type="hidden" name="fy" value="{{fy}}">
+{% if r.source == 'contract' %}<select name="pool" aria-label="Cost pool"><option value="">{{r.pool}} (default)</option>{% for p in POOLS %}<option {{'selected' if p == r.pool and not r.auto }}>{{p}}</option>{% endfor %}</select>{% else %}<span>{{r.pool}}</span>{% endif %}
+<select name="tower" aria-label="Tower"><option value="">{{r.tower}} (default)</option>{% for t in TOWERS %}<option {{'selected' if t == r.tower and not r.auto }}>{{t}}</option>{% endfor %}</select>
+<input name="solution" value="{{r.solution}}" placeholder="solution / service" aria-label="Solution" style="width:12rem"><button class="btn sm">Save</button></form></td>
+{% else %}<td>{{r.pool}}</td><td>{{r.tower}}{% if r.auto %} <span class="muted">(default)</span>{% endif %}</td><td>{{r.solution}}</td><td></td>{% endif %}</tr>
+{% else %}<tr><td colspan="7">Nothing for FY{{fy}}.</td></tr>{% endfor %}</table>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Single sign-on, SCIM and CAC/PIV</h1>
+<p class="muted">All methods are optional. <b>Local username/password login always stays on</b>, so a local Admin can always sign in. SSO can't sign in as a local account, and SCIM only manages SCIM-created users and won't deactivate the last Admin.</p>
+{% if new_token %}<div class="msg" style="border-color:#c90">🔑 SCIM bearer token (shown once): <code id="scimtok">{{new_token}}</code></div>{% endif %}
+<form method="post" action="/settings/sso">
+<div class="card"><h3>General</h3><label>Public base URL (used for redirect/ACS URLs)</label><input name="base_url" value="{{c.base_url}}" placeholder="{{base}}">
+<label><input type="checkbox" name="auto_create" {{'checked' if c.auto_create!='off'}}> Auto-create accounts on first SSO login</label></div>
+<div class="card"><h3>OIDC</h3><label><input type="checkbox" name="oidc_enabled" {{'checked' if c.oidc_enabled=='on'}}> Enabled</label>
+<label>Button label</label><input name="oidc_label" value="{{c.oidc_label}}"><label>Issuer URL</label><input name="oidc_issuer" value="{{c.oidc_issuer}}" placeholder="https://login.microsoftonline.com/TENANT/v2.0">
+<label>Client ID</label><input name="oidc_client_id" value="{{c.oidc_client_id}}"><label>Client secret {% if has_secret %}(set; leave blank to keep){% endif %}</label><input type="password" name="oidc_client_secret" autocomplete="new-password">
+<label>Scopes</label><input name="oidc_scopes" value="{{c.oidc_scopes or 'openid profile email'}}"><label>Username claim</label><input name="oidc_username_claim" value="{{c.oidc_username_claim or 'preferred_username'}}">
+<label>Groups claim</label><input name="oidc_groups_claim" value="{{c.oidc_groups_claim or 'groups'}}"><label>Group map (JSON: IdP group → MMIT group)</label><input name="oidc_group_map" value="{{c.oidc_group_map}}" placeholder='{"it-net": "Network"}'>
+<label><input type="checkbox" name="oidc_allow_admin" {{'checked' if c.oidc_allow_admin=='on'}}> Allow mapping to Admin</label><p class="muted">Redirect URI: <code>{{c.base_url or base}}/sso/oidc/callback</code></p></div>
+<div class="card"><h3>SAML 2.0</h3><label><input type="checkbox" name="saml_enabled" {{'checked' if c.saml_enabled=='on'}}> Enabled</label>
+<label>Button label</label><input name="saml_label" value="{{c.saml_label}}"><label>IdP entity ID</label><input name="saml_idp_entity" value="{{c.saml_idp_entity}}"><label>IdP SSO URL (HTTP-Redirect)</label><input name="saml_idp_sso_url" value="{{c.saml_idp_sso_url}}">
+<label>IdP signing certificate (PEM)</label><textarea name="saml_idp_cert" rows="4">{{c.saml_idp_cert}}</textarea><label>SP entity ID (blank = metadata URL)</label><input name="saml_sp_entity" value="{{c.saml_sp_entity}}">
+<label>Username attribute (blank = NameID)</label><input name="saml_username_attr" value="{{c.saml_username_attr}}"><label>Name / email attributes</label><input name="saml_name_attr" value="{{c.saml_name_attr}}" placeholder="displayName"><input name="saml_email_attr" value="{{c.saml_email_attr}}" placeholder="email">
+<label>Groups attribute</label><input name="saml_groups_attr" value="{{c.saml_groups_attr or 'groups'}}"><label>Group map (JSON)</label><input name="saml_group_map" value="{{c.saml_group_map}}">
+<label><input type="checkbox" name="saml_allow_admin" {{'checked' if c.saml_allow_admin=='on'}}> Allow mapping to Admin</label><p class="muted">SP metadata: <a href="/sso/saml/metadata">{{c.base_url or base}}/sso/saml/metadata</a> · ACS <code>{{c.base_url or base}}/sso/saml/acs</code></p></div>
+<div class="card"><h3>CAC / PIV</h3><label><input type="checkbox" name="cac_enabled" {{'checked' if c.cac_enabled=='on'}}> Enabled (needs the nginx client-cert setup in install/INSTALL.md)</label>
+<p class="muted">The EDIPI is read from the certificate CN (LAST.FIRST.MI.1234567890) or the UPN SAN and must be linked to a user below.</p></div>
+<div class="card"><h3>SCIM 2.0</h3><label><input type="checkbox" name="scim_enabled" {{'checked' if c.scim_enabled=='on'}}> Enabled</label> <p class="muted">Base URL <code>{{c.base_url or base}}/scim/v2</code> · token {{'set' if scim_set else 'not set'}}</p>
+<label>Default groups for new SCIM users</label><input name="scim_default_groups" value="{{c.scim_default_groups}}"><label><input type="checkbox" name="scim_allow_admin" {{'checked' if c.scim_allow_admin=='on'}}> Allow SCIM to assign Admin</label></div>
+<p><button class="btn">Save</button></p></form>
+<form method="post" action="/settings/sso/scim-token"><button class="btn sec">Generate new SCIM token</button></form>
+<div class="card"><h3>CAC links</h3><table><tr><th>User</th><th>Source</th><th>Active</th><th>EDIPI</th></tr>{% for x in users %}<tr><td>{{x.username}}</td><td>{{x.source}}</td><td>{{'yes' if x.active else 'no'}}</td><td><form method="post" action="/users/{{x.id}}/cac" class="row"><input name="edipi" value="{{x.cac_id or ''}}" size="12" placeholder="10 digits"><button class="btn sm">Save</button></form></td></tr>{% endfor %}</table></div>
+{% endblock %}

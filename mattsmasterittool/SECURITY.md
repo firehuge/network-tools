@@ -1,0 +1,40 @@
+# Security Policy
+
+## Supported versions
+
+| Version | Supported |
+|---------|-----------|
+| 0.20.x  | Yes |
+| < 0.20  | Best-effort (upgrade recommended) |
+
+Security fixes ship on the current minor line. Upgrade with `install/server/upgrade.sh` (see `docs/UPGRADING.md`).
+
+## Reporting a vulnerability
+
+Please **do not** open a public GitHub issue for security bugs.
+
+Email the maintainer (repository owner contact on the GitHub profile) with:
+
+- Affected version / commit
+- Description and impact
+- Reproduction steps or a proof-of-concept
+- Whether you plan to disclose publicly and your preferred timeline
+
+You should receive an acknowledgement within 7 days. We aim to ship a fix or mitigation for confirmed issues before any coordinated disclosure.
+
+## Hardening summary (app defaults)
+
+- **CSRF**: session token required on cookie-authenticated state-changing requests (form field `csrf_token` or `X-CSRF-Token` header). API Bearer / agent token paths are exempt.
+- **Sessions**: signed cookie, `SameSite=Lax`, 8h absolute max-age, 2h idle timeout (`MMIT_SESSION_IDLE_SECS`). Set `MMIT_COOKIE_HTTPS=1` (or `MMIT_TLS=1`) behind TLS for the `Secure` flag. HSTS is set automatically when the request is HTTPS / `X-Forwarded-Proto: https`.
+- **Login**: per-IP+username rate limit / lockout after repeated failures; generic error messages.
+- **Passwords**: new passwords must be ≥12 chars with a letter and a digit. **Existing hashes and sessions are not rotated** by upgrades.
+- **Headers**: CSP (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy.
+- **Uploads**: default 32 MiB cap (`MMIT_MAX_UPLOAD_BYTES`) and extension allow-list on helpers.
+- **Downloads**: path checks reject `..` / absolute escapes under data roots.
+- **Secrets at rest**: `session_secret` and Fernet `secrets.key` are created mode `0600` (existing keys are chmod'd, never rotated in place by this hardening).
+- **Bootstrap**: no shipped default admin password. Empty installs redirect to `/setup/first-admin`. Demo/e2e seeding requires `MMIT_SEED_DEMO=1` or `MMIT_E2E=1`.
+- **MFA**: optional TOTP for local accounts (opt-in); per-tenant `require_mfa` exists but defaults off and is not enforced on existing accounts until an admin turns it on.
+
+## Out of scope / deferred
+
+See the hardening notes in `docs/INSTALL.md` for operator checklist items (TLS termination, firewall, backup encryption passphrase, dependency upgrades deferred by compatibility).

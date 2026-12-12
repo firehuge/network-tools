@@ -1,0 +1,14 @@
+{% macro picker(t={}, o={}, sel_types=[], sel_creds=[]) %}
+<div class="grid2">
+<div><b>Scan types</b><br>{% for k,l in types.items() %}<label style="display:inline-block;margin-right:10px"><input type="checkbox" name="types" value="{{k}}" {{'checked' if k in sel_types}}> {{l}}</label>{% endfor %}
+<p class="muted small">Discovery = nmap sweep → auto-adds hosts to the CMDB. Vulnerability = nmap -sV → NVD CVEs + SSH package/OVAL (Linux) + WinRM software/hotfixes (Windows). Compliance = OpenSCAP STIG/CIS (Linux), PowerShell checks (Windows), config rules (PAN-OS/FortiGate/Cisco). Certificate = TLS scan.</p>
+<b>Credentials (from the vault)</b><br><select name="creds" multiple size="4" style="min-width:260px">{% for c in creds %}<option value="{{c.id}}" {{'selected' if c.id|string in sel_creds}}>{{c.name}} · {{c.kind}} · {{c.username}}</option>{% endfor %}</select>
+<br>{% if can_open(u, '/vault') %}<a href="/vault" class="small">🔑 Manage Credential Vault</a>{% endif %}</div>
+<div><b>Targets</b> <span class="muted small">(any combination)</span><br>
+Subnets (IPAM): <select name="subnets" multiple size="4" style="min-width:220px"><option value="all" {{'selected' if 'all' in (t.subnets or [])}}>★ All IPAM subnets</option>{% for s in subnets %}<option value="{{s.id}}" {{'selected' if s.id|string in (t.subnets or [])|map('string')|list}}>{{s.cidr}} {{s.name or ''}}</option>{% endfor %}</select><br>
+Assets: <input type="search" placeholder="filter…" oninput="for(const o of this.nextElementSibling.nextElementSibling.options)o.hidden=!o.text.toLowerCase().includes(this.value.toLowerCase())" style="width:120px"><br><select name="assets" multiple size="6" style="min-width:300px"><option value="all" {{'selected' if 'all' in (t.assets or [])}}>★ All CMDB assets with an IP</option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if a.id|string in (t.assets or [])|map('string')|list}}>{{a.name}} — {{a.ip}} ({{a.type}})</option>{% endfor %}</select><br>
+Owner groups: {% for g in groups %}<label><input type="checkbox" name="groups" value="{{g}}" {{'checked' if g in (t.groups or [])}}>{{g}}</label> {% endfor %}<br>
+Tags: <input name="tags" value="{{(t.tags or [])|join(',')}}" placeholder="{{tags|join(',') or 'prod,dmz'}}"><br>
+IPs / ranges / CIDRs: <input name="ranges" value="{{t.ranges or ''}}" placeholder="192.0.2.0/24 10.0.0.5 10.1.1.1-50" style="width:300px"><br>
+<details><summary class="small">Options</summary>Ports: <input name="ports" value="{{o.ports or ''}}" placeholder="--top-ports=100 or 22,443,8443"> SSG profile: <input name="profile" value="{{o.profile or ''}}" placeholder="auto: stig › cis_level1_server › standard"></details>
+</div></div>{% endmacro %}

@@ -1,0 +1,36 @@
+# Matt's Master IT Tool — container install. From this directory:  cp .env.example .env && docker compose up -d --build
+# First start requires MMIT_ACCEPT_LICENSE=yes (see README / install/LEGAL_NOTICE.txt). Apache-2.0 §§ 7–8.
+name: mmit
+services:
+  mmit:
+    build: {context: ../.., dockerfile: install/container/Dockerfile}
+    image: mmit:latest
+    restart: unless-stopped
+    env_file: [{path: .env, required: false}]
+    environment:
+      MMIT_ACCEPT_LICENSE: ${MMIT_ACCEPT_LICENSE:-}
+    volumes: ["mmit-data:/data"]
+    expose: ["8080"]                       # web UI only via nginx (not published)
+    ports:
+      - "${MMIT_SYSLOG_PORT:-5514}:5514/udp"
+      - "${MMIT_SYSLOG_PORT:-5514}:5514/tcp"
+      - "${MMIT_SYSLOG_TLS_PORT:-6514}:6514/tcp"
+      - "${MMIT_NETFLOW_PORT:-2055}:2055/udp"
+      - "${MMIT_SFLOW_PORT:-6343}:6343/udp"
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [mmit]
+    environment:
+      MMIT_HOSTNAME: "${MMIT_HOSTNAME:-mmit.local}"
+    ports:
+      - "${MMIT_HTTP_PORT:-80}:80"
+      - "${MMIT_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/mmit.conf.template:ro
+      - ./nginx-entrypoint.sh:/docker-entrypoint.d/05-mmit-cert.sh:ro
+      - "${MMIT_CERT_DIR:-mmit-certs}:/etc/ssl/mmit"   # put mmit.crt + mmit.key here to use your own certificate
+      - "mmit-data:/data:ro"                          # reads the CAC proxy key the app checks
+volumes:
+  mmit-data:
+  mmit-certs:

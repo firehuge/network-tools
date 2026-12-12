@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}<p><a href="/ports">← Switches</a></p><h1>{{a.name}} <small class="muted">{{a.vendor or ''}} {{a.model or ''}} · {{a.ip}} · syntax: {{vendor}}</small></h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<form method="post" action="/ports/{{a.id}}/discover"><button class="btn sm sec">🔄 Read ports via SNMP</button></form>
+<form method="post" action="/ports/{{a.id}}/change"><p class="legend">🟩 up · 🟥 down · 🟨 admin-down. Click to select.</p>
+<div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">{% for p in ports %}<label class="pill {{'green' if p.status=='up' else 'red' if p.status=='down' else 'yellow' if p.status=='disabled' else 'grey'}}" style="cursor:pointer;padding:8px;min-width:120px" title="{{p.description or ''}}">
+<input type="checkbox" name="port" value="{{p.id}}"> <b>{{p.ifname}}</b><br><small>VLAN {{p.vlan or '—'}} · {{(p.description or '')[:18]}}</small></label>{% else %}<p class="muted">No ports yet — click "Read ports via SNMP".</p>{% endfor %}</div>
+<div class="card row"><label>VLAN<select name="vlan"><option value="">— no change —</option>{% for v in vlans %}<option value="{{v.vlan_id}}">{{v.vlan_id}} {{v.vlan_name or ''}}</option>{% endfor %}</select></label>
+<label>Description<input name="description" placeholder="e.g. Printer room 204"></label><label>Action<select name="action"><option value="none">— none —</option><option value="enable">Enable (no shut)</option><option value="shut">Shut down</option></select></label>
+<button class="btn">Create change + config</button></div></form>{% endblock %}

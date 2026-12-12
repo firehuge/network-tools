@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>NetFlow / sFlow bandwidth</h1>
+{% if u.is_platform_admin %}<p class="muted">Collector: NetFlow v5/v9/IPFIX on UDP {{stats.get('netflow_port','off')}}, sFlow v5 on UDP {{stats.get('sflow_port','off')}} · datagrams {{stats.rx}} · flows {{stats.flows}} · dropped (not allowed) {{stats.dropped}} · errors {{stats.errors}} · v9/IPFIX data before template {{stats.no_template}}</p>{% else %}<p class="muted">Showing traffic from flow exporters bound to your organization's CMDB assets only. Unbound exporters are visible to global administrators only.</p>{% endif %}
+<form method="get" class="card">Exporter <select name="exporter">{% for e in exps %}<option value="{{e.ip}}" {{'selected' if e.ip==exporter}}>{{e.aname or e.ip}} ({{e.ip}}, {{e.kind}})</option>{% endfor %}</select>
+Interface <select name="ifindex">{% for i in ifs %}<option value="{{i.ifindex}}" {{'selected' if i.ifindex==ifindex}}>{{i.name or ('ifIndex ' ~ i.ifindex)}}</option>{% endfor %}</select>
+Range <select name="rng">{% for r in ranges %}<option {{'selected' if r==rng}}>{{r}}</option>{% endfor %}</select><button>Show</button></form>
+{% if chart %}<div class="card"><h3>{{exporter}} ifIndex {{ifindex}} — peak in {{fmt_bps(peak['in'])}}, out {{fmt_bps(peak['out'])}} · avg in {{fmt_bps(peak.avg_in)}}, out {{fmt_bps(peak.avg_out)}}</h3>{{chart|safe}}
+{% if ctr_chart %}<h4>Interface counters (sFlow)</h4>{{ctr_chart|safe}}{% endif %}
+<form method="post" action="/flows/ifname"><input type="hidden" name="exporter" value="{{exporter}}"><input type="hidden" name="ifindex" value="{{ifindex}}"><input name="name" placeholder="name this interface (e.g. Gi1/0/1 uplink)"><button>Save name</button></form></div>
+{% elif not exps %}<div class="card">No flow data yet. Point your routers / switches at this server: NetFlow/IPFIX → UDP {{stats.get('netflow_port','2055')}}, sFlow → UDP {{stats.get('sflow_port','6343')}}.</div>{% endif %}
+<div style="display:flex;gap:1em;flex-wrap:wrap">
+<div class="card"><h3>Top talkers</h3><table><tr><th>Source</th><th>Destination</th><th>Avg rate</th><th>Bytes</th></tr>{% for t in talkers %}<tr><td>{{t.src}}</td><td>{{t.dst}}</td><td>{{fmt_bps(t.bps)}}</td><td>{{'{:,}'.format(t.bytes)}}</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Top applications</h3><table><tr><th>Service</th><th>Proto</th><th>Avg rate</th></tr>{% for a in apps %}<tr><td>{{a.svc}}</td><td>{{a.proto_name}}</td><td>{{fmt_bps(a.bps)}}</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Protocols</h3><table>{% for p in protos %}<tr><td>{{p.proto_name}}</td><td>{{fmt_bps(p.bps)}}</td></tr>{% endfor %}</table></div></div>
+{% if u.is_platform_admin %}<form method="post" action="/flows/settings" class="card"><h3>Settings (Admin)</h3><label>Allowed exporters (CIDRs, blank = any)</label><input name="allow" value="{{allow}}"><label>Retention (days)</label><input name="retention" value="{{retention}}"><button>Save</button></form>{% endif %}
+{% endblock %}

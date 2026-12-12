@@ -1,0 +1,1276 @@
+{
+  "source": "Palo Alto Networks Hardware End-of-Life Dates",
+  "source_url": "https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates",
+  "checked_at": "2026-11-09",
+  "vendor": "paloalto",
+  "entries": [
+    {
+      "models": [
+        "PA-410",
+        "PA-415",
+        "PAN-PA-410",
+        "PAN-PA-415"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2027-03-22",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2032-03-21",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2032-03-21",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2028-08-28",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "Replacement PA-500 Series"
+    },
+    {
+      "models": [
+        "PA-440",
+        "PA-445",
+        "PA-450",
+        "PA-455",
+        "PA-460",
+        "PAN-PA-440",
+        "PAN-PA-445",
+        "PAN-PA-450",
+        "PAN-PA-455",
+        "PAN-PA-460"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2027-03-22",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2032-03-21",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2032-03-21",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2029-07-30",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "PA-400 series non-rugged; replacement PA-500 Series"
+    },
+    {
+      "models": [
+        "PA-5450",
+        "PAN-PA-5450",
+        "PAN-PA-5450-AC-SYS",
+        "PAN-PA-5450-DC-SYS"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2026-11-22",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2031-11-21",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2031-11-21",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2029-07-30",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "Replacement PA-5500 Series"
+    },
+    {
+      "models": [
+        "PA-7080",
+        "PA-7050",
+        "PA-7000",
+        "PAN-PA-7080",
+        "PAN-PA-7050"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2025-12-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2030-12-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2030-12-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2027-05-02",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "PA-7000 Series chassis/NPC; replacement PA-7500 / PA-5450"
+    },
+    {
+      "models": [
+        "PA-220R",
+        "PAN-PA-220R"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2025-01-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2030-01-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2030-01-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2025-08-27",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "Replacement PA-400R Series"
+    },
+    {
+      "models": [
+        "PA-820",
+        "PA-850",
+        "PA-800",
+        "PAN-PA-820",
+        "PAN-PA-850"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2024-08-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2029-08-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2029-08-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2027-05-03",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "PA-800 Series; replacement PA-1400 Series"
+    },
+    {
+      "models": [
+        "M-200",
+        "M-600",
+        "PAN-M-200",
+        "PAN-M-600"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2024-02-15",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2029-02-15",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2029-02-15",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2027-05-02",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "Panorama appliances; replacement M-300 / M-700"
+    },
+    {
+      "models": [
+        "WF-500",
+        "PAN-WF-500"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2023-12-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2028-12-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2028-12-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2027-05-02",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "WildFire; replacement WF-500-B"
+    },
+    {
+      "models": [
+        "PA-3220",
+        "PA-3250",
+        "PA-3260",
+        "PAN-PA-3220",
+        "PAN-PA-3250",
+        "PAN-PA-3260"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2023-08-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2028-08-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2028-08-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2027-05-03",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "PA-3200 Series; replacement PA-3400 Series"
+    },
+    {
+      "models": [
+        "PA-5220",
+        "PA-5250",
+        "PA-5260",
+        "PA-5280",
+        "PAN-PA-5220",
+        "PAN-PA-5250",
+        "PAN-PA-5260",
+        "PAN-PA-5280"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2023-08-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2028-08-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2028-08-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2027-05-02",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "PA-5200 Series; replacement PA-5400 / PA-5500"
+    },
+    {
+      "models": [
+        "PA-220",
+        "PAN-PA-220"
+      ],
+      "milestones": {
+        "eosale": {
+          "date": "2023-01-31",
+          "vendor_term": "End-of-Sale Date"
+        },
+        "eol": {
+          "date": "2028-01-31",
+          "vendor_term": "End-of-Life Date"
+        },
+        "eosupport": {
+          "date": "2028-01-31",
+          "vendor_term": "End-of-Life Date (hardware support ends with EOL when contract maintained)"
+        },
+        "eosoftware": {
+          "date": "2025-08-27",
+          "vendor_term": "Last Supported OS Standard Support (see official page)"
+        }
+      },
+      "notes": "Replacement PA-400 / PA-500 Series"
+    }
+  ],
+  "fortinet": {
+    "source": "Fortinet Product Life Cycle (FortiCare) \u2014 curated EOO/EOS for common FortiGate SKUs",
+    "source_url": "https://docs.fortinet.com/document/forticloud/26.4.0/forticare/419858/product-life-cycle",
+    "checked_at": "2026-11-09",
+    "entries": [
+      {
+        "models": [
+          "FortiGate-40F",
+          "FG-40F",
+          "FGT-40F",
+          "40F",
+          "FortiGate 40F"
+        ],
+        "source_tier": "official-unpublished",
+        "notes": "No Fortinet-published EOO/EOS date was found for the base FortiGate-40F (still listed as not announced / \u672a\u5b9a). Dates are not invented. FortiOS 8.0.2 release notes still list FG-40F as a supported model. Re-check FortiCare Product Life Cycle.",
+        "milestones": {}
+      },
+      {
+        "models": [
+          "FortiGate-60F",
+          "FG-60F",
+          "FGT-60F",
+          "60F"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2027-01-13",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2032-01-13",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2032-01-13",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-30E",
+          "FG-30E",
+          "FGT-30E",
+          "30E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-07-15",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2026-07-15",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2026-07-15",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-50E",
+          "FG-50E",
+          "FGT-50E",
+          "50E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-11-14",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2026-11-14",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2026-11-14",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-60E",
+          "FG-60E",
+          "FGT-60E",
+          "60E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-12-29",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2026-12-29",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2026-12-29",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-61E",
+          "FG-61E",
+          "FGT-61E",
+          "FGT61E",
+          "61E",
+          "FortiGate 61E"
+        ],
+        "source_tier": "third-party (unofficial)",
+        "source_url_override": "https://www.router-switch.com/eol-eosl-checker/fortinet/fortigate-61e_56599.html",
+        "notes": "Official FortiCare Product Life Cycle (https://docs.fortinet.com/document/forticloud/26.4.0/forticare/419858/product-life-cycle) requires a login; the official spreadsheet/PDF was not fetched. These dates come from a third-party (unofficial) checker and must be verified in FortiCare before POA&M reliance. Checker values: End-of-Life announcement 2021-04-16, End of Sale / EOO 2021-07-15, LSED 2025-07-15, End of Support / EOSL 2026-07-15.",
+        "milestones": {
+          "eosale": {
+            "date": "2021-07-15",
+            "vendor_term": "End of Sale / End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2026-07-15",
+            "vendor_term": "End of Support (EOS) / EOSL"
+          },
+          "eol": {
+            "date": "2026-07-15",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        }
+      },
+      {
+        "models": [
+          "FortiGate-80E",
+          "FG-80E",
+          "FGT-80E",
+          "80E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-08-17",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2026-08-17",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2026-08-17",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-100E",
+          "FG-100E",
+          "FGT-100E",
+          "100E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-08-17",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2026-08-17",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2026-08-17",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-100F",
+          "FG-100F",
+          "FGT-100F",
+          "FortiGate 100F",
+          "100F"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2026-04-16",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2031-04-16",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2031-04-16",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-101F",
+          "FG-101F",
+          "FGT-101F",
+          "101F"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2026-04-16",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2031-04-16",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2031-04-16",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-200E",
+          "FG-200E",
+          "FGT-200E",
+          "200E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2025-10-13",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2030-10-13",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2030-10-13",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-200F",
+          "FG-200F",
+          "FGT-200F",
+          "200F"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2026-03-01",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2031-03-01",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2031-03-01",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-400E",
+          "FG-400E",
+          "FGT-400E",
+          "400E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2025-10-13",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2030-10-13",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2030-10-13",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-600F",
+          "FG-600F",
+          "FGT-600F",
+          "600F"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2026-05-01",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2031-05-01",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2031-05-01",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      },
+      {
+        "models": [
+          "FortiGate-1100E",
+          "FG-1100E",
+          "FGT-1100E",
+          "1100E"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2026-09-13",
+            "vendor_term": "End of Order (EOO)"
+          },
+          "eosupport": {
+            "date": "2031-09-13",
+            "vendor_term": "End of Support (EOS)"
+          },
+          "eol": {
+            "date": "2031-09-13",
+            "vendor_term": "End of Support (EOS) \u2014 overall hardware support ends"
+          }
+        },
+        "notes": "",
+        "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+      }
+    ],
+    "notes": "Full Hardware EOO/EOS/LSED spreadsheet is exported from FortiCare Product Life Cycle (docs.fortinet.com FortiCare \u2192 Product Life Cycle; community tip ta-p/194438). That export requires a FortiCare login \u2014 skipped (no login bypass). Existing SKU rows retained from prior FortiCare-aligned curation; re-verify via FortiCare export before POA&M reliance. Source page: https://docs.fortinet.com/document/forticloud/26.4.0/forticare/419858/product-life-cycle",
+    "source_tier": "curated (FortiCare-aligned; official spreadsheet requires login and was not re-fetched)"
+  },
+  "cisco": {
+    "source": "Cisco EOS/EOL listing \u2014 curated fallback when EoX API is off/unconfigured",
+    "source_url": "https://www.cisco.com/c/en/us/products/eos-eol-listing.html",
+    "checked_at": "2026-11-09",
+    "entries": [
+      {
+        "models": [
+          "ISR4331",
+          "ISR 4331",
+          "CISCOISR4331"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2023-10-30",
+            "vendor_term": "End-of-Sale Date"
+          },
+          "eosupport": {
+            "date": "2028-10-31",
+            "vendor_term": "End of Support / Last Date of Support"
+          },
+          "eol": {
+            "date": "2028-10-31",
+            "vendor_term": "End-of-Life Date"
+          }
+        },
+        "notes": "ISR 4000 family bulletin (curated fallback; prefer live Cisco EoX API when configured)"
+      },
+      {
+        "models": [
+          "ISR4321",
+          "ISR 4321",
+          "CISCOISR4321"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2023-10-30",
+            "vendor_term": "End-of-Sale Date"
+          },
+          "eosupport": {
+            "date": "2028-10-31",
+            "vendor_term": "End of Support / Last Date of Support"
+          },
+          "eol": {
+            "date": "2028-10-31",
+            "vendor_term": "End-of-Life Date"
+          }
+        },
+        "notes": "ISR 4000 family bulletin (curated fallback; prefer live Cisco EoX API when configured)"
+      }
+    ]
+  },
+  "meraki": {
+    "source": "Cisco Meraki End-of-Sale / End-of-Support notices (PDF)",
+    "source_url": "https://meraki.cisco.com/support/#policies:end-of-life",
+    "checked_at": "2026-11-09",
+    "entries": [
+      {
+        "models": [
+          "MX400",
+          "MX400-HW"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2018-05-20",
+            "vendor_term": "End-of-Sales Date"
+          },
+          "eosupport": {
+            "date": "2025-05-20",
+            "vendor_term": "End-of-Support Date"
+          },
+          "eol": {
+            "date": "2025-05-20",
+            "vendor_term": "End-of-Support Date (lifetime warranty ends at EOST)"
+          }
+        },
+        "notes": "Replaced by MX250",
+        "source_url_override": "https://meraki.cisco.com/lib/pdf/eol/meraki_eol_mx400_mx600.pdf"
+      },
+      {
+        "models": [
+          "MX600",
+          "MX600-HW"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2018-05-20",
+            "vendor_term": "End-of-Sales Date"
+          },
+          "eosupport": {
+            "date": "2025-05-20",
+            "vendor_term": "End-of-Support Date"
+          },
+          "eol": {
+            "date": "2025-05-20",
+            "vendor_term": "End-of-Support Date (lifetime warranty ends at EOST)"
+          }
+        },
+        "notes": "Replaced by MX450",
+        "source_url_override": "https://meraki.cisco.com/lib/pdf/eol/meraki_eol_mx400_mx600.pdf"
+      },
+      {
+        "models": [
+          "MX65",
+          "MX65-HW",
+          "MX65W",
+          "MX65W-HW"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2019-05-28",
+            "vendor_term": "End-of-Sales Date"
+          },
+          "eosupport": {
+            "date": "2026-05-28",
+            "vendor_term": "End-of-Support Date"
+          },
+          "eol": {
+            "date": "2026-05-28",
+            "vendor_term": "End-of-Support Date (lifetime warranty ends at EOST)"
+          }
+        },
+        "notes": "Replaced by MX68",
+        "source_url_override": "https://meraki.cisco.com/lib/pdf/eol/meraki_eol_mx65.pdf"
+      }
+    ]
+  },
+  "sonicwall": {
+    "source": "SonicWall Product Lifecycle Matrix (curated common TZ/NSa SKUs)",
+    "source_url": "https://www.sonicwall.com/support/product-lifecycle-matrix",
+    "checked_at": "2026-11-09",
+    "entries": [
+      {
+        "models": [
+          "TZ400",
+          "TZ 400",
+          "TZ-400"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2022-04-15",
+            "vendor_term": "Last Order Day / End of Sale"
+          },
+          "eosupport": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support (overall)"
+          }
+        },
+        "notes": "Gen 6; successor TZ 470/480 \u2014 verify on SonicWall Product Lifecycle Matrix"
+      },
+      {
+        "models": [
+          "TZ600",
+          "TZ 600",
+          "TZ-600"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2022-04-15",
+            "vendor_term": "Last Order Day / End of Sale"
+          },
+          "eosupport": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support (overall)"
+          }
+        },
+        "notes": "Gen 6; successor TZ 670"
+      },
+      {
+        "models": [
+          "NSA3600",
+          "NSA 3600"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-03-02",
+            "vendor_term": "Last Order Day / End of Sale"
+          },
+          "eosupport": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support (overall)"
+          }
+        },
+        "notes": "Gen 6; successor NSa 3700/3800"
+      },
+      {
+        "models": [
+          "NSa3650",
+          "NSA3650",
+          "NSa 3650"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2022-04-15",
+            "vendor_term": "Last Order Day / End of Sale"
+          },
+          "eosupport": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2026-08-01",
+            "vendor_term": "End of Support (overall)"
+          }
+        },
+        "notes": "Gen 6.5"
+      },
+      {
+        "models": [
+          "NSa2700",
+          "NSA2700",
+          "NSa 2700"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2025-10-31",
+            "vendor_term": "Last Order Day / End of Sale"
+          },
+          "eosupport": {
+            "date": "2030-11-01",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2030-11-01",
+            "vendor_term": "End of Support (overall)"
+          }
+        },
+        "notes": "Gen 7"
+      },
+      {
+        "models": [
+          "NSa3700",
+          "NSA3700",
+          "NSa 3700"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2025-10-31",
+            "vendor_term": "Last Order Day / End of Sale"
+          },
+          "eosupport": {
+            "date": "2030-11-01",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2030-11-01",
+            "vendor_term": "End of Support (overall)"
+          }
+        },
+        "notes": "Gen 7"
+      }
+    ]
+  },
+  "ubiquiti": {
+    "source": "Ubiquiti Help Center \u2014 Vintage and Legacy Products (blocked to automated fetch)",
+    "source_url": "https://help.ui.com/hc/en-us/articles/1500001268521-Ubiquiti-s-Vintage-and-Legacy-Products",
+    "checked_at": "2026-11-09",
+    "notes": "help.ui.com returned HTTP 403 to automated fetches. Ubiquiti does not publish formal EOS/EOSL date tables. No dates invented.",
+    "entries": []
+  },
+  "dell": {
+    "source": "Dell KB 000178016 \u2014 iDRAC9 Support and Management Guide (14th Gen software maintenance)",
+    "source_url": "https://www.dell.com/support/kbdoc/en-us/000178016/support-for-integrated-dell-remote-access-controller-9-idrac9",
+    "checked_at": "2026-11-09",
+    "notes": "Dell does not publish model-wide PowerEdge EOL/EOSL (per Service Tag). Curated rows record published iDRAC9 firmware software-maintenance end for 14G only. KB 000124381 returned 404 during curation.",
+    "entries": [
+      {
+        "models": [
+          "R640",
+          "R740",
+          "R740xd",
+          "R940",
+          "R940xa",
+          "T640",
+          "T440",
+          "T140",
+          "R440",
+          "R540",
+          "PowerEdge R640",
+          "PowerEdge R740",
+          "PowerEdge R740xd",
+          "PowerEdge R940",
+          "PowerEdge T640",
+          "PowerEdge T440",
+          "PowerEdge T140",
+          "PowerEdge R440",
+          "PowerEdge R540"
+        ],
+        "milestones": {
+          "eosoftware": {
+            "date": "2027-02-01",
+            "vendor_term": "iDRAC9 End of Software Maintenance (14th Generation PowerEdge)"
+          }
+        },
+        "notes": "Feature development ended 2023-06-30; software maintenance until 2027-02-01 (KB 000178016). Not hardware EOSL.",
+        "source_url_override": "https://www.dell.com/support/kbdoc/en-us/000178016/support-for-integrated-dell-remote-access-controller-9-idrac9"
+      },
+      {
+        "models": [
+          "R650",
+          "R750",
+          "R750xa",
+          "R660",
+          "R760",
+          "R760xa",
+          "PowerEdge R650",
+          "PowerEdge R750",
+          "PowerEdge R760",
+          "PowerEdge R660"
+        ],
+        "milestones": {},
+        "notes": "15G/16G \u2014 no published iDRAC9 End of Software Maintenance date (KB 000178016). No model-wide EOSL invented.",
+        "source_url_override": "https://www.dell.com/support/kbdoc/en-us/000178016/support-for-integrated-dell-remote-access-controller-9-idrac9"
+      }
+    ]
+  },
+  "hpe": {
+    "source": "HPE Support Center product lifecycle / PCN (login often required)",
+    "source_url": "https://support.hpe.com/hpesc/public/docDisplay?docId=a00139049en_us&docLocale=en_US",
+    "checked_at": "2026-11-09",
+    "notes": "HPE Support Center docDisplay for ProLiant Gen10 PCN (a00139049en_us) returned login/session shells during automated fetch. No Gen9/Gen10 dates invented.",
+    "entries": []
+  },
+  "aruba": {
+    "source": "HPE Aruba Networking official EOS/EOSL notices + Hardware End-of-Sale List + Warranty Quick Reference (OCT-2024)",
+    "source_url": "https://arubanetworking.hpe.com/assets/support/Aruba-Hardware-End-of-Sale-List.pdf",
+    "checked_at": "2026-11-09",
+    "notes": "Dates taken only from public Aruba EOS notice PDFs and the OCT-2024 Warranty Quick Reference. Active SKUs (AP-515/535/555, 2930F/M) have no published EOS date \u2014 not invented. Portal asp.arubanetworks.com/end-of-life returned 503 during this curation.",
+    "entries": [
+      {
+        "models": [
+          "AP-314",
+          "IAP-314",
+          "AP-315",
+          "IAP-315",
+          "AP-310",
+          "Aruba AP-315",
+          "Aruba AP-314"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-12-30",
+            "vendor_term": "End of Sale (EOS)"
+          },
+          "eosupport": {
+            "date": "2026-12-30",
+            "vendor_term": "End of Support Life (EOSL)"
+          },
+          "eol": {
+            "date": "2026-12-30",
+            "vendor_term": "End of Support Life (EOSL)"
+          }
+        },
+        "notes": "Aruba 310 Series Campus APs \u2014 EOS-AP-2102 notice (v1.3). Source: https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_310_Series_Campus_APs.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_310_Series_Campus_APs.pdf"
+      },
+      {
+        "models": [
+          "AP-304",
+          "IAP-304",
+          "AP-305",
+          "IAP-305",
+          "AP-300",
+          "Aruba AP-305",
+          "Aruba AP-304"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2021-12-31",
+            "vendor_term": "End of Sale (EOS)"
+          },
+          "eosupport": {
+            "date": "2026-12-31",
+            "vendor_term": "End of Support Life (EOSL)"
+          },
+          "eol": {
+            "date": "2026-12-31",
+            "vendor_term": "End of Support Life (EOSL)"
+          }
+        },
+        "notes": "Aruba 300 Series \u2014 EOS-AP-2101. https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_300_Series_Campus_APs.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_300_Series_Campus_APs.pdf"
+      },
+      {
+        "models": [
+          "AP-303P",
+          "Aruba AP-303P"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2023-03-31",
+            "vendor_term": "End of Sale (EOS)"
+          },
+          "eosupport": {
+            "date": "2028-03-31",
+            "vendor_term": "End of Support Life (EOSL)"
+          },
+          "eol": {
+            "date": "2028-03-31",
+            "vendor_term": "End of Support Life (EOSL)"
+          }
+        },
+        "notes": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_303P_Campus_APs.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_303P_Campus_APs.pdf"
+      },
+      {
+        "models": [
+          "AP-303",
+          "Aruba AP-303",
+          "JZ317A",
+          "JZ318A",
+          "JZ319A",
+          "JZ320A",
+          "JZ321A"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2025-01-31",
+            "vendor_term": "EOS Planning (Warranty Quick Reference OCT-2024)"
+          },
+          "eosupport": {
+            "date": "2030-01-31",
+            "vendor_term": "Planned EOSL (Warranty Quick Reference OCT-2024)"
+          },
+          "eol": {
+            "date": "2030-01-31",
+            "vendor_term": "Planned EOSL (Warranty Quick Reference OCT-2024)"
+          }
+        },
+        "notes": "EOS Planning dates from Warranty Quick Reference OCT-2024. https://asp-documents.arubanetworks.com/portals/0/el/warranty-coverage-quick-reference.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/warranty-coverage-quick-reference.pdf"
+      },
+      {
+        "models": [
+          "AP-375",
+          "AP-377",
+          "Aruba AP-375",
+          "Aruba AP-377"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2024-12-31",
+            "vendor_term": "EOS Planning (Warranty Quick Reference OCT-2024)"
+          },
+          "eosupport": {
+            "date": "2029-12-31",
+            "vendor_term": "Planned EOSL (Warranty Quick Reference OCT-2024)"
+          },
+          "eol": {
+            "date": "2029-12-31",
+            "vendor_term": "Planned EOSL (Warranty Quick Reference OCT-2024)"
+          }
+        },
+        "notes": "Outdoor 11ac \u2014 Warranty Quick Reference OCT-2024.",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/warranty-coverage-quick-reference.pdf"
+      },
+      {
+        "models": [
+          "3810M",
+          "Aruba 3810M",
+          "JL071A",
+          "JL072A",
+          "JL073A",
+          "JL074A",
+          "JL075A",
+          "JL076A",
+          "JL428A",
+          "JL429A",
+          "JL430A"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2023-06-30",
+            "vendor_term": "End of Sale (EOS)"
+          },
+          "eosupport": {
+            "date": "2028-06-30",
+            "vendor_term": "End of Support Life (EoSL)"
+          },
+          "eol": {
+            "date": "2028-06-30",
+            "vendor_term": "End of Support Life (EoSL)"
+          }
+        },
+        "notes": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_3810-Switches.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_3810-Switches.pdf"
+      },
+      {
+        "models": [
+          "2920",
+          "Aruba 2920",
+          "J9726A",
+          "J9727A",
+          "J9728A",
+          "J9729A",
+          "J9836A",
+          "2915",
+          "Aruba 2915",
+          "J9562A"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2018-03-31",
+            "vendor_term": "End of Sale (non-PoE / 2915; PoE variants later in 2018 \u2014 see notice)"
+          }
+        },
+        "notes": "EOSL not stated on public notice. https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_2915-2920-Switches.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice_2915-2920-Switches.pdf"
+      },
+      {
+        "models": [
+          "AP-224",
+          "AP-225",
+          "IAP-224",
+          "IAP-225",
+          "Aruba AP-225",
+          "Aruba AP-224"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2020-10-31",
+            "vendor_term": "End of Sale (EOS)"
+          },
+          "eosupport": {
+            "date": "2025-10-31",
+            "vendor_term": "End of Support Life (EOSL)"
+          },
+          "eol": {
+            "date": "2025-10-31",
+            "vendor_term": "End of Support Life (EOSL)"
+          }
+        },
+        "notes": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice-AP-220.pdf",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/EOS_Notice-AP-220.pdf"
+      },
+      {
+        "models": [
+          "AP-515",
+          "AP-535",
+          "AP-555",
+          "AP-505",
+          "AP-514",
+          "AP-534",
+          "Aruba AP-515",
+          "Aruba AP-535",
+          "Aruba AP-555",
+          "Aruba AP-505",
+          "2930F",
+          "2930M",
+          "Aruba 2930F",
+          "Aruba 2930M",
+          "JL253A",
+          "JL254A",
+          "JL255A",
+          "JL256A"
+        ],
+        "milestones": {},
+        "notes": "Active (no published EOS) in Warranty Quick Reference OCT-2024 \u2014 no dates invented.",
+        "source_url_override": "https://asp-documents.arubanetworks.com/portals/0/el/warranty-coverage-quick-reference.pdf"
+      }
+    ]
+  },
+  "juniper": {
+    "source": "Juniper End of Life Products and Milestones",
+    "source_url": "https://support.juniper.net/support/eol/",
+    "checked_at": "2026-11-09",
+    "entries": [
+      {
+        "models": [
+          "SRX100",
+          "SRX110",
+          "SRX210"
+        ],
+        "milestones": {
+          "eosale": {
+            "date": "2018-12-31",
+            "vendor_term": "End of Sale"
+          },
+          "eosupport": {
+            "date": "2023-12-31",
+            "vendor_term": "End of Support"
+          },
+          "eol": {
+            "date": "2023-12-31",
+            "vendor_term": "End of Support"
+          }
+        },
+        "notes": "Legacy branch SRX \u2014 confirm exact bulletin on Juniper EOL portal"
+      }
+    ]
+  }
+}

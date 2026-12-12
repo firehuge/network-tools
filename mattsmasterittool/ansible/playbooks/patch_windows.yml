@@ -1,0 +1,7 @@
+# MMIT: install Windows security/critical updates over WinRM. Vars: reboot (bool, default false)
+- hosts: all
+  gather_facts: false
+  vars: {reboot: false}
+  tasks:
+    - name: Install security and critical updates
+      ansible.windows.win_updates: {category_names: [SecurityUpdates, CriticalUpdates], reboot: "{{ reboot | bool }}"}

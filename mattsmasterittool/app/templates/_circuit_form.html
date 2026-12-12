@@ -1,0 +1,8 @@
+<form method="post" action="/circuits/save" class="grid2">{% if c.id %}<input type="hidden" name="cid" value="{{c.id}}">{% endif %}
+<label>Carrier<input name="carrier" value="{{c.carrier or ''}}" required></label><label>Circuit ID<input name="circuit_id" value="{{c.circuit_id or ''}}" required></label>
+<label>Type<select name="ctype">{% for t in ['DIA','MPLS','Broadband','Dark fiber','SD-WAN','LTE','Other'] %}<option {{'selected' if t==c.ctype}}>{{t}}</option>{% endfor %}</select></label><label>Bandwidth<input name="bandwidth" value="{{c.bandwidth or ''}}"></label>
+<label>A site<input name="a_site" value="{{c.a_site or ''}}"></label><label>Z site<input name="z_site" value="{{c.z_site or ''}}"></label>
+<label>Device<select name="asset_id"><option value=""></option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if a.id==c.asset_id}}>{{a.name}}</option>{% endfor %}</select></label><label>Interface<input name="ifname" value="{{c.ifname or ''}}" placeholder="ethernet1/1"></label>
+<label>Monthly cost<input name="monthly_cost" value="{{c.monthly_cost or ''}}"></label><label>Contract<select name="contract_id"><option value=""></option>{% for k in contracts %}<option value="{{k.id}}" {{'selected' if k.id==c.contract_id}}>{{k.name}}</option>{% endfor %}</select></label>
+<label>Renewal<input type="date" name="renewal_date" value="{{c.renewal_date or ''}}"></label><label>Support phone<input name="support_phone" value="{{c.support_phone or ''}}"></label><label>Support email<input name="support_email" value="{{c.support_email or ''}}"></label>
+<label>Notes<input name="notes" value="{{c.notes or ''}}"></label><div><button class="btn">Save</button></div></form>

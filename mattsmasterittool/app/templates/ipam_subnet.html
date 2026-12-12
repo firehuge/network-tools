@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}<p><a href="/ipam">← IPAM</a> · <a href="/ipam/dns?subnet={{s.id}}">DNS audit</a> · <a href="/ipam/dhcp?subnet={{s.id}}">DHCP leases</a></p><h1>{{s.cidr}} <span class="pill {{s.color}}">{{s.used}}/{{s.size}} used ({{s.pct}}%)</span></h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}<p class="muted">VRF <b>{{s.vrf or 'global'}}</b> · {{s.site}} · VLAN {{s.vlan_id or '—'}} {{s.vlan_name or ''}} · gateway {{s.gateway or '—'}} · {{s.description or ''}}</p>
+<div class="card"><h2 style="margin-top:0">Allocate an IP</h2><form method="post" action="/ipam/{{s.id}}/allocate" class="row">
+<input name="ip" placeholder="blank = next free ({{nxt or 'FULL'}})"><input name="hostname" placeholder="hostname"><input name="mac" placeholder="MAC (for DHCP reservation)" size="16"><select name="asset_id"><option value="">— link to asset —</option>{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select>
+<select name="status">{% for x in ['Allocated','Reserved','DHCP'] %}<option>{{x}}</option>{% endfor %}</select><input name="note" placeholder="note"><button class="btn">Allocate</button></form></div>
+<table><tr><th>IP</th><th>Hostname</th><th>Asset</th><th>Status</th><th>Note</th><th></th></tr>
+{% if s.gateway %}<tr><td>{{s.gateway}}</td><td>gateway</td><td></td><td><span class="pill blue">Gateway</span></td><td></td><td></td></tr>{% endif %}
+{% for i in ips %}<tr><td><b>{{i.ip}}</b>{% if i.ip in dup %} <span class="pill red">DUPLICATE</span>{% endif %}</td><td>{{i.hostname or ''}}{% if i.mac %}<br><small class="muted">{{i.mac}}</small>{% endif %}</td><td>{% if i.asset_id %}<a href="/assets/{{i.asset_id}}">{{i.aname}}</a>{% endif %}</td>
+<td><span class="pill {{'grey' if i.status=='Reserved' else 'blue' if i.status=='DHCP' else 'green'}}">{{i.status}}</span></td><td>{{i.note or ''}}</td>
+<td><form method="post" action="/ipam/ip/{{i.id}}/delete" onsubmit="return confirm('Release {{i.ip}}?')"><button class="btn sm sec">Release</button></form></td></tr>{% endfor %}</table>{% endblock %}

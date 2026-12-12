@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% from "_list.html" import listview %}{% block body %}
+<div class="lv-head"><h1>Tickets</h1><div class="seg"><a class="on" href="/tickets">☰ List</a><a href="/tickets?view=cards">▦ Cards</a></div>{{ m.exports("tickets", [("jira","Jira CSV")]) }}<a class="btn sm" href="/tickets/new">New ticket</a> <a class="btn sm sec" href="/catalog" title="Order a standard request from the service catalog">Service catalog</a></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% set bulk %}{% if staff %}<input type="hidden" name="back" value="{{request.url.path}}?{{request.url.query}}"><b class="small">With selected:</b>
+<select name="status" aria-label="State"><option value="">State…</option>{% for s in states %}<option>{{s}}</option>{% endfor %}</select><button class="btn sec sm" name="action" value="state">Set state</button>
+<select name="group_name" aria-label="Group"><option value="">Group…</option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select><select name="assignee" aria-label="Assignee"><option value="">Assignee…</option>{% for x in users %}<option value="{{x.username}}">{{x.name or x.username}}</option>{% endfor %}</select>
+<button class="btn sec sm" name="action" value="assign">Assign</button>{% endif %}{% endset %}
+{% call listview(L, "/tickets", "/tickets/bulk", bulk if staff else "") %}
+{% for t in L.rows %}<tr>{% if staff %}<td><input type="checkbox" name="ids" value="{{t.id}}" aria-label="Select {{t.number}}"></td>{% endif %}
+<td><a href="/tickets/{{t.id}}">{{t.number}}</a></td><td>{{t.title}}{% if t.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{t.status}}</td>
+<td><span class="pri p{{(t.priority or 'P4')[-1]}}">{{t.priority}}</span></td><td>{{t.group_name or ''}}</td><td>{{t.assignee or ''}}</td><td class="muted">{{t.updated}}</td></tr>
+{% else %}<tr><td colspan="{{8 if staff else 7}}">No records match.</td></tr>{% endfor %}{% endcall %}
+{% endblock %}

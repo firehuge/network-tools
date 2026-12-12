@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<h1>Evidence hashes: {{asset.name}}</h1>
+<p class="muted">MMIT saves a SHA-256 fingerprint of each piece of checklist evidence when it is added. This page works the fingerprints out again from what is stored now. "Changed" or "missing" means the evidence is not the same as what was reviewed.</p>
+<div class="card">{% if bad %}<span class="pill red">{{bad|length}} problem{{'s' if bad|length != 1}}</span>{% else %}<span class="pill green">All {{rows|length}} items match</span>{% endif %}
+ · <a href="/devices/{{asset.id}}/checklist">Back to checklist</a> · <a href="?fmt=json">JSON</a></div>
+<table><tr><th>Control</th><th>Evidence</th><th>Added</th><th>SHA-256</th><th>Size</th><th>Check</th></tr>
+{% for r in rows %}<tr><td>{% if r.control_pk %}<a href="/devices/{{asset.id}}/checklist?pk={{r.control_pk}}">{{r.ctrl_id or r.control_pk}}</a>{% else %}Device{% endif %}</td>
+<td>{% if r.kind=='file' %}<a href="/devices/{{asset.id}}/checklist/artifact/{{r.id}}">{{r.fname}}</a>{% else %}{{r.kind}}{% endif %}</td>
+<td><small>{{r.ts}}<br>{{r.who}}</small></td><td><code style="font-size:0.75rem;word-break:break-all">{{r.sha256 or ''}}</code></td><td>{{r.size if r.size is not none else ''}}</td>
+<td><span class="pill {{'green' if r.state=='ok' else 'red' if r.state in ('changed','missing') else 'grey'}}">{{ {'ok':'Matches','changed':'Changed','missing':'Missing','unhashed':'Not hashed yet'}[r.state] }}</span></td></tr>
+{% else %}<tr><td colspan="6" class="muted">No evidence saved for this device yet.</td></tr>{% endfor %}</table>
+{% endblock %}

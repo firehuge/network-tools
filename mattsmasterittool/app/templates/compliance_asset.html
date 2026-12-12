@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}<h1>{{a.name}} checklist <span class="muted">({{a.type}})</span></h1>{% if request.query_params.saved %}<div class="msg">Saved.</div>{% endif %}
+<form method="post" id="f"></form><table><tr><th>Framework</th><th>ID</th><th>Check</th><th>Severity</th><th>Result</th><th>Fix</th></tr>{% for r in rows %}
+<tr><td>{{r.framework}}</td><td>{{r.control_id}}</td><td><b>{{r.title}}</b><br><span class="muted">{{r.check_text}}</span></td><td>{{r.severity}}</td>
+<td><select form="f" name="c_{{r.id}}" style="width:150px;font-weight:700;color:#111;background:{{ {'Pass':'#bbf7d0','Fail':'#fecaca','N/A':'#e2e8f0'}.get(r.status,'#fef9c3') }}">{% for s in ['Pass','Fail','N/A','Not Reviewed'] %}<option {{'selected' if s==r.status}}>{{s}}</option>{% endfor %}</select><br><small class="muted">{{r.who or ''}} {{r.ts or ''}}</small></td>
+<td>{% if r.status=='Fail' and r.ansible_hook %}<form method="post" action="/compliance/{{a.id}}/remediate/{{r.id}}"><button class="btn sm">🔧 Queue auto-fix</button></form>{% endif %}</td></tr>{% endfor %}</table>
+<p><button class="btn" form="f">💾 Save results</button></p>{% endblock %}

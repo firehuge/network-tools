@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("projects") }}<h1>Projects</h1>
+<table><tr><th>Project</th><th>Owner</th><th>Dates</th><th>Done</th><th>Hours (actual / est)</th><th>Late tasks</th><th>Status</th><th>Charge code</th></tr>
+{% for p in ps %}<tr><td><a href="/projects/{{p.id}}"><b>{{p.name}}</b></a>{% if p.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{p.owner}}</td><td>{{p.start}} → {{p.finish}}</td><td>{{p.pct}}%</td><td>{{p.hours}} / {{p.est}}</td>
+<td><span class="pill {{'red' if p.late else 'green'}}">{{p.late}}</span></td><td>{{p.status}}</td><td>{{p.charge_code or ''}}</td></tr>{% else %}<tr><td colspan="8">No projects yet.</td></tr>{% endfor %}</table>
+{% if can_create %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">New project</h2><form method="post" action="/projects/new" class="grid2"><label>Name<input name="name" required></label><label>Owner<input name="owner"></label>
+<label>Organization <select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(platform / unassigned)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Start<input type="date" name="start" required></label><label>Finish<input type="date" name="finish" required></label><label>Description<input name="description"></label>
+<label>Charge code (optional)<select name="charge_code_id"><option value="">—</option>
+{% for o in orgs %}{% for cc in (codes_by_org or {}).get(o.id, []) %}<option value="{{cc.id}}">{{o.name}}: {{cc.code}}</option>{% endfor %}{% endfor %}
+</select></label>
+<div><button class="btn">Create</button></div></form></div>{% endif %}{% endblock %}

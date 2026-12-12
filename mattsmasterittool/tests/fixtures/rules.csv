@@ -1,0 +1,4 @@
+name,from,to,source,destination,service,application,action,enabled,hits,last_hit
+ssh-mgmt,trust,mgmt,10.0.0.0/8,10.50.0.10,tcp/22,any,allow,yes,1200,2026-10-30 10:00:00
+ssh-mgmt-narrow,trust,mgmt,10.1.0.0/16,10.50.0.10,tcp/22,any,allow,yes,0,
+legacy-ftp,trust,dmz,10.0.0.0/8,10.60.0.0/24,tcp/21,any,allow,yes,4,2025-01-10 09:00:00

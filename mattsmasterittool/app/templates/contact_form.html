@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p><a href="/contacts">← Contacts</a>{% if org and org != 'global' %} · <a href="/orgs/{{org}}/customer">Customer page</a>{% endif %}</p>
+<h1>{% if c %}Edit contact{% else %}Add contact{% endif %}</h1>
+<p class="muted">Stored as a directory entry only. No email or notification is sent.</p>
+{% if c and not can_edit %}
+<div class="card">
+  <p><b>{{c.name}}</b> · {{c.title or ''}}</p>
+  <p>{{c.email or ''}} · {{c.phone or ''}} {% if c.phone2 %}· {{c.phone2}}{% endif %}</p>
+  <p>Roles: {{c.roles_label}}</p>
+  <p class="muted">{{c.notes or ''}}</p>
+</div>
+{% else %}
+<form method="post" action="{% if c %}/contacts/{{c.id}}{% else %}/contacts/new{% endif %}" class="card grid2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+  <label>Customer
+    <select name="org_id" required {% if c %}onchange="return false"{% endif %}>
+      {% if not c %}<option value="">Select…</option>{% endif %}
+      {% if is_platform and (not c or org == 'global') %}<option value="global" {% if org=='global' %}selected{% endif %}>Global (internal / MSP)</option>{% endif %}
+      {% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Name <input name="name" required value="{{c.name if c else ''}}"></label>
+  <label>Title <input name="title" value="{{c.title if c else ''}}"></label>
+  <label>Email <input name="email" type="email" value="{{c.email if c else ''}}"></label>
+  <label>Phone <input name="phone" value="{{c.phone if c else ''}}"></label>
+  <label>Alternate phone <input name="phone2" value="{{c.phone2 if c else ''}}"></label>
+  <label class="wide">Notes <textarea name="notes" rows="3">{{c.notes if c else ''}}</textarea></label>
+  <label><input type="checkbox" name="active" value="1" {% if not c or c.active %}checked{% endif %}> Active</label>
+  <div class="wide"><h3>Role tags</h3>
+    <p class="muted">Check every role that applies. Mark at most one contact as primary for a given role in this customer.</p>
+    {% for r in roles %}
+    <label style="display:inline-block;margin-right:1rem">
+      <input type="checkbox" name="role" value="{{r.id}}" {% if r.id in selected %}checked{% endif %}> {{r.name}}{% if r.org_id %} <span class="muted">(this customer)</span>{% endif %}
+      <span class="muted"> · <input type="checkbox" name="primary" value="{{r.id}}" {% if r.id in primaries %}checked{% endif %}> primary</span>
+    </label>
+    {% else %}<p class="muted">Pick a customer to load roles, or <a href="/contacts/roles">edit the role list</a>.</p>{% endfor %}
+  </div>
+  <div><button class="btn">Save</button></div>
+</form>
+{% endif %}
+{% endblock %}

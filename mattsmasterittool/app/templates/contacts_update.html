@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Update our contacts</h1>
+<p class="muted">This form updates your organization’s contact directory. Entries are reference data only — saving does not send email or notifications. <a href="/contacts">Full directory</a></p>
+{% if orgs|length > 1 or (is_platform and orgs) %}
+<form method="get" action="/contacts/update" class="row"><label>Customer <select name="org" onchange="this.form.submit()">{% if not org %}<option value="">Select…</option>{% endif %}{% if is_platform %}<option value="global" {% if org=='global' %}selected{% endif %}>Global (internal / MSP)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></label></form>
+{% endif %}
+{% if is_platform and not orgs %}<p class="muted">No customers exist yet, so these are global (internal / MSP) contacts. <a href="/orgs">Add a customer</a> to keep per-customer contacts.</p>{% endif %}
+{% if not org %}{% if orgs or is_platform %}<p>Pick a customer to continue.</p>{% endif %}{% else %}
+<div class="card">
+  <h3 style="margin-top:0">Current contacts — {{org_label}}</h3>
+  <table><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Roles</th><th></th></tr>
+  {% for x in contacts %}<tr><td>{{x.name}}</td><td>{{x.title or ''}}</td><td>{{x.email or ''}}</td><td>{{x.phone or ''}}</td><td>{{x.roles_label}}</td>
+  <td>{% if can_edit %}<a class="btn sm sec" href="/contacts/update?org={{org}}&amp;edit={{x.id}}">Edit</a>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">None yet.</td></tr>{% endfor %}</table>
+</div>
+{% if can_edit %}
+<form method="post" action="/contacts/update" class="card grid2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+  <input type="hidden" name="org_id" value="{{org_value}}">
+  <input type="hidden" name="contact_id" value="{{c.id if c else ''}}">
+  <h3 class="wide" style="margin-top:0">{% if c %}Edit {{c.name}}{% else %}Add a contact{% endif %}</h3>
+  <label>Name <input name="name" required value="{{c.name if c else ''}}"></label>
+  <label>Title <input name="title" value="{{c.title if c else ''}}"></label>
+  <label>Email <input name="email" type="email" value="{{c.email if c else ''}}"></label>
+  <label>Phone <input name="phone" value="{{c.phone if c else ''}}"></label>
+  <label>Alternate phone <input name="phone2" value="{{c.phone2 if c else ''}}"></label>
+  <label class="wide">Notes <textarea name="notes" rows="2">{{c.notes if c else ''}}</textarea></label>
+  <label><input type="checkbox" name="active" value="1" {% if not c or c.active %}checked{% endif %}> Active</label>
+  <div class="wide">{% for r in roles %}
+    <label style="display:inline-block;margin-right:1rem">
+      <input type="checkbox" name="role" value="{{r.id}}" {% if r.id in selected %}checked{% endif %}> {{r.name}}
+      <span class="muted"> · <input type="checkbox" name="primary" value="{{r.id}}" {% if r.id in primaries %}checked{% endif %}> primary for this role</span>
+    </label>
+  {% endfor %}</div>
+  <div><button class="btn">Save</button> {% if c %}<a class="btn sec sm" href="/contacts/update?org={{org}}">Cancel edit</a>{% endif %}</div>
+</form>
+{% else %}
+<p class="muted">You can view these contacts but do not have edit permission.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

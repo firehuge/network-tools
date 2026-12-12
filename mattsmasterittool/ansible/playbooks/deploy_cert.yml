@@ -1,0 +1,6 @@
+# Deploy a renewed certificate. Customize per target (nginx/IIS/F5/PAN-OS). Vars: cert_id, cert_name, host
+- hosts: targets
+  gather_facts: false
+  tasks:
+    - name: Placeholder - fetch cert from MMIT API and install on target
+      ansible.builtin.debug: { msg: "Deploy cert {{ cert_name }} (#{{ cert_id }}) to {{ inventory_hostname }}" }

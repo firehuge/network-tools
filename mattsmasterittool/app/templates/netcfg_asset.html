@@ -1,0 +1,56 @@
+{% extends "base.html" %}{% block body %}<p><a href="/netcfg">← Config backups</a> · <a href="/assets/{{a.id}}">asset</a> · <a href="/harden/{{a.id}}">hardening push</a></p><h1>{{a.name}} <small class="muted">{{a.ip}}</small></h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="grid2"><div class="card">{% if t %}<table>
+<tr><th>Device type</th><td><b>{{vendors.get(t.vendor, t.vendor)}}</b></td></tr>
+<tr><th>Method</th><td><b>{{t.method|upper}}</b>{% if t.method != 'manual' %} · {{t.host_eff}}:{{t.port_eff}}{% endif %}</td></tr>
+{% if t.vendor == 'fortinet' and t.method == 'ssh' %}<tr><th>Login banner</th><td>{{ 'accept FortiGate banner prompt (opt-in on)' if t.accept_banner else 'not accepted (opt-in off)' }}</td></tr>{% endif %}
+{% if can_edit %}<tr><th>Credential</th><td>{{t.cred}}</td></tr>{% endif %}
+<tr><th>Schedule</th><td>{% if t.method == 'manual' %}manual uploads{% elif t.enabled %}every {{t.interval_hours}} h · next {{t.next_pull}}{% else %}paused{% endif %}</td></tr>
+<tr><th>Auth</th><td>{% if t.problem %}<span class="pill yellow">Not configured</span> <small>{{t.problem}}</small>{% else %}<span class="pill green">Configured</span>{% endif %}</td></tr>
+<tr><th>Last pull</th><td>{{t.last_pull or '—'}} — {{t.last_status or ''}}</td></tr></table>
+<form method="post" action="/netcfg/{{a.id}}/pull" class="row"><button class="btn">⬇ Pull now</button></form>
+{% if can_edit %}<details {% if t.problem or (t.last_status or '').startswith(('FAILED','NOT CONFIGURED')) %}open{% endif %}><summary><b>Edit connection</b> (switch API / SSH, credential, port, schedule)</summary>
+<form method="post" action="/netcfg/{{a.id}}/target" class="card">
+<label>Method <select name="method">{% for m in methods.get(t.vendor, []) + ['manual'] %}<option value="{{m}}" {{'selected' if m == t.method}}>{{m|upper}}</option>{% endfor %}</select></label>
+<label>Saved credential <select name="cred_id"><option value="">— keep current —</option>{% for c in ecreds %}<option value="{{c.id}}">{{c.name}} ({{c.kind}}{% if c.username %}, user {{c.username}}{% endif %})</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="clear_cred" value="yes"> clear selected vault credential (use the device's Monitoring credential for this method)</label>
+<label>Port <input name="port" size="6" placeholder="{{t.port_eff or ''}}" value="{{t.port or ''}}"></label>
+{% if t.vendor == 'fortinet' %}<label><input type="checkbox" name="accept_banner" value="1" {{'checked' if t.accept_banner}}> Accept FortiGate login banner (SSH)</label>
+<p class="legend">Off by default. When on, an SSH pull answers <b>only</b> FortiGate's login-banner prompt <code>(Press 'a' to accept):</code> once, then waits for the CLI prompt. Any other prompt stops the pull. This is not host-key verification and changes nothing on the firewall.</p>{% endif %}
+<label>Every <input name="interval_hours" size="4" value="{{t.interval_hours}}"> h</label>
+<label>Scheduled <select name="enabled"><option value="1" {{'selected' if t.enabled}}>on</option><option value="0" {{'selected' if not t.enabled}}>paused</option></select></label>
+<p class="legend">Secrets are never shown. Credentials are managed in the vault (or as device credentials under Monitoring); pick one here. Required login/key is checked before saving. History and schedule are kept.</p>
+<button class="btn">Save connection</button></form></details>
+<details><summary>Delete connection</summary><form method="post" action="/netcfg/{{a.id}}/target/delete" class="card" onsubmit="return confirm('Remove the scheduled backup connection for {{a.name}}? Saved versions, baseline, the CMDB asset and credentials are kept.')">
+<p>Removes the <b>scheduled backup connection</b> only. Saved config versions, the approved baseline, drift history, the CMDB asset and all credentials are kept.</p>
+<label><input type="checkbox" name="confirm" value="yes" required> I understand scheduled pulls for this device stop</label> <button class="btn danger">Delete connection</button></form></details>{% endif %}
+{% else %}<p class="muted">Not scheduled. <a href="/netcfg">Add it</a>, or upload a config.</p>{% endif %}
+{% if t %}<div class="card"><b>Stored versions &amp; retention</b>
+<p class="small">Configs are stored on this MMIT server (database, encrypted volume as configured by the host). A new copy is saved only when the normalized config changes; an identical pull is reported as <i>checked — unchanged</i>. Retention: {% if t.keep_last %}keep the last <b>{{t.keep_last}}</b> changed versions{% else %}<b>keep every version</b>{% endif %}. Never deleted: the newest version, any baseline, pinned versions, versions tied to a change, open drift, and (by default) closed/superseded/reverted drift versions so history diffs stay available.{% if t.last_prune %} Last cleanup: {{t.last_prune}}.{% endif %}</p>
+{% if can_edit %}<form method="post" action="/netcfg/{{a.id}}/retention" class="row"><label>Keep last <input name="keep_last" size="5" value="{{t.keep_last or ''}}" placeholder="all"> changed versions (blank = keep all)</label>
+<label class="small"><input type="checkbox" name="protect_closed_drift" value="1" {% if t.protect_closed_drift is none or t.protect_closed_drift|int != 0 %}checked{% endif %}> Protect versions referenced by closed drift (default on)</label>
+<button class="btn sm">Save retention</button></form>{% endif %}
+{% if can_edit %}<form method="post" action="/netcfg/{{a.id}}/destination" class="row"><label>Also copy each new backup to
+<select name="dest_id"><option value="">None (local only)</option>{% for d in dests %}<option value="{{d.id}}" {{'selected' if d.id==cur_dest}}>{{d.label}}</option>{% endfor %}</select></label>
+<button class="btn sm">Save</button></form>
+<p class="muted small"><a href="/netcfg/destinations">Manage destinations</a>. Azure / Oracle not available yet. Copies are verified by readback hash; remote deletion is not supported.</p>{% else %}
+<p class="muted small">Offsite: {% if cur_dest %}destination #{{cur_dest}}{% else %}None (local only){% endif %}.</p>{% endif %}
+</div>{% endif %}
+<p>Approved baseline: {% if b %}<b>#{{b.id}}</b> {{b.ts}} by {{b.baseline_by}}{% if b.change_id %} (change <a href="/changes/{{b.change_id}}">#{{b.change_id}}</a>){% endif %}{% else %}—{% endif %}</p>
+{% if och %}<p class="msg">🔁 Change <a href="/changes/{{och.id}}">#{{och.id}}</a> ({{och.status}}) lists this device — drift now is marked expected.</p>{% endif %}</div>
+<form method="post" action="/netcfg/{{a.id}}/upload" enctype="multipart/form-data" class="card"><b>Upload / paste config</b><br><input type="file" name="file"><br><textarea name="text" rows="3" style="width:100%" placeholder="or paste running config"></textarea><input name="note" placeholder="note"><button class="btn sm sec">Save version</button></form></div>
+{% if drift %}<h2>Drift</h2><table><tr><th>#</th><th>When</th><th>Lines</th><th>Status</th><th>Change</th><th></th></tr>{% for d in drift %}<tr><td>{{d.id}}</td><td>{{d.ts}}</td><td>+{{d.added}} / -{{d.removed}}</td>
+<td><span class="pill {{ 'red' if d.status == 'Open' and not d.expected else 'yellow' if d.status == 'Open' else 'green' }}">{{d.status}}{% if d.expected and d.status == 'Open' %} (expected){% endif %}</span> <small>{{d.who or ''}} {{d.note or ''}}</small></td>
+<td>{% if d.change_id %}<a href="/changes/{{d.change_id}}">#{{d.change_id}}</a>{% endif %}</td><td><a class="btn sm sec" href="/netcfg/{{a.id}}/diff?a={{d.baseline_id}}&b={{d.version_id}}">Diff</a>
+{% if d.status == 'Open' %}{% if not d.change_id %}<form method="post" action="/netcfg/drift/{{d.id}}/change" style="display:inline"><button class="btn sm">Open change</button></form>{% endif %}
+<form method="post" action="/netcfg/drift/{{d.id}}/ack" style="display:inline"><button class="btn sm sec">Acknowledge</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% if copies %}<h2>Offsite copies</h2><table class="dense"><tr><th>#</th><th>Version</th><th>Destination</th><th>Status</th><th>Updated</th><th></th></tr>
+{% for c in copies %}<tr><td>{{c.id}}</td><td>#{{c.version_id}}</td><td>{{c.dest_label or c.dest_id}}</td>
+<td><span class="pill {{'green' if c.status=='verified' else 'yellow' if c.status in ('pending','leased') else 'red'}}">{{c.status}}</span>
+{% if c.last_error %}<br><small>{{c.last_error}}</small>{% endif %}</td><td>{{c.updated}}</td>
+<td>{% if c.status=='failed' and can_edit %}<form method="post" action="/netcfg/copies/{{c.id}}/retry"><button class="btn sm">Retry</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+<h2>Versions ({{vs|length}})</h2><form method="get" action="/netcfg/{{a.id}}/diff"><table><tr><th>A</th><th>B</th><th>#</th><th>When</th><th>Source</th><th>Size</th><th>SHA-256</th><th>Change</th><th></th></tr>
+{% for v in vs %}<tr><td><input type="radio" name="a" value="{{v.id}}" {% if loop.index == 2 %}checked{% endif %}></td><td><input type="radio" name="b" value="{{v.id}}" {% if loop.first %}checked{% endif %}></td>
+<td>{{v.id}} {% if v.baseline %}<span class="pill green">baseline</span>{% endif %}{% if v.incomplete %} <span class="pill red" title="{{v.incomplete}}">incomplete — {{v.incomplete}}</span>{% endif %}</td><td>{{v.ts}}</td><td>{{v.source}} <small>{{v.who}} {{v.note or ''}}</small></td><td>{{v.size}}</td><td><code>{{v.sha[:12]}}</code></td>
+<td>{% if v.change_id %}<a href="/changes/{{v.change_id}}">#{{v.change_id}}</a>{% endif %}</td><td><a class="btn sm sec" href="/netcfg/version/{{v.id}}" target="_blank">View</a>{% if can_edit %} <a class="btn sm sec" href="/netcfg/version/{{v.id}}/download">⬇ Download</a> <button class="btn sm sec" formmethod="post" formaction="/netcfg/version/{{v.id}}/pin" name="on" value="{{'0' if v.pinned else '1'}}">{{'Unpin' if v.pinned else '📌 Pin'}}</button>{% endif %}{% if v.pinned %} <span class="pill blue">pinned</span>{% endif %}
+{% if not v.baseline and not v.incomplete %}<button class="btn sm" formmethod="post" formaction="/netcfg/version/{{v.id}}/baseline">✔ Approve as baseline</button>{% endif %}</td></tr>{% endfor %}</table>
+<button class="btn sec">Compare A → B</button> <label>change # for baseline approval <input name="change_id" size="5" value="{{och.id if och else ''}}"></label></form>{% endblock %}

@@ -1,0 +1,22 @@
+<div class="card" id="findings"><h3>🛡️ Linked findings ({{lf|length}})</h3>{% include "_lifecycle.html" %}
+{% if lf and kind == 'tickets' and t.status != 'Closed' %}<form method="post" action="/tickets/{{oid}}/remediation-change" class="row"><b>🔁 Open remediation change</b> (linked findings + affected assets carried over; fix jobs: check-mode preview now, real run after approval)
+<select name="cred_id"><option value="">(inventory default credential)</option>{% for c in creds or [] %}<option value="{{c.id}}">{{c.name}} ({{c.kind}})</option>{% endfor %}</select><input type="datetime-local" name="start"><button class="btn sm">Create change</button></form>
+<p><a class="btn sm sec" href="/remediation/package/ticket/{{oid}}.pdf">📄 Evidence PDF</a> <a class="btn sm sec" href="/remediation/package/ticket/{{oid}}.zip">🗜 Evidence package</a></p>{% endif %}
+{% if lf and kind == 'changes' %}<form method="post" action="/changes/{{oid}}/verify-scan" class="row"><button class="btn sm sec">🔎 Run verification scan now</button> <small class="muted">Runs automatically when this change is set to Completed.</small></form>{% endif %}
+{% if lf_done and kind == 'tickets' and t.status not in ['Resolved','Closed'] %}<div class="msg">✅ All linked findings are Fixed / accepted — this ticket can probably be resolved.
+<form method="post" action="/tickets/{{oid}}/update" style="display:inline"><input type="hidden" name="status" value="Resolved"><input type="hidden" name="group_name" value="{{t.group_name}}"><input type="hidden" name="assignee" value="{{t.assignee or ''}}"><button class="btn sm green">Resolve ticket</button></form></div>{% endif %}
+{% if lf_done and kind == 'changes' %}<div class="msg">✅ All linked findings are Fixed / accepted — remediation verified.</div>{% endif %}
+{% if lf %}<table><tr><th>Severity</th><th>Asset</th><th>Finding</th><th>Status</th><th>Verification / ISSO</th><th></th></tr>
+{% for f in lf %}<tr><td><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span></td><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a> <small>{{f.aip or ''}}</small></td>
+<td><a href="/findings/{{f.id}}">#{{f.id}} {{f.title[:110]}}</a><br><small class="muted">{{f.source}} · {{f.ref}}{% if f.cve %} · {{f.cve}}{% endif %}</small></td>
+<td><span class="pill {{'green' if f.status=='Fixed' else 'yellow' if f.status=='Pending Verification' else 'grey' if f.status in ['Accepted Risk','False Positive'] else 'red'}}">{{f.status}}</span></td><td><small>{{f.verify_result or ''}}{% if f.isso_status %} · ISSO {{f.isso_status}}{% endif %}{% if f.disposition %} · {{f.disposition}}{% endif %}</small></td>
+<td><form method="post" action="/{{kind}}/{{oid}}/findings/{{f.id}}/unlink" onsubmit="return confirm('Unlink finding #{{f.id}}?')"><button class="btn sm sec">Unlink</button></form></td></tr>{% endfor %}</table>
+{% if kind == 'tickets' and lf|selectattr('status','equalto','Open')|list %}<form method="post" action="/tickets/{{oid}}/findings/verify" class="row"><label><input type="checkbox" name="resolve" value="1"> also resolve this ticket</label>
+<button class="btn sm">Mark open findings fixed — pending re-scan verification</button></form>{% endif %}
+{% else %}<p class="muted">No findings linked yet.</p>{% endif %}
+<details {% if fq %}open{% endif %}><summary class="btn sm sec">＋ Link more findings</summary>
+<form method="get" action="/{{kind}}/{{oid}}#findings" class="row"><input name="fq" value="{{fq}}" placeholder="search title, CVE, rule, asset, IP or #id" size="40"><button class="btn sm sec">Search</button></form>
+{% if fq %}{% if fcand %}<form method="post" action="/{{kind}}/{{oid}}/findings/link"><table><tr><th><input type="checkbox" onclick="for(const c of this.closest('form').querySelectorAll('.lfx'))c.checked=this.checked"></th><th>Severity</th><th>Asset</th><th>Finding</th><th>Status</th></tr>
+{% for f in fcand %}<tr><td><input type="checkbox" class="lfx" name="fids" value="{{f.id}}"></td><td><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span></td><td>{{f.aname}}</td><td>#{{f.id}} {{f.title[:100]}}</td><td>{{f.status}}</td></tr>{% endfor %}</table>
+<button class="btn sm">Link selected</button></form>{% else %}<p class="muted">No unlinked findings match “{{fq}}”.</p>{% endif %}{% endif %}
+<form method="post" action="/{{kind}}/{{oid}}/findings/link" class="row"><input name="fid_list" placeholder="or finding IDs: 12, 15, 40" size="30"><button class="btn sm sec">Link by ID</button></form></details></div>

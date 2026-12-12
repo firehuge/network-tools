@@ -1,0 +1,4 @@
+{"totalRecordsWithoutPaging": 3, "jobs": [
+ {"jobSummary": {"jobId": 101, "status": "Completed", "destClientName": "app01", "subclient": {"clientName": "app01", "subclientName": "default"}, "jobStartTime": 4070908800, "jobEndTime": 4070912400}},
+ {"jobSummary": {"jobId": 99, "status": "Failed", "destClientName": "app01", "subclient": {"clientName": "app01", "subclientName": "default"}, "jobStartTime": 1762000000, "jobEndTime": 1762003600}},
+ {"jobSummary": {"jobId": 102, "status": "Completed w/ one or more errors", "destClientName": "web01", "subclient": {"clientName": "web01", "subclientName": "logs"}, "jobStartTime": 4070908800, "jobEndTime": 4070912400}}]}

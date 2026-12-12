@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% block body %}
+<h1>CVE / patch posture</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Open CVEs for one customer from credentialed vuln scans and CMDB CVE links. <b>Read-only</b> — MMIT never installs patches automatically. Use findings remediation or POA&M for the fix path.</p>
+
+<form method="get" action="/posture/cve" class="card row" style="gap:1rem;align-items:flex-end;flex-wrap:wrap">
+  <label>Customer
+    <select name="org" required>
+      <option value="">Select…</option>
+      {% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}
+    </select>
+  </label>
+  <label><input type="checkbox" name="kev" value="1" {% if kev %}checked{% endif %}> KEV only</label>
+  <button class="btn">Show</button>
+</form>
+{% if not orgs %}<div class="card"><p>No customers in scope. {% if can_open(u, '/setup/customer') %}<a href="/setup/customer">Create a customer</a>{% endif %} (global admin) or ask for membership.</p></div>{% endif %}
+
+{% if data and org_row %}
+<div class="card">
+  <h2 style="margin-top:0">{{org_row.name}}</h2>
+  <p class="muted">Generated {{data.generated}} · {{data.rows|length}} open CVE row(s)</p>
+  <div class="cr-tiles" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+    <div class="tile red"><div class="n">{{data.sev.critical}}</div><div class="l">Critical (≥9)</div></div>
+    <div class="tile yellow"><div class="n">{{data.sev.high}}</div><div class="l">High (7–8.9)</div></div>
+    <div class="tile"><div class="n">{{data.sev.medium}}</div><div class="l">Medium</div></div>
+    <div class="tile"><div class="n">{{data.sev.low}}</div><div class="l">Low</div></div>
+    <div class="tile red"><div class="n">{{data.sev.kev}}</div><div class="l">KEV-flagged</div></div>
+  </div>
+</div>
+
+<div class="card"><h3>By device</h3>
+<table><tr><th>Device</th><th>Open CVEs</th><th>KEV</th><th>Critical</th><th></th></tr>
+{% for a in data.by_asset %}
+<tr><td>{{a.asset}}</td><td>{{a.n}}</td><td>{{a.kev}}</td><td>{{a.crit}}</td>
+<td><a class="btn sm sec" href="/findings">Findings</a></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No open CVEs for this customer. Run a vuln scan or import findings.</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h3>Open CVEs</h3>
+<table>
+<tr><th>CVE</th><th>Device</th><th>Package</th><th>CVSS</th><th>KEV</th><th>Age (days)</th><th>Fixed in</th><th>Actions</th></tr>
+{% for r in data.rows[:200] %}
+<tr>
+  <td><a href="/vulns?q={{r.cve}}">{{r.cve}}</a></td>
+  <td>{{r.asset}}</td>
+  <td>{{r.pkg or '—'}} {% if r.installed %}<span class="muted">{{r.installed}}</span>{% endif %}</td>
+  <td>{{r.cvss if r.cvss is not none else '—'}}</td>
+  <td>{% if r.kev %}<span class="pill red">KEV</span>{% else %}—{% endif %}</td>
+  <td>{{r.age_days if r.age_days is not none else '—'}}</td>
+  <td>{{r.fixed or '—'}}</td>
+  <td class="row" style="gap:0.35rem;flex-wrap:wrap">
+    <a class="btn sm sec" href="/findings">Remediate</a>
+    {% if can_open(u, '/poam') %}<a class="btn sm sec" href="/poam">POA&amp;M</a>{% endif %}
+    {% if r.source=='vulnscan' %}<a class="btn sm sec" href="/vulnscan">Vuln scan</a>{% endif %}
+  </td>
+</tr>
+{% else %}<tr><td colspan="8" class="muted">No open CVEs{% if kev %} with KEV{% endif %}.</td></tr>{% endfor %}
+</table>
+{% if data.rows|length > 200 %}<p class="muted">Showing first 200 of {{data.rows|length}}.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

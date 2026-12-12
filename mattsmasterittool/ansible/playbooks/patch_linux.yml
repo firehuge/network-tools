@@ -1,0 +1,18 @@
+# MMIT: apply OS security updates (Debian/Ubuntu apt, RHEL-family dnf). Vars: packages (optional list), reboot (bool, default false)
+- hosts: all
+  become: true
+  gather_facts: true
+  vars: {packages: [], reboot: false}
+  tasks:
+    - name: apt - upgrade named packages or all
+      ansible.builtin.apt: {name: "{{ packages if packages else '*' }}", state: latest, update_cache: true, only_upgrade: true}
+      when: ansible_os_family == "Debian"
+    - name: dnf - security updates
+      ansible.builtin.dnf: {name: "{{ packages if packages else '*' }}", state: latest, security: "{{ packages | length == 0 }}"}
+      when: ansible_os_family == "RedHat"
+    - name: reboot required?
+      ansible.builtin.stat: {path: /var/run/reboot-required}
+      register: rr
+    - name: reboot (only when requested)
+      ansible.builtin.reboot: {reboot_timeout: 900}
+      when: reboot | bool and rr.stat.exists

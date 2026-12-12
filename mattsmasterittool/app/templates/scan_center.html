@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% import "_targets.html" as tg with context %}{% block body %}<h1>Scans</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="row"><a class="btn" href="#run" onclick="document.getElementById('run').open=true" style="font-size:1.25em;padding:12px 22px">▶ Run Scan</a>
+<a class="btn sec" href="/findings">🧾 Findings</a>{% if can_open(u, '/vault') %}<a class="btn sec" href="/vault">🔑 Credential Vault</a>{% endif %}<a class="btn sec" href="/library">📚 Control libraries</a><a class="btn sec" href="/scans/imports">⬆️ Import .nessus / .ckl</a>
+<a class="btn sec sm" href="/export/scan_jobs?fmt=xlsx">Export job history</a></div>
+<details class="card" id="run" {{'open' if not jobs}}><summary><b>▶ Run a scan now</b></summary>
+<form method="post" action="/scans/run">Name: <input name="name" placeholder="optional">{{ tg.picker({}, {}, ['discovery','vuln'], []) }}<button class="btn" style="font-size:1.1em">▶ Run Scan</button></form></details>
+<h2>Scan jobs</h2>
+<table><tr><th>#</th><th>Name</th><th>Types</th><th>Targets</th><th>Status</th><th>Progress</th><th>Started</th><th>Result</th><th></th></tr>
+{% for j in jobs %}<tr><td><a href="/scans/jobs/{{j.id}}">#{{j.id}}</a></td><td><a href="/scans/jobs/{{j.id}}">{{j.name}}</a><br><small class="muted">by {{j.who}}</small></td><td>{{j.types}}</td><td><small>{{j.tlabel}}</small></td>
+<td><span class="pill {{'green' if j.status=='Done' else 'red' if j.status=='Failed' else 'yellow' if j.status in ['Running','Queued'] else 'grey'}}">{{j.status}}</span></td>
+<td style="min-width:120px"><progress max="{{j.total or 1}}" value="{{j.progress}}" style="width:100%"></progress><small>{{j.step or ''}}</small></td><td><small>{{j.started or j.created}}</small></td><td><small>{{j.summary or ''}}</small></td>
+<td>{% if j.status in ['Queued','Running'] %}<form method="post" action="/scans/jobs/{{j.id}}/cancel"><button class="btn sec sm">Cancel</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="9">No scans yet — click ▶ Run Scan.</td></tr>{% endfor %}</table>
+<h2>Scheduled scan policies</h2>
+<table><tr><th>Policy</th><th>Types</th><th>Targets</th><th>Schedule</th><th>Next run</th><th>Last run</th><th></th></tr>
+{% for p in pols %}<tr class="{{'' if p.enabled else 'muted'}}"><td><a href="/scans/policies/{{p.id}}">{{p.name}}</a>{% if p.builtin %} <span class="pill grey">default</span>{% endif %}{% if p.builtin and p.types=='vuln' and p.schedule=='daily' %}<br><small class="muted">Off by default. Turn on to scan all assets every night at 01:00.</small>{% endif %}</td><td>{{p.types}}</td><td><small>{{p.tlabel}}</small></td>
+<td>{{p.schedule}}{% if p.schedule=='daily' %} {{p.at_time}}{% elif p.schedule=='weekly' %} {{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][p.dow]}} {{p.at_time}}{% elif p.schedule=='cron' %} <code>{{p.cron}}</code>{% endif %}</td>
+<td><small>{{p.next_run if p.enabled else 'disabled'}}</small></td><td><small>{{p.last_run or '—'}}</small></td>
+<td class="row"><form method="post" action="/scans/policies/{{p.id}}/run"><button class="btn sm">▶ Run now</button></form><form method="post" action="/scans/policies/{{p.id}}/toggle"><button class="btn sec sm">{{'Disable' if p.enabled else 'Enable'}}</button></form></td></tr>{% endfor %}</table>
+<details class="card"><summary><b>➕ New scheduled policy</b></summary><form method="post" action="/scans/policies">Name: <input name="name" required>
+Schedule: <select name="schedule"><option>daily</option><option selected>weekly</option><option value="cron">cron</option><option>manual</option></select> at <input name="at_time" value="02:00" size="5">
+weekday <select name="dow">{% for d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<option value="{{loop.index0}}" {{'selected' if loop.index0==6}}>{{d}}</option>{% endfor %}</select>
+cron <input name="cron" placeholder="0 2 * * 6" size="12"><input type="hidden" name="enabled" value="1">{{ tg.picker({}, {}, ['vuln'], []) }}<button class="btn">Save policy</button></form></details>
+<div class="card"><h3>Scanner engine status</h3><table>{% for k,v in tools.items() %}<tr><td>{{k}}</td><td>{% if v %}✅ {{v}}{% else %}❌ missing — run install/install.sh{% endif %}</td></tr>{% endfor %}
+<tr><td>NVD API key</td><td>{{'✅ set' if nvd_key else '⚠️ not set (CVE lookups are rate-limited to ~5 per 30s)'}}</td></tr></table>
+{% if u.is_admin %}<form method="post" action="/scans/settings" class="row">NVD API key <input name="nvd_api_key" type="password" placeholder="leave blank to keep" autocomplete="off"> nmap path <input name="nmap_path" placeholder="auto"><button class="btn sec sm">Save</button></form>{% endif %}</div>
+{% endblock %}

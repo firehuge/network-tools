@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block body %}
+<p><a href="/netcfg">← Config backups</a>{% if can_open(u, '/netcfg/exports') %} · <a href="/netcfg/exports">Config backup export (FTP / FTPS, Git, SFTP)</a>{% endif %}</p>
+<h1>Offsite copy destinations</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="legend">Optional offsite storage: <b>S3-compatible</b> (Amazon S3, MinIO, Wasabi, Hitachi HCP), plus <b>Azure Blob</b> and <b>Oracle Object Storage</b> adapters modeled on the S3 design. Azure/Oracle are <b>stub-tested only</b> in this build — no real cloud destinations. <b>Default is local only</b>. Remote deletion/retention is not supported. Secrets are stored encrypted; only the label is shown later.</p>
+<div class="card"><b>Add destination</b>
+<form method="post" action="/netcfg/destinations" class="grid2">
+<label>Label <input name="label" required placeholder="Lab MinIO"></label>
+<label>Kind <select name="kind"><option value="s3">S3-compatible</option><option value="azure">Azure Blob (stub)</option><option value="oracle">Oracle Object Storage (stub)</option></select></label>
+<label>Organization <input name="org_id" placeholder="org id (required for tenants; blank = platform / global-admin only)"></label>
+<label>Bucket <input name="bucket" required></label>
+<label>Region <input name="region" value="us-east-1"></label>
+<label>Endpoint (https, optional for AWS) <input name="endpoint" placeholder="https://minio.example.com"></label>
+<label>Key prefix <input name="prefix" placeholder="mmit-backups/"></label>
+<label>Access key <input name="access_key" required autocomplete="off"></label>
+<label>Secret key <input name="secret_key" type="password" required autocomplete="new-password"></label>
+<label><input type="checkbox" name="path_style" value="1" checked> Path-style addressing (needed for most MinIO / HCP endpoints)</label>
+<p class="muted small">Custom endpoints must be <code>https</code>. Link-local, loopback and cloud-metadata addresses are blocked. TLS verification is always on.</p>
+<button class="btn">Save destination</button></form></div>
+<table class="dense"><tr><th>Label</th><th>Kind</th><th>Owner</th><th>Bucket</th><th>Endpoint</th><th>Keys</th><th>Last test</th><th></th></tr>
+{% for d in rows %}<tr>
+<td>{{d.label}} {% if not d.enabled %}<span class="pill grey">disabled</span>{% endif %}</td>
+<td><code>{{d.kind or "s3"}}</code></td>
+<td>{% if d.org_id is none %}platform{% else %}org {{d.org_id}}{% endif %}</td>
+<td><code>{{d.bucket}}</code> <small>{{d.prefix}}</small></td>
+<td><small>{{d.endpoint or 'AWS default'}}</small></td>
+<td>{{ 'present' if d.has_keys else 'missing' }}</td>
+<td>{% if d.last_test %}<span class="pill {{'green' if d.last_test_ok else 'red'}}">{{'ok' if d.last_test_ok else 'failed'}}</span> {{d.last_test}}{% else %}—{% endif %}</td>
+<td>
+<form method="post" action="/netcfg/destinations/{{d.id}}/test" style="display:inline"><button class="btn sm">Test connection</button></form>
+<form method="post" action="/netcfg/destinations/{{d.id}}/disable" style="display:inline"><input type="hidden" name="enabled" value="{{'0' if d.enabled else '1'}}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
+</td></tr>{% else %}<tr><td colspan="8" class="muted">No destinations yet.</td></tr>{% endfor %}</table>
+<p class="muted small">Test puts a uniquely named object under <code>…/_connection-test/</code>, reads it back, checks the hash, then deletes only that test object.</p>
+{% endblock %}

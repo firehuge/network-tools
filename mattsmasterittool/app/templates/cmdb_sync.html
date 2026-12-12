@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block title %}CMDB Sync{% endblock %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="lv-head"><h1>CMDB Sync</h1><span class="exports"><a class="btn sm sec" href="/assets">CMDB</a> <a class="btn sm sec" href="/monitoring">Monitoring</a></span></div>
+<p class="muted">Admins only. One pass pulls fresh data from every source MMIT already has and fills the CMDB: OS, model, serial, IP, interfaces, certificates and neighbors. Device reads are read-only (no config changes). Agents get an inventory-refresh job they pick up on their next outbound check-in (about a minute). Hand-typed values are kept unless you tick the overwrite box.</p>
+<div class="grid2">
+<form method="post" action="/cmdb/sync/run" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<h2>Sync All to CMDB</h2>
+<b>Sources</b>
+{% for k, l in sources|dictsort(by='value') %}<label style="font-weight:400"><input type="checkbox" name="src" value="{{k}}" checked> {{l}}</label>{% endfor %}
+<label style="font-weight:400"><input type="checkbox" name="overwrite" value="1"> Refresh OS / model / serial even if manually edited</label>
+<b>Scope</b>
+<label style="font-weight:400"><input type="radio" name="scope" value="all" checked> All assets</label>
+<label style="font-weight:400"><input type="radio" name="scope" value="filter"> Only matching:</label>
+<div class="row">{% if orgs %}<label>Customer <select name="org_id"><option value="">Any</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+<label>Asset type <select name="type"><option value="">Any</option>{% for t in types %}<option>{{t}}</option>{% endfor %}</select></label>
+<label>Site <select name="site"><option value="">Any</option>{% for s in sites %}<option>{{s}}</option>{% endfor %}</select></label></div>
+<p><button class="btn green" {{'disabled' if busy}}>Sync All to CMDB</button>{% if busy %} <span class="muted">A sync is running…</span>{% endif %}</p></form>
+<form method="post" action="/cmdb/sync/schedule" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<h2>Schedule</h2>
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if sc.enabled}}> Enable scheduled Master CMDB Sync</label>
+<p class="muted">Off by default. Never runs when MMIT starts; a missed time is skipped, not run late.</p>
+<label style="font-weight:400"><input type="radio" name="mode" value="interval" {{'checked' if sc.mode=='interval'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if sc.hours==h}}>{{h}}</option>{% endfor %}</select> hours</label>
+<label style="font-weight:400"><input type="radio" name="mode" value="time" {{'checked' if sc.mode=='time'}}> At <input name="time" value="{{sc.time}}" pattern="[0-2][0-9]:[0-5][0-9]" style="width:6em"> local time on <select name="day">{% for d in days %}<option {{'selected' if sc.day==d}}>{{d}}</option>{% endfor %}</select></label>
+<b>Sources for the schedule</b>
+{% for k, l in sources|dictsort(by='value') %}<label style="font-weight:400"><input type="checkbox" name="ssrc" value="{{k}}" {{'checked' if k in sc.sources}}> {{l}}</label>{% endfor %}
+<p>Last run: <b>{{ sc.last or 'Never' }}</b> · Next scheduled run: <b id="next-run">{{ next_run }}</b></p>
+<button class="btn">Save schedule</button></form></div>
+{% if cur %}<div class="card" id="run" data-run="{{cur.run.id}}" data-status="{{cur.run.status}}">
+<div class="lv-head"><h2>Run #{{cur.run.id}} · {{cur.run.status}} · {{cur.run.trigger}} by {{cur.run.who}}</h2><span class="exports"><a class="btn sm sec" href="/cmdb/sync/runs/{{cur.run.id}}.csv">Export CSV</a></span></div>
+<p class="muted">Started {{cur.run.started}}{% if cur.run.finished %} · finished {{cur.run.finished}}{% endif %} · sources {{cur.run.sources}} · {{cur.run.assets}} assets in scope · overwrite {{'on' if cur.run.overwrite else 'off'}}</p>
+<div class="tiles"><div class="tile green"><div class="n" id="c-updated">{{cur.counts.updated}}</div><div class="l">Updated</div></div>
+<div class="tile blue"><div class="n" id="c-queued">{{cur.counts.queued}}</div><div class="l">Queued</div></div>
+<div class="tile"><div class="n" id="c-unchanged">{{cur.counts.unchanged}}</div><div class="l">Unchanged</div></div>
+<div class="tile"><div class="n" id="c-skipped">{{cur.counts.skipped}}</div><div class="l">Skipped</div></div>
+<div class="tile red"><div class="n" id="c-error">{{cur.counts.error}}</div><div class="l">Errors</div></div>
+<div class="tile"><div class="n">{{cur.jobs.picked_up}}/{{cur.jobs.queued}}</div><div class="l">Agent jobs picked up</div></div></div>
+<table><tr><th>Asset</th><th>Source</th><th>Status</th><th>Fields changed</th><th>Message</th><th>ms</th></tr>
+{% for r in cur.results %}<tr><td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}">{{r.asset_name}}</a>{% else %}{{r.asset_name}}{% endif %}</td><td>{{ sources.get(r.source, r.source) }}</td><td>{{r.status}}{% if r.job_status %} <small class="muted">(job {{r.job_status}})</small>{% endif %}</td><td><small>{{r.fields_changed or ''}}</small></td><td><small>{{r.message or ''}}</small></td><td>{{r.duration_ms}}</td></tr>{% else %}<tr><td colspan="6" class="muted">No results yet…</td></tr>{% endfor %}</table></div>
+{% if cur.run.status == 'running' %}<script>setTimeout(function(){location.reload()},3000)<\/script>{% endif %}{% endif %}
+<div class="card"><h2>Run history</h2><table><tr><th>Run</th><th>Started</th><th>Trigger</th><th>Who</th><th>Status</th><th>Summary</th></tr>
+{% for r in runs %}<tr><td><a href="/cmdb/sync?run={{r.id}}">#{{r.id}}</a></td><td>{{r.started}}</td><td>{{r.trigger}}</td><td>{{r.who}}</td><td>{{r.status}}</td><td><small>{{r.summary or ''}}</small></td></tr>{% else %}<tr><td colspan="6" class="muted">No runs yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

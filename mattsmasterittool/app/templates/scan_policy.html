@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% import "_targets.html" as tg with context %}{% block body %}<p><a href="/scans">← Scans</a></p><h1>Scan policy: {{p.name}}</h1>
+<form method="post" action="/scans/policies" class="card"><input type="hidden" name="id" value="{{p.id}}">Name: <input name="name" value="{{p.name}}" required>
+Schedule: <select name="schedule">{% for s in ['daily','weekly','cron','manual'] %}<option {{'selected' if s==p.schedule}}>{{s}}</option>{% endfor %}</select> at <input name="at_time" value="{{p.at_time}}" size="5">
+weekday <select name="dow">{% for d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<option value="{{loop.index0}}" {{'selected' if loop.index0==p.dow}}>{{d}}</option>{% endfor %}</select>
+cron <input name="cron" value="{{p.cron or ''}}" size="12"> <label><input type="checkbox" name="enabled" value="1" {{'checked' if p.enabled}}> enabled</label>
+{% if p.builtin and p.types=='vuln' and p.schedule=='daily' %}<p class="muted"><small>Off by default. Turn on to scan all assets every night at 01:00.</small></p>{% endif %}
+{{ tg.picker(p.t, p.o, p.types.split(','), (p.cred_ids or '').split(',')) }}<button class="btn">Save</button></form>
+<form method="post" action="/scans/policies/{{p.id}}/run" class="row"><button class="btn">▶ Run now</button></form>
+{% if not p.builtin %}<form method="post" action="/scans/policies/{{p.id}}/delete" onsubmit="return confirm('Delete policy?')"><button class="btn sec sm">Delete policy</button></form>{% endif %}{% endblock %}

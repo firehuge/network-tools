@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<p><a href="/kb/a/{{a.id}}">← {{a.title}}</a></p><h1>History</h1>
+<table><tr><th>#</th><th>When</th><th>Who</th><th>Note</th><th>Size</th><th></th></tr>{% for x in vs %}<tr {% if x.id == v %}style="background:var(--hl,#fef9c3)"{% endif %}><td>{{x.id}}</td><td>{{x.ts}}</td><td>{{x.who}}</td><td>{{x.note}}</td><td>{{x.size}}</td>
+<td><a class="btn sm sec" href="?v={{x.id}}">diff</a>{% if not loop.first %}<form method="post" action="/kb/a/{{a.id}}/restore/{{x.id}}" style="display:inline"><button class="btn sm sec">restore</button></form>{% endif %}</td></tr>{% endfor %}</table>
+{% if diff is not none %}<pre class="log">{% for l in diff %}<span style="{{ 'background:#bbf7d0;color:#14532d' if l[:1] == '+' else 'background:#fecaca;color:#7f1d1d' if l[:1] == '-' else '' }}">{{l}}</span>
+{% endfor %}</pre>{% endif %}{% endblock %}

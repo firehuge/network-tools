@@ -1,0 +1,175 @@
+{% extends "base.html" %}{% block body %}
+<h1>IPsec tunnels</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Build site-to-site tunnels between two devices MMIT manages, or between one managed device and an external partner. MMIT generates matching vendor configs for <b>copy only</b> (never pushed), a Partner Handoff Sheet (PSK left out by default), an optional Change Request, and a click-only, read-only tunnel status check. Tunnels show on the <a href="/topology">Topology map</a>.</p>
+
+{% if not form_mode %}
+<p>{% if u.is_platform_admin %}<form method="get" action="/ipsec" class="row" style="display:inline-flex"><label>Tenant filter
+<select name="org" onchange="this.form.submit()"><option value="0">All</option>{% for o in orgs %}<option value="{{o.id}}" {{"selected" if filter_org==o.id}}>{{o.name}}</option>{% endfor %}</select></label></form>{% endif %}
+<a class="btn" href="/ipsec/new?mode=managed">New Managed &harr; Managed tunnel</a>
+<a class="btn" href="/ipsec/new?mode=partner">New Managed &harr; External partner tunnel</a></p>
+<table>
+<tr><th>#</th><th>Name</th><th>Type</th><th>Side A</th><th>Side B / Partner</th><th>Peer IP</th><th>Status</th><th>Last check</th><th>Updated</th></tr>
+{% for r in rows %}
+<tr>
+  <td><a href="/ipsec/{{r.id}}">{{r.id}}</a></td>
+  <td><a href="/ipsec/{{r.id}}">{{r.name}}</a></td>
+  <td><small>{{modes.get(r.mode or 'partner')}}</small></td>
+  <td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}">{{r.asset_name or r.asset_id}}</a>{% else %}—{% endif %}</td>
+  <td>{% if r.mode == 'managed' and r.b_asset_id %}<a href="/assets/{{r.b_asset_id}}">{{r.b_asset_name or r.b_asset_id}}</a>{% else %}{{r.customer_name or '—'}}{% endif %}</td>
+  <td><code>{{r.peer_ip or '—'}}</code></td>
+  <td><span class="pill">{{r.status}}</span></td>
+  <td>{% if r.last_status %}<span class="pill">{{r.last_status}}</span> <small>{{r.last_checked}}</small>{% else %}<small class="muted">never</small>{% endif %}</td>
+  <td><small>{{r.updated}}</small></td>
+</tr>
+{% else %}<tr><td colspan="9" class="muted">No tunnels yet.</td></tr>{% endfor %}
+</table>
+{% else %}
+
+<p><a href="/ipsec">&larr; All tunnels</a></p>
+{% set managed = tun.mode == 'managed' %}
+<form method="post" action="/ipsec/save" class="card" autocomplete="off" id="ipsecform">
+<input type="hidden" name="id" value="{{tun.id or 0}}">
+<h2>{{ modes.get(tun.mode or 'partner') }}</h2>
+<div class="row">
+  <label>Tunnel type <select name="mode" id="mode" onchange="ipm()">{% for k, v in modes.items() %}<option value="{{k}}" {{'selected' if (tun.mode or 'partner')==k}}>{{v}}</option>{% endfor %}</select></label>
+  <label>Name <input name="name" value="{{tun.name or ''}}" required size="28"></label>
+  <label>Status <select name="status">{% for s in statuses %}<option {{'selected' if tun.status==s}}>{{s}}</option>{% endfor %}</select></label>
+  {% if orgs %}<label>Tenant
+    {% if not u.is_platform_admin and tun.id %}<input type="hidden" name="org_id" value="{{tun.org_id}}"><select disabled>{% else %}<select name="org_id">{% endif %}
+    {% if u.is_platform_admin %}<option value="">(unowned)</option>{% endif %}
+    {% for o in orgs %}<option value="{{o.id}}" {{'selected' if tun.org_id==o.id}}>{{o.name}}</option>{% endfor %}
+  </select></label>{% endif %}
+  <label>Ticket / ref <input name="ticket_ref" value="{{tun.ticket_ref or ''}}" size="14"></label>
+</div>
+
+<fieldset><legend>Tunnel &amp; crypto</legend>
+<div class="row">
+  <label>Routing <select name="routing">{% for k, v in gmodes|dictsort %}<option value="{{k}}" {{'selected' if (tun.routing or 'route')==k}}>{{v}}</option>{% endfor %}</select></label>
+  <label>IKE <select name="ike_version">{% for i in ike %}<option {{'selected' if tun.ike_version==i}}>{{i}}</option>{% endfor %}</select></label>
+  <label>DPD <select name="dpd"><option value="1" {{'selected' if tun.dpd != 0}}>On</option><option value="0" {{'selected' if tun.dpd == 0}}>Off</option></select></label>
+  <label>DPD interval (s) <input name="dpd_interval" value="{{tun.dpd_interval or '10'}}" size="4"></label>
+</div>
+<div class="row">
+  <label>Phase 1 encryption <select name="phase1_enc">{% for e in encs %}<option {{'selected' if tun.phase1_enc==e}}>{{e}}</option>{% endfor %}</select></label>
+  <label>Phase 1 auth / PRF <select name="phase1_auth">{% for e in integs %}<option {{'selected' if (tun.phase1_auth or 'sha256')==e}}>{{e}}</option>{% endfor %}</select></label>
+  <label>Phase 1 DH <select name="phase1_dh">{% for e in dhs %}<option {{'selected' if (tun.phase1_dh or '14')==e}}>{{e}}</option>{% endfor %}</select></label>
+  <label>Phase 1 lifetime (s) <input name="phase1_lifetime" value="{{tun.phase1_lifetime or '28800'}}" size="7"></label>
+</div>
+<div class="row">
+  <label>Phase 2 encryption <select name="phase2_enc">{% for e in encs %}<option {{'selected' if tun.phase2_enc==e}}>{{e}}</option>{% endfor %}</select></label>
+  <label>Phase 2 auth <select name="phase2_auth">{% for e in integs %}<option {{'selected' if (tun.phase2_auth or 'sha256')==e}}>{{e}}</option>{% endfor %}</select></label>
+  <label>PFS DH <select name="phase2_pfs">{% for e in dhs %}<option {{'selected' if (tun.phase2_pfs or '14')==e}}>{{e}}</option>{% endfor %}</select></label>
+  <label>Phase 2 lifetime (s) <input name="phase2_lifetime" value="{{tun.phase2_lifetime or '3600'}}" size="7"></label>
+</div>
+</fieldset>
+
+<fieldset><legend>Side A (managed device)</legend>
+<div class="row">
+  <label>Device <select name="asset_id" id="asset_a" onchange="ipfill('a')"><option value="">—</option>
+    {% for a in assets %}<option value="{{a.id}}" data-ip="{{a.ip_only}}" data-vendor="{{a.gen_vendor}}" {{'selected' if tun.asset_id==a.id}}>{{a.name}} ({{a.vendor or a.type}})</option>{% endfor %}
+  </select></label>
+  <label>Config vendor <select name="vendor" id="vendor_a">{% for v in vendors %}<option value="{{v}}" {{'selected' if tun.vendor==v}}>{{vlabel[v]}}</option>{% endfor %}</select></label>
+  <label>Peer (outside) IP <input name="local_ip" id="ip_a" value="{{tun.local_ip or ''}}" size="16" placeholder="auto from CMDB"></label>
+  <label>IKE ID <input name="local_id" value="{{tun.local_id or ''}}" size="16" placeholder="= peer IP"></label>
+</div>
+<div class="row">
+  <label>Outside interface <input name="a_iface" value="{{tun.a_iface or ''}}" size="14" placeholder="vendor default"></label>
+  <label>Tunnel interface <input name="a_tunnel_if" value="{{tun.a_tunnel_if or ''}}" size="12" placeholder="vendor default"></label>
+  <label>Tunnel IP (CIDR) <input name="a_tunnel_ip" value="{{tun.a_tunnel_ip or ''}}" size="16" placeholder="169.254.10.1/30"></label>
+  <label>Local subnets <input name="local_ts" value="{{tun.local_ts or ''}}" size="30" placeholder="10.1.0.0/24, 10.1.1.0/24"></label>
+</div>
+</fieldset>
+
+<fieldset><legend id="b_legend">{{ 'Side B (managed device)' if managed else 'External partner' }}</legend>
+<div class="row managed-only">
+  <label>Device <select name="b_asset_id" id="asset_b" onchange="ipfill('b')"><option value="">—</option>
+    {% for a in assets %}<option value="{{a.id}}" data-ip="{{a.ip_only}}" data-vendor="{{a.gen_vendor}}" {{'selected' if tun.b_asset_id==a.id}}>{{a.name}} ({{a.vendor or a.type}})</option>{% endfor %}
+  </select></label>
+</div>
+<div class="row partner-only">
+  <label>Partner name / org <input name="customer_name" value="{{tun.customer_name or ''}}" size="24"></label>
+  <label>Contact name <input name="partner_contact_name" value="{{tun.partner_contact_name or ''}}" size="18"></label>
+  <label>Contact email <input name="partner_contact_email" value="{{tun.partner_contact_email or ''}}" size="22"></label>
+  <label>Contact phone <input name="partner_contact_phone" value="{{tun.partner_contact_phone or ''}}" size="14"></label>
+  <label>Partner vendor / device <input name="partner_device" value="{{tun.partner_device or ''}}" size="20" placeholder="e.g. Check Point R81"></label>
+</div>
+<div class="row">
+  <label>Config vendor <select name="b_vendor" id="vendor_b"><option value="" class="partner-only">(none — handoff sheet only)</option>{% for v in vendors %}<option value="{{v}}" {{'selected' if tun.b_vendor==v}}>{{vlabel[v]}}</option>{% endfor %}</select></label>
+  <label>Peer (outside) IP <input name="peer_ip" id="ip_b" value="{{tun.peer_ip or ''}}" size="16" placeholder="auto from CMDB"></label>
+  <label>IKE ID <input name="peer_id" value="{{tun.peer_id or ''}}" size="16" placeholder="= peer IP"></label>
+  <label>Outside interface <input name="b_iface" value="{{tun.b_iface or ''}}" size="14" placeholder="vendor default"></label>
+</div>
+<div class="row">
+  <label>Tunnel interface <input name="b_tunnel_if" value="{{tun.b_tunnel_if or ''}}" size="12" placeholder="vendor default"></label>
+  <label>Tunnel IP (CIDR) <input name="b_tunnel_ip" value="{{tun.b_tunnel_ip or ''}}" size="16" placeholder="169.254.10.2/30"></label>
+  <label>Remote subnets <input name="remote_ts" value="{{tun.remote_ts or ''}}" size="30" placeholder="10.2.0.0/24"></label>
+</div>
+</fieldset>
+
+<label>Notes <textarea name="notes" rows="2" cols="80">{{tun.notes or ''}}</textarea></label>
+
+{% if show_psk or u.is_platform_admin %}
+<div class="row"><label>Pre-shared key (blank keeps existing)
+  <input name="psk" id="psk" type="password" value="" autocomplete="new-password" size="40" placeholder="{{'•••• set — enter to replace' if tun.psk_enc else 'enter or generate a PSK'}}"></label>
+  <button type="button" class="btn sm sec" onclick="genpsk()">Generate 32-char PSK</button>
+  <button type="button" class="btn sm sec" onclick="const p=document.getElementById('psk');p.type=p.type=='password'?'text':'password'">Show / hide</button>
+  {% if tun.id and tun.psk_enc %}<button type="button" class="btn sm sec" onclick="revealpsk({{tun.id}})">Reveal saved PSK</button> <code id="pskshow" class="muted">••••••••</code>{% endif %}
+</div>
+{% else %}
+<p class="muted small">The PSK is set and viewed only by platform admins. It never appears in worksheets, Change Requests or handoff sheets.</p>
+{% endif %}
+<button class="btn">Save</button>
+</form>
+
+{% if tun.id %}
+<div class="card">
+  <h2>Actions</h2>
+  <form method="post" action="/ipsec/{{tun.id}}/check" style="display:inline"><button class="btn">Check tunnel status</button></form>
+  <form method="post" action="/ipsec/{{tun.id}}/change" style="display:inline"><button class="btn sec">Create Change Request</button></form>
+  {% if tun.change_id %}<a href="/changes/{{tun.change_id}}">Change #{{tun.change_id}}</a>{% endif %}
+  <a class="btn sec" href="/ipsec/{{tun.id}}/worksheet.csv">Export worksheet (CSV)</a>
+  <p class="muted small">Status check is read-only (saved read connection; no config change; never runs in the background).
+  Last check: {% if tun.last_status %}<b>{{tun.last_status}}</b> at {{tun.last_checked}}{% else %}never{% endif %}</p>
+  {% if status_detail %}<table><tr><th>Side</th><th>Device</th><th>Status</th><th>Detail</th></tr>
+  {% for d in status_detail %}<tr><td>{{d.side}}</td><td>{{d.device}}</td><td>{{d.status}}</td><td><small>{{d.detail}}</small></td></tr>{% endfor %}</table>{% endif %}
+</div>
+{% if tun.mode != 'managed' %}
+<div class="card">
+  <h2>Partner Handoff Sheet</h2>
+  <p>Agreed parameters, peer IPs, subnets / selectors, DPD, tunnel IPs and contacts. <b>The PSK is left out</b>; share it out-of-band.</p>
+  <a class="btn" href="/ipsec/{{tun.id}}/handoff.md">Download Markdown</a>
+  <a class="btn sec" href="/ipsec/{{tun.id}}/handoff" target="_blank">Printable view</a>
+  {% if u.is_platform_admin and tun.psk_enc %}
+  <p class="small"><label><input type="checkbox" id="incpsk" onchange="document.getElementById('pskdl').style.display=this.checked?'':'none'"> I need to include the PSK in this sheet (it will be in the file in clear text)</label>
+  <span id="pskdl" style="display:none"><a class="btn sm sec" href="/ipsec/{{tun.id}}/handoff.md?include_psk=1&amp;confirm=1">Download Markdown with PSK</a></span></p>
+  {% endif %}
+</div>
+{% endif %}
+<div class="card">
+  <h2>Generated configs (copy only — never pushed)</h2>
+  <p class="muted small">The PSK is shown as <code>&lt;PSK&gt;</code>.{% if u.is_platform_admin %} Download with the key only when you need it.{% endif %}</p>
+  {% for k, lbl in [('a', 'Side A'), ('b', 'Side B' if tun.mode == 'managed' else 'Partner side (reference)')] %}{% if cfg and cfg[k] %}
+  <h3>{{lbl}} — {{vlabel.get(cfg[k][0], cfg[k][0])}}
+    <a class="btn sm sec" href="/ipsec/{{tun.id}}/config/{{k}}.txt">Download</a>
+    {% if u.is_platform_admin and tun.psk_enc %}<a class="btn sm sec" href="/ipsec/{{tun.id}}/config/{{k}}.txt?include_psk=1">Download with PSK</a>{% endif %}</h3>
+  <div class="copyblock"><button type="button" class="btn sm" onclick="cp(this)">Copy</button><pre>{{cfg[k][1]}}</pre></div>
+  {% endif %}{% endfor %}
+</div>
+<form method="post" action="/ipsec/{{tun.id}}/delete" onsubmit="return confirm('Delete this tunnel?')"><button class="btn sm sec">Delete tunnel</button></form>
+{% endif %}
+<script>
+function ipm(){const m=document.getElementById('mode').value;document.querySelectorAll('.managed-only').forEach(e=>e.style.display=m=='managed'?'':'none');
+ document.querySelectorAll('.partner-only').forEach(e=>e.style.display=m=='partner'?'':'none');
+ document.getElementById('b_legend').textContent=m=='managed'?'Side B (managed device)':'External partner';}
+function ipfill(s){const o=document.getElementById('asset_'+s).selectedOptions[0];if(!o||!o.value)return;
+ const ip=document.getElementById('ip_'+s);ip.value=o.dataset.ip||ip.value;const v=document.getElementById('vendor_'+s);if(o.dataset.vendor)v.value=o.dataset.vendor;}
+function genpsk(){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';let k='';const r=new Uint32Array(32);
+ do{crypto.getRandomValues(r);k=Array.from(r,x=>a[x%62]).join('');}while(!(/[a-z]/.test(k)&&/[A-Z]/.test(k)&&/[0-9]/.test(k)));
+ const p=document.getElementById('psk');p.value=k;p.type='password';}
+function revealpsk(id){const e=document.getElementById('pskshow');if(e.dataset.on){e.textContent='••••••••';delete e.dataset.on;return;}
+ fetch('/ipsec/'+id+'/psk',{credentials:'same-origin'}).then(r=>r.json()).then(j=>{e.textContent=j.psk||'(not set)';e.dataset.on=1;});}
+ipm();
+<\/script>
+{% endif %}
+{% endblock %}

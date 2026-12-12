@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}<p><a href="/certs">← Certificates</a></p><h1>{{c.name}} <span class="pill {{c.color}}">{% if c.days is none %}{{c.status or 'pending'}}{% elif c.days<0 %}EXPIRED{% else %}{{c.days}} days left{% endif %}</span></h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="grid2"><div class="card"><table>
+{% for k,l in [('subject','Subject'),('sans','SANs'),('issuer','Issuer'),('serial','Serial'),('not_before','Valid from'),('not_after','Expires'),('sig_alg','Signature'),('source','Source'),('status','Status'),('last_scan','Last scan'),('note','Note')] %}<tr><th>{{l}}</th><td>{{c[k] or ''}}</td></tr>{% endfor %}
+<tr><th>Key</th><td>{{c.key_type or ''}} {{c.key_size or ''}} {% for w in c.weak %}<span class="pill red">{{w}}</span>{% else %}{% if c.key_type %}<span class="pill green">FIPS OK</span>{% endif %}{% endfor %}</td></tr>
+{% if c.host %}<tr><th>Seen on</th><td>{{c.host}}:{{c.port}}</td></tr>{% endif %}</table>
+<div class="row" style="margin-top:10px">{% if c.pem %}<a class="btn sm" href="/certs/{{c.id}}/download?what=cert">⬇️ Certificate</a>{% endif %}{% if c.csr_pem %}<a class="btn sm sec" href="/certs/{{c.id}}/download?what=csr">⬇️ CSR</a>{% endif %}
+{% if c.key_pem and 'Admin' in u.group_list %}<a class="btn sm red" href="/certs/{{c.id}}/download?what=key" onclick="return confirm('Private key download is audited. Continue?')">🔑 Private key (Admin, audited)</a>{% endif %}
+{% if c.key_pem and c.source in ['internal-ca','acme'] %}<form method="post" action="/certs/{{c.id}}/renew"><button class="btn sm">🔄 Renew now</button></form>{% endif %}</div></div>
+<div><div class="card"><h2 style="margin-top:0">Settings</h2><form method="post" action="/certs/{{c.id}}/settings">
+<label>Owner group<select name="owner_group"><option></option>{% for g in groups %}<option {{'selected' if g==c.owner_group}}>{{g}}</option>{% endfor %}</select></label>
+<label>Asset<select name="asset_id"><option value=""></option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if a.id==c.asset_id}}>{{a.name}}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="auto_renew" value="1" {{'checked' if c.auto_renew}}> Auto-renew (opens a Standard change + runs the deploy hook)</label>
+<label>Renew when ≤ days left<input type="number" name="renew_days" value="{{c.renew_days or 30}}"></label><label>Deploy hook<input name="deploy_hook" value="{{c.deploy_hook or ''}}"></label><button class="btn">Save</button></form></div>
+{% if c.csr_pem and not c.pem %}<div class="card"><h2 style="margin-top:0">Upload the signed certificate</h2><form method="post" action="/certs/{{c.id}}/signed" enctype="multipart/form-data"><input type="file" name="file"><label>…or paste PEM<textarea name="pem" rows="4"></textarea></label><button class="btn">Attach</button></form></div>{% endif %}
+</div></div>{% if c.chain %}<details><summary>Chain</summary><pre>{{c.chain}}</pre></details>{% endif %}{% endblock %}

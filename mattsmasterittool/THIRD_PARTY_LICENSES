@@ -1,0 +1,75 @@
+# Third-party licenses — Matt's Master IT Tool (MMIT)
+# Generated for the Apache-2.0 release packaging. Not a substitute for each
+# package's own LICENSE file. Versions reflect a typical install of
+# install/requirements.txt (plus ldap3 in the container image).
+
+## Compatibility with Apache-2.0
+Apache-2.0 can combine with MIT, BSD-2/3, Apache-2.0, MPL-2.0, and LGPL-2.1/3
+(as *dependencies*). Items flagged below need operator awareness when redistributing
+binaries that bundle OS packages.
+
+## Direct Python dependencies (install/requirements.txt)
+
+| Package | License (as declared) | Notes |
+|---------|----------------------|-------|
+| fastapi | MIT | OK |
+| uvicorn | BSD-3-Clause | OK |
+| jinja2 | BSD-3-Clause | OK |
+| python-multipart | Apache-2.0 | OK |
+| itsdangerous | BSD | OK |
+| bcrypt | Apache-2.0 | OK |
+| httpx | BSD-3-Clause | OK |
+| openpyxl | MIT | OK |
+| reportlab | BSD | OK |
+| pysnmp | BSD-style (project) | OK |
+| cryptography | Apache-2.0 OR BSD-3-Clause | OK |
+| acme | Apache-2.0 | OK |
+| josepy | Apache-2.0 | OK |
+| paramiko | LGPL-2.1 | **LGPL dependency** — dynamic link OK; do not relicense paramiko itself |
+| boto3 / botocore / s3transfer | Apache-2.0 | OK |
+| pywinrm | MIT | OK |
+| pdfplumber | MIT | OK |
+| jsonschema | MIT | OK |
+| PyJWT | MIT | OK |
+| signxml | Apache-2.0 | OK |
+| lxml | BSD-3-Clause | OK |
+| cvss | LGPLv3+ | **LGPL dependency** |
+| psycopg | LGPL-3.0-only | **LGPL dependency** (optional DB driver) |
+| ldap3 (container) | LGPL-3.0 | **LGPL dependency** (optional AD login) |
+
+Transitive notables: pydantic/starlette (MIT/BSD), certifi (MPL-2.0), pillow (HPND/MIT-CMU), PyYAML (MIT), requests (Apache-2.0).
+
+## Bundled / referenced non-Python components
+
+| Component | Where | License | Flag |
+|-----------|-------|---------|------|
+| STIG Manager (inspiration only) | attribution | MIT | OK — not embedded |
+| endoflife.date API | runtime fetch | MIT | OK |
+| DISA STIG/SRG XCCDF | operator import | U.S. Gov work | Not redistributed in git |
+| CIS Benchmarks | operator upload | CIS proprietary | Never bundled |
+| SCAP Security Guide | server apt / optional zip | BSD-3 (SSG) | Server may install `ssg-*` packages |
+
+## Server installer OS packages (Ubuntu/Debian apt) — NOT in the git tree
+
+Installed by `install/server/install.sh` on the host, for example:
+nmap, ansible-core, openscap-scanner/utils, ssg-*, sshpass, snmp, snmp-mibs-downloader,
+nginx, chrony, poppler-utils, curl, unzip, sqlite3, openssl, libcap2-bin, python3-*.
+
+Notable flags for redistributors of a **full server image**:
+- **ansible-core** — GPL-3.0 — **flag**: strong copyleft; present on server and in the container image.
+- **nmap** — Nmap Public Source License (NPSL) — **flag**: additional restrictions vs Apache-2.0; present on server and container.
+- **OpenSCAP** — LGPL-2.1+ — server only (not in current container Dockerfile).
+- **nginx** — BSD-2-Clause — server (separate nginx container in compose).
+
+## Container vs server differences (license-relevant)
+
+| Item | Server (`install/server`) | Container (`install/container/Dockerfile`) |
+|------|---------------------------|--------------------------------------------|
+| Base | Host Ubuntu/Debian | `python:3.12-slim` (Debian) |
+| ansible-core | apt | apt in image |
+| nmap | apt | apt in image |
+| OpenSCAP + SSG | apt | **not installed** |
+| nginx | host apt | separate service in compose |
+| ldap3 | optional | pip-installed in image |
+| LICENSE/NOTICE/THIRD_PARTY | installed under `/opt/mmit/` | copied into image; OCI label `org.opencontainers.image.licenses=Apache-2.0` |
+

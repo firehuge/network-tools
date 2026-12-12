@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}
+<h1>Time zone</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Screens show times in <b>{{label}}</b>. The server keeps its own clock ({{server}}) and stored times do not change. Dates without a time, CSV and API output stay in server time.</p>
+<form method="post" action="/me/timezone" class="card">
+<label>My time zone <select name="tz"><option value="" {{'selected' if not mine}}>Site default ({{site}})</option>
+<optgroup label="Common">{% for z in common %}<option value="{{z}}" {{'selected' if mine==z}}>{{z}}</option>{% endfor %}</optgroup>
+<optgroup label="All">{% for z in zones %}<option value="{{z}}">{{z}}</option>{% endfor %}</optgroup></select></label>
+{% if u.is_platform_admin %}<label>Site default (for everyone who has not picked one) <select name="site_tz"><option value="">Keep {{site}}</option>
+{% for z in common %}<option value="{{z}}">{{z}}</option>{% endfor %}<optgroup label="All">{% for z in zones %}<option value="{{z}}">{{z}}</option>{% endfor %}</optgroup></select></label>{% endif %}
+<button class="btn">Save</button></form>
+<p class="muted small">Planned start and end times you type on change, on-call and freeze forms are in your time zone; MMIT saves them in server time so scheduling stays correct. Incident (MIR) forms keep their own ET labels.</p>
+{% endblock %}

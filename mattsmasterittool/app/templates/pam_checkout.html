@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<p><a href="/pam">← PAM</a></p><h1>{{co.name}}{% if co.id %} — checkout #{{co.id}}{% endif %}</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p>User <b>{{co.username}}</b> · {{co.status}}{% if co.due_ts %} · due back {{co.due_ts}}{% endif %}{% if co.reason %} · reason: {{co.reason}}{% endif %}</p>
+{% if secret %}<pre class="log" id="secret">{{secret}}</pre>{% elif co.status == 'Active' and co.who == u.username %}<form method="post" action="/pam/checkout/{{co.id}}/reveal" style="display:inline"><button class="btn">Reveal secret (audited)</button></form>{% endif %}
+{% if co.status == 'Active' %} <form method="post" action="/pam/checkout/{{co.id}}/checkin" style="display:inline"><button class="btn sec">Check in</button></form>{% endif %}{% endblock %}

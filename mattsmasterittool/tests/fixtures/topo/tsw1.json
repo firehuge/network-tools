@@ -1,0 +1,4 @@
+{"lldp": [{"local_port": "Gi1/0/48", "remote_name": "tsw2.corp.example", "remote_port": "Gi1/0/48"}, {"local_port": "Gi1/0/47", "remote_name": "ap-lobby", "remote_port": "eth0"}],
+ "cdp": [{"local_port": "Gi1/0/1", "remote_name": "trtr1", "remote_port": "GigabitEthernet0/1"}],
+ "arp": [], "mac": [{"mac": "00:50:56:aa:bb:01", "port": "Gi1/0/10"}, {"mac": "00:50:56:aa:bb:02", "port": "Gi1/0/48"}, {"mac": "00:11:22:33:44:01", "port": "Gi1/0/20"}, {"mac": "00:11:22:33:44:02", "port": "Gi1/0/20"},
+ {"mac": "00:11:22:33:44:03", "port": "Gi1/0/20"}, {"mac": "00:11:22:33:44:04", "port": "Gi1/0/20"}, {"mac": "00:50:56:aa:bb:03", "port": "Gi1/0/20"}]}

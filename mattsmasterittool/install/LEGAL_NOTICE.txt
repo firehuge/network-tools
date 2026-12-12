@@ -1,0 +1,39 @@
+MMIT LEGAL NOTICE — Apache License 2.0
+======================================
+Matt's Master IT Tool (MMIT) is licensed under the Apache License, Version 2.0.
+A copy of the License is in the LICENSE file (also installed under /opt/mmit/LICENSE
+for server installs, and in the container image). NOTICE and THIRD_PARTY_LICENSES
+list copyright and third-party attributions.
+
+Warranty disclaimer and limitation of liability follow Apache License 2.0 §§ 7–8:
+
+  7. Disclaimer of Warranty. Unless required by applicable law or agreed to in
+     writing, Licensor provides the Work (and each Contributor provides its
+     Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+     KIND, either express or implied, including, without limitation, any warranties
+     or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+     PARTICULAR PURPOSE. You are solely responsible for determining the
+     appropriateness of using or redistributing the Work and assume any risks
+     associated with Your exercise of permissions under this License.
+
+  8. Limitation of Liability. In no event and under no legal theory, whether in
+     tort (including negligence), contract, or otherwise, unless required by
+     applicable law (such as deliberate and grossly negligent acts) or agreed to
+     in writing, shall any Contributor be liable to You for damages, including any
+     direct, indirect, special, incidental, or consequential damages of any
+     character arising as a result of this License or out of the use or inability
+     to use the Work (including but not limited to damages for loss of goodwill,
+     work stoppage, computer failure or malfunction, or any and all other
+     commercial damages or losses), even if such Contributor has been advised of
+     the possibility of such damages.
+
+USE AT YOUR OWN RISK. Contributors and maintainers (including Matt / firehuge),
+and tools used to build or assist with MMIT, do not assume liability
+beyond § 8. You are responsible for security posture, access controls, backups,
+encryption keys, patching, network exposure, and compliance.
+
+By typing ACCEPT (installer) or acknowledging in the app, you confirm you have
+read this notice, the LICENSE, and accept these terms for yourself and your
+organization.
+
+Notice version: 2026-11-09-apache-2.0

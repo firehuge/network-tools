@@ -1,0 +1,5 @@
+[Unit]
+Description=MMIT approved update installer (re-verifies signature + SHA-256, then the safe upgrade script)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mmit-update-apply

@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply MMIT NTP settings to chrony when they change
+[Path]
+PathChanged=/opt/mmit/data/ntp/desired.conf
+[Install]
+WantedBy=multi-user.target

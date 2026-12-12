@@ -1,0 +1,352 @@
+"""GRC / RMF: information systems, NIST 800-53 control implementation with inheritance (Common / Hybrid / System-Specific,
+from common-control-provider systems), and SSP / POA&M / assessment-results export as OSCAL 1.2.3 JSON (validated against NIST's JSON schemas) and as eMASS bulk-import
+workbooks (Control Information + POA&M)."""
+import io, json, re, uuid, datetime as dt
+from fastapi import APIRouter, Request, Form, Depends, HTTPException
+from fastapi.responses import StreamingResponse, JSONResponse
+from ..db import q, ex, now
+from ..main import user, require, render, audit
+from ..main_p2 import go, setting
+router = APIRouter()
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS grc_systems(id INTEGER PRIMARY KEY, name TEXT, acronym TEXT, kind TEXT DEFAULT 'system', impact_c TEXT DEFAULT 'moderate',
+  impact_i TEXT DEFAULT 'moderate', impact_a TEXT DEFAULT 'moderate', baseline TEXT DEFAULT 'MODERATE', description TEXT, boundary TEXT, owner TEXT, isso TEXT, ao TEXT,
+  emass_id TEXT, ato_date TEXT, ato_exp TEXT, state TEXT DEFAULT 'operational', org_id INTEGER, created TEXT);
+CREATE TABLE IF NOT EXISTS grc_impl(system_id INTEGER, control_id TEXT, designation TEXT DEFAULT 'System-Specific', provider_id INTEGER, status TEXT DEFAULT 'Planned',
+  narrative TEXT, responsible TEXT, na_just TEXT, updated TEXT, by TEXT, PRIMARY KEY(system_id, control_id));
+CREATE TABLE IF NOT EXISTS grc_sys_assets(system_id INTEGER, asset_id INTEGER, PRIMARY KEY(system_id, asset_id));
+"""
+DESIG = ("System-Specific", "Hybrid", "Common")
+STATUS = ("Implemented", "Partially Implemented", "Planned", "Alternative Implementation", "Not Applicable")
+OSCAL_ST = {"Implemented": "implemented", "Partially Implemented": "partial", "Planned": "planned", "Alternative Implementation": "alternative", "Not Applicable": "not-applicable"}
+NS = uuid.UUID("6b1c1f2e-6d6e-4f1a-9a57-6d6d69740001")
+def U(*k): return str(uuid.uuid5(NS, "/".join(map(str, k))))
+def migrate(): pass
+def ts(v=None):
+    if v:
+        try: return dt.datetime.fromisoformat(str(v).replace("Z", "")).replace(tzinfo=dt.timezone.utc).isoformat()
+        except Exception: pass
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+def oscal_id(c): return re.sub(r"\((\d+)\)", r".\1", c).lower()
+def fw80053(): return (q("SELECT id FROM frameworks WHERE name LIKE 'NIST SP 800-53%' ORDER BY id LIMIT 1", one=True) or {}).get("id")
+
+def baseline_controls(s):
+    fid = fw80053()
+    if not fid: return []
+    return q("SELECT ctrl_id, title, family FROM fw_controls WHERE framework_id=? AND (','||baselines||',') LIKE ? ORDER BY id", (fid, f"%,{s['baseline']},%"))
+
+def impl(sid):
+    """Effective implementation per control: Common pulls status + narrative from the provider; Hybrid shows both parts."""
+    s = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True)
+    rows = {r["control_id"]: r for r in q("SELECT * FROM grc_impl WHERE system_id=?", (sid,))}
+    provs = {}
+    out = []
+    for c in baseline_controls(s):
+        r = dict(rows.get(c["ctrl_id"]) or {"designation": "System-Specific", "status": "Planned", "narrative": "", "provider_id": None, "responsible": "", "na_just": ""})
+        r.update(control_id=c["ctrl_id"], title=c["title"], family=c["family"]); r["provider"] = None; r["prov_narr"] = ""
+        if r["designation"] in ("Common", "Hybrid") and r["provider_id"]:
+            pid = r["provider_id"]
+            if pid not in provs: provs[pid] = ({x["control_id"]: x for x in q("SELECT * FROM grc_impl WHERE system_id=?", (pid,))}, q("SELECT * FROM grc_systems WHERE id=?", (pid,), one=True))
+            pr, ps = provs[pid]; p = pr.get(c["ctrl_id"]); r["provider"] = ps
+            r["prov_narr"] = (p or {}).get("narrative") or ""
+            if r["designation"] == "Common": r["status"] = (p or {}).get("status") or "Planned"
+        out.append(r)
+    return s, out
+
+def sys_assets(sid):
+    return q("SELECT a.* FROM assets a JOIN grc_sys_assets x ON x.asset_id=a.id WHERE x.system_id=? ORDER BY a.name", (sid,))
+
+KIND_CTRL = {"vuln": "RA-5", "cve": "SI-2", "port": "CM-7", "config": "CM-6", "stig": "CM-6", "cert": "SC-12", "fips": "SC-13"}
+def ctrl_for(f):
+    if f.get("ref"):
+        r = q("SELECT nist FROM fw_controls WHERE (vuln_id=? OR rule_id=? OR ctrl_id=?) AND nist IS NOT NULL AND nist!='' LIMIT 1", (f["ref"], f["ref"], f["ref"]), one=True)
+        if r: return re.split(r"[,\s]+", r["nist"])[0]
+    return KIND_CTRL.get((f.get("kind") or "").lower(), "SI-2" if f.get("cve") else "RA-5")
+
+def poam(sid):
+    ids = [a["id"] for a in sys_assets(sid)]
+    if not ids: return []
+    rows = q(f"""SELECT f.*, a.name asset, a.ip FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.asset_id IN ({','.join('?' * len(ids))})
+                AND (f.status IN ('Open','Pending Verification') OR f.disposition IN ('POA&M','Risk Acceptance')) ORDER BY f.id""", ids)
+    from . import remedpolicy as RP
+    S = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True) or {}
+    for r in rows:
+        r["control"] = ctrl_for(r)
+        d, r["sched_why"] = RP.due(S, r)   # the system's remediation policy (BOD 26-04, FedRAMP 2026, old windows or custom)
+        r["sched"] = d or "Next system upgrade"
+        r["poam_status"] = "Risk Accepted" if r["disposition"] == "Risk Acceptance" else "Completed" if r["status"] == "Fixed" else "Ongoing"
+        r["cat"] = {"Critical": "CAT I", "High": "CAT I", "Medium": "CAT II", "Moderate": "CAT II"}.get(r["severity"], "CAT III")
+    return rows
+
+# ---------------- OSCAL ----------------
+OSCAL_VERSION = "1.2.3"
+SCHEMA_DIR = __import__("os").path.join(__import__("os").path.dirname(__file__), "data", f"oscal-{OSCAL_VERSION}")
+MODELS = {"system-security-plan": "ssp", "plan-of-action-and-milestones": "poam", "assessment-results": "assessment-results"}
+_SCH = {}
+def _schema(model):
+    """NIST OSCAL JSON schema (draft-07). Unicode classes \\p{L} / \\p{N} are rewritten for Python's re module."""
+    if model not in _SCH:
+        import os
+        raw = open(os.path.join(SCHEMA_DIR, f"oscal_{model}_schema.json"), encoding="utf-8").read()
+        raw = raw.replace(r"\\p{L}", r"[^\\W\\d_]").replace(r"\\p{N}", r"\\d")
+        _SCH[model] = json.loads(raw)
+    return _SCH[model]
+
+def validate_oscal(doc) -> list[str]:
+    """Schema errors (path: message), empty list when valid. Checks the document against the OSCAL release it is stamped with."""
+    from jsonschema import Draft7Validator, FormatChecker
+    root = next(iter(doc))
+    model = MODELS.get(root)
+    if not model: return [f"unknown OSCAL model {root}"]
+    ver = (doc[root].get("metadata") or {}).get("oscal-version")
+    if ver != OSCAL_VERSION: return [f"metadata.oscal-version is {ver}, expected {OSCAL_VERSION}"]
+    v = Draft7Validator(_schema(model), format_checker=FormatChecker())
+    return [f"{'/'.join(str(x) for x in e.absolute_path) or '(root)'}: {e.message[:300]}" for e in list(v.iter_errors(doc))[:50]]
+
+def catalog_release():
+    """Release of the loaded NIST SP 800-53 Rev 5 catalog (from the OSCAL catalog metadata), e.g. '5.2.0'; '' if not loaded."""
+    r = q("SELECT version FROM frameworks WHERE key='nist:800-53r5'", one=True)
+    return (r or {}).get("version") or ""
+
+def catalog_label():
+    rel = catalog_release()
+    return f"NIST SP 800-53 Rev 5 (Release {rel})" if rel else "NIST SP 800-53 Rev 5"
+
+def _meta(s, kind):
+    org = setting("org_name", "Organization")
+    return {"title": f"{s['name']} {kind}", "last-modified": ts(), "version": dt.date.today().isoformat(), "oscal-version": OSCAL_VERSION,
+            "roles": [{"id": "system-owner", "title": "System Owner"}, {"id": "isso", "title": "Information System Security Officer"}, {"id": "authorizing-official", "title": "Authorizing Official"}],
+            "parties": [{"uuid": U("party", "org"), "type": "organization", "name": org}] + [{"uuid": U("party", p["id"]), "type": "organization", "name": p["name"]} for p in q("SELECT id,name FROM grc_systems WHERE kind='common'")],
+            "responsible-parties": [{"role-id": r, "party-uuids": [U("party", "org")]} for r in ("system-owner", "isso", "authorizing-official")]}
+
+def oscal_ssp(sid):
+    s, rows = impl(sid); sysc = U("comp", sid, "this")
+    comps = [{"uuid": sysc, "type": "this-system", "title": s["name"], "description": s["description"] or s["name"], "status": {"state": "operational"}}]
+    provs = {r["provider"]["id"]: r["provider"] for r in rows if r.get("provider")}
+    for p in provs.values(): comps.append({"uuid": U("comp", p["id"]), "type": "service", "title": f"{p['name']} (common control provider)", "description": p["description"] or p["name"], "status": {"state": "operational"}})
+    inv = [{"uuid": U("inv", a["id"]), "description": a["name"], "props": [x for x in ([{"name": "asset-id", "value": str(a["id"])}] + ([{"name": "ipv4-address", "value": a["ip"]}] if a.get("ip") and re.match(r"^\d+\.\d+\.\d+\.\d+$", a["ip"]) else []) + ([{"name": "asset-type", "value": "physical"}]))],
+            "implemented-components": [{"component-uuid": sysc}]} for a in sys_assets(sid)]
+    origin = {"System-Specific": "sp-system", "Hybrid": "shared", "Common": "inherited"}
+    reqs = []
+    for r in rows:
+        bc = [{"component-uuid": sysc, "uuid": U("bc", sid, r["control_id"], "sys"), "description": (r["narrative"] or "").strip() or ("Inherited from " + r["provider"]["name"] if r["designation"] == "Common" and r.get("provider") else "Not yet documented."),
+               "implementation-status": {"state": OSCAL_ST.get(r["status"], "planned"), **({"remarks": r["na_just"]} if r["status"] == "Not Applicable" and r.get("na_just") else {})}}]
+        if r.get("provider"):
+            bc[0]["inherited"] = [{"uuid": U("inh", sid, r["control_id"]), "provided-uuid": U("prov", r["provider"]["id"], r["control_id"]), "description": r["prov_narr"] or f"Provided by {r['provider']['name']}"}]
+            bc.append({"component-uuid": U("comp", r["provider"]["id"]), "uuid": U("bc", sid, r["control_id"], "prov"), "description": r["prov_narr"] or f"Provided by {r['provider']['name']}",
+                       "export": {"provided": [{"uuid": U("prov", r["provider"]["id"], r["control_id"]), "description": r["prov_narr"] or "Common control"}]}})
+        reqs.append({"uuid": U("req", sid, r["control_id"]), "control-id": oscal_id(r["control_id"]), "props": [{"name": "control-origination", "ns": "https://fedramp.gov/ns/oscal", "value": origin[r["designation"]]},
+                     {"name": "control-designation", "ns": "https://mmit.local/ns/oscal", "value": r["designation"]}], "by-components": bc})
+    lvl = {"low": "fips-199-low", "moderate": "fips-199-moderate", "high": "fips-199-high"}
+    hi = max((s["impact_c"], s["impact_i"], s["impact_a"]), key=["low", "moderate", "high"].index)
+    doc = {"uuid": U("ssp", sid), "metadata": _meta(s, "System Security Plan"),
+           "import-profile": {"href": f"https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_{s['baseline'].upper()}-baseline_profile.json"},
+           "system-characteristics": {"system-ids": [{"identifier-type": "https://ietf.org/rfc/rfc4122", "id": U("ssp", sid)}] + ([{"identifier-type": "https://emass.apps.mil", "id": s["emass_id"]}] if s["emass_id"] else []),
+               "system-name": s["name"], **({"system-name-short": s["acronym"]} if s["acronym"] else {}), "description": s["description"] or s["name"], "security-sensitivity-level": lvl[hi],
+               "system-information": {"information-types": [{"uuid": U("it", sid), "title": "System information", "description": "Information processed by the system.",
+                    "confidentiality-impact": {"base": lvl[s["impact_c"]]}, "integrity-impact": {"base": lvl[s["impact_i"]]}, "availability-impact": {"base": lvl[s["impact_a"]]}}]},
+               "security-impact-level": {"security-objective-confidentiality": lvl[s["impact_c"]], "security-objective-integrity": lvl[s["impact_i"]], "security-objective-availability": lvl[s["impact_a"]]},
+               "status": {"state": s["state"] or "operational"}, "authorization-boundary": {"description": s["boundary"] or "See inventory."}},
+           "system-implementation": {**({"leveraged-authorizations": [{"uuid": U("lev", p["id"]), "title": p["name"], "party-uuid": U("party", p["id"]), "date-authorized": (p["ato_date"] or now())[:10]} for p in provs.values()]} if provs else {}),
+               "users": [{"uuid": U("user", "admin"), "title": "System administrator", "role-ids": ["system-owner"]}], "components": comps, **({"inventory-items": inv} if inv else {})},
+           "control-implementation": {"description": f"{catalog_label()} {s['baseline']} baseline", "implemented-requirements": reqs or [{"uuid": U("req", sid, "none"), "control-id": "ac-1"}]}}
+    return {"system-security-plan": doc}
+
+RISK_ST = {"Ongoing": "open", "Risk Accepted": "deviation-approved", "Completed": "closed"}
+def oscal_poam(sid):
+    s = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True); obs, risks, items = [], [], []
+    for r in poam(sid):
+        o, k = U("obs", r["id"]), U("risk", r["id"])
+        obs.append({"uuid": o, "title": r["title"][:200], "description": (r["evidence"] or r["title"])[:4000], "methods": ["TEST"], "types": ["finding"],
+                    "subjects": [{"subject-uuid": U("inv", r["asset_id"]), "type": "inventory-item", "title": r["asset"]}], "collected": ts(r["first_seen"])})
+        rk = {"uuid": k, "title": r["title"][:200], "description": r["title"], "statement": (r["solution"] or "See remediation.")[:4000], "status": RISK_ST[r["poam_status"]],
+              "props": [{"name": "control-id", "ns": "https://mmit.local/ns/oscal", "value": oscal_id(r["control"])}, {"name": "raw-severity", "ns": "https://mmit.local/ns/oscal", "value": r["severity"] or "Low"}],
+              "related-observations": [{"observation-uuid": o}], **({"deadline": ts(r["sched"])} if re.match(r"\d{4}-\d{2}-\d{2}$", r["sched"] or "") else {})}
+        if r["disposition"] == "Risk Acceptance":
+            rk["risk-log"] = {"entries": [{"uuid": U("rlog", r["id"]), "title": "Risk accepted", "description": r["disp_just"] or "Risk accepted", "start": ts(r["disp_ts"]), "status-change": "deviation-approved"}]}
+        risks.append(rk)
+        items.append({"uuid": U("poam", r["id"]), "title": f"F-{r['id']}: {r['title'][:180]}", "description": r["title"], "props": [{"name": "POAM-ID", "ns": "https://fedramp.gov/ns/oscal", "value": f"F-{r['id']}"}],
+                      "related-observations": [{"observation-uuid": o}], "related-risks": [{"risk-uuid": k}]})
+    doc = {"uuid": U("poam", "doc", sid, now()), "metadata": _meta(s, "Plan of Action and Milestones"), "import-ssp": {"href": f"./{(s['acronym'] or 'system')}-ssp.json"}, "system-id": {"identifier-type": "https://ietf.org/rfc/rfc4122", "id": U("ssp", sid)},
+           **({"observations": obs, "risks": risks} if obs else {}), "poam-items": items or [{"uuid": U("poam", "none", sid), "title": "No open items", "description": "No open weaknesses at export time."}]}
+    return {"plan-of-action-and-milestones": doc}
+
+def oscal_ar(sid):
+    s, rows = impl(sid); pm = poam(sid); byc = {}
+    for r in pm: byc.setdefault(oscal_id(r["control"]), []).append(r)
+    obs = [{"uuid": U("obs", r["id"]), "title": r["title"][:200], "description": (r["evidence"] or r["title"])[:4000], "methods": ["TEST"], "collected": ts(r["first_seen"])} for r in pm]
+    finds = []
+    for r in rows:
+        cid = oscal_id(r["control_id"]); bad = byc.get(cid, [])
+        state = "not-satisfied" if bad or r["status"] in ("Planned", "Partially Implemented") else "satisfied"
+        finds.append({"uuid": U("arf", sid, cid), "title": f"{r['control_id']} {r['title']}", "description": f"Implementation status: {r['status']}; open weaknesses: {len(bad)}",
+                      "target": {"type": "objective-id", "target-id": cid, "status": {"state": state}}, **({"related-observations": [{"observation-uuid": U("obs", b["id"])} for b in bad]} if bad else {})})
+    doc = {"uuid": U("ar", sid, now()), "metadata": _meta(s, "Assessment Results"), "import-ap": {"href": f"./{(s['acronym'] or 'system')}-ap.json"},
+           "results": [{"uuid": U("res", sid, now()), "title": "Continuous assessment (MMIT scans + control status)", "description": "Automated scan findings mapped to controls, plus documented implementation status.",
+                        "start": ts(), "reviewed-controls": {"control-selections": [{"include-all": {}}]}, **({"observations": obs} if obs else {}), **({"findings": finds} if finds else {})}]}
+    return {"assessment-results": doc}
+
+# ---------------- eMASS workbooks ----------------
+EMASS_CTRL = ["System ID", "Control Acronym", "Control Title", "Security Control Designation", "Common Control Provider", "Implementation Status", "Implementation Narrative",
+              "Responsible Entities", "N/A Justification", "Estimated Completion Date"]
+EMASS_POAM = ["POA&M Item ID", "Control Vulnerability Description", "Security Control Number (NC/NA controls only)", "Office/Org", "Security Checks", "Resources Required",
+              "Scheduled Completion Date", "Milestone with Completion Dates", "Milestone Changes", "Source Identifying Control Vulnerability", "Status", "Comments", "Raw Severity",
+              "Devices Affected", "Mitigations", "Predisposing Conditions", "Severity", "Relevance of Threat", "Threat Description", "Likelihood", "Impact", "Impact Description",
+              "Residual Risk Level", "Recommendations"]
+def _xlsx(sheets):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    wb = Workbook(); wb.remove(wb.active)
+    for name, hdr, data in sheets:
+        ws = wb.create_sheet(name); ws.append(hdr)
+        for c in ws[1]: c.font = Font(bold=True)
+        for d in data: ws.append(d)
+        for col in ws.columns: ws.column_dimensions[col[0].column_letter].width = 24
+    b = io.BytesIO(); wb.save(b); return b.getvalue()
+def emass_controls(sid):
+    s, rows = impl(sid)
+    return _xlsx([("Control Information", EMASS_CTRL, [[s["emass_id"] or "", r["control_id"], r["title"], r["designation"], (r["provider"] or {}).get("name", ""), r["status"],
+        "\n\n".join(x for x in (("Inherited: " + r["prov_narr"]) if r["prov_narr"] else "", r["narrative"] or "") if x)[:32000], r["responsible"] or "", r["na_just"] or "",
+        "" if r["status"] in ("Implemented", "Not Applicable") else (dt.date.today() + dt.timedelta(days=90)).isoformat()] for r in rows])])
+def emass_poam(sid):
+    org = setting("org_name", "")
+    return _xlsx([("POA&M", EMASS_POAM, [[f"F-{r['id']}", r["title"][:2000], r["control"], org, r["ref"] or r["cve"] or "", "Staff time", r["sched"],
+        f"Remediate and verify by rescan — {r['sched']}", "", f"{r['source']} scan", r["poam_status"], (r["disp_just"] or r["status_note"] or "")[:2000], r["cat"], f"{r['asset']} {r['ip'] or ''}".strip(),
+        "", "", {"CAT I": "High", "CAT II": "Moderate"}.get(r["cat"], "Low"), "", "", "", "", "", "", (r["solution"] or "")[:2000]] for r in poam(sid)])])
+
+# ---------------- pages ----------------
+def _sys(sid):
+    s = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True)
+    if not s: raise HTTPException(404)
+    return s
+VIEW = ("ISSO", "Auditor")
+
+@router.get("/grc")
+def grc_home(request: Request, msg: str = "", u=Depends(user)):
+    require(u, *VIEW); out = []
+    for s in q("SELECT * FROM grc_systems ORDER BY kind DESC, name"):
+        _, rows = impl(s["id"]); n = len(rows)
+        s["n"] = n; s["impl"] = sum(r["status"] in ("Implemented", "Not Applicable", "Alternative Implementation") for r in rows)
+        s["inh"] = sum(r["designation"] != "System-Specific" for r in rows); s["assets"] = len(sys_assets(s["id"])); s["poam"] = len(poam(s["id"])) if s["kind"] == "system" else 0
+        out.append(s)
+    return render(request, "grc.html", u, systems=out, msg=msg)
+
+@router.post("/grc/systems")
+def grc_add(u=Depends(user), name: str = Form(...), acronym: str = Form(""), kind: str = Form("system"), baseline: str = Form("MODERATE"), impact_c: str = Form("moderate"),
+            impact_i: str = Form("moderate"), impact_a: str = Form("moderate"), emass_id: str = Form(""), description: str = Form("")):
+    require(u, "ISSO")
+    if baseline not in ("LOW", "MODERATE", "HIGH") or kind not in ("system", "common") or not {impact_c, impact_i, impact_a} <= {"low", "moderate", "high"}: raise HTTPException(400)
+    sid = ex("INSERT INTO grc_systems(name,acronym,kind,baseline,impact_c,impact_i,impact_a,emass_id,description,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+             (name, acronym, kind, baseline, impact_c, impact_i, impact_a, emass_id, description, now()))
+    audit(u, f"GRC: system '{name}' created"); return go(f"/grc/{sid}", "System created")
+
+@router.get("/grc/{sid}")
+def grc_sys(request: Request, sid: int, msg: str = "", fam: str = "", u=Depends(user)):
+    require(u, *VIEW); s, rows = impl(sid)
+    fams = sorted({r["family"] for r in rows})
+    return render(request, "grc_system.html", u, s=s, rows=[r for r in rows if not fam or r["family"] == fam], fams=fams, fam=fam, all_rows=rows,
+                  providers=q("SELECT id,name FROM grc_systems WHERE kind='common' AND id!=?", (sid,)), assets=sys_assets(sid), DESIG=DESIG, STATUS=STATUS,
+                  allassets=q("SELECT id,name,site,type FROM assets WHERE COALESCE(demo,0)=0 AND id NOT IN (SELECT asset_id FROM grc_sys_assets WHERE system_id=?) ORDER BY name LIMIT 1000", (sid,)),
+                  npoam=len(poam(sid)), msg=msg, cd=json.loads(s.get("remed_custom") or "{}"), can_edit=u["is_admin"] or "ISSO" in u["group_list"])
+
+@router.post("/grc/{sid}/meta")
+def grc_meta(sid: int, u=Depends(user), boundary: str = Form(""), owner: str = Form(""), isso: str = Form(""), ao: str = Form(""), emass_id: str = Form(""), ato_date: str = Form(""), ato_exp: str = Form(""), description: str = Form("")):
+    require(u, "ISSO"); _sys(sid)
+    ex("UPDATE grc_systems SET boundary=?,owner=?,isso=?,ao=?,emass_id=?,ato_date=?,ato_exp=?,description=? WHERE id=?", (boundary, owner, isso, ao, emass_id, ato_date, ato_exp, description, sid))
+    audit(u, f"GRC: system #{sid} details updated"); return go(f"/grc/{sid}", "Saved")
+
+@router.post("/grc/{sid}/policy")
+def grc_policy(sid: int, u=Depends(user), remed_policy: str = Form(...), fedramp_class: str = Form("B"),
+               c_critical: str = Form(""), c_high: str = Form(""), c_moderate: str = Form(""), c_low: str = Form("")):
+    """Which deadline rule this system's POA&M, ConMon package and exports use."""
+    require(u, "ISSO"); s = _sys(sid)
+    from . import remedpolicy as RP
+    if remed_policy not in RP.POLICIES: raise HTTPException(400, "Unknown policy")
+    if fedramp_class not in ("A", "B", "C", "D"): raise HTTPException(400, "FedRAMP class must be A, B, C or D")
+    cust = None
+    if remed_policy == "custom":
+        try: cust = {k: int(v) for k, v in (("Critical", c_critical), ("High", c_high), ("Moderate", c_moderate), ("Low", c_low))}
+        except ValueError: raise HTTPException(400, "Custom days must be whole numbers")
+        if any(v < 1 or v > 3650 for v in cust.values()): raise HTTPException(400, "Custom days must be 1 to 3650")
+        cust = json.dumps(cust)
+    old = s.get("remed_policy") or "bod2604"
+    ex("UPDATE grc_systems SET remed_policy=?, fedramp_class=?, remed_custom=COALESCE(?, remed_custom), remed_set_by=?, remed_set_ts=? WHERE id=?",
+       (remed_policy, fedramp_class, cust, u["username"], now(), sid))
+    audit(u, f"GRC: system #{sid} remediation policy {old} -> {remed_policy}" + (f" class {fedramp_class}" if remed_policy == "fedramp2026" else "") + (f" {cust}" if cust else ""))
+    return go(f"/grc/{sid}", f"Remediation policy set to {RP.POLICIES[remed_policy]}. POA&M and ConMon dates use it now.")
+
+def _set(sid, cid, u, designation=None, provider_id=None, status=None, narrative=None, responsible=None, na_just=None):
+    if designation is not None and designation not in DESIG: raise HTTPException(400, "bad designation")
+    if status is not None and status not in STATUS: raise HTTPException(400, "bad status")
+    if provider_id and not q("SELECT 1 FROM grc_systems WHERE id=? AND kind='common' AND id!=?", (provider_id, sid), one=True): raise HTTPException(400, "provider must be a common-control-provider system")
+    cur = q("SELECT * FROM grc_impl WHERE system_id=? AND control_id=?", (sid, cid), one=True) or {}
+    v = {k: (cur.get(k) if val is None else val) for k, val in dict(designation=designation, provider_id=provider_id, status=status, narrative=narrative, responsible=responsible, na_just=na_just).items()}
+    v["designation"] = v["designation"] or "System-Specific"; v["status"] = v["status"] or "Planned"
+    if v["designation"] == "System-Specific": v["provider_id"] = None
+    if v["designation"] != "System-Specific" and not v["provider_id"]: raise HTTPException(400, "Common/Hybrid controls need a provider")
+    ex("""INSERT INTO grc_impl(system_id,control_id,designation,provider_id,status,narrative,responsible,na_just,updated,by) VALUES(?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(system_id,control_id) DO UPDATE SET designation=excluded.designation,provider_id=excluded.provider_id,status=excluded.status,narrative=excluded.narrative,
+          responsible=excluded.responsible,na_just=excluded.na_just,updated=excluded.updated,by=excluded.by""",
+       (sid, cid, v["designation"], v["provider_id"] or None, v["status"], v["narrative"], v["responsible"], v["na_just"], now(), u["username"]))
+
+@router.post("/grc/{sid}/impl")
+async def grc_impl_set(request: Request, sid: int, u=Depends(user)):
+    """Inheritance editor: one control (JSON from the inline editor) or form."""
+    require(u, "ISSO"); _sys(sid)
+    f = await request.json() if "json" in (request.headers.get("content-type") or "") else dict(await request.form())
+    pid = f.get("provider_id"); pid = int(pid) if pid not in (None, "", "0", 0) else (None if "provider_id" in f else None)
+    try: _set(sid, f["control_id"], u, f.get("designation"), pid, f.get("status"), f.get("narrative"), f.get("responsible"), f.get("na_just"))
+    except HTTPException as e: return JSONResponse({"ok": False, "error": e.detail}, 400)
+    audit(u, f"GRC: system #{sid} {f['control_id']} → {f.get('designation') or ''} {f.get('status') or ''}".strip()); return {"ok": True}
+
+@router.post("/grc/{sid}/bulk")
+def grc_bulk(sid: int, u=Depends(user), family: str = Form(""), designation: str = Form(...), provider_id: str = Form(""), status: str = Form("")):
+    require(u, "ISSO"); s, rows = impl(sid); n = 0
+    for r in rows:
+        if family and r["family"] != family: continue
+        try: _set(sid, r["control_id"], u, designation, int(provider_id) if provider_id else None, status or None); n += 1
+        except HTTPException as e: return go(f"/grc/{sid}", str(e.detail))
+    audit(u, f"GRC: system #{sid} bulk {designation} for {family or 'all families'} ({n} controls)"); return go(f"/grc/{sid}", f"{n} controls set to {designation}")
+
+@router.post("/grc/{sid}/assets")
+def grc_assets(sid: int, u=Depends(user), asset_ids: list[int] = Form([]), remove: int = Form(0), site: str = Form("")):
+    require(u, "ISSO"); _sys(sid)
+    if remove: ex("DELETE FROM grc_sys_assets WHERE system_id=? AND asset_id=?", (sid, remove)); return go(f"/grc/{sid}", "Removed from boundary")
+    ids = list(asset_ids) + ([a["id"] for a in q("SELECT id FROM assets WHERE site=? AND COALESCE(demo,0)=0", (site,))] if site else [])
+    for a in ids: ex("INSERT OR IGNORE INTO grc_sys_assets(system_id,asset_id) VALUES(?,?)", (sid, a))
+    audit(u, f"GRC: {len(ids)} asset(s) added to system #{sid} boundary"); return go(f"/grc/{sid}", f"{len(ids)} asset(s) added")
+
+def _dl(body, name, mt):
+    return StreamingResponse(iter([body]), media_type=mt, headers={"Content-Disposition": f"attachment; filename={name}"})
+@router.get("/grc/{sid}/export/{what}")
+def grc_export(sid: int, what: str, u=Depends(user)):
+    require(u, *VIEW); s = _sys(sid); tag = re.sub(r"[^A-Za-z0-9_-]", "_", s["acronym"] or s["name"])[:40]
+    X = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    fn = {"ssp.json": lambda: _dl(json.dumps(oscal_ssp(sid), indent=1).encode(), f"{tag}-ssp.json", "application/json"),
+          "poam.json": lambda: _dl(json.dumps(oscal_poam(sid), indent=1).encode(), f"{tag}-poam.json", "application/json"),
+          "ar.json": lambda: _dl(json.dumps(oscal_ar(sid), indent=1).encode(), f"{tag}-assessment-results.json", "application/json"),
+          "emass-controls.xlsx": lambda: _dl(emass_controls(sid), f"{tag}-eMASS-control-information.xlsx", X),
+          "emass-poam.xlsx": lambda: _dl(emass_poam(sid), f"{tag}-eMASS-POAM.xlsx", X)}.get(what)
+    if not fn: raise HTTPException(404)
+    audit(u, f"GRC: export {what} for system #{sid}")
+    if what.endswith(".json"):
+        doc = {"ssp.json": oscal_ssp, "poam.json": oscal_poam, "ar.json": oscal_ar}[what](sid)
+        errs = validate_oscal(doc)
+        r = _dl(json.dumps(doc, indent=1).encode(), {"ssp.json": f"{tag}-ssp.json", "poam.json": f"{tag}-poam.json", "ar.json": f"{tag}-assessment-results.json"}[what], "application/json")
+        r.headers["X-OSCAL-Version"] = OSCAL_VERSION; r.headers["X-OSCAL-Valid"] = "yes" if not errs else f"no ({len(errs)} errors)"
+        if errs: audit(u, f"GRC: OSCAL {what} system #{sid} failed schema check: {errs[0][:200]}")
+        return r
+    return fn()
+
+@router.get("/grc/{sid}/oscal-check")
+def grc_oscal_check(sid: int, u=Depends(user)):
+    """Validate the SSP, POA&M and assessment results for this system against the NIST OSCAL JSON schemas."""
+    require(u, *VIEW); _sys(sid)
+    out = {}
+    for k, f in (("ssp", oscal_ssp), ("poam", oscal_poam), ("assessment-results", oscal_ar)):
+        e = validate_oscal(f(sid)); out[k] = {"valid": not e, "errors": e}
+    audit(u, f"GRC: OSCAL schema check system #{sid}: " + ", ".join(f"{k}={'ok' if v['valid'] else 'errors'}" for k, v in out.items()))
+    return JSONResponse({"oscal-version": OSCAL_VERSION, "catalog": catalog_label(), "valid": all(v["valid"] for v in out.values()), "models": out})
+
+def tick(): pass
+JINJA = {}

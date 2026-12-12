@@ -1,0 +1,115 @@
+{% extends "base.html" %}{% block body %}
+<style>
+@media print {
+  .noprint, aside, .topbar, .site-footer, .navq { display:none !important; }
+  .shell, .content, main { margin:0 !important; padding:0 !important; width:100% !important; }
+  .card { break-inside: avoid; box-shadow:none; border:1px solid #ccc; }
+}
+.cr-tiles { display:flex; flex-wrap:wrap; gap:0.75rem; margin:1rem 0; }
+.cr-tiles .tile { min-width:7rem; }
+</style>
+<h1>Customer report</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted noprint">On-demand report for one customer and a date range. Tenant-isolated. <b>No email</b> — download or print to PDF from the browser.</p>
+
+<form method="post" action="/reports/customer" class="card noprint row" style="gap:1rem;align-items:flex-end;flex-wrap:wrap">
+  <label>Customer
+    <select name="org_id" required>
+      <option value="">Select…</option>
+      {% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}
+    </select>
+  </label>
+  <label>From <input type="date" name="date_from" value="{{date_from}}"></label>
+  <label>To <input type="date" name="date_to" value="{{date_to}}"></label>
+  <button class="btn">Generate</button>
+</form>
+{% if not orgs %}<div class="card"><p>No customers yet. <a href="/setup/customer">Create a customer</a> first.</p></div>{% endif %}
+
+{% if data and org_row %}
+<div class="row noprint" style="margin:0.5rem 0;gap:0.5rem">
+  <button class="btn sm" onclick="window.print()">🖨 Print / Save PDF</button>
+  <a class="btn sm sec" href="/reports/customer.xlsx?org={{org}}&date_from={{date_from}}&date_to={{date_to}}">⬇ Download XLSX</a>
+  <a class="btn sm sec" href="/reports/customer">Clear</a>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">{{org_row.name}}</h2>
+  <p class="muted">{{date_from}} → {{date_to}} · Generated {{data.generated}}</p>
+  <div class="cr-tiles">
+    <div class="tile"><div class="n">{{data.assets|length}}</div><div class="l">Devices</div></div>
+    <div class="tile green"><div class="n">{{data.health.up}}</div><div class="l">Up</div></div>
+    <div class="tile red"><div class="n">{{data.health.down}}</div><div class="l">Down</div></div>
+    <div class="tile yellow"><div class="n">{{data.findings_open|length}}</div><div class="l">Open findings</div></div>
+    <div class="tile"><div class="n">{{data.findings_closed|length}}</div><div class="l">Closed in range</div></div>
+    <div class="tile yellow"><div class="n">{{data.certs|length}}</div><div class="l">Certs ≤60 days</div></div>
+    <div class="tile"><div class="n">{{data.tickets|length}}</div><div class="l">Tickets</div></div>
+    <div class="tile"><div class="n">{{data.changes|length}}</div><div class="l">Changes</div></div>
+  </div>
+</div>
+
+<div class="card"><h3>Device health</h3>
+<table><tr><th>Name</th><th>Type</th><th>IP</th><th>Status</th><th>Last seen</th></tr>
+{% for a in data.assets %}<tr><td>{{a.name}}</td><td>{{a.type}}</td><td>{{a.ip}}</td><td><span class="pill {{'green' if a.status=='up' else 'red' if a.status=='down' else 'grey'}}">{{a.status or 'unknown'}}</span></td><td>{{a.last_seen or '—'}}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No devices for this customer yet. <a class="noprint" href="/assets">Add devices</a></td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h3>Compliance posture (findings)</h3>
+<p>{% for st,n in data.compliance.items() %}<span class="pill grey">{{st}}: {{n}}</span> {% else %}<span class="muted">No findings recorded.</span>{% endfor %}</p>
+{% if data.findings_open %}<h4>Open</h4><table><tr><th>Title</th><th>Sev</th><th>Status</th><th>First seen</th></tr>
+{% for f in data.findings_open[:40] %}<tr><td>{{f.title}}</td><td>{{f.severity}}</td><td>{{f.status}}</td><td>{{f.first_seen}}</td></tr>{% endfor %}
+</table>{% endif %}
+{% if data.findings_closed %}<h4>Closed in range</h4><table><tr><th>Title</th><th>Sev</th><th>Status</th><th>Fixed</th></tr>
+{% for f in data.findings_closed[:40] %}<tr><td>{{f.title}}</td><td>{{f.severity}}</td><td>{{f.status}}</td><td>{{f.fixed_ts}}</td></tr>{% endfor %}
+</table>{% endif %}
+</div>
+
+<div class="card"><h3>POA&M</h3>
+{% if data.poam_items %}<table><tr><th>Item</th><th>Plan</th><th>Status</th><th>Sev</th><th>Due</th></tr>
+{% for i in data.poam_items[:50] %}<tr><td>{{i.title}}</td><td>{{i.plan}}</td><td>{{i.status}}</td><td>{{i.severity}}</td><td>{{i.due or '—'}}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No POA&M items. {% if can_open(u, '/poam') %}<a class="noprint" href="/poam">Open POA&M tracker</a>{% endif %}</p>{% endif %}
+</div>
+
+<div class="card"><h3>EOL risk</h3>
+{% if data.eol_rows %}<table><tr><th>Asset</th><th>Status</th><th>End of Sale</th><th>End of Support</th><th>EOL</th></tr>
+{% for r in data.eol_rows %}<tr><td>{{r.name}}</td><td><span class="pill {{'green' if r.life_status=='supported' else 'yellow' if r.life_status=='nearing' else 'red'}}">{{r.life_status}}</span></td><td>{{r.eosale or '—'}}</td><td>{{r.eosupport or '—'}}</td><td>{{r.eol or '—'}}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No accepted lifecycle dates. <a class="noprint" href="/assets/lifecycle/eol">Lifecycle / EOL dashboard</a></p>{% endif %}
+</div>
+
+<div class="card"><h3>Expiring certificates (≤60 days)</h3>
+{% if data.certs %}<table><tr><th>Name</th><th>Host</th><th>Port</th><th>Expires</th><th>Status</th></tr>
+{% for c in data.certs %}<tr><td>{{c.name}}</td><td>{{c.host}}</td><td>{{c.port}}</td><td>{{c.not_after}}</td><td>{{c.status}}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">Nothing expiring in 60 days (or no certs). <a class="noprint" href="/certs">Certificates</a></p>{% endif %}
+</div>
+
+<div class="card"><h3>Config backup status</h3>
+<table><tr><th>Device</th><th>IP</th><th>Last backup</th><th>Source</th><th>Baseline</th></tr>
+{% for c in data.cfg %}<tr><td>{{c.name}}</td><td>{{c.ip}}</td><td>{{c.last_backup or 'Never'}}</td><td>{{c.source or '—'}}</td><td>{{'Yes' if c.has_baseline else 'No'}}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No devices.</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h3>Contacts</h3>
+<p class="muted">Directory only — this report does not send email.</p>
+{% if data.contacts %}<table><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Roles</th><th>Status</th></tr>
+{% for c in data.contacts %}<tr><td>{{c.name}}</td><td>{{c.title or ''}}</td><td>{{c.email or ''}}</td><td>{{c.phone or ''}}{% if c.phone2 %}; {{c.phone2}}{% endif %}</td><td>{{c.roles_label}}</td><td>{% if c.active %}active{% else %}inactive{% endif %}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No contacts on file.</p>{% endif %}
+</div>
+
+<div class="card"><h3>Charge codes</h3>
+{% if data.charge_codes %}<table><tr><th>Code</th><th>Description</th><th>Start</th><th>End</th><th>Status</th><th>Default</th></tr>
+{% for c in data.charge_codes %}<tr><td>{{c.code}}</td><td>{{c.description or ''}}</td><td>{{c.start_date or ''}}</td><td>{{c.end_date or ''}}</td><td>{{c.status}}</td><td>{% if c.is_default %}yes{% endif %}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No charge codes.</p>{% endif %}
+</div>
+
+<div class="card"><h3>Tickets (in range)</h3>
+{% if data.tickets %}<table><tr><th>#</th><th>Title</th><th>Status</th><th>Pri</th><th>Group</th><th>Charge code</th><th>Created</th></tr>
+{% for t in data.tickets[:50] %}<tr><td>{{t.id}}</td><td>{{t.title}}</td><td>{{t.status}}</td><td>{{t.priority}}</td><td>{{t.group_name}}</td><td>{{t.charge_code or ''}}</td><td>{{t.created}}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No tickets in this range.</p>{% endif %}
+</div>
+
+<div class="card"><h3>Changes (in range)</h3>
+{% if data.changes %}<table><tr><th>#</th><th>Title</th><th>Status</th><th>Risk</th><th>Start</th><th>End</th></tr>
+{% for c in data.changes[:50] %}<tr><td>{{c.id}}</td><td>{{c.title}}</td><td>{{c.status}}</td><td>{{c.risk}}</td><td>{{c.start or '—'}}</td><td>{{c.end or '—'}}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No changes in this range.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

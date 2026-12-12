@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}<p><a href="/netcfg/{{asset.id}}">← {{asset.name}}</a></p><h1>Config diff: #{{va.id}} → #{{vb.id}} <span class="pill green">+{{add}}</span> <span class="pill red">-{{rem}}</span></h1>
+<form class="row"><select name="a">{% for v in vs %}<option value="{{v.id}}" {% if v.id == va.id %}selected{% endif %}>#{{v.id}} {{v.ts}}{% if v.baseline %} (baseline){% endif %}</option>{% endfor %}</select> →
+<select name="b">{% for v in vs %}<option value="{{v.id}}" {% if v.id == vb.id %}selected{% endif %}>#{{v.id}} {{v.ts}}</option>{% endfor %}</select><select name="mode"><option value="side">side by side</option><option value="unified" {% if mode=='unified' %}selected{% endif %}>unified</option></select><button class="btn sm">Compare</button></form>
+<style>table.diff{font:12px monospace;width:100%;border-collapse:collapse}table.diff td{padding:1px 4px;white-space:pre-wrap;word-break:break-all}.diff_add{background:#bbf7d0;color:#14532d}.diff_chg{background:#fef08a;color:#422006}.diff_sub{background:#fecaca;color:#7f1d1d}.diff_header{color:var(--muted)}
+pre.u .a{background:#bbf7d0;color:#14532d}pre.u .r{background:#fecaca;color:#7f1d1d}pre.u .h{color:#2563eb}</style>
+{% if add == 0 and rem == 0 %}<p class="msg">Identical.</p>{% elif mode == 'side' %}<div class="card" style="overflow:auto">{{side|safe}}</div>
+{% else %}<pre class="log u">{% for l in uni %}<span class="{{ 'a' if l[:1] == '+' and l[:3] != '+++' else 'r' if l[:1] == '-' and l[:3] != '---' else 'h' if l[:2] == '@@' else '' }}">{{l}}</span>
+{% endfor %}</pre>{% endif %}{% endblock %}

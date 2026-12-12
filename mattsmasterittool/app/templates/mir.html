@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}<p><a href="/mir">← MIRs</a></p>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% macro f(k, label, t='text') %}<label>{{label}} <input type="{{t}}" name="{{k}}" value="{{d.get(k,'')}}"></label>{% endmacro %}
+{% macro yn_(k, label) %}<label>{{label}} <select name="{{k}}">{% for y in yn %}<option {{'selected' if d.get(k)==y}}>{{y}}</option>{% endfor %}</select></label>{% endmacro %}
+<h1>MIR{{'%06d'|format(m.id)}} — {{m.short or 'Untitled'}} <span class="pill">{{m.status}}</span></h1>
+<form method="post" class="card"><div class="rec-grid">
+<label>Source <select name="source">{% for s in sources %}<option {{'selected' if m.source==s}}>{{s}}</option>{% endfor %}</select></label>
+<label>State <select name="status">{% for s in ('Open','Closed') %}<option {{'selected' if m.status==s}}>{{s}}</option>{% endfor %}</select></label>
+<label>1 Account <input name="account" value="{{d.get('account', m.account) or ''}}"></label>{{f('account_short','Account short (subject)')}}
+<label>2 Short description <input name="short" value="{{d.get('short', m.short) or ''}}"></label>
+{% if m.source=='SOC' %}{{f('inc_category','SOC incident category')}}{{yn_('cisa_reported','Reported to CISA/US-CERT')}}{{f('cisa_time','CISA report time (ET)','datetime-local')}}{% endif %}
+{{f('impact_loc','3 Impact location / BU / Country')}}{{f('site_code','Site code')}}{{f('program','Program')}}
+{{f('business_impact','4 Business impact')}}{{f('priority','Priority')}}{{yn_('sla_impact','SLA impact')}}{{f('impacted_items','Impacted items & status')}}
+<label>5 Executive summary <textarea name="exec_summary" rows="4">{{d.get('exec_summary','')}}</textarea></label>
+{{f('cause','6 Possible cause')}}{{f('related_change','Related change link')}}{{f('assignment_group','7 Assignment group')}}
+{{f('initial_contact','8 Initial contact (ET)','datetime-local')}}{{f('bridge_opened','Bridge opened (ET)','datetime-local')}}
+{{yn_('prb','9 PRB / RCA')}}{{f('prb_owner','PRB owner')}}{{f('poc_primary','10c POC primary')}}{{f('poc_secondary','POC secondary')}}
+{{f('att_internal','10d Attendees internal')}}{{f('att_other','Attendees other')}}
+{{f('bridge_number','11 Bridge number')}}{{f('passcode','Passcode')}}{{f('join_link','Join link')}}{{yn_('in_progress','Bridge in progress')}}
+{{f('outage_start','Outage start (ET)','datetime-local')}}{{f('outage_end','Outage end (ET)','datetime-local')}}{{f('bridge_start','Bridge start (ET)','datetime-local')}}{{f('bridge_end','Bridge end (ET)','datetime-local')}}
+{{f('lead','Lead')}}{{f('scribe','Scribe')}}</div>
+<h3>10a Related tickets</h3><table><tr><th>Organization</th><th>Incident</th><th>Problem</th><th>Change</th></tr>{% for t in d.tickets + [{}] %}<tr><td><input name="t_org" value="{{t.org or ''}}"></td><td><input name="t_inc" value="{{t.incident or ''}}"></td><td><input name="t_prb" value="{{t.problem or ''}}"></td><td><input name="t_chg" value="{{t.change or ''}}"></td></tr>{% endfor %}</table>
+<h3>8 Timeline — add triage entry</h3><div class="row"><input type="datetime-local" name="tl_ts"><input name="tl_text" placeholder="Triage update" style="flex:1"></div><button>Save</button></form>
+<div class="card"><h3>Issue version</h3>{% if not smtp %}<p class="muted">SMTP is not configured — versions are stored and offered as .eml/.html downloads.</p>{% endif %}
+<form method="post" action="/mir/{{m.id}}/issue" class="row"><select name="dl"><option value="">— no DL (download only) —</option>{% for x in dls %}<option value="{{x.id}}">{{x.name}} ({{x.emails[:60]}})</option>{% endfor %}</select>
+{% for k in ('Initial','Interim','Final') %}<button name="kind" value="{{k}}">Issue {{nxt[k]}}</button>{% endfor %}</form>
+<table><tr><th>Version</th><th>Subject</th><th>Issued</th><th>Result</th><th></th></tr>{% for v in versions %}<tr><td>{{v.label}}</td><td>{{v.subject}}</td><td>{{v.ts}} {{v.who}}</td><td>{{v.result}}</td><td><a href="/mir/version/{{v.id}}.html">HTML</a> · <a href="/mir/version/{{v.id}}.eml">.eml</a></td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Email preview</h3><iframe id="mir-prev" style="width:100%;height:700px;border:1px solid #ccc" srcdoc="{{preview}}"></iframe></div>{% endblock %}

@@ -30,7 +30,7 @@ import io, ipaddress, json, os, re, subprocess, sys, tarfile, zipfile
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
 CFG_PATH = os.path.join(ROOT, ".public-guard.json")
 CFG = {"private_ok_paths": [], "allow_public_ips": ["8.8.8.8", "8.8.4.4", "1.1.1.1", "9.9.9.9"],
-       "allow_emails": [], "allow_email_paths": [], "allow_192_168_paths": [], "skip_terms_paths": [], "skip_paths": [".public-guard.json", "scripts/public_guard.py"]}
+       "allow_emails": [], "allow_email_paths": [], "allow_192_168_paths": [], "allow_terms_in_paths": {}, "skip_terms_paths": [], "skip_paths": [".public-guard.json", "scripts/public_guard.py"]}
 if os.path.exists(CFG_PATH):
     CFG.update(json.load(open(CFG_PATH)))
 
@@ -127,8 +127,9 @@ def main():
                     dom = m.group(1).lower()
                     if not (dom in ("example.com", "example.org", "example.net") or dom.endswith((".example.com", ".example.org", "noreply.github.com", ".test", ".invalid")) or m.group(0) in CFG["allow_emails"] or dom in ("github.com", "ssh.github.com", "host.example")):
                         problems.append((name, ln, "e-mail address with domain " + dom))
+                allowed = {t.lower() for q, ts in CFG["allow_terms_in_paths"].items() if path.startswith(q) for t in ts}
                 for p in ([] if any(path.startswith(q) for q in CFG["skip_terms_paths"]) else pats):
-                    if p.search(line):
+                    if any(m.group(0).lower() not in allowed for m in p.finditer(line)):
                         problems.append((name, ln, "customer marker (private list)"))
     for name, ln, why in problems:
         print(f"public-guard: {name}:{ln}: {why}")

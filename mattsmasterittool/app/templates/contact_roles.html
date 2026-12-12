@@ -1,0 +1,59 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p><a href="/contacts">← Contacts</a></p>
+<h1>Contact role list</h1>
+<p class="muted">Role tags used on the contact directory. The seeded list is shared. Customer-specific roles apply only to that tenant.</p>
+{% if orgs and not is_platform %}
+<p>Customer: <b>{{orgs|selectattr('id','equalto',org)|map(attribute='name')|first}}</b></p>
+{% elif is_platform and orgs %}
+<form method="get" action="/contacts/roles" class="row"><label>Customer (for tenant-specific roles) <select name="org" onchange="this.form.submit()"><option value="0">—</option>{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></label></form>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top:0">Shared roles</h3>
+  <table><tr><th>Name</th><th>Status</th>{% if is_platform %}<th></th>{% endif %}</tr>
+  {% for r in global_roles %}
+  <tr><td>{{r.name}}</td><td>{% if r.active %}active{% else %}inactive{% endif %}</td>
+  {% if is_platform %}<td>
+    <form method="post" action="/contacts/roles/{{r.id}}" class="row">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+      <input name="name" value="{{r.name}}">
+      <select name="active"><option value="1" {% if r.active %}selected{% endif %}>active</option><option value="0" {% if not r.active %}selected{% endif %}>inactive</option></select>
+      <button class="btn sm">Save</button>
+    </form>
+  </td>{% endif %}</tr>
+  {% endfor %}</table>
+  {% if is_platform %}
+  <form method="post" action="/contacts/roles" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+    <input type="hidden" name="scope" value="global">
+    <input name="name" placeholder="new shared role" required>
+    <button class="btn sm">Add shared role</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if org %}
+<div class="card">
+  <h3 style="margin-top:0">Roles for this customer</h3>
+  <table><tr><th>Name</th><th>Status</th><th></th></tr>
+  {% for r in tenant_roles %}
+  <tr><td>{{r.name}}</td><td>{% if r.active %}active{% else %}inactive{% endif %}</td>
+  <td><form method="post" action="/contacts/roles/{{r.id}}" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+    <input name="name" value="{{r.name}}">
+    <select name="active"><option value="1" {% if r.active %}selected{% endif %}>active</option><option value="0" {% if not r.active %}selected{% endif %}>inactive</option></select>
+    <button class="btn sm">Save</button>
+  </form></td></tr>
+  {% else %}<tr><td colspan="3" class="muted">None yet.</td></tr>{% endfor %}
+  </table>
+  <form method="post" action="/contacts/roles" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+    <input type="hidden" name="scope" value="tenant">
+    <input type="hidden" name="org_id" value="{{org}}">
+    <input name="name" placeholder="new customer role" required>
+    <button class="btn sm">Add customer role</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}{% block body %}
+<h1>About MMIT</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="card">
+<p><b>{{info.app_name}}</b> — freeware IT operations toolkit.</p>
+<table>
+<tr><th>Version</th><td>{{info.version}}</td></tr>
+<tr><th>Git commit</th><td><code>{{info.git_commit}}</code></td></tr>
+<tr><th>Build date</th><td>{{info.build_date}}</td></tr>
+<tr><th>DB schema version</th><td>{{info.schema_version}}</td></tr>
+<tr><th>Install ID</th><td><code>{{info.install_id}}</code></td></tr>
+<tr><th>Uptime</th><td>{{info.uptime}} <span class="muted">(started {{info.started_at}})</span></td></tr>
+</table>
+</div>
+
+<p><a href="{{latest_url}}" rel="noopener noreferrer" target="_blank">Get the latest version</a></p>
+{% if is_ga %}
+<div class="card" id="updates">
+<h2>Check for updates</h2>
+<p class="muted">MMIT never checks by itself. <b>Check for updates</b> makes one read-only request to the GitHub Releases API (<code>mmit-v*</code> tags) now. No install ID, telemetry or usage data is sent.
+<b>Download and verify</b> keeps a release only if its SHA256SUMS is signed by the MMIT release key built into MMIT and the package matches it. Installing is the safe upgrade script ({{update_kind}} install), run by an administrator.
+Offline or air-gapped? Use <b>Get the latest version</b>, then <code>python -m app.updates --from &lt;folder&gt;</code>. Proxy: <code>MMIT_UPDATE_PROXY</code> or <code>HTTPS_PROXY</code>.</p>
+<form method="post" action="/about/update-check#updates" class="row" style="gap:0.75rem;align-items:center;flex-wrap:wrap">
+  <input type="hidden" name="action" value="check">
+  <label><input type="checkbox" name="pre" value="1" {% if update_pre %}checked{% endif %}> Include pre-releases</label>
+  <button class="btn sm">Check for updates</button>
+</form>
+{% if update_result %}<div style="margin-top:1rem">{{ update_html|safe }}</div>
+{% if update_result.status == 'update-available' and update_result.signed %}
+<form method="post" action="/about/update-check#updates" style="margin-top:0.75rem"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if update_pre else '' }}"><button class="btn sm">Download and verify</button></form>
+{% endif %}{% endif %}
+{% if update_ready %}<div class="card" style="margin-top:1rem" id="install"><h3 style="margin-top:0">Install MMIT {{update_ready.version}} (verified)</h3>
+<p class="muted">Signature {{update_ready.key_id}} valid and SHA-256 {{update_ready.sha256[:16]}}… matches. Installing runs as a separate system service that re-verifies first; the MMIT web app never runs as root.</p>
+<form method="post" action="/about/update-install#install"><input type="hidden" name="version" value="{{update_ready.version}}"><input type="hidden" name="tzoffset" id="tzoff" value="0">
+<p><label><input type="checkbox" name="ack" value="1" required> I understand: {{update_disclaimer}}</label></p>
+<p class="row" style="gap:.75rem;align-items:center;flex-wrap:wrap"><label><input type="radio" name="when" value="now" checked> Install now</label>
+<label><input type="radio" name="when" value="later"> Schedule later at <input type="datetime-local" name="at"></label>
+<button class="btn sm">Install</button></p></form>
+<script>document.getElementById('tzoff').value=new Date().getTimezoneOffset();</script></div>{% endif %}
+{% if update_state and update_state.request %}<p><b>Install requested:</b> MMIT {{update_state.request.version}} by {{update_state.request.requested_by}}.
+<form method="post" action="/about/update-install/cancel#updates" style="display:inline"><button class="btn sm sec">Cancel</button></form></p>{% endif %}
+{% if update_state and update_state.result %}<p class="muted">Last install: MMIT {{update_state.result.version}}: {{update_state.result.status}} ({{update_state.result.ts}}). {{update_state.result.message}}</p>{% endif %}
+</div>
+{% endif %}
+
+<div class="card" id="supported">
+<h2>Supported devices</h2>
+<p class="muted">Agentless (no software on the device). Monitoring = identity/health polling; Config backup = scheduled pulls with drift; Rules = firewall rule retrieval; Hardening push = CIS fixes pushed with confirm (Palo Alto via Panorama template or standalone).</p>
+<table><tr><th>Device / platform</th><th>Monitoring</th><th>Config backup</th><th>Rules</th><th>Hardening push</th><th>Cert automation</th></tr>
+{% for r in supported.devices %}<tr><td>{{r.label}}</td><td>{{r.monitoring or '—'}}</td><td>{{r.backup or '—'}}</td><td>{{r.rules or '—'}}</td><td>{{r.harden or '—'}}</td><td>{{r.certs or '—'}}</td></tr>{% endfor %}
+</table>
+<p><b>Certificate automation adapters (vendored ACR):</b> {{ supported.cert_adapters|join(' · ') }}</p>
+<p><b>Agents (servers):</b> {{ supported.agents|join(' · ') }}</p>
+<p><b>Credentialed vulnerability scan (SSH / WinRM):</b> {{ supported.vuln_os|join(' · ') }}</p>
+</div>
+
+<div class="card">
+<h2>License &amp; attributions</h2>
+<p>{{license_note}}</p>
+<p>MMIT is licensed under <b>Apache License 2.0</b> (AS IS per §§ 7–8). See the <a href="/legal">Legal notice</a>, LICENSE, NOTICE, and THIRD_PARTY_LICENSES. Notice version: {{legal_version}}.</p>
+<table><tr><th>Component</th><th>License</th><th>Link</th></tr>
+{% for name, lic, url in attributions %}
+<tr><td>{{name}}</td><td>{{lic}}</td><td><a href="{{url}}" rel="noopener" target="_blank">{{url}}</a></td></tr>
+{% endfor %}
+</table>
+</div>
+<p class="muted">{% if u and u.is_platform_admin %}<a href="/setup/checklist">First-run setup checklist</a> · <a href="/diagnostics">Diagnostics</a> · see also <code>docs/UPGRADING.md</code>{% endif %}</p>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<h1>Package check</h1>
+<div class="card">{% if r.ok %}<span class="pill green">Package is complete and unchanged</span>{% else %}<span class="pill red">Package failed the check</span>{% endif %}
+<p>Signature: <b>{{ 'valid' if r.signature_ok else 'not valid' }}</b> · files checked: {{r.files_checked}}{% if r.known_package %} · matches package #{{r.known_package}} built here{% endif %}</p>
+<p class="small">Zip SHA-256 <code>{{r.zip_sha256}}</code>{% if r.manifest_sha256 %}<br>Manifest SHA-256 <code>{{r.manifest_sha256}}</code>{% endif %}{% if r.created_utc %}<br>Built {{r.created_utc}} by {{r.requester}}{% endif %}</p>
+{% if r.problems %}<ul>{% for p in r.problems %}<li>{{p}}</li>{% endfor %}</ul>{% endif %}</div>
+<p><a href="/evidence-package">Back</a></p>
+{% endblock %}

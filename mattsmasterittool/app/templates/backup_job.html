@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<p><a href="/backups">← Backups</a></p><h1>{{j.name}}</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p>{{j.src}} · target {{j.target}}{% if j.asset_id %} (<a href="/assets/{{j.asset_id}}">{{j.asset}}</a>){% endif %} · status <b>{{j.status}}</b> · last success {{j.last_success or 'never'}}{% if j.ticket_id %} · <a href="/tickets/{{j.ticket_id}}">ticket #{{j.ticket_id}}</a>{% endif %}</p>
+<form method="post" action="/backups/jobs/{{j.id}}/rpo">RPO <input name="rpo_hours" type="number" value="{{j.rpo_hours}}" style="width:4em"> hours (0 = off) <button class="btn sec">Save</button></form>
+<h2>Run history</h2><table><tr><th>When</th><th>Status</th><th>Detail</th></tr>{% for r in runs %}<tr><td><small>{{r.ts}}</small></td><td>{{r.status}}</td><td>{{r.detail}}</td></tr>{% endfor %}</table>{% endblock %}

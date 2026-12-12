@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}
+<h1>CIS attestations</h1>
+<div class="row">{% for k, lbl in (('proposed','Awaiting ISSO'),('rereview','Re-review (device changed)'),('expiring','Expiring ≤30 days'),('expired','Expired'),('signed','Signed'),('rejected','Rejected'),('all','All')) %}<a class="pill {{'blue' if state==k else ''}}" href="?state={{k}}">{{lbl}}</a> {% endfor %}</div>
+<div class="card"><table><tr><th>#</th><th>Device</th><th>Benchmark</th><th>Item</th><th>Proposed</th><th>By</th><th>State</th><th>Signed by</th><th>Expires</th><th>Reason</th></tr>
+{% for r in rows %}<tr><td>{{r.id}}</td><td><a href="/devices/{{r.asset_id}}/checklist?pk={{r.control_pk}}&fwk=cis">{{r.asset_name}}</a></td><td><small>{{r.framework_key}}</small></td><td>{{r.ctrl_id}}</td><td>{{r.status}}</td><td>{{r.proposed_by}}<br><small>{{r.proposed_ts}}</small></td><td>{{r.state}}</td><td>{{r.decided_by or ''}}</td><td>{{r.expires or ''}}</td><td><small>{{r.reason or ''}}</small></td></tr>
+{% else %}<tr><td colspan="10" class="muted">Nothing in this view.</td></tr>{% endfor %}</table></div>
+{% endblock %}

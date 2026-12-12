@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}<h1>SNMP &amp; integration library</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">{{vs|length}} device families common in DoD / federal / state / local data centers. Each has a paste-ready <b>SNMPv3 authPriv</b> config (SHA-256 / AES preferred), restricted to the MMIT server, the OIDs MMIT polls, and a <b>Test</b> button. Where SNMP is weak the preferred API / WinRM integration is called out. Secrets are never filled in — type them on the device.</p>
+<form class="row card" method="post" action="/monitoring/library/server">MMIT server IP used in configs: <input name="server" value="{{srv}}" size="16"><button class="btn sm sec">Save</button> <a href="/monitoring/add">Add Device (API / agentless) →</a> <a href="/monitoring/snmp">SNMP discovery →</a></form>
+<div class="row">{% for c in cats %}<a class="pill {{'blue' if c==cat else 'grey'}}" href="?cat={{c|urlencode}}">{{c}}</a>{% endfor %}<a class="pill grey" href="?">all</a></div>
+<div class="grid2"><div><table><tr><th>Vendor / platform</th><th>Type</th><th>Best method</th></tr>{% for v in vs %}<tr {% if sel and sel.key==v.key %}style="background:var(--hl,#eef4ff)"{% endif %}>
+<td><a href="?vendor={{v.key}}&cat={{cat|urlencode}}">{{v.label}}</a></td><td><small>{{v.cat}}</small></td><td><small>{% if '✅ PREFERRED' in v.api %}<b>API</b> + SNMP{% elif v.api %}SNMP + API{% else %}SNMP{% endif %}</small></td></tr>{% endfor %}</table></div>
+<div>{% if sel %}<div class="card"><h2>{{sel.label}}</h2>
+{% if sel.notes %}<div class="msg">{{sel.notes}}</div>{% endif %}{% if sel.api %}<div class="msg" style="border-color:#2a7">{{sel.api}}{% if '✅' in sel.api %} <a href="/monitoring/add">Set up the API integration →</a>{% endif %}</div>{% endif %}
+<form class="row" method="get"><input type="hidden" name="vendor" value="{{sel.key}}"><input type="hidden" name="ver" value="3">
+SNMPv3 user <input name="user" value="{{v3user}}" size="8"><button class="btn sm sec">Regenerate</button></form>
+<h3>Paste-ready config</h3><pre class="log" id="cfg" style="max-height:none">{{cfg}}</pre><button class="btn sm sec" type="button" onclick="navigator.clipboard.writeText(document.getElementById('cfg').innerText)">📋 Copy</button>
+<h3>OIDs MMIT polls</h3><table>{% for n,o in sel.oids %}<tr><td>{{n}}</td><td><code>{{o}}</code></td></tr>{% endfor %}</table>
+<h3>🔌 Test against a device</h3><form method="post" action="/monitoring/library/test" autocomplete="off"><input type="hidden" name="vendor" value="{{sel.key}}">
+<input name="target" value="{{target or ''}}" placeholder="device IP" list="aips" required><datalist id="aips">{% for a in assets %}<option value="{{a.ip}}">{{a.name}}</option>{% endfor %}</datalist>
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<input type="hidden" name="version" value="3">
+<input name="v3_user" value="{{v3user}}" size="8">
+<select name="auth_proto"><option value="SHA256" selected>SHA-256</option><option value="SHA512">SHA-512</option><option value="SHA">SHA-1 (legacy)</option></select>
+<input type="password" name="auth_key" placeholder="auth passphrase" autocomplete="new-password">
+<select name="priv_proto"><option value="AES" selected>AES-128</option><option value="AES256">AES-256</option></select>
+<input type="password" name="priv_key" placeholder="priv passphrase" autocomplete="new-password">
+<button class="btn">Test</button></form>
+<p class="muted small">Passphrases are used for this test only — not stored. To save monitoring, use Add Device or SNMP discovery (stored encrypted).</p>
+{% if results %}<table><tr><th>OID</th><th>Value</th></tr>{% for n,o,val in results %}<tr><td>{{n}}<br><small class="muted">{{o}}</small></td><td>{% if val.startswith('—') %}<span class="pill grey">{{val}}</span>{% else %}<b>{{val}}</b>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+</div>{% else %}<div class="card muted">Pick a vendor to see its config, OIDs and test button.</div>{% endif %}</div></div>{% endblock %}

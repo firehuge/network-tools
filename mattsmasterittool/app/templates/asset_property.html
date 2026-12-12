@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<h1>Property register</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Property tags, funding, custodians and physical inventory for each device, for property accountability audits.
+A device needs a tag, a custodian, a funding source and a physical inventory in the last {{INVENTORY_DAYS}} days.</p>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+  <div class="tile"><div class="n">{{s.devices}}</div><div class="l">Devices</div></div>
+  <div class="tile"><div class="n">{{s.tagged}}</div><div class="l">Tagged</div></div>
+  <a class="tile {{'yellow' if s.gaps else ''}}" href="?show=gaps"><div class="n">{{s.gaps}}</div><div class="l">Have gaps</div></a>
+  <div class="tile {{'yellow' if s.stale else ''}}"><div class="n">{{s.stale}}</div><div class="l">Inventory overdue</div></div>
+  <a class="tile {{'red' if s.missing else ''}}" href="?show=missing"><div class="n">{{s.missing}}</div><div class="l">Missing</div></a>
+  <div class="tile"><div class="n">{{s.capitalized}}</div><div class="l">Capitalized</div></div>
+  <div class="tile"><div class="n">${{'{:,.0f}'.format(s.value)}}</div><div class="l">Acquisition value</div></div>
+</div>
+<p class="row"><a class="btn sm sec" href="/assets/lifecycle/property">All</a> <a class="btn sm sec" href="?show=gaps">Gaps only</a> <a class="btn sm" href="/assets/lifecycle/property.csv">Download CSV</a></p>
+<h2>By funding source</h2><table><tr><th>Funding source</th><th>Acquisition value</th></tr>{% for k,v in s.by_fund %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table>
+<h2>Devices</h2>
+<table><tr><th>Device</th><th>Tag</th><th>Custodian</th><th>Location</th><th>Funding</th><th>Last inventory</th><th>Gaps</th><th></th></tr>
+{% for r in rows %}<tr><td><a href="/assets/lifecycle/property/{{r.id}}">{{r.name}}</a> <span class="muted">{{r.type}}</span></td><td>{{r.property_tag or ''}}</td><td>{{r.custodian or ''}}</td><td>{{r.location or ''}}</td>
+<td>{{r.funding_source or ''}}{% if r.fund_code %} <span class="muted">{{r.fund_code}}</span>{% endif %}</td><td>{{r.last_inventory or 'never'}}{% if r.inventoried_by %} <span class="muted">by {{r.inventoried_by}}</span>{% endif %}</td>
+<td>{% if r.gone %}<span class="pill">{{r.disposition}}</span>{% endif %}{% for g in r.gaps %}<span class="pill {{'red' if g == 'marked missing' else 'yellow'}}">{{g}}</span> {% endfor %}</td>
+<td>{% if r.can_edit and not r.gone %}<form method="post" action="/assets/lifecycle/property/{{r.id}}/inventory" class="row" style="gap:0.25rem"><input name="location" placeholder="where seen" aria-label="Where seen" style="width:8rem">
+<button class="btn sm" name="found" value="1">Seen today</button><button class="btn sm sec" name="found" value="0">Not found</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8">No devices.</td></tr>{% endfor %}</table>
+{% endblock %}

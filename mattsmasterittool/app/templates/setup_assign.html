@@ -1,0 +1,61 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Assign existing records to a customer</h1>
+<p class="muted">Global administrators only. Review NULL-org rows, pick a customer, dry-run (writes nothing live), then explicitly confirm. Ownership is never guessed. Circuits have no <code>org_id</code> — link them to a CMDB asset first.</p>
+<p class="row"><a class="btn sm sec" href="/setup/customer">← Customer setup</a></p>
+
+<h2>Unassigned counts</h2>
+<table><tr><th>Module</th><th>NULL / unassigned</th><th></th></tr>
+{% for c in counts %}
+<tr><td>{{c.label}}</td><td>{{c.count}}</td>
+<td>{% if c.assignable is defined and not c.assignable %}<span class="muted">not assignable here</span>
+{% elif c.count %}<a class="btn sm" href="/setup/assign?module={{c.table}}">Review</a>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+{% endfor %}</table>
+
+{% if module %}
+<div class="card" style="margin-top:16px">
+<h2 style="margin-top:0">{{module}} — NULL org_id rows</h2>
+{% if child_notes %}<p class="muted">{{child_notes}}</p>{% endif %}
+<form method="get" action="/setup/assign" class="row"><input type="hidden" name="module" value="{{module}}"><input name="q" value="{{q}}" placeholder="filter label"><button class="btn sm">Filter</button></form>
+<form method="post" action="/setup/assign/preview">
+<input type="hidden" name="module" value="{{module}}">
+<label>Assign to customer
+<select name="org_id" required><option value="">— pick customer —</option>{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select>
+</label>
+<label>Note (audit) <input name="note" placeholder="why / ticket #"></label>
+<div style="max-height:320px;overflow:auto;margin:8px 0">
+{% for r in rows %}<label style="display:block"><input type="checkbox" name="row" value="{{r.pk}}"> #{{r.pk}} — {{r.label}}</label>
+{% else %}<p class="muted">No matching NULL-org rows.</p>{% endfor %}
+</div>
+<button class="btn">Dry-run preview (no live change)</button>
+</form>
+</div>
+{% endif %}
+
+{% if preview %}
+<div class="card" style="border-color:#c90">
+<h2 style="margin-top:0">Dry-run preview — nothing changed yet</h2>
+<p>Batch <code>#{{preview.batch_id}}</code> → customer <b>{{preview.org_name}}</b> (org #{{preview.org_id}}): <b>{{preview.count}}</b> row(s) in <code>{{preview.module}}</code>.</p>
+{% if preview.notes %}<ul>{% for n in preview.notes %}<li>{{n}}</li>{% endfor %}</ul>{% endif %}
+<table><tr><th>Table</th><th>Row</th><th>From</th><th>To</th></tr>
+{% for i in preview.items %}<tr><td>{{i.table}}</td><td>{{i.pk}}</td><td>NULL</td><td>{{i.new}}</td></tr>{% endfor %}
+</table>
+<form method="post" action="/setup/assign/confirm" onsubmit="return confirm('Assign exactly these rows?')">
+<input type="hidden" name="batch_id" value="{{preview.batch_id}}">
+<button class="btn">Confirm assignment</button>
+</form>
+</div>
+{% endif %}
+
+<h2>Recent assignment batches</h2>
+<table><tr><th>#</th><th>When</th><th>Org</th><th>Who</th><th>Dry-run</th><th>Undone</th><th>Summary</th><th></th></tr>
+{% for b in batches %}
+<tr><td>{{b.id}}</td><td><small>{{b.ts}}</small></td><td>{{b.org_id}}</td><td>{{b.actor}}</td>
+<td>{{'yes' if b.dry_run else 'no'}}</td><td>{{'yes' if b.undone else 'no'}}</td>
+<td><small>{{b.summary_json}}</small></td>
+<td>{% if not b.dry_run and not b.undone %}
+<form method="post" action="/setup/assign/undo" onsubmit="return confirm('Undo this batch?')"><input type="hidden" name="batch_id" value="{{b.id}}"><button class="btn sm sec">Undo</button></form>
+{% endif %}</td></tr>
+{% else %}<tr><td colspan="8">No batches yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}

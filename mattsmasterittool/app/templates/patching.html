@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block title %}Server patching{% endblock %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if edit %}<h1>{{ 'Edit patch group' if edit.id else 'New patch group' }}</h1>
+<form method="post" action="/patching/groups/save" class="card"><input type="hidden" name="id" value="{{edit.id}}">
+<div class="grid2"><div><label>Name <input name="name" value="{{edit.name}}" required maxlength="80"></label>
+<label>Description <textarea name="description" rows="2">{{edit.description or ''}}</textarea></label>
+{% if not edit.id and orgs %}<label>Organization <select name="org_id">{% if u.is_platform_admin %}<option value="">(global admins only)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+<label>OS scope <select name="os_scope">{% for k, l in scopes.items() %}<option value="{{k}}" {{'selected' if edit.os_scope==k}}>{{l}}</option>{% endfor %}</select></label>
+<label>Reboot policy <select name="reboot_policy">{% for k, l in reboot.items() %}<option value="{{k}}" {{'selected' if edit.reboot_policy==k}}>{{l}}</option>{% endfor %}</select></label></div>
+<div><label>Maintenance window day <select name="maint_day">{% for d in days %}<option {{'selected' if edit.maint_day==d}}>{{d}}</option>{% endfor %}</select></label>
+<label>Maintenance window start (24h) <input name="maint_time" value="{{edit.maint_time}}" pattern="[0-2][0-9]:[0-5][0-9]"></label>
+<label><input type="checkbox" name="auto_enabled" value="1" {{'checked' if edit.auto_enabled}}> Automatic patch run in this window (off by default; a missed window is skipped, never caught up)</label>
+<label>Servers</label><div style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px">
+{% for s in all_servers %}<label style="font-weight:400;margin:2px 0"><input type="checkbox" name="assets" value="{{s.id}}" {{'checked' if s.id in members}}> {{s.name}} <small class="muted">{{s.os_family|title}}</small></label>{% else %}<p class="muted">No servers with the MMIT agent yet.</p>{% endfor %}</div></div></div>
+{% if can_write %}<button class="btn">Save group</button>{% endif %} <a class="btn sec" href="/patching">Cancel</a></form>
+{% if edit.id and can_write %}<form method="post" action="/patching/groups/{{edit.id}}/delete" onsubmit="return confirm('Delete this patch group? Servers are not changed.')"><button class="btn red sm">Delete group</button></form>{% endif %}
+{% else %}
+<div class="lv-head"><h1>Server patching</h1><span class="exports"><a class="btn sm sec" href="/patching/compliance.csv{% if fgroup %}?group={{fgroup}}{% endif %}">Patch Compliance CSV</a> <a class="btn sm sec" href="/software">Software inventory</a></span></div>
+<p class="muted">Windows and Linux servers running the MMIT agent (Linux 2.2.0+, Windows 2.3.0+). The agent reports pending updates over outbound HTTPS 443 and pulls approved jobs on check-in, so servers need no inbound port. Compliant = 0 pending security updates. Network-device patching (firewalls, switches, routers) is a separate future phase.</p>
+<div class="tiles"><div class="tile blue"><div class="n">{{stats.servers}}</div><div class="l">Servers</div></div>
+<div class="tile {{'green' if stats.pct == 100 else 'yellow' if stats.pct is not none and stats.pct >= 80 else 'red' if stats.pct is not none else 'grey'}}"><div class="n">{{ stats.pct if stats.pct is not none else '—' }}{% if stats.pct is not none %}%{% endif %}</div><div class="l">Compliant ({{stats.compliant}} of {{stats.checked}} checked)</div></div>
+<div class="tile {{'red' if stats.pending_security else 'green'}}"><div class="n">{{stats.pending_security}}</div><div class="l">Pending security updates</div></div>
+<div class="tile grey"><div class="n">{{stats.pending_regular}}</div><div class="l">Pending regular updates</div></div>
+<div class="tile {{'yellow' if stats.reboot else 'green'}}"><div class="n">{{stats.reboot}}</div><div class="l">Reboot required</div></div></div>
+<div class="sect"><h2>Patch groups</h2>{% if can_write %}<a class="btn sm" href="/patching/groups/0">New patch group</a>{% endif %}</div>
+<table><tr><th>Group</th><th>OS scope</th><th>Window</th><th>Reboot policy</th><th>Schedule</th><th>Servers</th><th>Compliance</th><th>Actions</th></tr>
+{% for g in pgroups %}<tr><td><a href="/patching/groups/{{g.id}}"><b>{{g.name}}</b></a><br><small class="muted">{{g.description or ''}}</small></td><td>{{scopes.get(g.os_scope, g.os_scope)}}</td><td>{{g.maint_day}} {{g.maint_time}}</td><td>{{reboot.get(g.reboot_policy, g.reboot_policy)}}</td>
+<td>{% if g.auto_enabled %}<span class="pill yellow">Automatic</span>{% else %}<span class="pill grey">Off</span>{% endif %}</td><td>{{g.stats.servers}}</td>
+<td>{% if g.stats.pct is not none %}<span class="pill {{'green' if g.stats.pct == 100 else 'red'}}">{{g.stats.pct}}%</span>{% else %}<span class="muted">not checked</span>{% endif %} <small>{{g.stats.pending_security}} sec · {{g.stats.reboot}} reboot</small></td>
+<td>{% if can_write %}<form method="post" action="/patching/queue" class="row" style="display:inline-flex"><input type="hidden" name="group_id" value="{{g.id}}"><button class="btn sm sec" name="kind" value="refresh_inventory">Refresh</button><button class="btn sm sec" name="kind" value="patch_dry_run">Dry-run</button></form>
+<form method="post" action="/patching/change" style="display:inline"><input type="hidden" name="group_id" value="{{g.id}}"><button class="btn sm sec">Create Change Request</button></form>
+<form method="post" action="/patching/queue" style="display:inline" onsubmit="var c=prompt('Install updates on every server in this group now? Type PATCH to confirm.');if(!c)return false;this.confirm.value=c"><input type="hidden" name="group_id" value="{{g.id}}"><input type="hidden" name="confirm"><button class="btn sm red" name="kind" value="patch_apply">Queue patch run</button></form>
+<a class="btn sm sec" href="/patching?group={{g.id}}">Servers</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8">No patch groups yet. Create one to group servers by environment (for example Dev / lab, Prod) with a maintenance window and reboot policy.</td></tr>{% endfor %}</table>
+<div class="sect"><h2>Servers</h2><form method="get" class="row" style="margin-left:auto"><select name="group"><option value="0">All groups</option>{% for g in pgroups %}<option value="{{g.id}}" {{'selected' if fgroup == g.id}}>{{g.name}}</option>{% endfor %}</select>
+<select name="os"><option value="">All OS</option><option value="linux" {{'selected' if fos=='linux'}}>Linux</option><option value="windows" {{'selected' if fos=='windows'}}>Windows</option></select><button class="btn sm sec">Filter</button></form></div>
+<table><tr><th>Server</th><th>OS</th><th>Groups</th><th>Security</th><th>Regular</th><th>Reboot</th><th>Last checked</th><th>Last patched</th><th>Status</th><th>Actions</th></tr>
+{% for r in rows %}<tr><td><a href="/assets/{{r.id}}#patching"><b>{{r.name}}</b></a><br><small class="muted">agent {{r.agent_version or '—'}}{% if r.patch_apply_enabled %} · patching enabled{% endif %}</small></td>
+<td><small>{{r.os_name or r.os_version or ''}}</small><br><small class="muted">{{r.os_family|title}}</small></td><td><small>{% for g in r.groups %}{{g.name}}{% if not loop.last %}, {% endif %}{% endfor %}</small></td>
+<td>{% if r.last_checked %}<span class="pill {{'red' if r.pending_security else 'green'}}">{{r.pending_security or 0}}</span>{% endif %}</td><td>{% if r.last_checked %}{{r.pending_regular}}{% endif %}</td>
+<td>{% if r.reboot_required %}<span class="pill yellow">Reboot required</span>{% endif %}</td><td class="muted"><small>{{r.last_checked or 'never'}}</small>{% if r.pending_error %}<br><span class="pill grey" title="{{r.pending_error}}">update check issue</span>{% endif %}</td><td class="muted"><small>{{r.last_patched or '—'}}</small></td>
+<td>{% if r.compliant is none %}<span class="pill grey">Not checked</span>{% elif r.compliant %}<span class="pill green">Compliant</span>{% else %}<span class="pill red">Missing security updates</span>{% endif %}</td>
+<td>{% if can_write %}<form method="post" action="/patching/queue" style="display:inline-flex;gap:2px"><input type="hidden" name="asset_id" value="{{r.id}}"><button class="btn sm sec" name="kind" value="refresh_inventory">Refresh</button><button class="btn sm sec" name="kind" value="patch_dry_run">Dry-run</button></form>
+<form method="post" action="/patching/change" style="display:inline"><input type="hidden" name="asset_id" value="{{r.id}}"><button class="btn sm sec">CR</button></form>
+<form method="post" action="/patching/queue" style="display:inline" onsubmit="var c=prompt('Install updates on {{r.name}} now? Type PATCH to confirm.');if(!c)return false;this.confirm.value=c"><input type="hidden" name="asset_id" value="{{r.id}}"><input type="hidden" name="confirm"><button class="btn sm red" name="kind" value="patch_apply">Patch</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="10">No servers with the MMIT agent yet. Add one under Monitoring → Agents.</td></tr>{% endfor %}</table>
+<h2>Patch history</h2><table><tr><th>#</th><th>Job</th><th>Server</th><th>Group</th><th>Status</th><th>Requested</th><th>Finished</th><th>Summary</th></tr>
+{% for j in jobs %}<tr><td><a href="/patching/jobs/{{j.id}}">{{j.id}}</a></td><td>{{kinds.get(j.kind, j.kind)}}</td><td>{{j.aname or ''}}</td><td>{{j.gname or ''}}</td>
+<td><span class="pill {{ {'Done':'green','Failed':'red','Refused':'red','Running':'blue','Sent':'blue'}.get(j.status,'grey') }}">{{j.status}}</span></td><td class="muted"><small>{{j.created}} · {{j.requested_by}}</small></td><td class="muted"><small>{{j.finished or ''}}</small></td><td><small>{{j.summary or ''}}</small></td></tr>
+{% else %}<tr><td colspan="8">No patch jobs yet.</td></tr>{% endfor %}</table>
+{% endif %}{% endblock %}

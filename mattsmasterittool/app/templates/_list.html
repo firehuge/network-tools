@@ -1,0 +1,18 @@
+{# ServiceNow-style list. L = listview.build() result; base = record URL prefix; bulk = macro output for bulk actions #}
+{% macro listview(L, base, bulk_action="", bulk="") %}
+<div class="lv">
+<div class="lv-bar"><form method="get" class="row lv-search">{% for k,v in L.keep.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}{% for h in L.hdr %}{% if h.val %}<input type="hidden" name="f_{{h.key}}" value="{{h.val}}">{% endif %}{% endfor %}
+<input name="q" value="{{L.q}}" placeholder="Search all columns" aria-label="Search"><button class="btn sm">Search</button></form>
+<span class="lv-count">{{L.first}}–{{L.last}} of {{L.total}}</span>
+<span class="lv-pg">{% if L.prev %}<a class="btn sec sm" href="{{L.prev}}">‹ Prev</a>{% endif %} Page {{L.page}}/{{L.pages}} {% if L.next %}<a class="btn sec sm" href="{{L.next}}">Next ›</a>{% endif %}
+<form method="get" style="display:inline">{% for k,v in L.keep.items() if k!='per' %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}<select name="per" onchange="this.form.submit()" aria-label="Rows per page">{% for n in [20,50,100] %}<option {{'selected' if n==L.per}}>{{n}}</option>{% endfor %}</select></form></span></div>
+<div class="lv-crumbs"><a href="{{L.clear}}">All</a>{% for c in L.crumbs %} <span class="sep">›</span> <span class="chip">{{c.label}} <a href="{{c.drop}}" title="Remove filter">×</a></span>{% endfor %}</div>
+<form method="post" action="{{bulk_action}}" id="lvbulk">
+{% if bulk %}<div class="lv-bulk row">{{bulk}}</div>{% endif %}
+<table class="dense"><thead><tr>{% if bulk %}<th style="width:28px"><input type="checkbox" onclick="document.querySelectorAll('#lvbulk input[name=ids]').forEach(x=>x.checked=this.checked)" aria-label="Select all"></th>{% endif %}
+{% for h in L.hdr %}<th><a href="{{h.url}}">{{h.label}}{% if h.sorted %} {{'▲' if h.sorted=='asc' else '▼'}}{% endif %}</a></th>{% endfor %}</tr>
+<tr class="lv-f">{% if bulk %}<th></th>{% endif %}{% for h in L.hdr %}<th><input form="lvfilter" name="f_{{h.key}}" value="{{h.val}}" placeholder="filter" aria-label="Filter {{h.label}}"></th>{% endfor %}</tr></thead>
+<tbody>{{ caller() }}</tbody></table></form>
+<form method="get" id="lvfilter">{% for k,v in L.keep.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}{% if L.q %}<input type="hidden" name="q" value="{{L.q}}">{% endif %}<button style="display:none">go</button></form>
+<p class="muted small">Filters: text = contains, <code>=value</code> exact, <code>!=value</code> not equal. Enter applies.</p></div>
+{% endmacro %}
