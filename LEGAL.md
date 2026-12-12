@@ -361,6 +361,101 @@ Resolved from `auto-certificate-renewal/requirements.txt` in a clean virtual env
 | xmltodict | 1.0.4 | MIT | https://github.com/martinblech/xmltodict  transitive |
 
 
+### 9.8 Matt's Master IT Tool (MMIT): Python packages (runtime: installed from PyPI by the Linux/Windows installers and in the
+container image; not redistributed in this repository)
+
+Resolved from `mattsmasterittool/install/requirements.txt` as installed in the MMIT 0.35.0-beta.1 container image (plus `ldap3`,
+which the container image adds). MMIT's own summary is [mattsmasterittool/THIRD_PARTY_LICENSES](mattsmasterittool/THIRD_PARTY_LICENSES);
+license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), sections 61-82.
+
+| Name | Version | License | URL | Relationship |
+|---|---|---|---|---|
+| Jinja2 | 3.1.6 | BSD-3-Clause | https://github.com/pallets/jinja/ | direct |
+| MarkupSafe | 3.0.4 | BSD-3-Clause | https://github.com/pallets/markupsafe/ | transitive |
+| PyJWT | 2.15.1 | MIT | https://github.com/jpadilla/pyjwt | direct |
+| PyNaCl | 1.6.2 | Apache-2.0 | https://github.com/pyca/pynacl | transitive |
+| PyYAML | 6.0.4 | MIT | https://pyyaml.org/ | transitive |
+| acme | 5.11.0 | Apache-2.0 | https://github.com/certbot/certbot | direct |
+| annotated-doc | 0.0.7 | MIT | https://github.com/fastapi/annotated-doc | transitive |
+| annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types | transitive |
+| anyio | 4.16.0 | MIT | https://anyio.readthedocs.io/ | transitive |
+| attrs | 26.1.0 | MIT | https://www.attrs.org/ | transitive |
+| bcrypt | 5.1.0 | Apache-2.0 | https://github.com/pyca/bcrypt/ | direct |
+| boto3 | 1.44.23 | Apache-2.0 | https://github.com/boto/boto3 | direct |
+| botocore | 1.44.23 | Apache-2.0 | https://github.com/boto/botocore | transitive |
+| certifi | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi | transitive |
+| cffi | 2.1.1 | MIT-0 | https://cffi.readthedocs.io/ | transitive |
+| charset-normalizer | 3.5.3 | MIT | https://github.com/jawah/charset_normalizer | transitive |
+| click | 8.5.1 | BSD-3-Clause | https://github.com/pallets/click/ | transitive |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography | direct |
+| cvss | 3.6 | LGPL-3.0-or-later | https://github.com/RedHatProductSecurity/cvss | direct |
+| et_xmlfile | 2.0.0 | MIT | https://foss.heptapod.net/openpyxl/et_xmlfile | transitive |
+| fastapi | 0.168.0 | MIT | https://github.com/fastapi/fastapi | direct |
+| h11 | 0.16.0 | MIT | https://github.com/python-hyper/h11 | transitive |
+| httpcore | 1.0.9 | BSD-3-Clause | https://www.encode.io/httpcore/ | transitive |
+| httptools | 0.9.0 | MIT | https://github.com/MagicStack/httptools | transitive (uvicorn[standard]) |
+| httpx | 0.29.0 | BSD-3-Clause | https://github.com/encode/httpx | direct |
+| idna | 3.22 | BSD-3-Clause | https://github.com/kjd/idna | transitive |
+| invoke | 3.0.3 | BSD-2-Clause | https://github.com/pyinvoke/invoke | transitive |
+| itsdangerous | 2.2.0 | BSD-3-Clause | https://github.com/pallets/itsdangerous/ | direct |
+| jmespath | 1.1.0 | MIT | https://github.com/jmespath/jmespath.py | transitive |
+| josepy | 2.3.0 | Apache-2.0 | https://github.com/certbot/josepy | direct |
+| jsonschema | 4.26.0 | MIT | https://github.com/python-jsonschema/jsonschema | direct |
+| jsonschema-specifications | 2025.9.1 | MIT | https://github.com/python-jsonschema/jsonschema-specifications | transitive |
+| ldap3 | 2.9.1 | LGPL-3.0 | https://github.com/cannatag/ldap3 | direct (container image; optional AD login) |
+| lxml | 6.2.1 | BSD-3-Clause | https://lxml.de/ | direct |
+| openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io | direct |
+| opentelemetry-api | 1.46.1 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python | transitive |
+| paramiko | 5.1.0 | LGPL-2.1 | https://github.com/paramiko/paramiko | direct |
+| pdfminer.six | 20260107 | MIT | https://github.com/pdfminer/pdfminer.six | transitive (pdfplumber) |
+| pdfplumber | 0.11.11 | MIT | https://github.com/jsvine/pdfplumber | direct |
+| pillow | 13.0.0 | MIT-CMU (HPND) | https://python-pillow.org | transitive (pdfplumber, reportlab) |
+| psycopg | 3.3.10 | LGPL-3.0-only | https://www.psycopg.org/ | direct (optional PostgreSQL driver) |
+| psycopg-binary | 3.3.10 | LGPL-3.0-only | https://www.psycopg.org/ | transitive (psycopg[binary]) |
+| pyOpenSSL | 26.5.1 | Apache-2.0 | https://www.pyopenssl.org/ | transitive |
+| pyRFC3339 | 2.1.2 | MIT | https://github.com/kurtraschke/pyrfc3339 | transitive |
+| pyasn1 | 0.6.5 | BSD-2-Clause | https://github.com/pyasn1/pyasn1 | transitive (pysnmp) |
+| pycparser | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser | transitive |
+| pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic | transitive |
+| pydantic_core | 2.50.5 | MIT | https://github.com/pydantic/pydantic-core | transitive |
+| pyotp | 2.12.5 | MIT | https://github.com/pyauth/pyotp | direct |
+| pypdfium2 | 5.15.2 | BSD-3-Clause / Apache-2.0; bundled PDFium: BSD-3-Clause, Apache-2.0 and other permissive licenses | https://github.com/pypdfium2-team/pypdfium2 | transitive (pdfplumber) |
+| pysnmp | 7.1.36 | BSD-2-Clause | https://github.com/lextudio/pysnmp | direct |
+| pyspnego | 0.13.0 | MIT | https://github.com/jborean93/pyspnego | transitive |
+| python-dateutil | 2.9.0.post0 | Apache-2.0 OR BSD-3-Clause | https://github.com/dateutil/dateutil | transitive |
+| python-dotenv | 1.2.4 | BSD-3-Clause | https://github.com/theskumar/python-dotenv | transitive |
+| python-multipart | 0.0.34 | Apache-2.0 | https://github.com/Kludex/python-multipart | direct |
+| pywinrm | 0.5.0 | MIT | http://github.com/diyan/pywinrm/ | direct |
+| referencing | 0.37.0 | MIT | https://github.com/python-jsonschema/referencing | transitive |
+| reportlab | 5.1.3 | BSD-3-Clause | https://www.reportlab.com/ | direct |
+| requests | 2.34.2 | Apache-2.0 | https://github.com/psf/requests | transitive |
+| requests_ntlm | 1.3.0 | ISC | https://github.com/requests/requests-ntlm | transitive |
+| rpds-py | 2026.9.1 | MIT | https://github.com/crate-py/rpds | transitive |
+| s3transfer | 0.19.3 | Apache-2.0 | https://github.com/boto/s3transfer | transitive |
+| signxml | 5.4.0 | Apache-2.0 | https://github.com/XML-Security/signxml | direct |
+| six | 1.17.0 | MIT | https://github.com/benjaminp/six | transitive |
+| starlette | 1.10.0 | BSD-3-Clause | https://github.com/Kludex/starlette | transitive |
+| typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection | transitive |
+| typing_extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions | transitive |
+| urllib3 | 2.8.0 | MIT | https://github.com/urllib3/urllib3 | transitive |
+| uvicorn | 0.56.0 | BSD-3-Clause | https://github.com/Kludex/uvicorn | direct |
+| uvloop | 0.24.0 | MIT OR Apache-2.0 | https://github.com/MagicStack/uvloop | transitive (uvicorn[standard]) |
+| watchfiles | 1.3.0 | MIT | https://github.com/samuelcolvin/watchfiles | transitive (uvicorn[standard]) |
+| websockets | 17.4 | BSD-3-Clause | https://github.com/python-websockets/websockets | transitive (uvicorn[standard]) |
+| xmltodict | 1.1.1 | MIT | https://github.com/martinblech/xmltodict | transitive |
+
+Notes:
+- `paramiko` (LGPL-2.1), `cvss` (LGPL-3.0-or-later), `psycopg` / `psycopg-binary` (LGPL-3.0-only, optional PostgreSQL driver) and
+  `ldap3` (LGPL-3.0, container image, optional AD login) are weak, library-level copyleft. They are installed unmodified from PyPI
+  and used as dependencies, which is compatible with Apache-2.0; those terms apply only to those packages.
+- `certifi` is MPL-2.0 (file-level copyleft; installed unmodified from PyPI). MPL-2.0 is compatible with Apache-2.0.
+- Server installer OS packages (apt/dnf) and container image OS packages, including `ansible-core` (GPL-3.0) and `nmap`
+  (Nmap Public Source License), are installed from the OS package manager at install or build time and are not redistributed in
+  this repository. See 9.5 and `mattsmasterittool/THIRD_PARTY_LICENSES`.
+- DISA STIG/SRG content (U.S. Government work) and CIS Benchmarks (CIS proprietary) are imported or uploaded by the operator and
+  are never bundled. STIG Manager (MIT) inspired MMIT's STIG review carry-forward; its code is not embedded. See
+  [mattsmasterittool/NOTICE](mattsmasterittool/NOTICE).
+
 ## 10. Lab-tested, simulated, and doc-inferred results
 
 Where a tool labels a result **lab-tested**, that means the authors tested it on specific product versions in a personal
