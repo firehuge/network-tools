@@ -1,0 +1,4 @@
+# Harmless false positives in mattsmasterittool (placeholder curl example, "SCCM/Intune/Jamf" prose, synthetic e2e test string)
+c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/app/templates/api_docs.html:curl-auth-user:5
+c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/docs/FEATURES.md:generic-api-key:352
+c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/tests/e2e_harden.py:generic-api-key:34
