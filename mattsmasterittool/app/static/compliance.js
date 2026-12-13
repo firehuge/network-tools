@@ -1,0 +1,2 @@
+(function(){document.querySelectorAll("[data-verify-audit]").forEach(function(b){b.addEventListener("click",function(){var o=document.getElementById("verify-out");b.disabled=true;if(o)o.textContent="Verifying…";
+fetch("/api/audit/verify",{credentials:"same-origin",headers:{"Accept":"application/json"}}).then(function(r){return r.json()}).then(function(j){if(o){o.textContent=j.message;o.className=j.status==="VALID"?"pill green":"pill red";}b.disabled=false;}).catch(function(e){if(o)o.textContent="Verification failed: "+e;b.disabled=false;});});});})();

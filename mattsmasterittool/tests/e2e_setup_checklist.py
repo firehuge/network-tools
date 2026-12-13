@@ -26,7 +26,7 @@ r = plat.get("/setup/checklist")
 assert r.status_code == 200
 assert "First-run setup checklist" in r.text
 assert "/setup/customer" in r.text and "/assets" in r.text
-assert "/monitoring/add" in r.text and "/settings/backup" in r.text and "/netcfg" in r.text
+assert "/monitoring/agents" in r.text and "/settings/backup" in r.text and "/netcfg" in r.text
 assert "/legal" in r.text and "/about" in r.text
 ok("checklist page + guided links")
 

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}RCA {{prb_key(p)}}{% endblock %}{% block body %}
+<div class="row noprint"><button class="btn" onclick="window.print()">🖨 Print / Save as PDF</button><a class="btn sec" href="/problems/{{p.id}}">Back to problem</a></div>
+<div class="card" id="rca-report"><h1>Root Cause Analysis — {{prb_key(p)}}</h1>
+<p class="muted">ISO/IEC 20000-1:2018 clause 8.6.3 problem management record · generated {{generated}} by {{u.username}}</p>
+<table class="dense"><tr><th>Title</th><td>{{p.title}}</td><th>Status</th><td>{{p.status}}</td></tr><tr><th>Priority</th><td>{{p.priority}}</td><th>Owner</th><td>{{p.owner or '—'}}</td></tr>
+<tr><th>Service</th><td>{{svc.name if svc else '—'}}</td><th>Opened / resolved</th><td>{{p.created}} / {{p.resolved_ts or 'open'}}</td></tr></table>
+<h2>Problem statement</h2><p style="white-space:pre-wrap">{{p.description or '—'}}</p>
+<h2>Root cause</h2><p style="white-space:pre-wrap">{{p.root_cause or 'Not yet determined.'}}</p>
+<h2>5 Whys</h2>{% if whys %}<ol>{% for w in whys %}<li><b>{{w.why}}</b> {{w.answer}}</li>{% endfor %}</ol>{% else %}<p class="muted">None recorded.</p>{% endif %}
+<h2>Timeline / contributing factors</h2><p style="white-space:pre-wrap">{{p.timeline or '—'}}</p>
+<h2>Workaround (known error)</h2><p style="white-space:pre-wrap">{{p.workaround or '—'}}</p>
+<h2>Corrective actions</h2><table class="dense"><tr><th>Action</th><th>Owner</th><th>Due</th><th>Done</th></tr>{% for a in actions %}<tr><td>{{a.title}}</td><td>{{a.owner or '—'}}</td><td>{{a.due or '—'}}</td><td>{{'Yes' if a.done else 'No'}}</td></tr>{% else %}<tr><td colspan="4" class="muted">None</td></tr>{% endfor %}</table>
+<h2>Linked records</h2><p>Incidents: {% for t in inc %}{{t.ticket_key or t.id}}{{', ' if not loop.last}}{% else %}none{% endfor %} · Changes: {% for c in chg %}{{c.change_key or c.id}}{{', ' if not loop.last}}{% else %}none{% endfor %} · CIs: {% for a in assets %}{{a.name}}{{', ' if not loop.last}}{% else %}none{% endfor %}</p>
+<p>Permanent fix: {% if fix %}{{fix.change_key or fix.id}} {{fix.title}} ({{fix.status}}){% else %}not yet raised{% endif %}</p>
+<h2>Audit trail</h2><table class="dense"><tr><th>When</th><th>Who</th><th>What</th></tr>{% for e in events %}<tr><td>{{e.ts}}</td><td>{{e.actor or 'system'}}</td><td>{{e.field}}{% if e.old is not none %}: {{e.old}} →{% else %}:{% endif %} {{e.new or ''}}</td></tr>{% endfor %}</table></div>
+{% endblock %}

@@ -21,7 +21,7 @@ PER = 100
 _CANON = {t.lower(): t for t in ("Server", "Firewall", "Switch", "Router", "Hypervisor", "Load Balancer", "Storage",
                                    "Wireless", "Workstation", "Appliance", "Printer", "UPS", "PDU")}
 
-SQL = """SELECT a.id, a.name, a.ip, a.type, a.status, a.last_seen, a.demo,
+SQL = """SELECT a.id, a.name, a.ip, a.type, a.status, a.last_seen, a.demo, a.cpu, a.mem, a.disk,
   CASE WHEN (a.snmp_v3 IS NOT NULL AND a.snmp_v3!='') OR a.snmp_cred_id IS NOT NULL THEN 1 ELSE 0 END has_snmp,
   CASE WHEN COALESCE(a.snmp_needs_v3,0)=1 THEN 1 ELSE 0 END snmp_needs_v3,
   (SELECT g.hostname FROM agents g WHERE g.asset_id=a.id AND g.revoked=0 ORDER BY g.last_seen DESC LIMIT 1) agent_host,
@@ -63,7 +63,8 @@ def derive(r, now=None):
                 host_src="agent" if host else "name", name=r.get("name") or "", ip=(r.get("ip") or "").strip(),
                 type=norm_type(r.get("type")), status=st, color=STATUS_COLOR[st], methods=m,
                 collection="Not configured" if not m else m[0] if len(m) == 1 else "Multiple (" + " + ".join(m) + ")",
-                last_seen=r.get("last_seen") or "", demo=bool(r.get("demo")), saved=saved_label(r.get("status")))
+                last_seen=r.get("last_seen") or "", demo=bool(r.get("demo")), saved=saved_label(r.get("status")),
+                cpu=r.get("cpu"), mem=r.get("mem"), disk=r.get("disk"))
 
 def ip_key(ip):
     try:
@@ -114,7 +115,9 @@ def build(qp, now=None):
         hdr.append(dict(key=k, label=label, sorted=cur, aria={"asc": "ascending", "desc": "descending"}.get(cur, "none"),
                         url=url(sort=k, dir="desc" if cur == "asc" else "asc", page="")))
     lo = (p["page"] - 1) * PER
-    return dict(p=p, rows=rows, page_rows=rows[lo:lo + PER], total=total, overall=len(allr), pages=pages,
+    kc = lambda *s: sum(1 for r in allr if r["status"] in s)
+    kpi = dict(up=kc("Up"), warn=kc("Warning"), down=kc("Down"), stale=kc("Stale", "Unknown"), notmon=kc("Not monitored"), total=len(allr))
+    return dict(p=p, rows=rows, page_rows=rows[lo:lo + PER], total=total, overall=len(allr), pages=pages, kpi=kpi,
                 first=lo + 1 if total else 0, last=min(lo + PER, total), hdr=hdr, types=types, statuses=STATUSES,
                 collections=COLLECTIONS, filtered=bool(p["q"] or p["type"] or p["status"] or p["coll"]),
                 csv="/monitoring/export.csv" + url(page=""), prev=url(page=p["page"] - 1) if p["page"] > 1 else "",

@@ -41,6 +41,9 @@ def enroll(token, body, ip):
     if not e: return None, "invalid enrollment token"
     st = enrollment_state(e)[1]
     if st != "Waiting for agent": return None, f"enrollment token {st.lower()}"
+    if body.get("platform") and not platform_ok(e["platform"], body.get("platform")):   # every MMIT agent sends platform; bare legacy API calls are not refused
+        return None, (f"platform mismatch: this enrollment token is for {LABELS.get(e['platform'], e['platform'])} but the agent reported "
+                      f"'{(body.get('platform') or 'none')[:20]}'. Create a token for that platform (or 'Any platform') in Add Agent.")
     host = (body.get("hostname") or ip or "agent")[:80]; short = host.split(".")[0]
     a = q("SELECT * FROM assets WHERE lower(name)=lower(?) OR lower(name)=lower(?) OR (ip=? AND ?!='')", (host, short, body.get("ip") or "", body.get("ip") or ""), one=True)
     if a:
@@ -272,3 +275,127 @@ def refresh_os(aid, os_name):
     except Exception:
         pass
     ex("UPDATE assets SET os_version=? WHERE id=? AND (COALESCE(os_version,'')='' OR os_version=?) AND COALESCE(os_version,'')!=?", (os_name, aid, prev, os_name))
+
+
+# ---------------- 0.37 wizard: platform families, TLS trust (pinned CA), enroll rate limit, status ----------------
+import ssl as _ssl, time as _time, ipaddress as _ip, re as _re2
+PLATFORM_ORDER = ["api", "ubuntu", "rhel", "macos", "windows"]   # alphabetical by label: API, Linux DEB, Linux RPM, macOS, Windows
+LABELS = {"api": "API", "ubuntu": "Linux DEB", "rhel": "Linux RPM", "macos": "macOS", "windows": "Windows", "any": "Any platform"}
+FAMILY = {"ubuntu": "linux", "rhel": "linux", "linux": "linux", "debian": "linux", "macos": "macos", "windows": "windows", "api": "api"}
+URL_RE = _re2.compile(r"^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.\-]*[A-Za-z0-9])?)(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?$")
+
+def valid_url(u):
+    """Server URL used inside generated shell / PowerShell commands: http(s) only, no spaces, quotes or shell metacharacters."""
+    u = (u or "").strip().rstrip("/")
+    return u if URL_RE.match(u) else None
+
+def platform_ok(token_platform, agent_platform):
+    """Token platform is enforced by family (Linux DEB / RPM share one installer). 'any' accepts every platform."""
+    tp = (token_platform or "").lower()
+    if tp in ("", "any"): return True
+    return FAMILY.get(tp, tp) == FAMILY.get((agent_platform or "").lower(), (agent_platform or "").lower() or "?")
+
+def is_private_host(url):
+    """True for RFC1918 / loopback / link-local / ULA IPs, localhost and private-looking hostnames (single label, .local, .lan,
+    .internal, .home.arpa, .corp, .localdomain): those usually run a self-signed or private-CA certificate."""
+    h = (url or "").split("//")[-1].split("/")[0]
+    h = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+    h = h.lower()
+    if h in ("localhost", "localhost.localdomain"): return True
+    try:
+        a = _ip.ip_address(h); return a.is_private or a.is_loopback or a.is_link_local
+    except ValueError:
+        pass
+    return "." not in h or h.endswith((".local", ".lan", ".internal", ".home.arpa", ".corp", ".localdomain", ".intranet"))
+
+def token_state(e):
+    """API state for an enrollment row: active / used / expired / revoked."""
+    if e["revoked"]: return "revoked"
+    if e["expires"] < str(dt.datetime.now()): return "expired"
+    if e["uses"] >= e["max_uses"]: return "used"
+    return "active"
+
+def lookup_token(token):
+    return q("SELECT * FROM agent_enrollments WHERE token_hash=?", (H((token or "").strip()),), one=True)
+
+def enrollment_status(eid):
+    e = q("SELECT * FROM agent_enrollments WHERE id=?", (eid,), one=True)
+    if not e: return None
+    rows = q("SELECT id, asset_id, hostname, os, version, platform, enrolled, last_seen, revoked FROM agents WHERE enrollment_id=? ORDER BY id", (eid,))
+    return {"id": e["id"], "name": e["name"], "platform": e["platform"], "state": token_state(e), "uses": e["uses"], "max_uses": e["max_uses"],
+            "expires": e["expires"], "done": token_state(e) != "active",
+            "agents": [{"hostname": g["hostname"], "os": g["os"] or "", "version": g["version"] or "", "platform": g["platform"] or "", "first_seen": g["enrolled"],
+                        "last_seen": g["last_seen"], "asset_id": g["asset_id"], "asset_url": f"/assets/{g['asset_id']}" if g["asset_id"] else None,
+                        "revoked": bool(g["revoked"])} for g in rows]}
+
+def unused_active():
+    return [e for e in q("SELECT * FROM agent_enrollments WHERE revoked=0 AND uses=0 ORDER BY id") if token_state(e) == "active"]
+
+# ---- enroll rate limit: failed attempts per source IP, SQLite (shared across workers)
+def _fail_init():
+    ex("CREATE TABLE IF NOT EXISTS agent_enroll_fail(id INTEGER PRIMARY KEY, ip TEXT, ts REAL, reason TEXT)")
+
+def enroll_limit():
+    try: n = int(_os.environ.get("MMIT_ENROLL_FAIL_MAX", "10"))
+    except ValueError: n = 10
+    try: w = int(_os.environ.get("MMIT_ENROLL_FAIL_WINDOW", "600"))
+    except ValueError: w = 600
+    return max(1, n), max(10, w)
+
+def enroll_blocked(ip):
+    _fail_init(); n, w = enroll_limit()
+    r = q("SELECT COUNT(*) n, MIN(ts) t FROM agent_enroll_fail WHERE ip=? AND ts>?", (ip or "?", _time.time() - w), one=True) or {}
+    if (r.get("n") or 0) >= n: return int(max(1, (r.get("t") or _time.time()) + w - _time.time()))
+    return 0
+
+def enroll_failed(ip, reason):
+    _fail_init(); ex("INSERT INTO agent_enroll_fail(ip,ts,reason) VALUES(?,?,?)", (ip or "?", _time.time(), (reason or "")[:120]))
+    ex("DELETE FROM agent_enroll_fail WHERE ts<?", (_time.time() - 86400,))
+    ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "agent-enroll", f"agent enrollment refused from {ip or '?'}: {(reason or '')[:120]}"))
+
+# ---- TLS trust anchor agents pin (Phase 3)
+_CA_CACHE = {"t": 0, "v": None}
+def _first_pem(text):
+    m = _re2.search(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----", text or "")
+    return (m.group(0).strip() + "\n") if m else None
+
+def ca_describe(pem, source):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    c = x509.load_pem_x509_certificate(pem.encode())
+    fp = c.fingerprint(hashes.SHA256()).hex()
+    try: na = c.not_valid_after_utc.strftime("%Y-%m-%d")
+    except AttributeError: na = c.not_valid_after.strftime("%Y-%m-%d")
+    return {"pem": pem, "sha256": fp, "sha256_colon": ":".join(fp[i:i + 2] for i in range(0, 64, 2)).upper(), "source": source,
+            "subject": c.subject.rfc4514_string(), "issuer": c.issuer.rfc4514_string(), "self_signed": c.subject == c.issuer, "not_after": na}
+
+def ca_info(base=None, live=True):
+    """Certificate agents pin when 'Trust MMIT's certificate' is chosen. First match wins: admin-pasted PEM (Settings key agent_ca_pem),
+    MMIT_AGENT_CA_FILE, /etc/ssl/mmit/mmit.crt (native installer), DATA_DIR/certs/mmit.crt, else the certificate the https Server URL
+    presents right now (cached 5 minutes). Only the first certificate of a PEM is used. None when nothing is available."""
+    from .db import DATA_DIR
+    try: s = (q("SELECT v FROM settings WHERE k='agent_ca_pem'", one=True) or {}).get("v")
+    except Exception: s = None   # before the schema exists
+    cands = [("Settings (pasted by an admin)", lambda: s)] if s else []
+    for p in [_os.environ.get("MMIT_AGENT_CA_FILE") or "", "/etc/ssl/mmit/mmit.crt", _os.path.join(DATA_DIR, "certs", "mmit.crt")]:
+        if p: cands.append((p, (lambda p=p: open(p).read() if _os.path.isfile(p) and _os.access(p, _os.R_OK) else None)))
+    for src, get in cands:
+        try:
+            pem = _first_pem(get())
+            if pem: return ca_describe(pem, src)
+        except Exception:
+            continue
+    if live and base and base.startswith("https://"):
+        if _CA_CACHE["v"] and _CA_CACHE["v"][0] == base and _time.time() - _CA_CACHE["t"] < 300: return _CA_CACHE["v"][1]
+        try:
+            hp = base.split("//", 1)[1].split("/")[0]; host, _, port = hp.rpartition(":") if hp.count(":") == 1 else (hp, "", "443")
+            pem = _first_pem(_ssl.get_server_certificate((host.strip("[]") or hp, int(port or 443)), timeout=3))
+            v = ca_describe(pem, f"presented by {base}") if pem else None
+        except Exception:
+            v = None
+        _CA_CACHE.update(t=_time.time(), v=(base, v)); return v
+    return None
+
+def file_sha(name):
+    with open(_os.path.join(AGENT_DIR, name), "rb") as fh: return hashlib.sha256(fh.read()).hexdigest()
+

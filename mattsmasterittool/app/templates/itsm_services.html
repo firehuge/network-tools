@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<h1>Service catalogue</h1>
+<p class="muted">IT services, owners, tiers and SLA targets (ISO/IEC 20000-1:2018 clause 8.2.4). Link CMDB assets to see impact, open incidents and active changes per service.</p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="row"><a class="btn sec sm {{'on' if not status}}" href="/services">Active</a>{% for x in statuses %}<a class="btn sec sm {{'on' if status==x}}" href="/services?status={{x|urlencode}}">{{x}}</a>{% endfor %}</div>
+<div class="card"><table class="dense" id="svc-table"><thead><tr><th>Service</th><th>Owner</th><th>Tier</th><th>SLA policy</th><th>Customer scope</th><th>Status</th><th>Assets</th><th>Open incidents</th><th>Active changes</th></tr></thead><tbody>
+{% for s in rows %}<tr><td><a href="/services/{{s.id}}">{{s.name}}</a></td><td>{{s.owner_group or ''}}{% if s.owner_user %} · {{s.owner_user}}{% endif %}</td><td>{{s.tier or '—'}}</td><td>{{s.sla_policy or 'Standard'}}</td><td>{{s.customer_scope or '—'}}</td>
+<td><span class="pill {{'green' if s.status=='Operational' else 'red' if s.status=='Outage' else 'grey' if s.status=='Retired' else 'yellow'}}">{{s.status}}</span></td><td>{{s.n_assets}}</td><td>{{s.n_inc}}</td><td>{{s.n_chg}}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">No services yet. Add your first IT service below.</td></tr>{% endfor %}</tbody></table></div>
+<details class="card" id="new-service"{{' open' if not rows}}><summary><b>➕ Add a service</b></summary>
+<form method="post" action="/services/save" class="rec-grid">
+<div class="f"><label>Name</label><input name="name" required maxlength="120"></div>
+<div class="f"><label>Owner team</label><select name="owner_group"><option value="">—</option>{% for g in teams %}<option>{{g}}</option>{% endfor %}</select></div>
+<div class="f"><label>Tier / criticality</label><select name="tier"><option value="">—</option>{% for x in tiers %}<option>{{x}}</option>{% endfor %}</select></div>
+<div class="f"><label>SLA policy</label><select name="sla_policy">{% for x in policies %}<option {{'selected' if x=='Standard'}}>{{x}}</option>{% endfor %}</select></div>
+<div class="f"><label>Customer scope</label><input name="customer_scope" placeholder="e.g. All staff, Finance department"></div>
+{% if orgs %}<div class="f"><label>Customer</label><select name="org_id">{% if u.is_platform_admin %}<option value="">Global (all customers)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>{% endif %}
+<details class="f wide"><summary class="small">More details</summary><label>Service owner (person)</label><input name="owner_user"><label>Description</label><textarea name="description" rows="2"></textarea></details>
+<input type="hidden" name="status" value="Operational"><div class="f wide"><button class="btn">Add service</button></div></form></details>
+{% endblock %}

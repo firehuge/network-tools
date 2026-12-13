@@ -122,10 +122,11 @@ def summary_table(lines):
     return [(n, clean(t)) for n, t in out if re.search(r"\((Automated|Manual)\)", clean(t))]
 
 # ---------- tabular ----------
-CSV_GUESS = {"number": r"^(rec(ommendation)?\s*#|number|section\s*#|id|control\s*id|rule)", "title": r"^(title|recommendation|name)$",
+CSV_GUESS = {"number": r"^(ref|rec(ommendation)?\s*#|number|section\s*#|id|control\s*id|rule)", "title": r"^(title|recommendation|name)$",
              "profile": r"profile|level", "assessment": r"assessment|scoring|automated", "description": r"^description",
              "rationale": r"rationale", "impact": r"impact", "audit": r"audit", "remediation": r"remediation|fix", "default": r"default",
-             "cis_controls": r"cis\s*controls|safeguard|controls?\s*v8", "references": r"references"}
+             "cis_controls": r"cis[\s_]*controls|safeguard|controls?\s*v8", "references": r"references",
+             "mitre": r"mitre|att&?ck", "nist": r"nist"}
 
 def read_table(data, fname):
     if fname.lower().endswith((".xlsx", ".xlsm")):
@@ -149,6 +150,13 @@ def guess_mapping(header):
             if i not in m.values() and re.search(rx, h.strip(), re.I): m[f] = i; break
     return m
 
+NIST_RX = re.compile(r"\b([A-Z]{2})-(\d{1,2})(?:\s*\((\d{1,2})\))?")
+ATTACK_RX = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
+def nist_refs(text):
+    """NIST SP 800-53 control ids found in free text ('AC-2, SI-4(1)') -> sorted unique ['AC-2', 'SI-4(1)']."""
+    return sorted({f"{m.group(1)}-{int(m.group(2))}" + (f"({int(m.group(3))})" if m.group(3) else "") for m in NIST_RX.finditer(str(text or ""))})
+def attack_refs(text): return sorted(set(ATTACK_RX.findall(str(text or ""))))
+
 def table_recs(rows, mapping):
     out = []
     for r in rows[1:]:
@@ -160,8 +168,57 @@ def table_recs(rows, mapping):
         out.append({"number": num or title[:40], "title": ASSESS.sub("", re.sub(r"^\(L\d\)\s*", "", title)).strip(), "assessment": "Automated" if "auto" in a.lower() else ("Manual" if a else ""),
                     "profile": g("profile"), "profiles": [g("profile")] if g("profile") else [], "level": ("Level " + lvl.group(2)) if lvl else "",
                     **{f: g(f) for f in ("description", "rationale", "impact", "audit", "remediation", "default", "references")}, "additional": "",
+                    "nist": nist_refs(g("nist")), "attack": attack_refs(g("mitre")),
                     "cis_controls": [{"version": "", "id": x, "title": ""} for x in re.findall(r"\b\d{1,2}\.\d{1,2}\b", g("cis_controls"))]})
     return out
+
+# ---------- structured exports (cis-bench JSON / YAML you produced yourself, and similar) ----------
+def _s(v):
+    if v is None: return ""
+    if isinstance(v, (list, tuple)): return "\n".join(_s(x) for x in v)
+    if isinstance(v, dict): return "\n".join(f"{k}: {_s(x)}" for k, x in v.items())
+    return re.sub(r"<[^>]+>", "", str(v)).strip()
+def _first(d, *keys):
+    for k in keys:
+        if d.get(k) not in (None, "", []): return d[k]
+    return None
+
+def bench_rec(d):
+    """One recommendation from a cis-bench style export -> the same record shape the PDF / table importers produce."""
+    num = _s(_first(d, "ref", "number", "recommendation", "id", "control_id")); title = _s(d.get("title"))
+    if not (num or title): return None
+    m = ASSESS.search(title)
+    assess = _s(_first(d, "assessment_status", "assessment", "scoring", "automated")) or (m.group(1) if m else "")
+    profiles = _first(d, "profiles", "profile", "level", "levels")
+    profiles = [_s(x) for x in (profiles if isinstance(profiles, list) else ([profiles] if profiles else []))]
+    lvl = re.search(r"\b(?:L|Level\s*)([12])\b", " ".join(profiles) + " " + title)
+    ctl = _first(d, "cis_controls", "controls", "cis_safeguards")
+    ctl_txt = ctl if isinstance(ctl, str) else json.dumps(ctl) if ctl else ""
+    return {"number": num or title[:40], "title": ASSESS.sub("", re.sub(r"^\(L\d\)\s*", "", title)).strip(),
+            "assessment": "Automated" if "auto" in assess.lower() else ("Manual" if "manual" in assess.lower() else ""),
+            "profiles": profiles, "profile": ", ".join(profiles), "level": ("Level " + lvl.group(1)) if lvl else "",
+            "description": _s(d.get("description")), "rationale": _s(d.get("rationale")), "impact": _s(d.get("impact")), "audit": _s(d.get("audit")),
+            "remediation": _s(d.get("remediation")), "default": _s(_first(d, "default_value", "default")), "references": _s(d.get("references")), "additional": _s(_first(d, "additional_info", "additional")),
+            "cis_controls": [{"version": "", "id": x, "title": ""} for x in re.findall(r"\b\d{1,2}\.\d{1,2}\b", ctl_txt)],
+            "nist": nist_refs(_s(_first(d, "nist", "nist_800_53", "nist_controls", "nist_mapping"))),
+            "attack": attack_refs(_s(_first(d, "mitre_mapping", "mitre", "attack", "att&ck")))}
+
+def parse_structured(data, fname):
+    """cis-bench JSON / YAML export (one benchmark, a list of benchmarks, or a bare list of recommendations) -> parts of kind 'bench'."""
+    low = fname.lower()
+    if low.endswith((".yaml", ".yml")):
+        try: import yaml
+        except ImportError: raise ValueError("YAML import needs the PyYAML package (pip install pyyaml); alternatively export JSON or XCCDF with cis-bench")
+        obj = yaml.safe_load(data.decode("utf-8-sig", "replace"))
+    else: obj = json.loads(data.decode("utf-8-sig", "replace"))
+    books = [obj] if isinstance(obj, dict) else (obj if isinstance(obj, list) and obj and isinstance(obj[0], dict) and "recommendations" in obj[0] else [{"recommendations": obj}])
+    parts = []
+    for b in books:
+        recs = [x for x in (bench_rec(d) for d in (b.get("recommendations") or []) if isinstance(d, dict)) if x]
+        if not recs: continue
+        name = _s(b.get("title")) or os.path.splitext(fname)[0]; ver = _s(b.get("version")).lstrip("vV") or "1.0.0"
+        parts.append({"kind": "bench", "fname": fname, "name": name, "version": ver, "recs": recs, "summary": [r["number"] for r in recs], "notes": []})
+    return parts or [{"kind": "skip", "fname": fname}]
 
 # ---------- staging ----------
 def parse_upload(data, fname):
@@ -180,6 +237,7 @@ def parse_upload(data, fname):
         p = parse_pdf_text(pdf_text(data)); return [{"kind": "pdf", "fname": fname, **p}]
     if low.endswith((".xml",)) and (b"Benchmark" in data[:4000] or b"xccdf" in data[:4000].lower()):
         return [{"kind": "xccdf", "fname": fname, "size": len(data), "_raw": data}]
+    if low.endswith((".json", ".yaml", ".yml")): return parse_structured(data, fname)
     if low.endswith((".csv", ".tsv", ".xlsx", ".xlsm")):
         rows = read_table(data, fname)
         return [{"kind": "table", "fname": fname, "header": rows[0] if rows else [], "rows": rows, "mapping": guess_mapping(rows[0] if rows else [])}]
@@ -226,7 +284,7 @@ def stage(data, fname):
     for i, p in enumerate(parts):
         if p["kind"] == "xccdf":  # keep the raw xml for the existing XCCDF importer
             open(os.path.join(STAGE_DIR, f"{tok}-{i}.xml"), "wb").write(p.pop("_raw"))
-        if p["kind"] == "pdf":
+        if p["kind"] in ("pdf", "bench"):
             p["stats"] = stats(p["recs"], p["summary"])
             prod = guess_product(p["name"])[1]; p["product"] = prod
             p["device_type"] = next((v for rx, v in GUESS_DT if re.search(rx, p["name"], re.I)), "")
@@ -244,14 +302,15 @@ def discard(tok):
 def _disc(r):
     ctl = "\n".join(f"{c.get('version') or ''} {c['id']} {c.get('title') or ''}".strip() for c in r.get("cis_controls") or [])
     parts = [("Description", r.get("description")), ("Rationale", r.get("rationale")), ("Impact", r.get("impact")), ("Default value", r.get("default")),
-             ("CIS Controls", ctl), ("Profile", r.get("profile")), ("References", r.get("references")), ("Additional information", r.get("additional"))]
+             ("CIS Controls", ctl), ("Profile", r.get("profile")), ("References", r.get("references")), ("Additional information", r.get("additional")),
+             ("MITRE ATT&CK", ", ".join(r.get("attack") or []) or r.get("mitre")), ("NIST SP 800-53", ", ".join(r.get("nist") or []))]
     return "\n\n".join(f"{k}:\n{v}" for k, v in parts if v)
 
 def to_rows(recs):
     return [{"ctrl_id": r["number"], "rule_id": f"CIS {r['number']}", "title": r["title"], "severity": r.get("level") or "",
              "check_text": r.get("audit"), "fix_text": r.get("remediation"), "discussion": _disc(r), "family": r["number"].split(".")[0],
              "automated": r.get("assessment") or None, "baselines": r.get("level") or "",
-             "ccis": "", "nist": ""} for r in recs]
+             "ccis": "", "nist": ",".join(r.get("nist") or [])} for r in recs]
 
 def commit(tok, choices):
     """choices: per part index -> {product, version, device_type, name, mapping(for tables), skip}. Returns [(fid, key, new, changed, same)]."""
@@ -263,7 +322,7 @@ def commit(tok, choices):
         if p["kind"] == "xccdf":
             fid, n, t = content.import_xccdf_bytes(open(os.path.join(STAGE_DIR, f"{tok}-{i}.xml"), "rb").read(), p["fname"], "cis")
             out.append((fid, t, n, 0, 0)); continue
-        recs = p["recs"] if p["kind"] == "pdf" else table_recs(p["rows"], ch.get("mapping") or p["mapping"])
+        recs = p["recs"] if p["kind"] in ("pdf", "bench") else table_recs(p["rows"], ch.get("mapping") or p["mapping"])
         prod, ver = ch.get("product") or p.get("product") or p["fname"], ch.get("version") or p.get("version") or "1"
         key = f"cis:{slug(prod)}:{slug(ver)}"; rows = to_rows(recs)
         old = {r["ctrl_id"]: hashlib.sha1(json.dumps([r["title"], r["check_text"], r["fix_text"], r["discussion"]]).encode()).hexdigest()

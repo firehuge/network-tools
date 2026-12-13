@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.36.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.37.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted IT operations platform: one web app that gives every part of an IT shop (network, servers, security, service desk, finance and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -67,10 +67,12 @@ What the maintainers installed and checked live in a lab (not vendor certificati
 | Platform | Linux / Windows installer | Container installer | Agent | Last tested |
 |---|---|---|---|---|
 | Fedora 45 Server (SELinux enforcing) | Live-tested: `install.sh` (dnf), service runs as `mmit`, clean uninstall | Live-tested: rootless Podman 6.2, runs as uid 999 | Live-tested (Linux agent 2.4.x) | 2026-12-11 |
-| Rocky Linux 9.9 (RHEL 9 family; SELinux enforcing, firewalld on) | Live-tested: `install.sh --standalone` (dnf); the system Python is 3.9, so the installer adds python3.12; service runs as `mmit`, clean uninstall, 0 SELinux denials | Live-tested: rootless Podman 5.8, runs as uid 999 | Live-tested: OS facts, `rpm` package inventory, `dnf check-update` and security advisories | 2026-12-12 |
-| Rocky Linux 10.3 (RHEL 10 family; SELinux enforcing, firewalld on) | Live-tested: `install.sh --standalone` (dnf), service runs as `mmit`, clean uninstall, 0 SELinux denials | Live-tested: rootless Podman 6.1, runs as uid 999 | Live-tested: OS facts, `rpm` package inventory, `dnf check-update` and security advisories | 2026-12-12 |
-| Ubuntu 24.04 LTS | Live-tested: `install.sh --standalone` (apt), service runs as `mmit`, clean uninstall | Live-tested: Docker 29, runs as uid 999 | Live-tested (Linux agent 2.4.x) | 2026-12-11 |
-| Windows Server 2025 | Live-tested: `install-windows.ps1`, Scheduled Task as LocalService, clean uninstall | Not applicable | Live-tested (Windows agent 2.4.x) | 2026-12-11 |
+| Rocky Linux 9.9 (RHEL 9 family; SELinux enforcing, firewalld on) | Live-tested: `install.sh --standalone` (dnf); the system Python is 3.9, so the installer adds python3.12; service runs as `mmit`, clean uninstall, 0 SELinux denials | Live-tested: rootless Podman 5.8, runs as uid 999 | Live-tested: OS facts, `rpm` package inventory, `dnf check-update` and security advisories | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
+| Rocky Linux 10.3 (RHEL 10 family; SELinux enforcing, firewalld on) | Live-tested: `install.sh --standalone` (dnf), service runs as `mmit`, clean uninstall, 0 SELinux denials | Live-tested: rootless Podman 6.1, runs as uid 999 | Live-tested: OS facts, `rpm` package inventory, `dnf check-update` and security advisories | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
+| Ubuntu 24.04 LTS | Live-tested: `install.sh --standalone` (apt), service runs as `mmit`, clean uninstall | Live-tested: Docker 29, runs as uid 999 | Live-tested (Linux agent 2.4.x) | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
+| Windows Server 2025 | Live-tested: `install-windows.ps1`, Scheduled Task as LocalService, clean uninstall | Not applicable | Live-tested (Windows agent 2.4.x) | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
+
+Add Agent wizard with pinned TLS, offline bundles and live status (0.37.0-beta.1): live-tested 2026-12-13 against a temporary MMIT with a self-signed HTTPS certificate. **Rocky Linux 9.9** (SELinux enforcing): the wizard's pinned one-liner (certificate SHA-256 verified, agent enrolls, service runs as the unprivileged `mmit-agent` user with the pinned CA, status page flips to connected, heartbeats arrive over pinned TLS). **Rocky Linux 10.3**: the offline bundle (SHA256SUMS verified) with the same pinned enrollment. Refusals checked live on Linux: wrong pin (nothing installed), platform mismatch (403 with a plain reason), system-CA mode against a self-signed certificate (TLS error). **Windows Server 2025 (Datacenter Evaluation, Windows PowerShell 5.1)**: pinned one-liner, compiled certificate policy for the ca.pem download, SHA-256 pin check, `MMIT Agent` scheduled task as SYSTEM, enrollment and heartbeats over pinned TLS, plus wrong pin / platform mismatch / used token / untrusted certificate refusals with nothing scheduled. Still to run before release: Fedora 45, Ubuntu and macOS pinned installs.
 
 AlmaLinux and RHEL 9 / 10 use the same dnf and SELinux paths as Rocky Linux and are expected to work, but were not installed separately. Debian 12 / Ubuntu 22.04 use the same apt path as Ubuntu 24.04.
 
@@ -89,14 +91,14 @@ AlmaLinux and RHEL 9 / 10 use the same dnf and SELinux paths as Rocky Linux and 
 Download the release files into one folder, then run these commands from that folder:
 
 ```bash
-tar -xzf mattsmasterittool-0.36.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.36.0-beta.1/ (holds scripts/sign_sums.py)
+tar -xzf mattsmasterittool-0.37.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.37.0-beta.1/ (holds scripts/sign_sums.py)
 sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
 sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
-python3 mattsmasterittool-0.36.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+python3 mattsmasterittool-0.37.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
 ```
 
-- `SHA256SUMS.txt` lists the SHA-256 of the download bundle: `mattsmasterittool-0.36.0-beta.1.tar.gz`, `mattsmasterittool-0.36.0-beta.1.zip` and `mmit-release-ed25519.pub`.
-- `SHA256SUMS` is the **signed** list used by the in-app **Check for updates** button: `mmit-src-0.36.0-beta.1.tar.gz`, `release.json` and `mmit-release-ed25519.pub`. `SHA256SUMS.sig` is its Ed25519 signature.
+- `SHA256SUMS.txt` lists the SHA-256 of the download bundle: `mattsmasterittool-0.37.0-beta.1.tar.gz`, `mattsmasterittool-0.37.0-beta.1.zip` and `mmit-release-ed25519.pub`.
+- `SHA256SUMS` is the **signed** list used by the in-app **Check for updates** button: `mmit-src-0.37.0-beta.1.tar.gz`, `release.json` and `mmit-release-ed25519.pub`. `SHA256SUMS.sig` is its Ed25519 signature.
 - `--ignore-missing` skips files you chose not to download (for example the `.zip` if you only took the `.tar.gz`). Any file you did download must still say **OK**; a `FAILED` line means do not install.
 - The last command checks the signature with the public key. It prints `verified with ...` when the signature is good. Put `--pubfile` **before** `verify`, as shown, because some Python versions can reject options placed after the command. If you unpacked the `.zip` instead, use the same path inside it.
 
@@ -154,6 +156,10 @@ The full live list (alphabetical, built from the connector code) is on **Admin �
 ## Feedback and contributing
 
 MMIT is built in the open and grows with its users. Open an issue with features you want, bugs you hit (include the version from **About**), or how a part of your business should be designed in the tool.
+
+## Name & logo use
+
+The Apache License 2.0 grants no trademark rights (section 6). A fork or rebrand must use a different name and logo and must keep the [NOTICE](NOTICE) attribution ("Original project: MMIT (Matt's Master IT Tool) — https://github.com/firehuge/network-tools") as section 4(d) requires.
 
 ## License
 

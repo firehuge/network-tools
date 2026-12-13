@@ -1,0 +1,13 @@
+{% set x = itsm_sla(t) %}{% set svcs = itsm_ticket_services(t.id) %}
+<div class="card itsm-strip" id="itsm" style="padding:10px 14px;margin:8px 0"><div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
+<span class="pill grey">{{t.ticket_type or 'Incident'}}</span><b>{{t.priority}}</b>{% if t.impact %}<span class="muted small">impact {{t.impact}} × urgency {{t.urgency}}</span>{% endif %}
+<span class="pill {{x.cls}}" id="sla-badge">SLA {{x.label}}</span><span class="small">Response: {{x.response[1]}}</span><span class="small">Resolution: {{x.resolve[1]}}</span>
+{% for s in svcs %}<a class="pill grey" href="{{'/services/' ~ s.id if not cust else '#'}}">⚙ {{s.name}}</a>{% endfor %}
+{% if not cust and itsm_major(t) %}<a class="btn red sm" href="/tickets/{{t.id}}/war-room">🚨 War room</a>{% endif %}</div>
+{% if not cust %}<details style="margin-top:6px"><summary class="small">Classify · priority matrix · service · alert</summary>
+<form method="post" action="/tickets/{{t.id}}/itsm" class="rec-grid"><div class="f"><label>Type</label><select name="ticket_type">{% for y in itsm_types %}<option {{'selected' if y==(t.ticket_type or 'Incident')}}>{{y}}</option>{% endfor %}</select></div>
+<div class="f"><label>Impact</label><select name="impact"><option value="">—</option>{% for y in itsm_impacts %}<option {{'selected' if y==t.impact}}>{{y}}</option>{% endfor %}</select></div>
+<div class="f"><label>Urgency</label><select name="urgency"><option value="">—</option>{% for y in itsm_urgencies %}<option {{'selected' if y==t.urgency}}>{{y}}</option>{% endfor %}</select></div>
+<div class="f"><label>Link service</label><select name="service_id"><option value="">—</option>{% for s in itsm_services() %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select></div>
+<div class="f"><label>Link alert #</label><input name="alert_id" inputmode="numeric" value="{{t.alert_id or ''}}"></div>
+<div class="f"><button class="btn sm">Save classification</button>{% if not itsm_major(t) %} <button class="btn sm sec" formaction="/tickets/{{t.id}}/war-room/declare">Declare major incident</button>{% endif %}</div></form></details>{% endif %}</div>

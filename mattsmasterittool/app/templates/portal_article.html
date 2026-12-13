@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block title %}{{a.title}}{% endblock %}{% block body %}
+<p><a href="/portal">← Back to the portal</a></p><div class="card kb"><h1>{{a.title}}</h1><p class="muted small">Updated {{a.updated}}</p>{{html}}</div>
+<div class="card"><p>Still stuck? <a class="btn sm" href="/portal#portal-new">Ask for help</a></p></div>{% endblock %}

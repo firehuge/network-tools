@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block body %}
+<div class="rec-hdr"><a href="/services" class="btn sec sm" title="Back to list">‹</a><div><div class="rec-kind">Service catalogue</div><h1>{{s.name}}</h1></div>
+<span class="pill {{'green' if s.status=='Operational' else 'red' if s.status=='Outage' else 'grey' if s.status=='Retired' else 'yellow'}}">{{s.status}}</span></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="tiles"><div class="card"><div class="muted small">Owner</div><b>{{s.owner_group or '—'}}</b>{% if s.owner_user %}<div class="small">{{s.owner_user}}</div>{% endif %}</div>
+<div class="card"><div class="muted small">Tier</div><b>{{s.tier or '—'}}</b></div><div class="card"><div class="muted small">SLA policy</div><b>{{s.sla_policy or 'Standard'}}</b></div>
+<div class="card"><div class="muted small">Customer scope</div><b>{{s.customer_scope or '—'}}</b></div></div>
+{% if s.description %}<p>{{s.description}}</p>{% endif %}
+<div class="tabs" role="tablist"><a href="#tab-assets" class="on">CMDB assets ({{assets|length}})</a><a href="#tab-inc">Open incidents ({{incs|length}})</a><a href="#tab-chg">Active changes ({{chgs|length}})</a><a href="#tab-sla">SLA targets</a><a href="#tab-edit">Edit</a></div>
+<section class="tab" id="tab-assets"><div class="card"><table class="dense">{% for a in assets %}<tr><td><a href="/assets/{{a.id}}">{{a.name}}</a></td><td>{{a.type or ''}}</td><td><span class="pill {{'green' if a.status=='up' else 'red' if a.status=='down' else 'grey'}}">{{a.status or '—'}}</span></td>
+<td><form method="post" action="/services/{{s.id}}/assets"><input type="hidden" name="remove" value="{{a.id}}"><button class="btn sec sm" title="Unlink">✕</button></form></td></tr>{% else %}<tr><td class="muted">No assets linked yet.</td></tr>{% endfor %}</table>
+{% if cand %}<form method="post" action="/services/{{s.id}}/assets" class="row"><select name="asset_ids" multiple size="4">{% for a in cand %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select><button class="btn sm">Link assets</button></form>{% endif %}</div></section>
+<section class="tab" id="tab-inc"><div class="card"><table class="dense">{% for t in incs %}{% set x = itsm_sla(t) %}<tr><td><a href="/tickets/{{t.id}}">{{itsm_key(t)}}</a></td><td>{{t.title}}</td><td>{{t.priority}}</td><td>{{t.status}}</td><td><span class="pill {{x.cls}}">{{x.label}}</span></td></tr>{% else %}<tr><td class="muted">No open incidents.</td></tr>{% endfor %}</table></div></section>
+<section class="tab" id="tab-chg"><div class="card"><table class="dense">{% for c in chgs %}<tr><td><a href="/changes/{{c.id}}">{{itsm_ckey(c)}}</a></td><td>{{c.title}}</td><td>{{c.change_type}}</td><td>{{c.status}}</td><td class="muted">{{c.start or 'unscheduled'}}</td></tr>{% else %}<tr><td class="muted">No active changes.</td></tr>{% endfor %}</table></div></section>
+<section class="tab" id="tab-sla"><div class="card"><table class="dense"><tr><th>Priority</th><th>Response</th><th>Resolution</th></tr>{% for p in pol %}<tr><td>{{p.priority}}</td><td>{{p.response_min}} min</td><td>{{(p.resolve_min/60)|round(1)}} h</td></tr>{% endfor %}</table></div></section>
+<section class="tab" id="tab-edit"><div class="card"><form method="post" action="/services/save" class="rec-grid"><input type="hidden" name="sid" value="{{s.id}}">
+<div class="f"><label>Name</label><input name="name" value="{{s.name}}" required></div>
+<div class="f"><label>Owner team</label><select name="owner_group"><option value="">—</option>{% for g in teams %}<option {{'selected' if g==s.owner_group}}>{{g}}</option>{% endfor %}</select></div>
+<div class="f"><label>Service owner (person)</label><input name="owner_user" value="{{s.owner_user or ''}}"></div>
+<div class="f"><label>Tier / criticality</label><select name="tier"><option value="">—</option>{% for x in tiers %}<option {{'selected' if x==s.tier}}>{{x}}</option>{% endfor %}</select></div>
+<div class="f"><label>SLA policy</label><select name="sla_policy">{% for x in policies %}<option {{'selected' if x==s.sla_policy}}>{{x}}</option>{% endfor %}</select></div>
+<div class="f"><label>Operational status</label><select name="status">{% for x in statuses %}<option {{'selected' if x==s.status}}>{{x}}</option>{% endfor %}</select></div>
+<div class="f"><label>Customer scope</label><input name="customer_scope" value="{{s.customer_scope or ''}}"></div>
+{% if orgs %}<div class="f"><label>Customer</label><select name="org_id">{% if u.is_platform_admin %}<option value="">Global (all customers)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {{'selected' if o.id==s.org_id}}>{{o.name}}</option>{% endfor %}</select></div>{% endif %}
+<div class="f wide"><label>Description</label><textarea name="description" rows="2">{{s.description or ''}}</textarea></div><div class="f wide"><button class="btn">Save service</button></div></form></div></section>
+{% endblock %}

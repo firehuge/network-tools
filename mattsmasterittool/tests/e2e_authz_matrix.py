@@ -22,7 +22,7 @@ adm = S("admin", pw); P = "Authz-Matrix-Pass-88!"
 adm.post("/orgs/new", data={"name": "AZ Acme"})
 acme = db.execute("SELECT id FROM orgs WHERE name='AZ Acme'").fetchone()[0]
 ROLES = {"az_cust": "Customer", "az_net": "Network", "az_srv": "Server", "az_isso": "ISSO", "az_hd": "Help Desk",
-         "az_fin": "Finance", "az_pm": "PM", "az_aud": "Auditor"}
+         "az_fin": "Finance", "az_pm": "PM", "az_aud": "Auditor", "az_hr": "HR"}
 for un, g in ROLES.items():
     adm.post("/users/save", data={"username": un, "password": P, "name": un, "email": f"{un}@e2e.local", "groups": g})
     adm.post(f"/orgs/{acme}/member", data={"username": un, "role": "viewer" if g == "Customer" else "operator"})

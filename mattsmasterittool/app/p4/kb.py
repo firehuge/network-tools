@@ -1,4 +1,8 @@
-"""Knowledge base + runbooks: versioned markdown articles, tags, links to tickets / assets / findings / changes, suggestions, runbook checklists logged to tickets."""
+"""Knowledge base + runbooks: versioned markdown articles, tags, links to tickets / assets / findings / changes, suggestions, runbook checklists logged to tickets.
+
+ITSM Phase 2 (ISO/IEC 20000-1:2018 clause 7.5 documented information): audience Internal (staff runbooks, never shown to customers) vs
+Self-Service (end-user how-tos, shown in the portal); workflow Draft -> In Review -> Published -> Archived with an append-only review log
+(kb_reviews) and a Next Review Date so stale articles are flagged."""
 import re, html, datetime as dt
 from fastapi import APIRouter, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse
@@ -14,14 +18,47 @@ CREATE TABLE IF NOT EXISTS kb_articles(id INTEGER PRIMARY KEY, title TEXT, kind 
 CREATE TABLE IF NOT EXISTS kb_versions(id INTEGER PRIMARY KEY, article_id INTEGER, ts TEXT, who TEXT, title TEXT, body TEXT, tags TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS kb_links(article_id INTEGER, kind TEXT, oid INTEGER, who TEXT, ts TEXT, PRIMARY KEY(article_id, kind, oid));
 CREATE TABLE IF NOT EXISTS kb_runs(id INTEGER PRIMARY KEY, article_id INTEGER, ticket_id INTEGER, ts TEXT, who TEXT, done INTEGER, total INTEGER, steps TEXT);
+CREATE TABLE IF NOT EXISTS kb_reviews(id INTEGER PRIMARY KEY, article_id INTEGER NOT NULL, ts TEXT NOT NULL, who TEXT, action TEXT, from_status TEXT, to_status TEXT, note TEXT);
 """
+AUDIENCES = ["Internal", "Self-Service"]
+STATUSES = ["Draft", "In Review", "Published", "Archived"]
+REVIEW_DAYS = 365
+_MIGRATED = []
 KINDS = {"ticket": ("tickets", "title"), "asset": ("assets", "name"), "finding": ("findings", "title"), "change": ("changes", "title")}
 router = APIRouter()
 STOP = set("the a an and or of to in on for with is are be was this that from by at as it not no new open fix issue error down up please".split())
 
+def migrate():
+    """Idempotent: audience / review columns, Retired -> Archived, existing Articles default to Self-Service (Runbooks stay Internal), append-only review log."""
+    from ..db import conn
+    with conn() as c:
+        have = {r[1] for r in c.execute("PRAGMA table_info(kb_articles)")}
+        for k, ty in (("org_id", "INTEGER"), ("audience", "TEXT"), ("next_review", "TEXT"), ("reviewed_by", "TEXT"), ("approved_by", "TEXT")):
+            if k not in have: c.execute(f"ALTER TABLE kb_articles ADD COLUMN {k} {ty}")
+        c.execute("UPDATE kb_articles SET audience=CASE WHEN kind='Runbook' THEN 'Internal' ELSE 'Self-Service' END WHERE audience IS NULL")
+        c.execute("UPDATE kb_articles SET status='Archived' WHERE status='Retired'")
+        c.execute("CREATE TABLE IF NOT EXISTS kb_reviews(id INTEGER PRIMARY KEY, article_id INTEGER NOT NULL, ts TEXT NOT NULL, who TEXT, action TEXT, from_status TEXT, to_status TEXT, note TEXT)")
+        c.execute("DROP TRIGGER IF EXISTS kb_reviews_noupd"); c.execute("CREATE TRIGGER kb_reviews_noupd BEFORE UPDATE ON kb_reviews BEGIN SELECT RAISE(ABORT, 'kb_reviews is append-only'); END")
+        c.execute("DROP TRIGGER IF EXISTS kb_reviews_nodel"); c.execute("CREATE TRIGGER kb_reviews_nodel BEFORE DELETE ON kb_reviews BEGIN SELECT RAISE(ABORT, 'kb_reviews is append-only'); END")
+    _MIGRATED.append(1)
+
 def _migrate_cols():
-    try: ten._ensure_col("kb_articles", "org_id", "INTEGER")
-    except Exception: pass
+    if not _MIGRATED:
+        try: migrate()
+        except Exception: pass
+
+def _cust(u): return __import__("app.nav", fromlist=["is_customer_only"]).is_customer_only(u)
+def _no_cust(u):
+    if _cust(u): raise HTTPException(403, "Knowledge base authoring is for IT staff")
+def _visible(u, a):
+    """Customers only ever see Published Self-Service articles (404 otherwise, never a hint that an internal one exists)."""
+    if not a or (_cust(u) and not (a.get("status") == "Published" and a.get("audience") == "Self-Service")): raise HTTPException(404)
+    return a
+def review_log(aid, who, action, frm, to, note=""):
+    ex("INSERT INTO kb_reviews(article_id, ts, who, action, from_status, to_status, note) VALUES(?,?,?,?,?,?,?)", (aid, now(), who, action, frm, to, (note or "")[:1000]))
+def is_stale(a):
+    a = dict(a or {}); nr = a.get("next_review")
+    return bool(nr) and a.get("status") == "Published" and str(nr)[:10] < dt.date.today().isoformat()
 
 def _orgs_for(u):
     if u.get("is_platform_admin"):
@@ -81,21 +118,28 @@ def steps(text): return [re.sub(r"\s*[-*] \[[ xX]\] ", "", l).strip() for l in (
 
 def words(s): return {w for w in re.findall(r"[a-z0-9][a-z0-9\-.]{2,}", (s or "").lower()) if w not in STOP}
 
-def suggest(text, exclude=(), n=5):
+def suggest(text, exclude=(), n=5, cust=False):
     ws = words(text)
     if not ws: return []
     scored = []
-    for a in q("SELECT id, title, kind, tags, body FROM kb_articles WHERE status='Published'"):
+    _migrate_cols()
+    for a in q("SELECT id, title, kind, tags, body, audience FROM kb_articles WHERE status='Published'" + (" AND audience='Self-Service'" if cust else "")):
         if a["id"] in exclude: continue
         tw, gw, bw = words(a["title"]), words((a["tags"] or "").replace(",", " ")), words(a["body"][:4000])
         s = 3 * len(ws & tw) + 3 * len(ws & gw) + 0.5 * len(ws & bw)
         if s >= 3: scored.append((s, a))
-    return [dict(id=a["id"], title=a["title"], kind=a["kind"], score=s) for s, a in sorted(scored, key=lambda x: -x[0])[:n]]
+    return [dict(id=a["id"], title=a["title"], kind=a["kind"], audience=a.get("audience"), score=s) for s, a in sorted(scored, key=lambda x: -x[0])[:n]]
 
-def panel(kind, oid, text=""):
-    linked = q("SELECT a.id, a.title, a.kind FROM kb_links l JOIN kb_articles a ON a.id=l.article_id WHERE l.kind=? AND l.oid=? ORDER BY a.title", (kind, oid))
-    return {"kind": kind, "oid": oid, "linked": linked, "suggested": suggest(text, {a["id"] for a in linked}),
-            "all": q("SELECT id, title, kind FROM kb_articles WHERE status='Published' ORDER BY title")}
+def panel(kind, oid, text="", cust=False):
+    """Ticket / record KB panel: linked + auto-suggested articles (title, service names, tags). Customers see Self-Service only."""
+    _migrate_cols()
+    aud = " AND a.audience='Self-Service' AND a.status='Published'" if cust else ""
+    linked = q(f"SELECT a.id, a.title, a.kind, a.audience FROM kb_links l JOIN kb_articles a ON a.id=l.article_id WHERE l.kind=? AND l.oid=?{aud} ORDER BY a.title", (kind, oid))
+    if kind == "ticket":
+        try: text = (text or "") + " " + " ".join(s["name"] for s in q("SELECT s.name FROM service_links l JOIN services s ON s.id=l.service_id WHERE l.kind='ticket' AND l.ref_id=?", (oid,)))
+        except Exception: pass
+    return {"kind": kind, "oid": oid, "linked": linked, "suggested": suggest(text, {a["id"] for a in linked}, cust=cust),
+            "all": [] if cust else q("SELECT id, title, kind FROM kb_articles WHERE status='Published' ORDER BY lower(title)")}
 
 def _version(aid, who, note):
     a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
@@ -103,59 +147,84 @@ def _version(aid, who, note):
 
 # ---------- routes ----------
 @router.get("/kb", response_class=HTMLResponse)
-def kb_home(request: Request, s: str = "", tag: str = "", kind: str = "", msg: str = "", org: int = 0, u=Depends(user)):
+def kb_home(request: Request, s: str = "", tag: str = "", kind: str = "", msg: str = "", org: int = 0, aud: str = "", stale: str = "", st: str = "", u=Depends(user)):
     _migrate_cols()
-    W, A = ["(status='Published' OR who=?)"], [u["username"]]
+    cust = _cust(u)
+    if cust: W, A = ["status='Published' AND audience='Self-Service'"], []
+    elif st in STATUSES: W, A = ["status=?"], [st]
+    else: W, A = ["(status IN ('Published','In Review') OR who=?)"], [u["username"]]
+    if aud in AUDIENCES and not cust: W.append("audience=?"); A.append(aud)
+    if stale and not cust: W.append("status='Published' AND next_review IS NOT NULL AND substr(next_review,1,10) < ?"); A.append(dt.date.today().isoformat())
     if kind: W.append("kind=?"); A.append(kind)
     if tag: W.append("(','||replace(tags,' ','')||',') LIKE ?"); A.append(f"%,{tag},%")
-    rows = q(f"SELECT id, title, kind, tags, status, updated, who, views, org_id, (SELECT COUNT(*) FROM kb_links l WHERE l.article_id=kb_articles.id) nlinks FROM kb_articles WHERE {' AND '.join(W)} ORDER BY updated DESC", tuple(A))
+    rows = q(f"SELECT id, title, kind, tags, status, updated, who, views, org_id, audience, next_review, (SELECT COUNT(*) FROM kb_links l WHERE l.article_id=kb_articles.id) nlinks FROM kb_articles WHERE {' AND '.join(W)} ORDER BY updated DESC", tuple(A))
     if org and u.get("is_platform_admin"):
         rows = [r for r in rows if r.get("org_id") == org]
     if s:
         ws = words(s) or {s.lower()}
-        full = {a["id"]: a for a in q("SELECT id, title, tags, body FROM kb_articles")}
+        full = {a["id"]: a for a in q("SELECT id, title, tags, body FROM kb_articles" + (" WHERE status='Published' AND audience='Self-Service'" if cust else ""))}
         sc = {r["id"]: sum(3 * (w in (full[r["id"]]["title"] or "").lower()) + 2 * (w in (full[r["id"]]["tags"] or "").lower()) + (w in (full[r["id"]]["body"] or "").lower()) for w in ws) for r in rows if r["id"] in full}
         rows = sorted([r for r in rows if sc.get(r["id"])], key=lambda r: -sc[r["id"]])
-    tags = sorted({t.strip() for r in q("SELECT tags FROM kb_articles WHERE status='Published'") for t in (r["tags"] or "").split(",") if t.strip()})
-    return render(request, "kb.html", u, rows=rows, s=s, tag=tag, kind=kind, tags=tags, msg=msg, orgs=_orgs_for(u), filter_org=org or 0)
+    tags = sorted({t.strip() for r in q("SELECT tags FROM kb_articles WHERE status='Published'" + (" AND audience='Self-Service'" if cust else "")) for t in (r["tags"] or "").split(",") if t.strip()})
+    n_stale = 0 if cust else q("SELECT COUNT(*) n FROM kb_articles WHERE status='Published' AND next_review IS NOT NULL AND substr(next_review,1,10) < ?", (dt.date.today().isoformat(),), one=True)["n"]
+    n_review = 0 if cust else q("SELECT COUNT(*) n FROM kb_articles WHERE status='In Review'", one=True)["n"]
+    return render(request, "kb.html", u, rows=rows, s=s, tag=tag, kind=kind, tags=tags, msg=msg, orgs=_orgs_for(u), filter_org=org or 0, aud=aud, stale=stale, st=st,
+                  audiences=AUDIENCES, statuses=STATUSES, n_stale=n_stale, n_review=n_review, cust=cust, kb_stale=is_stale)
 
 @router.get("/kb/new", response_class=HTMLResponse)
 def kb_new(request: Request, kind: str = "Article", link_kind: str = "", link_id: int = 0, u=Depends(user)):
+    _no_cust(u)
     tpl = ("## When to use\n\n## Prerequisites\n\n## Steps\n- [ ] step one\n- [ ] step two\n\n## Verify\n\n## Rollback\n" if kind == "Runbook"
            else "## Symptoms\n\n## Cause\n\n## Resolution\n")
-    return render(request, "kb_edit.html", u, a={"id": 0, "title": "", "kind": kind, "body": tpl, "tags": "", "status": "Published", "owner_group": ""}, link_kind=link_kind, link_id=link_id)
+    return render(request, "kb_edit.html", u, a={"id": 0, "title": "", "kind": kind, "body": tpl, "tags": "", "status": "Draft", "owner_group": "", "audience": "Internal",
+               "next_review": (dt.date.today() + dt.timedelta(days=REVIEW_DAYS)).isoformat()}, link_kind=link_kind, link_id=link_id, audiences=AUDIENCES, statuses=STATUSES, orgs=_orgs_for(u))
 
 @router.post("/kb/from-ticket/{tid}")
 def kb_from_ticket(tid: int, u=Depends(user)):
+    """1-click "Create KB from resolved ticket": Draft (Internal) article pre-filled from the summary + resolution notes, same customer as the ticket."""
+    _no_cust(u); _migrate_cols()
     t = q("SELECT * FROM tickets WHERE id=?", (tid,), one=True)
     if not t: raise HTTPException(404)
+    if t.get("org_id") is not None and not u.get("is_platform_admin"): ten.require_org_access(u, t["org_id"], write=True)
     notes = q("SELECT ts, author, note, kind FROM ticket_notes WHERE ticket_id=? ORDER BY id", (tid,))
-    body = (f"## Symptoms\n{t['description'] or ''}\n\n## Resolution\n" + "\n".join(f"- {n['note']}" for n in notes if (n["kind"] or "") != "system") +
-            f"\n\n## Source\nCaptured from #ticket-{tid}.\n")
-    aid = ex("INSERT INTO kb_articles(title,kind,body,tags,status,owner_group,created,updated,who,source_ticket) VALUES(?,?,?,?,?,?,?,?,?,?)",
-             (t["title"], "Article", body, (t["group_name"] or "").lower(), "Draft", t["group_name"], now(), now(), u["username"], tid))
-    _version(aid, u["username"], f"drafted from ticket #{tid}")
+    res = [n["note"] for n in notes if (n["kind"] or "") != "system" and (n["note"] or "").strip()]
+    k = t.get("ticket_key") or f"#{tid}"
+    body = (f"## Symptoms\n{t['description'] or ''}\n\n## Cause\n\n## Resolution\n" + ("\n".join(f"- {x}" for x in res) or "- ") +
+            f"\n\n## Source\nCaptured from #ticket-{tid} ({k}).\n")
+    aid = ex("INSERT INTO kb_articles(title,kind,body,tags,status,owner_group,created,updated,who,source_ticket,org_id,audience,next_review) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             (t["title"], "Article", body, (t["group_name"] or "").lower(), "Draft", t["group_name"], now(), now(), u["username"], tid, t.get("org_id"), "Internal",
+              (dt.date.today() + dt.timedelta(days=REVIEW_DAYS)).isoformat()))
+    _version(aid, u["username"], f"drafted from ticket #{tid}"); review_log(aid, u["username"], "draft", None, "Draft", f"from ticket {k}")
     ex("INSERT OR IGNORE INTO kb_links(article_id,kind,oid,who,ts) VALUES(?,?,?,?,?)", (aid, "ticket", tid, u["username"], now()))
     audit(u, f"KB draft #{aid} from ticket #{tid}"); return go(f"/kb/a/{aid}/edit", "Draft created from the ticket — edit and publish")
 
 @router.post("/kb/save")
 def kb_save(u=Depends(user), id: int = Form(0), title: str = Form(...), kind: str = Form("Article"), body: str = Form(""), tags: str = Form(""), status: str = Form("Published"),
-            owner_group: str = Form(""), note: str = Form(""), link_kind: str = Form(""), link_id: int = Form(0), org_id: str = Form("")):
-    _migrate_cols()
-    kind = kind if kind in ("Article", "Runbook") else "Article"; status = status if status in ("Draft", "Published", "Retired") else "Published"
+            owner_group: str = Form(""), note: str = Form(""), link_kind: str = Form(""), link_id: int = Form(0), org_id: str = Form(""),
+            audience: str = Form(""), next_review: str = Form("")):
+    _no_cust(u); _migrate_cols()
+    kind = kind if kind in ("Article", "Runbook") else "Article"
+    status = "Archived" if status == "Retired" else status if status in STATUSES else "Published"
+    if next_review:
+        try: next_review = dt.date.fromisoformat(next_review[:10]).isoformat()
+        except ValueError: raise HTTPException(400, "Next review date must be YYYY-MM-DD")
     tags = ",".join(dict.fromkeys(t.strip().lower() for t in tags.split(",") if t.strip()))
     if id:
         a = q("SELECT * FROM kb_articles WHERE id=?", (id,), one=True)
         _require_article_write(u, a)
-        if a["body"] == body and a["title"] == title and a["tags"] == tags and a["status"] == status and a["kind"] == kind and (a["owner_group"] or "") == owner_group:
+        aud = audience if audience in AUDIENCES else (a.get("audience") or "Internal"); nr = next_review or a.get("next_review")
+        if a["body"] == body and a["title"] == title and a["tags"] == tags and a["status"] == status and a["kind"] == kind and (a["owner_group"] or "") == owner_group and a.get("audience") == aud and a.get("next_review") == nr:
             return go(f"/kb/a/{id}", "No changes")
-        ex("UPDATE kb_articles SET title=?, kind=?, body=?, tags=?, status=?, owner_group=?, updated=?, who=? WHERE id=?", (title, kind, body, tags, status, owner_group, now(), u["username"], id))
+        ex("UPDATE kb_articles SET title=?, kind=?, body=?, tags=?, status=?, owner_group=?, updated=?, who=?, audience=?, next_review=? WHERE id=?", (title, kind, body, tags, status, owner_group, now(), u["username"], aud, nr, id))
+        if status != a["status"]: review_log(id, u["username"], "edit", a["status"], status, note)
     else:
         oid = ten.require_create_org(u, org_id) if not u.get("is_platform_admin") else (int(org_id) if str(org_id).isdigit() else None)
         if not u.get("is_platform_admin") and oid is None:
             raise HTTPException(400, "org_id is required")
-        id = ex("INSERT INTO kb_articles(title,kind,body,tags,status,owner_group,created,updated,who,org_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (title, kind, body, tags, status, owner_group, now(), now(), u["username"], oid))
+        aud = audience if audience in AUDIENCES else ("Internal" if kind == "Runbook" else "Self-Service")
+        id = ex("INSERT INTO kb_articles(title,kind,body,tags,status,owner_group,created,updated,who,org_id,audience,next_review) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (title, kind, body, tags, status, owner_group, now(), now(), u["username"], oid, aud, next_review or (dt.date.today() + dt.timedelta(days=REVIEW_DAYS)).isoformat()))
+        review_log(id, u["username"], "create", None, status, note)
     _version(id, u["username"], note or ("created" if not q("SELECT 1 FROM kb_versions WHERE article_id=?", (id,)) else "edited"))
     if link_kind in KINDS and link_id:
         tb, _ = KINDS[link_kind]
@@ -174,21 +243,24 @@ def _linked_objs(aid):
 
 @router.get("/kb/a/{aid}", response_class=HTMLResponse)
 def kb_view(request: Request, aid: int, ticket: int = 0, msg: str = "", u=Depends(user)):
-    a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
-    if not a: raise HTTPException(404)
+    _migrate_cols()
+    a = _visible(u, q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True))
     ex("UPDATE kb_articles SET views=views+1 WHERE id=?", (aid,))
     runs = q("SELECT * FROM kb_runs WHERE article_id=? ORDER BY id DESC LIMIT 20", (aid,))
     return render(request, "kb_view.html", u, a=a, html=md(a["body"], step_boxes=a["kind"] == "Runbook"), links=_linked_objs(aid), runs=runs, ticket=ticket,
-                  nver=q("SELECT COUNT(*) n FROM kb_versions WHERE article_id=?", (aid,), one=True)["n"], kinds=KINDS, related=suggest(a["title"] + " " + (a["tags"] or "").replace(",", " "), {aid}, 4), msg=msg)
+                  nver=q("SELECT COUNT(*) n FROM kb_versions WHERE article_id=?", (aid,), one=True)["n"], kinds=KINDS, related=suggest(a["title"] + " " + (a["tags"] or "").replace(",", " "), {aid}, 4, cust=_cust(u)), msg=msg,
+                  cust=_cust(u), reviews=q("SELECT * FROM kb_reviews WHERE article_id=? ORDER BY id DESC", (aid,)), stale=is_stale(a))
 
 @router.get("/kb/a/{aid}/edit", response_class=HTMLResponse)
 def kb_edit(request: Request, aid: int, msg: str = "", u=Depends(user)):
+    _no_cust(u); _migrate_cols()
     a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
     if not a: raise HTTPException(404)
-    return render(request, "kb_edit.html", u, a=a, link_kind="", link_id=0, msg=msg, orgs=_orgs_for(u))
+    return render(request, "kb_edit.html", u, a=a, link_kind="", link_id=0, msg=msg, orgs=_orgs_for(u), audiences=AUDIENCES, statuses=STATUSES)
 
 @router.get("/kb/a/{aid}/history", response_class=HTMLResponse)
 def kb_history(request: Request, aid: int, v: int = 0, u=Depends(user)):
+    _no_cust(u)
     a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
     if not a: raise HTTPException(404)
     vs = q("SELECT id, ts, who, title, note, length(body) size FROM kb_versions WHERE article_id=? ORDER BY id DESC", (aid,))
@@ -201,6 +273,7 @@ def kb_history(request: Request, aid: int, v: int = 0, u=Depends(user)):
 
 @router.post("/kb/a/{aid}/restore/{vid}")
 def kb_restore(aid: int, vid: int, u=Depends(user)):
+    _no_cust(u)
     a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
     _require_article_write(u, a)
     v = q("SELECT * FROM kb_versions WHERE id=? AND article_id=?", (vid, aid), one=True)
@@ -210,6 +283,7 @@ def kb_restore(aid: int, vid: int, u=Depends(user)):
 
 @router.post("/kb/link")
 def kb_link(request: Request, u=Depends(user), article_id: int = Form(...), kind: str = Form(...), oid: int = Form(...), back: str = Form("")):
+    _no_cust(u)
     if kind not in KINDS: raise HTTPException(400)
     a = q("SELECT * FROM kb_articles WHERE id=?", (article_id,), one=True)
     _require_article_write(u, a)
@@ -222,6 +296,7 @@ def kb_link(request: Request, u=Depends(user), article_id: int = Form(...), kind
 
 @router.post("/kb/unlink")
 def kb_unlink(u=Depends(user), article_id: int = Form(...), kind: str = Form(...), oid: int = Form(...), back: str = Form("")):
+    _no_cust(u)
     a = q("SELECT * FROM kb_articles WHERE id=?", (article_id,), one=True)
     _require_article_write(u, a)
     ex("DELETE FROM kb_links WHERE article_id=? AND kind=? AND oid=?", (article_id, kind, oid)); audit(u, f"KB #{article_id} unlinked from {kind} #{oid}")
@@ -229,6 +304,7 @@ def kb_unlink(u=Depends(user), article_id: int = Form(...), kind: str = Form(...
 
 @router.post("/kb/a/{aid}/run")
 async def kb_run(request: Request, aid: int, u=Depends(user)):
+    _no_cust(u)
     form = await request.form(); a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
     _require_article_write(u, a)
     tid = int(form.get("ticket_id") or 0); st = steps(a["body"]); done = sorted({int(x) for x in form.getlist("step") if str(x).isdigit() and 0 < int(x) <= len(st)})
@@ -244,13 +320,14 @@ async def kb_run(request: Request, aid: int, u=Depends(user)):
 def kb_export(aid: int, u=Depends(user)):
     """Download article markdown (tenant-scoped)."""
     from fastapi.responses import PlainTextResponse
-    a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
-    if not a: raise HTTPException(404)
+    _migrate_cols()
+    a = _visible(u, q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True))
     body = f"# {a['title']}\n\n{a['body'] or ''}\n"
     return PlainTextResponse(body, headers={"Content-Disposition": f'attachment; filename="kb-{aid}.md"'})
 
 @router.post("/kb/a/{aid}/delete")
 def kb_delete(aid: int, u=Depends(user)):
+    _no_cust(u)
     a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
     _require_article_write(u, a)
     ex("DELETE FROM kb_runs WHERE article_id=?", (aid,))
@@ -259,4 +336,48 @@ def kb_delete(aid: int, u=Depends(user)):
     ex("DELETE FROM kb_articles WHERE id=?", (aid,))
     audit(u, f"KB #{aid} deleted"); return go("/kb", "Article deleted")
 
-JINJA = {"kb_panel": panel, "kb_md": md}
+# ---------- review workflow (Draft -> In Review -> Published -> Archived) ----------
+FLOW = {"submit": (("Draft",), "In Review"), "approve": (("In Review",), "Published"), "reject": (("In Review",), "Draft"),
+        "archive": (("Published", "Draft", "In Review"), "Archived"), "restore": (("Archived",), "Draft"), "reviewed": (("Published",), "Published")}
+
+@router.post("/kb/a/{aid}/workflow")
+def kb_workflow(aid: int, u=Depends(user), action: str = Form(...), note: str = Form(""), next_review: str = Form("")):
+    """Explicit review / approval trail. Approval needs a second person (separation of duties) unless a global administrator approves."""
+    _no_cust(u); _migrate_cols()
+    a = _require_article_write(u, q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True))
+    if action not in FLOW: raise HTTPException(400, "Unknown action")
+    frm, to = FLOW[action]
+    if a["status"] not in frm: return go(f"/kb/a/{aid}", f"Cannot {action} an article that is {a['status']}")
+    sets, args = ["status=?", "updated=?"], [to, now()]
+    if action == "submit": sets.append("reviewed_by=NULL")
+    if action in ("approve", "reviewed"):
+        last_sub = q("SELECT who FROM kb_reviews WHERE article_id=? AND action IN ('submit','create','draft','edit') ORDER BY id DESC LIMIT 1", (aid,), one=True)
+        author = (last_sub or {}).get("who") or a.get("who")
+        if action == "approve" and author == u["username"] and not u.get("is_platform_admin"):
+            return go(f"/kb/a/{aid}", "A different reviewer must approve this article (separation of duties)")
+        try: nr = dt.date.fromisoformat(next_review[:10]).isoformat() if next_review else (dt.date.today() + dt.timedelta(days=REVIEW_DAYS)).isoformat()
+        except ValueError: raise HTTPException(400, "Next review date must be YYYY-MM-DD")
+        sets += ["next_review=?", "approved_by=?", "reviewed_by=?"]; args += [nr, u["username"], u["username"]]
+    ex(f"UPDATE kb_articles SET {', '.join(sets)} WHERE id=?", args + [aid])
+    review_log(aid, u["username"], action, a["status"], to, note); _version(aid, u["username"], f"{action}: {a['status']} -> {to}")
+    audit(u, f"KB #{aid} {action} ({a['status']} -> {to})")
+    return go(f"/kb/a/{aid}", {"submit": "Submitted for review", "approve": "Approved and published", "reject": "Sent back to draft", "archive": "Archived",
+                               "restore": "Restored as a draft", "reviewed": "Review recorded — next review date reset"}[action])
+
+@router.post("/kb/a/{aid}/share/{tid}")
+def kb_share(aid: int, tid: int, u=Depends(user)):
+    """Attach an article to a ticket; Self-Service articles are also shared with the requester as a customer-visible note."""
+    _no_cust(u); _migrate_cols()
+    a = q("SELECT * FROM kb_articles WHERE id=?", (aid,), one=True)
+    t = q("SELECT * FROM tickets WHERE id=?", (tid,), one=True)
+    if not a or not t: raise HTTPException(404)
+    if t.get("org_id") is not None and not u.get("is_platform_admin"): ten.require_org_access(u, t["org_id"], write=True)
+    ex("INSERT OR IGNORE INTO kb_links(article_id,kind,oid,who,ts) VALUES(?,?,?,?,?)", (aid, "ticket", tid, u["username"], now()))
+    if a.get("status") == "Published" and a.get("audience") == "Self-Service":
+        ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], f"Suggested help article: {a['title']} — /portal/kb/{aid}", "note", "customer"))
+        msg = "Article attached and shared with the requester"
+    else:
+        from ..main_p3 import _sysnote; _sysnote(tid, u["username"], f"attached internal KB article #{aid}"); msg = "Internal article attached (not visible to the requester)"
+    audit(u, f"KB #{aid} shared to ticket #{tid}"); return go(f"/tickets/{tid}#tab-related", msg)
+
+JINJA = {"kb_panel": panel, "kb_md": md, "kb_stale": is_stale}

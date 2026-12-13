@@ -156,18 +156,27 @@ start();
 
 <div class="card" id="supported">
 <h2>Supported devices</h2>
-<p class="muted">Agentless (no software on the device). Monitoring = identity/health polling; Config backup = scheduled pulls with drift; Rules = firewall rule retrieval; Hardening push = CIS fixes pushed with confirm (Palo Alto via Panorama template or standalone).</p>
+<h3 id="supported-agentless">Agentless (Network Devices)</h3>
+<p class="muted">No software on the device. Monitoring = identity/health polling; Config backup = scheduled pulls with drift; Rules = firewall rule retrieval; Hardening push = CIS fixes pushed with confirm (Palo Alto via Panorama template or standalone).</p>
 <table><tr><th>Device / platform</th><th>Monitoring</th><th>Config backup</th><th>Rules</th><th>Hardening push</th><th>Cert automation</th></tr>
 {% for r in supported.devices %}<tr><td>{{r.label}}</td><td>{{r.monitoring or '—'}}</td><td>{{r.backup or '—'}}</td><td>{{r.rules or '—'}}</td><td>{{r.harden or '—'}}</td><td>{{r.certs or '—'}}</td></tr>{% endfor %}
 </table>
 <p><b>Certificate automation adapters (vendored ACR):</b> {{ supported.cert_adapters|join(' · ') }}</p>
-<p><b>Agents (servers):</b> {{ supported.agents|join(' · ') }}</p>
+<h3 id="supported-agents">Agent-based (Servers &amp; Endpoints)</h3>
+<p class="muted">A small MMIT agent (outbound HTTPS 443, pull model) runs on the server or PC; firewalls and network devices never get an agent. Patching installs stay off until the agent is installed with <code>MMIT_ENABLE_PATCHING=1</code>.
+File integrity uses a separate push script (bash on Linux, PowerShell on Windows). Hardening is STIG / CIS checklists, imports and evidence; MMIT does not push hardening changes to servers.
+Certificates are inventoried and expiry-alerted from the agent report; automated certificate push to servers is not enabled in this version.</p>
+<table id="agent-table"><tr><th>OS / platform</th><th>Agent</th><th>Live metrics &amp; inventory</th><th>Patching</th><th>Hardening (CIS / STIG)</th><th>File integrity (FIM)</th><th>Certificates</th></tr>
+{% for r in supported.agent_rows %}<tr><td>{{r.label}}</td><td>{{r.agent}}</td><td>{{r.metrics}}</td><td>{{r.patching or '—'}}</td><td>{{r.harden or '—'}}</td><td>{{r.fim or '—'}}</td><td>{{r.certs or '—'}}</td></tr>{% endfor %}
+</table>
+<p><b>Agent platforms (Add Agent):</b> {{ supported.agents|join(' · ') }}</p>
 <p><b>Credentialed vulnerability scan (SSH / WinRM):</b> {{ supported.vuln_os|join(' · ') }}</p>
 </div>
 
 <div class="card">
 <h2>License &amp; attributions</h2>
 <p>{{license_note}}</p>
+<p id="original-project">Original project: <a href="https://github.com/firehuge/network-tools" rel="noopener noreferrer" target="_blank">MMIT (Matt's Master IT Tool)</a> by firehuge. Forks and rebrands must keep the NOTICE attribution and use a different name (Apache 2.0 §§ 4(d), 6).</p>
 <p>MMIT is licensed under <b>Apache License 2.0</b> (AS IS per §§ 7–8). See the <a href="/legal">Legal notice</a>, LICENSE, NOTICE, and THIRD_PARTY_LICENSES. Notice version: {{legal_version}}.</p>
 <table><tr><th>Component</th><th>License</th><th>Link</th></tr>
 {% for name, lic, url in attributions %}

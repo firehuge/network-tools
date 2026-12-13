@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Compliance Hub{% endblock %}{% block body %}<h1>Compliance Hub</h1>
+<p class="legend">Federal contractor and ISO/IEC 20000-1:2018 (+ Amd 1:2024) / ITIL (Version 5) evidence in one place. Every number below is live from MMIT.</p>
+{% if mine %}<div class="notice warn" id="my-acks">You have {{mine|length}} policy / training acknowledgement(s) due: {{mine|join(', ')}}. <a href="/compliance/policies">Acknowledge now</a></div>{% endif %}
+<div class="kpis" id="hub-kpis"><a class="kpi" href="/compliance/poam"><span class="kl">Open POA&amp;M items</span><span class="kn">{{k.poam_open}}</span></a>
+<a class="kpi {{'warn' if k.poam_over}}" href="/compliance/poam"><span class="kl">POA&amp;M past due</span><span class="kn">{{k.poam_over}}</span></a>
+<a class="kpi" href="/compliance/capa"><span class="kl">Open CAPAs</span><span class="kn">{{k.capa_open}}</span></a>
+<a class="kpi" href="/compliance/cdrl"><span class="kl">Deliverables in progress</span><span class="kn">{{k.cdrl_due}}</span></a>
+<a class="kpi" href="/compliance/dr"><span class="kl">Continuity plans</span><span class="kn">{{k.dr_plans}}</span></a>
+<a class="kpi" href="/compliance/access-reviews"><span class="kl">Open access reviews</span><span class="kn">{{k.ar_open}}</span></a>
+<a class="kpi {{'warn' if k.feed}}" href="/compliance/poam#feed"><span class="kl">Untracked live findings</span><span class="kn">{{k.feed}}</span></a>
+<a class="kpi" href="/reports/iso"><span class="kl">ISO clauses evidenced</span><span class="kn">{{summ.Evidenced}} / {{summ.Evidenced + summ.Partial + summ.Gap}}</span></a></div>
+<div class="card"><h2 style="margin-top:0">Next 30 days</h2><table id="hub-next"><tr><th>Date</th><th>Type</th><th>Item</th></tr>{% for e in ev %}<tr><td>{{e.date}}{% if e.overdue %} <span class="pill red">overdue</span>{% endif %}</td><td>{{e.kind}}</td><td><a href="{{e.href}}">{{e.title}}</a></td></tr>{% else %}<tr><td colspan="3" class="muted">Nothing due. <a href="/compliance/calendar">Open the audit calendar</a></td></tr>{% endfor %}</table></div>
+{% endblock %}

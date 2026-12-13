@@ -43,7 +43,7 @@ with sync_playwright() as pwr:
     theme("dark")
     # ---- sidebar
     secs = page.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec]')].map(d => d.querySelector('summary').textContent.trim())")
-    assert secs == ["Service Desk", "Inventory", "Operate", "Security & Compliance", "Reports & Finance", "Admin"], secs
+    assert secs == ["Service Desk", "Inventory", "Operate", "Security & Compliance", "Business", "Reports", "Admin"], secs
     subs = page.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec=sec] .subh')].map(s => s.textContent)")
     assert subs == ["Vulnerabilities", "Compliance & Audit", "Access"], subs; ok("sidebar: Home + six groups; Security & Compliance sub-headings")
     # ---- Ctrl-K palette

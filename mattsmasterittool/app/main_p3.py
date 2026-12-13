@@ -1175,10 +1175,10 @@ def cis_stage(request: Request, tok: str, u=Depends(user)):
     except Exception: raise HTTPException(404)
     prior = {}
     for p in st["parts"]:
-        if p["kind"] == "pdf":
+        if p["kind"] in ("pdf", "bench"):
             prior[p["fname"]] = q("SELECT id, key, name, version, n, imported FROM frameworks WHERE kind='cis' AND (key LIKE ? OR name=?) ORDER BY imported DESC", (f"cis:{cisimport.slug(p.get('product'))}:%", p.get('name')))
     return render(request, "cis_stage.html", u, tok=tok, st=st, prior=prior, dtypes=cisimport.DEVICE_TYPES, fields=["number", "title", "profile", "assessment", "description",
-                  "rationale", "impact", "audit", "remediation", "default", "cis_controls", "references"])
+                  "rationale", "impact", "audit", "remediation", "default", "cis_controls", "references", "mitre", "nist"])
 
 @router.post("/cis/stage/{tok}")
 async def cis_commit(request: Request, tok: str, u=Depends(user)):

@@ -23,6 +23,8 @@ def ldap_login(username, password):
             if dn in gmap: groups.add(gmap[dn])
     groups = ",".join(sorted(groups)) or "Customer"
     u = q("SELECT * FROM users WHERE username=?", (username,), one=True)
+    if u and (u.get("source") or "local") != "ldap":
+        return None   # a directory account never takes over a local or SSO account with the same username
     if u: ex("UPDATE users SET groups=?, name=?, email=?, source='ldap' WHERE id=?", (groups, name, mail, u["id"]))
     else: ex("INSERT INTO users(username,pw_hash,name,email,groups,source) VALUES(?,?,?,?,?,'ldap')", (username, hashpw(secrets.token_hex(16)), name, mail, groups))
     return q("SELECT * FROM users WHERE username=?", (username,), one=True)

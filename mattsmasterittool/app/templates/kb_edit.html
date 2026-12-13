@@ -6,7 +6,9 @@
 <div class="rec-grid">
 <div class="f wide"><label for="kb_title">Title *</label><input id="kb_title" name="title" value="{{a.title}}" required placeholder="Short, searchable title"></div>
 <div class="f"><label for="kb_kind">Type</label><select id="kb_kind" name="kind">{% for k in ['Article','Runbook'] %}<option {% if a.kind == k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></div>
-<div class="f"><label for="kb_status">State</label><select id="kb_status" name="status">{% for k in ['Published','Draft','Retired'] %}<option {% if a.status == k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></div>
+<div class="f"><label for="kb_status">State</label><select id="kb_status" name="status">{% for k in (statuses or ['Draft','In Review','Published','Archived']) %}<option {% if a.status == k or (a.status == 'Retired' and k == 'Archived') %}selected{% endif %}>{{k}}</option>{% endfor %}</select></div>
+<div class="f"><label for="kb_aud">Audience</label><select id="kb_aud" name="audience">{% for k in (audiences or ['Internal','Self-Service']) %}<option {% if (a.audience or 'Internal') == k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></div>
+<div class="f"><label for="kb_nr">Next review</label><input id="kb_nr" type="date" name="next_review" value="{{ (a.next_review or '')[:10] }}"></div>
 <div class="f"><label for="kb_owner">Owner group</label><input id="kb_owner" name="owner_group" value="{{a.owner_group or ''}}" placeholder="e.g. Network"></div>
 {% if not a.id and orgs %}<div class="f"><label for="kb_org">Customer</label><select id="kb_org" name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">— internal / all —</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {% if a.org_id == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></div>{% elif a.org_id %}<div class="f"><label>Customer</label><input readonly value="Org #{{a.org_id}}"></div>{% endif %}
 <div class="f wide"><label for="kb_tags">Tags</label><input id="kb_tags" name="tags" value="{{a.tags or ''}}" placeholder="comma separated, e.g. paloalto, vpn, bgp"></div>

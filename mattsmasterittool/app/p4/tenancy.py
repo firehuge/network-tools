@@ -47,7 +47,20 @@ ORG_TABLES = ["assets", "tickets", "changes", "grc_systems", "vault_creds", "vs_
               # On-call: NULL = unowned MSP roster (global admin only). overrides/page_log scoped via parent.
               "oncall_schedules", "esc_policies", "pages", "ipsec_tunnels", "patch_groups",
               # Network-device patching: org-owned; members / audit / managers are scoped through their parent rows.
-              "network_patch_baselines", "network_patch_groups", "network_patch_plans"]
+              "network_patch_baselines", "network_patch_groups", "network_patch_plans",
+              # Monitoring Batch 2: NULL = global default / platform-owned (global admin only)
+              "mon_thresholds", "maint_windows", "alert_suppressions", "notify_routes", "notify_route_log",
+              # ITSM Phase 1: service catalogue (NULL = global service, global admin only); links / events scoped through parents
+              "services",
+              # ITSM Phase 2: problems (NULL = global, global admin only); links / RCA rows / review log scoped through parents
+              "problems",
+              # Finance & Procurement: PRs / POs / invoices / approvals / suggestions (NULL = global, global admin only); lines, quotes,
+              # receipts, events and vendor reviews are scoped through their parents (fin_policy stays global)
+              "fin_requests", "fin_orders", "fin_invoices", "fin_approvals", "fin_suggestions",
+              # Proposals Won handoff: the customer (revenue) contract is owned by the won customer org
+              "fin_customer_contracts",
+              # People & Org Directory: NULL org_id = internal work directory (visible to staff); memberships follow the person
+              "people", "teams"]
 # Shared facility: NULL org_id is VISIBLE to tenants (structure only). Other NULL-org tables stay hidden.
 SHARED_FACILITY_TABLES = frozenset({
     "dcim_sites", "dcim_rooms", "dcim_rows", "dcim_racks", "dcim_circuits", "dcim_pdus",
@@ -62,6 +75,7 @@ GLOBAL_ONLY_PREFIXES = (
     "/settings/backup", # MMIT self-backup
     "/ha",              # HA snapshot/health
     "/setup",           # customer onboard + legacy assign (platform admin only)
+    "/proposals",       # New Business & Proposals (BD / capture): internal-only, never tenant-visible
 )
 
 # Coverage inventory (code source of truth; mirrored in docs/TENANCY.md). Values:
@@ -75,12 +89,14 @@ MODULE_ACCESS = {
     "/assets": "tenant", "/devices": "tenant", "/tickets": "tenant", "/changes": "tenant", "/findings": "tenant",
     "/vault": "tenant", "/scans": "tenant", "/mir": "tenant", "/ipam": "tenant",
     "/grc": "tenant", "/poam": "tenant", "/conmon": "tenant", "/certs": "tenant", "/certauto": "tenant", "/compliance": "tenant",
-    "/monitoring": "tenant", "/jobs": "tenant", "/orgs": "tenant", "/contacts": "tenant", "/setup": "system_only", "/apidocs": "tenant",
+    "/monitoring": "tenant", "/alerts": "tenant", "/noc": "tenant", "/views": "tenant", "/api/views": "tenant", "/jobs": "tenant", "/orgs": "tenant", "/contacts": "tenant", "/setup": "system_only", "/apidocs": "tenant",
     "/dcim": "shared_facility", "/topology": "tenant",
     "/cloud": "tenant", "/kb": "tenant", "/oncall": "tenant", "/m/oncall": "tenant", "/api/oncall": "token_unowned",
     "/sbom": "tenant", "/api/sbom": "tenant", "/flows": "tenant", "/api/flows": "tenant", "/vendors": "tenant", "/cases": "tenant", "/licenses": "tenant",
     "/projects": "tenant", "/finance": "tenant", "/sam": "tenant",  # /sam redirects to /licenses
     "/statuspage": "tenant", "/backups": "tenant", "/ipsec": "tenant", "/reports": "tenant", "/posture": "tenant",
+    "/stockroom": "tenant", "/services": "tenant", "/itsm": "system_only", "/change": "tenant", "/problems": "tenant", "/portal": "tenant",
+    "/proposals": "system_only", "/api/audit": "tenant", "/people": "tenant", "/hr": "tenant", "/api/search": "tenant", "/api/activity": "tenant", "/api/ui": "tenant", "/preview": "system_only",
     "/settings/time": "system_only", "/settings/backup": "system_only", "/ha": "system_only",
     "/status": "public", "/health": "public", "/login": "public", "/about": "public", "/legal": "public",
 }
@@ -344,6 +360,26 @@ def tables():
             elif t == "topo_links":
                 _tables[t] = ("(a_asset IN (SELECT id FROM main.assets WHERE in_scope(org_id))"
                               " AND (b_asset IS NULL OR b_asset IN (SELECT id FROM main.assets WHERE in_scope(org_id))))")
+            elif t in ("people", "teams") and "org_id" in cols:
+                _tables[t] = "(org_id IS NULL OR in_scope(org_id))"   # internal work directory (work fields only); customers 403 on /people
+            elif t == "team_members":
+                _tables[t] = "person_id IN (SELECT id FROM main.people WHERE org_id IS NULL OR in_scope(org_id))"
+            elif t == "people_customers":
+                _tables[t] = "in_scope(org_id) AND person_id IN (SELECT id FROM main.people WHERE org_id IS NULL OR in_scope(org_id))"
+            elif t in ("cmp_poam", "cmp_capa", "cmp_dr_plans", "cmp_policies", "cmp_ar_campaigns", "cmp_audit_dates"):
+                _tables[t] = "(org_id IS NULL OR in_scope(org_id))"   # Compliance Hub: NULL = internal record (staff only; customers 403 on /compliance)
+            elif t in ("cmp_cdrl", "cmp_qbr_snapshots"):
+                _tables[t] = "in_scope(org_id)"   # deliverables / report snapshots: strictly customer-owned (NULL = global admin only)
+            elif t == "cmp_cdrl_log":
+                _tables[t] = "cdrl_id IN (SELECT id FROM main.cmp_cdrl WHERE in_scope(org_id))"
+            elif t == "cmp_dr_tests":
+                _tables[t] = "plan_id IN (SELECT id FROM main.cmp_dr_plans WHERE org_id IS NULL OR in_scope(org_id))"
+            elif t == "cmp_ar_items":
+                _tables[t] = "campaign_id IN (SELECT id FROM main.cmp_ar_campaigns WHERE org_id IS NULL OR in_scope(org_id))"
+            elif t == "cmp_policy_acks":
+                _tables[t] = "policy_id IN (SELECT id FROM main.cmp_policies WHERE org_id IS NULL OR in_scope(org_id))"
+            elif t == "people_sync_queue":
+                _tables[t] = "0"   # access suggestions: global administrators only
             elif t in SHARED_FACILITY_TABLES and "org_id" in cols:
                 # Shared facility (NULL) visible to all authenticated tenants; tenant-owned rows scoped.
                 _tables[t] = "(org_id IS NULL OR in_scope(org_id))"
@@ -365,6 +401,33 @@ def tables():
                 _tables[t] = "project_id IN (SELECT id FROM main.projects WHERE in_scope(org_id))"
             elif t == "time_entries":
                 _tables[t] = "task_id IN (SELECT id FROM main.tasks WHERE project_id IN (SELECT id FROM main.projects WHERE in_scope(org_id)))"
+            elif t == "service_links":
+                _tables[t] = "service_id IN (SELECT id FROM main.services WHERE in_scope(org_id))"
+            elif t == "itsm_events":
+                _tables[t] = ("((kind='ticket' AND ref_id IN (SELECT id FROM main.tickets WHERE in_scope(org_id)))"
+                              " OR (kind='change' AND ref_id IN (SELECT id FROM main.changes WHERE in_scope(org_id)))"
+                              " OR (kind='problem' AND ref_id IN (SELECT id FROM main.problems WHERE in_scope(org_id))))")
+            elif t in ("fin_request_lines", "fin_quotes"):
+                _tables[t] = "request_id IN (SELECT id FROM main.fin_requests WHERE in_scope(org_id))"
+            elif t == "fin_order_lines":
+                _tables[t] = "order_id IN (SELECT id FROM main.fin_orders WHERE in_scope(org_id))"
+            elif t == "fin_receipts":
+                _tables[t] = "order_line_id IN (SELECT id FROM main.fin_order_lines WHERE order_id IN (SELECT id FROM main.fin_orders WHERE in_scope(org_id)))"
+            elif t == "fin_events":
+                _tables[t] = ("((kind='request' AND ref_id IN (SELECT id FROM main.fin_requests WHERE in_scope(org_id)))"
+                              " OR (kind='order' AND ref_id IN (SELECT id FROM main.fin_orders WHERE in_scope(org_id))))")
+            elif t in ("pm_deps", "pm_baselines", "pm_gates", "pm_raid", "pm_links", "pm_events"):
+                _tables[t] = "project_id IN (SELECT id FROM main.projects WHERE in_scope(org_id))"
+            elif t in ("bd_opps", "bd_criteria", "bd_scores", "bd_requirements", "bd_pricing", "bd_activity", "bd_handoffs"):
+                _tables[t] = "0"   # New Business & Proposals: internal-only, never tenant-visible
+            elif t == "vendor_reviews":
+                _tables[t] = "vendor_id IN (SELECT id FROM main.vendors WHERE in_scope(org_id))"
+            elif t in ("problem_links", "problem_whys", "problem_actions"):
+                _tables[t] = "problem_id IN (SELECT id FROM main.problems WHERE in_scope(org_id))"
+            elif t == "kb_reviews":
+                _tables[t] = "article_id IN (SELECT id FROM main.kb_articles WHERE in_scope(org_id))"
+            elif t == "war_room_events":
+                _tables[t] = "ticket_id IN (SELECT id FROM main.tickets WHERE in_scope(org_id))"
             elif t == "sp_updates":
                 _tables[t] = "incident_id IN (SELECT id FROM main.sp_incidents WHERE in_scope(org_id))"
             elif t == "backup_runs":

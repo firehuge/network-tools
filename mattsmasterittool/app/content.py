@@ -159,14 +159,22 @@ def parse_xccdf(data, kind="stig"):
             ce = r.find("check/check-content")
             if ce is not None: chk = ce.text or ""
             ccis = [i.text for i in r.findall("ident") if i.text and i.text.startswith("CCI-")]
+            idents = " ".join((i.text or "") + " " + (i.get("system") or "") for i in r.findall("ident") if not (i.text or "").startswith("CCI-"))
             rtitle, extra = (r.findtext("title") or "").strip(), {}
             if kind == "cis":
                 num, rtitle, assess = _cis_xccdf_fields(r, rtitle); extra = dict(automated=assess)
                 if num: extra["ctrl_id"] = num
+                from . import cisimport as _ci
+                nist = _ci.nist_refs(idents + " " + " ".join(i.text or "" for i in r.findall("reference")))
+                if nist: extra["nist"] = ",".join(nist)
+                atk = _ci.attack_refs(idents + " " + desc)
+                if atk: extra["attack"] = atk
             rules.append(dict(vuln_id=g.get("id"), rule_id=r.get("id"), ctrl_id=(r.findtext("version") or g.get("id") or r.get("id")).strip(),
                               title=rtitle, severity=CAT.get(r.get("severity", "medium"), r.get("severity")) if kind == "stig" else (r.get("severity") or "medium").title(),
                               check_text=chk.strip(), fix_text=fix.strip(), discussion=_desc_tag(desc, "VulnDiscussion") or re.sub("<[^>]+>", "", desc)[:4000], ccis=",".join(ccis)))
             rules[-1].update(extra)
+            atk = rules[-1].pop("attack", None)
+            if atk: rules[-1]["discussion"] = (rules[-1]["discussion"] + "\n\nMITRE ATT&CK: " + ", ".join(atk)).strip()
     if not rules:  # CIS-CAT / flat benchmarks: Rules directly under Benchmark
         for r in root.iter("Rule"):
             num, rtitle, assess = _cis_xccdf_fields(r, (r.findtext("title") or "").strip()) if kind == "cis" else (None, (r.findtext("title") or "").strip(), None)

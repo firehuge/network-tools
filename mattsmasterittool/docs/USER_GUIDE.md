@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — User Guide
 
-**Version 0.36.0-beta.1 · Public Beta.** This guide walks through every part of MMIT in plain language. You do not need to be an IT expert: each page below says **what it does**, **who uses it**, **how to use it step by step**, and **tips and safety defaults**.
+**Version 0.37.0-beta.1 · Public Beta.** This guide walks through every part of MMIT in plain language. You do not need to be an IT expert: each page below says **what it does**, **who uses it**, **how to use it step by step**, and **tips and safety defaults**.
 
 > MMIT is in public beta. It is free, open-source (Apache-2.0) and provided as-is. Try it in a lab first, keep backups, and send feedback.
 
@@ -77,12 +77,12 @@ Pages in this section: [About](#about) · [API docs](#api-docs) · [Assign exist
 
 `/about`
 
-- **What it does:** Shows the MMIT version (0.36.0-beta.1, Public Beta), build date, git commit, the Supported devices table (alphabetical, built from the live connector code) and the **Get the latest version** link to the public `network-tools` folder.
+- **What it does:** Shows the MMIT version (0.37.0-beta.1, Public Beta), build date, git commit, the Supported devices tables (Agentless network devices and Agent-based servers & endpoints, both alphabetical, built from the live connector and agent code) and the **Get the latest version** link to the public `network-tools` folder.
 - **Who uses it:** Everyone; platform admins also see **Check for updates**.
 - **How to use it:**
   1. Open **Admin → About**.
   2. Read the version and build date before you ask for support.
-  3. Use **Supported devices** to see which collection methods (Device API, SNMPv3, SSH, agent) each vendor supports.
+  3. Use **Supported devices** to see which collection methods (Device API, SNMPv3, SSH) each network vendor supports (**Agentless (Network Devices)**), and what the MMIT agent does on each server OS (**Agent-based (Servers & Endpoints)**: live metrics and inventory, patching, hardening checklists, file integrity, certificates). Cells show only what ships today; a dash means not supported.
 - **Tips / safety defaults:** Include the version and commit from this page in every bug report.
 
 ### API docs
@@ -463,7 +463,19 @@ Pages in this section: [Certificate Automation](#certificate-automation) · [Cer
 
 ## 7. Monitoring
 
-Pages in this section: [Backup jobs](#backup-jobs) · [Logs / SIEM](#logs--siem) · [Monitoring (and Agents)](#monitoring-and-agents)
+Pages in this section: [Alerts](#alerts) · [Backup jobs](#backup-jobs) · [Logs / SIEM](#logs--siem) · [Monitoring (and Agents)](#monitoring-and-agents) · [NOC wallboard](#noc-wallboard) · [Device charts and metric retention](#device-charts-and-metric-retention)
+
+### Alerts
+
+`/alerts` (Operate → Monitoring → Alerts; also **Alerts inbox →** on Home)
+
+- **What it does:** One inbox for every alert MMIT raises (device down/warning, syslog rules, certificates, renewals and more), with **Open**, **Acknowledged**, **Snoozed**, **Resolved** and **All** tabs. Each tab shows its count.
+- **Who uses it:** Network, Server, ISSO and Help Desk act on alerts. Auditors, PM and Finance can look but not change anything. Customers do not see it. Multi-tenant installs only show alerts for the customers you belong to; platform-owned alerts are global-admin only.
+- **How to use it:**
+  1. Filter by severity, alert kind, customer (when you can see more than one) or search text (message, device, assignee, notes).
+  2. Per alert: **Acknowledge**, **Resolve** (or **Reopen**), **Create ticket** (the normal quick-ticket flow, linked back to the alert), and under **More**: **Snooze** 15m / 1h / 4h / 24h, **Assign** and **Add note**.
+  3. Tick several alerts for **Bulk acknowledge**, **Bulk resolve** or **Bulk snooze**.
+- **Tips / safety defaults:** While an alert is snoozed, MMIT does not raise or send the same alert for that device again (no webhook, email or Splunk repeat). When the snooze ends, new problems alert as usual. Every action is CSRF-protected and written to the audit log. DOWN alerts still resolve themselves when the device reports again.
 
 ### Backup jobs
 
@@ -499,6 +511,31 @@ Pages in this section: [Backup jobs](#backup-jobs) · [Logs / SIEM](#logs--siem)
   4. Agents page (`/monitoring/agents`): see versions; **Update agent** or **Update all outdated** upgrades agents in one click.
 - **Tips / safety defaults:** Agents talk outbound only on HTTPS 443 to MMIT (pull model). Agent updates are click-only, SHA-256 verified and keep a `.bak`. Firewalls never get an agent. SNMP is v3 only.
 
+
+**Live monitoring list (0.37):** four clickable tiles at the top (**Up**, **Warning**, **Down**, **Stale**, plus total and not-monitored counts), inline **CPU / Memory / Disk** bars (— when that value is not collected), and per-row quick actions: **Poll now**, **Open asset**, **Open ticket**, **Host logs** (Logs / SIEM filtered to that device). **Auto-refresh** (Off / 30s / 60s) is remembered in your browser and pauses while you have devices ticked or are typing in Search. Tick devices for **Bulk poll now** (up to 50 per run, polled one at a time in the background) or **Set method** (makes an already-saved API, SNMP or SSH credential the active collector; devices without that saved credential are skipped, nothing is invented). Agents push every 60 s, so Poll now on an agent-only host just says so.
+
+### Interfaces, thresholds and maintenance
+
+- **Interfaces:** SNMPv3 devices show an Interfaces table on the asset page (status, speed, utilization, 95th percentile, errors, discards). Pick 1h / 6h / 24h / 7d / 30d; click a column to sort. The plug button on /monitoring opens it.
+- **Threshold rules** (Operate -> Monitoring -> Threshold rules): global defaults plus per-customer or per-device overrides. Set warning and critical levels and how many consecutive polls must breach. The Device down rule sets how many failed polls confirm an outage and whether it pages on-call right away.
+- **Maintenance windows:** silence alerts for chosen devices, a customer, or everything for a one-time, daily or weekly window. Silenced alerts are listed on the same page and in the audit log.
+- **Dependencies:** on the asset page, pick a Parent device (for example the core switch). While the parent is down, the child's down alerts are silenced and recorded.
+- **IPsec tunnel-down alerts:** opt in per tunnel ("Alert me when this tunnel goes down") or for all tunnels on the Threshold rules page (global admin). Read-only checks; a permission error (for example a pfSense read-only account) is reported as such, never as down.
+- **Alert routing** (Operate -> Monitoring -> Alert routing): send alerts for a team, customer, alert kind or minimum severity to a webhook, an email address or an on-call group.
+- **Saved views:** on Monitoring, Alerts and Assets open Saved views to save the current filters (personal or shared), load, update or delete them.
+- **Keyboard shortcuts:** press `?` anywhere for help. `g m` Monitoring, `g a` Alerts, `g h` Home, `j` / `k` move between rows on Monitoring and Alerts, Enter opens the row. Shortcuts are off while you type in a field.
+
+### NOC wallboard
+
+`/noc` (Operate → Monitoring → NOC wallboard, or the button on Monitoring)
+
+- **What it does:** A distraction-free, full-screen view for a NOC screen: big Up / Warning / Down / Stale / Open alerts numbers, the down and warning devices, and open alerts. A **Live topology** view draws discovered links (or every monitored device when no links are collected yet) colored by live status.
+- **How to use it:** Click **Full screen** for kiosk mode, **Rotate views** to switch between Overview and Live topology every 20 s, and **Light/Dark** to change theme (dark is the default and remembered). It refreshes itself every 30 s. Nothing loads from the internet.
+
+### Device charts and metric retention
+
+- **Charts:** each asset's Health card has an interactive chart (no external libraries). Pick **1h**, **6h**, **24h**, **7d** or **30d**, turn CPU / Memory / Disk on or off, and hover for the exact time and values. 1h and 6h show raw samples; longer ranges show averages (5 min, 30 min, 2 h). Data comes from `GET /api/assets/{id}/metrics?range=24h` (signed-in, tenant-scoped).
+- **Retention:** raw samples are kept for 7 days (`MMIT_METRICS_RAW_DAYS`), then folded into hourly averages (with sample count and peaks) kept to 90 days (`MMIT_METRICS_KEEP_DAYS`); older rows are deleted. It runs in the background at most once an hour and is logged in the audit log, so the database never grows without bound.
 ## 8. Operations
 
 Pages in this section: [Automation (Ansible)](#automation-ansible) · [Cloud & FinOps](#cloud--finops) · [Contact directory](#contact-directory) · [Cost showback (TBM)](#cost-showback-tbm) · [Finance](#finance) · [License compliance](#license-compliance) · [Property register](#property-register) · [SBOM & vendor risk](#sbom--vendor-risk) · [Server patching](#server-patching) · [Update our contacts](#update-our-contacts) · [Vendors & cases](#vendors--cases)
@@ -745,6 +782,7 @@ Pages in this section: [Approvals & e-sign](#approvals--e-sign) · [Audit eviden
   2. Run or import a scan, review each control, attach artifacts.
   3. Export `.ckl`/`.cklb` or OSCAL for your assessor.
 - **Tips / safety defaults:** Compliance content is fetched from official sources at install or later from **Control libraries**.
+- **CIS Benchmarks (bring your own):** MMIT never ships or downloads licensed CIS content. Open **Library > Upload CIS Benchmark > How to get your CIS Benchmark files** for the steps: create a free CIS WorkBench account, download the PDF / Excel / XCCDF yourself, or run the open-source `mitre/cis-bench` tool yourself with your own login to export XCCDF, CSV, YAML or JSON. Upload the file (ISSO or Admin), review the preview, pick product / version / device type, and import. NIST 800-53 and ATT&CK references in the file are kept. Details: [CIS-BENCHMARKS.md](CIS-BENCHMARKS.md).
 
 ### ConMon & SPRS
 
@@ -861,10 +899,10 @@ Pages in this section: [Approvals & e-sign](#approvals--e-sign) · [Audit eviden
 
 `/poam`
 
-- **What it does:** Plan of Action & Milestones tracking with owner and ISSO, XLSX export.
+- **What it does:** Legacy per-system Plan of Action & Milestones (DoW workbook) with owner and ISSO, XLSX export. It is no longer a separate menu entry: open it from the **Legacy POA&M** tab of the Compliance Hub. New work goes in **POA&M & risks** (Compliance Hub).
 - **Who uses it:** ISSO, Network, Server, Finance.
 - **How to use it:**
-  1. Open **POA&M tracker**, add or import items, export XLSX.
+  1. Open **Security & Compliance → Compliance Hub → Legacy POA&M**, add or import items, export XLSX.
 - **Tips / safety defaults:** Changes are audited; access follows your role.
 
 ### Privileged access
@@ -909,7 +947,7 @@ Pages in this section: [Approvals & e-sign](#approvals--e-sign) · [Audit eviden
 
 ## 11. Service Desk
 
-Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes) · [Knowledge base](#knowledge-base) · [Major incidents](#major-incidents) · [On-call](#on-call) · [Projects](#projects) · [Service catalog](#service-catalog) · [Status page](#status-page) · [Tickets](#tickets)
+Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes) · [Knowledge base](#knowledge-base) · [Major incidents](#major-incidents) · [On-call](#on-call) · [Projects](#projects) · [CAB agenda](#cab-agenda) · [Request catalog](#service-catalog) · [Service catalogue](#service-catalogue) · [Status page](#status-page) · [Tickets](#tickets)
 
 ### Change calendar
 
@@ -934,6 +972,8 @@ Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes
 - **Tips / safety defaults:** Config changes detected without an approved change are flagged.
 
 ### Knowledge base
+
+**Audience and review (ITSM Phase 2):** every article is **Internal** (staff only) or **Self-Service** (shown to customers and in the portal). Articles move Draft -> In Review -> Published -> Archived with the buttons in the Review card; a different person must approve (separation of duties), and approval sets the **Next review date**. The list flags articles past their review date. On a ticket, the Related tab suggests articles; **Attach & share** links one and, for Self-Service articles, posts it to the requester. **Create KB from resolved ticket** drafts an Internal article from the resolution notes.
 
 `/kb`
 
@@ -964,6 +1004,14 @@ Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes
   1. Open **On-call**, create a rotation, add people.
 - **Tips / safety defaults:** Changes are audited; access follows your role.
 
+### Problems
+
+Find and remove the root cause behind incidents (ISO/IEC 20000-1 clause 8.6.3). Open one from a P1, major, resolved or repeat incident ("Create Problem / RCA" on the ticket or in the war room), from a failed change, or with **New problem**. The record holds the root cause summary, a 5-Whys list, timeline / contributing factors and corrective actions (owner, due date, done). **Publish known error to KB** turns the workaround into an Internal article linked to every incident on the problem. **Raise permanent-fix change** opens a Draft change pre-filled from the root cause. **RCA report** prints a clean evidence report (Print -> Save as PDF). The root cause is required before a problem can be Resolved.
+
+### Self-service portal
+
+`/portal` is the front door for employees and customer requesters: search help articles (Self-Service only), report a problem or ask for something in plain English, follow your own requests and reply, see pending approvals and current service notices. It has no staff menu; staff can open it from Service Desk to see what requesters see.
+
 ### Projects
 
 `/projects`
@@ -973,6 +1021,20 @@ Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes
 - **How to use it:**
   1. Open **Projects**, add a project and tasks.
 - **Tips / safety defaults:** Changes are audited; access follows your role.
+
+### Service catalogue
+
+`/services`
+
+- **What it does:** Lists your IT services (ISO/IEC 20000-1 clause 8.2.4) with owner, tier, SLA policy, customer scope and status. Open a service to link CMDB assets and see its open incidents, active changes and SLA targets.
+- **Tickets and SLAs:** Every ticket is an Incident (`INC-0001`) or a Service Request (`REQ-0001`). Use **Classify** on the ticket to set impact and urgency (the priority is calculated), link a service (its SLA policy applies) or an alert. The SLA badge shows On Track, At Risk (75% of the time used), Breached, Paused (state *Waiting* on the customer) or Met. Internal notes are never shown to customers. SLA targets are edited under **Admin > SLA policies** (`/itsm/sla`).
+- **Major incidents:** P1 Incidents (or any ticket you declare major) get a **War room** button: set the incident commander, log events and decisions, see impacted services and customers, raise an emergency change, and post customer updates to the status page in one click.
+
+### CAB agenda
+
+`/change/cab`
+
+- **What it does:** Changes waiting for authorization, emergency first, then by risk, with change freeze and readiness flags, plus approved changes in the next 14 days and post-implementation reviews due. On a change record, **Create maintenance window for this change** silences monitoring for the affected CIs during the change window (or link an existing window).
 
 ### Service catalog
 
@@ -1005,13 +1067,81 @@ Pages in this section: [Change calendar](#change-calendar) · [Changes](#changes
   2. Assign a group, add notes, link a change or asset, resolve.
 - **Tips / safety defaults:** Changes are audited; access follows your role.
 
+### Procurement, capital budget, hardware stockroom and vendors
+
+**Business > Finance > Procurement** (Finance, PM and IT staff): create a purchase request, add up to three vendor quotes and select the winner, then **Submit for approval**. The approval steps come from the amount (edit the thresholds at the bottom of the Procurement page; Finance only). Approvers sign from **Approvals** or the request page; the requester cannot approve their own request. Finance then issues the purchase order, the receiving team records what arrived (serials and asset tags create CMDB assets), and Finance records the invoice. The invoice is flagged when PO, receipt and invoice do not agree within 2%.
+
+The **Suggested purchases** tab lists end-of-life hardware, upcoming contract and circuit renewals, expiring licenses and certificates. Click **Create draft PR** to start a request; nothing is ordered automatically.
+
+**Capital budget** shows CapEx vs OpEx for the fiscal year. Set the capitalization threshold and fiscal-year start month in Settings (keys fin_capex_threshold and fiscal_start_month); group by quarter, cost center, customer or project and export CSV, XLSX, PDF or a printable view.
+
+**Hardware stockroom** tracks each asset's lifecycle (Ordered, Received, In Stock, Assigned, Retired, Wiped, Disposed) separately from monitoring status. Wipes need a Retired asset and a witness; disposal needs a Wiped asset. The wipe and disposal log cannot be edited or deleted.
+
+**Vendors**: click a vendor name for its detail page (account rep, 24x7 support, escalation, SLA, performance reviews, linked POs, renewals and end-of-life hardware). On an Incident ticket, use the Vendor case card to record the vendor and its case number.
+
+### People directory, org chart and HR requests
+
+- **People directory** (Service Desk → People directory): find anyone by name, title, department, email or phone. Only work contact details are kept. Never enter SSNs, dates of birth, home addresses, pay, banking or medical details: MMIT refuses SSN- and card-shaped numbers on these forms.
+- **Org chart** (People hub tab): built from each person's manager. Click a name to collapse or expand their team, or type a name to highlight it.
+- **Teams and customers:** HR or a global admin adds people to teams (which match ticket queues and on-call groups) and to customers. Any access change this implies is listed under *Access suggestions* for a global admin to apply; nothing changes a login by itself.
+- **HR requests** (Service Desk → HR requests): any staff member can open a confidential request and see only their own. Members of the **HR** group see the HR queue, add internal notes the requester never sees, and reply. Administrators who are not in HR cannot open cases. Text is encrypted at rest; anyone with root access to the server and the app key could still decrypt it, so restrict shell access.
+- **Send to IT:** on an Onboarding or Offboarding case (or a person's profile), HR clicks *Send to IT* to create one Service Request for the Help Desk listing work details, teams, customers and assigned hardware. HR notes and reasons for leaving are never included.
+
+### Compliance Hub (POA&M, CDRL, ISO evidence, DR, access reviews, QBR, CAPA, policies)
+
+Open **Security & Compliance → Compliance Hub**. The tab bar across the top (alphabetical) holds every compliance tool (including the **Legacy POA&M** tracker) and stays visible on item pages such as a POA&M, deliverable or review; the breadcrumb shows the full trail (for example **MMIT / Security & Compliance / Compliance Hub / POA&M & risks / POAM-2026-0001**); the overview shows open POA&M items, overdue dates, untracked live findings and anything due in the next 30 days.
+- **POA&M & risks:** add items by hand, or use the yellow banner to import live findings (failed hardening checks, pending security patches, end-of-life assets, expiring certificates, open problems). Importing twice never creates duplicates. **Federal POA&M CSV / XLSX** export the standard columns.
+- **CDRL deliverables:** add each contract deliverable (for example A001 Monthly status report), move it Draft → Internal Review → Submitted, then record acceptance with your password (e-signature) or let the customer accept it in their portal (**Contract deliverables**). Internal notes are never shown to customers. Monthly / quarterly / annual items create the next one automatically.
+- **ISO/ITIL evidence:** every ISO/IEC 20000-1 clause shows live counts, links to the evidence and Evidenced / Partial / Gap. **Printable offline index** downloads a single HTML file for auditors. **Verify Audit Integrity** checks the tamper-evident audit log.
+- **Audit calendar:** everything due across the hub plus certificate, contract and KB review dates; add your own audit dates.
+- **DR & continuity:** one plan per service with RTO / RPO targets and failover steps; log each tabletop or failover test. A failed test can raise a CAPA automatically.
+- **Access reviews:** start a campaign; flagged rows (people leaving, transfers, stale or never-used logins) sort to the top. Each person's manager (or ISSO) decides each row; **Raise access REQ** sends revocations to the Help Desk; ISSO signs the finished campaign.
+- **QBR report:** pick a customer and period, then download the offline HTML, print to PDF, or save a snapshot and attach it to a CDRL.
+- **CAPA register:** corrective / preventive / improvement actions. Someone other than the owner must verify effectiveness before it closes.
+- **Policies & training:** acknowledge each required policy with your password; ISSO sees compliance % and who is overdue, and publishing a new version asks everyone to re-acknowledge.
+
+### Projects, templates and proposals
+
+- **Projects (/projects):** open a project to use its tabs: WBS / List (click the arrow to collapse a phase), Kanban (drag a card or use its status menu), Gantt (zoom Day / Week / Month, toggle the baseline; red bars are the critical path), Gates & milestones (stage gates are signed with your password), RAID (risks, assumptions, issues, dependencies; a score of 15 or more turns health red), Live links (link CMDB assets, changes, tickets, PRs and more; chips show what is ready), RACI and Reports (PM, Finance, Engineering, Customer).
+- **Dependencies:** add finish-to-start links on the WBS tab. MMIT refuses links that would make a loop and shows the loop. Use **Reschedule from dependencies** to push dates out, and **Set baseline** to freeze the plan and see variance in days.
+- **Templates (/projects/templates):** pick a template, a name, a start date and the organization, press **Preview**, then **Create project**.
+- **Customer acceptance:** mark the project and its acceptance gate as customer-visible; the customer signs it from the portal (Projects) with their password.
+- **Proposals (/proposals, global administrators only):** add an opportunity, score it on the Scorecard tab, record the e-signed Bid / No-Bid decision, paste requirements into the Compliance tab, and build the BOM on the Pricing tab (pick a CMDB model to pull its average cost). Hover any RFI / RFP / RFQ / SOW / BAFO label for its meaning.
+- **Won -> Launch Transition:** set the stage to Won (a reason is required), review the preview, then press **Launch transition**. MMIT creates the customer organization (or links one), contract and budget, draft PRs and the transition project in one step. Running it again never creates duplicates.
+
+### Workspaces, pins, hub tabs and Ctrl-K record lookup
+
+- **Menu sections (0.37.0):** Service Desk, Inventory, Operate, Security & Compliance, **Business** (Capture & growth: Customer report, Proposals & pipeline; Finance: Capital budget, Cost showback (TBM), Finance, Procurement; Projects: Project templates, Projects), Reports and Admin. Hardware stockroom lives under Inventory > Assets. Vendors & cases stays under Service Desk and is also a tab on the Finance pages. Each section's sub-headings are accent-colored with a thin divider, and their items are indented under a faint guide line.
+- **Alert emails:** an identical alert is recorded and emailed once an hour (urgent alerts such as P1 tickets, devices down and tunnels down) or once a day (reminders such as EOL, contract / license renewals, weak certificates, KEV matches and budget warnings). On upgrade MMIT collapses duplicate open alerts left by earlier builds (see the Audit log entry "Alert cleanup").
+- **Workspace** (top of the menu): All Tools, Helpdesk / ITSM, ISSO / Compliance, NOC / Network, People / HR or Business. It hides menu links you do not need for that job; it never changes what you are allowed to open. Global administrators start on All Tools; other staff start on the workspace that matches their role. Choose **Show all tools** under the menu to go back.
+- **Pinned**: click the star in the top bar (or next to a page in Ctrl-K) to pin the current page at the top of the menu. Pins follow your account to any browser.
+- **Hub tabs**: related pages (Compliance Hub, Finance, Monitoring, People, Projects and Service Desk) show their sibling pages as alphabetical tabs across the top.
+- **Ctrl-K / Cmd-K**: type at least two characters to see matching devices (name or IP), tickets (INC-0001), changes (CHG-0001), problems (PRB-0001), services and KB articles, as well as pages.
+- **Jobs & notifications** (bell in the top bar): pending approvals, alerts and tickets for you, and recent background jobs. A small toast appears when a job you were watching finishes.
+- **Credential vault -> Test All**: health-checks every saved credential and device connector (Pass / Warn / Fail). It never shows secrets.
+- **Config diff -> Link to Change (CHG)**: tie detected configuration drift to the approved change that authorized it, or flag it as unauthorized.
+- **Evidence pack** (change and incident records): downloads an audit-ready ZIP (HTML report, JSON, SHA-256 manifest).
+- **View as role** (global admins, account menu): preview the menu and pages as Customer, Help Desk, ISSO, Network or PM. Nothing can be changed while previewing; click **Exit Preview** in the banner to return.
+
 ## 12. Agents and 1-click self-update
 
-**Install an agent (server or PC):**
-1. **Monitoring → Add Agent (servers & PCs)** (or `/monitoring/agents`).
-2. Pick **Linux**, **macOS** or **Windows**; set how many machines may use the token, an optional label and site; click **Get install command**.
-3. Run the one-line command on the machine (as root / administrator). The agent enrolls and appears in the CMDB within a minute.
-4. Optional: add `MMIT_ENABLE_PATCHING=1` to the command to allow MMIT to apply patches on that host. Without it, inventory and dry-runs still work.
+**Install an agent (server or PC):** Monitoring → **Add Agent (servers & PCs)** (or `/monitoring/agents`). The page is one stepped wizard; the command at the bottom updates as you click.
+1. **Select the platform:** API, Linux DEB (Ubuntu / Debian), Linux RPM (RHEL / Rocky / Alma / Fedora), macOS or Windows.
+2. **Server address:** prefilled from **Settings → Server URL**. Type a different `http://` or `https://` address only if this host must reach MMIT another way (for example an internal name).
+3. **Enrollment token:** leave the defaults (valid 24 hours, 1 machine) or open **Token options** to set hours, how many machines, a label, owner group, site, or **Accept any platform**. Kept a token from earlier? Use the **Use an existing token** tab and paste it.
+4. **TLS trust:**
+   - **Verify with the system CA store**: MMIT has a certificate from a public or company CA the host already trusts.
+   - **Trust MMIT's certificate (pinned)**: recommended for self-signed or private-CA certificates. The wizard shows the certificate's SHA-256; the install command carries it and the installer refuses to continue if the certificate it downloads does not match. Admins can paste a different certificate (for example your private CA) in **Certificate agents pin** on the right.
+   - **Skip TLS verification (-k)**: lab only.
+5. Click **Generate install command**. The token is created now (never before), the real command appears with a **Copy** button, and a live panel shows **Waiting for agent…**.
+6. Run the command on the host as root / administrator. Within seconds the panel shows **✅ host connected — agent version** with a link to its CMDB asset (multi-use tokens show "X of Y enrolled"). **Generate another** starts over.
+7. Optional: add `MMIT_ENABLE_PATCHING=1` to the command to allow MMIT to apply patches on that host. Without it, inventory and dry-runs still work.
+
+**Air-gapped hosts:** download the **Linux / macOS / Windows bundle** under the command (installer, agent, `ca.pem`, `SHA256SUMS`, README; no token inside), copy it to the host, verify it with `sha256sum -c SHA256SUMS`, and run the **Offline bundle** command shown with your generated command. The host still needs outbound HTTPS to MMIT to enroll and check in.
+
+**Token safety:** tokens are stored only as hashes, expire, are limited to a number of machines and to a platform family (Linux tokens refuse a Windows agent, and so on). A banner offers **Revoke unused tokens** when tokens nobody used are still active. Repeated failed enrollments from one address are blocked for 10 minutes (HTTP 429) and logged in the audit trail.
+
+**Windows:** the agent is pure PowerShell and runs as a SYSTEM scheduled task every minute (the first run starts immediately). MMIT ships no compiled binaries, so there is no native Windows service: the task survives reboots, but it is not listed in Services.msc.
 
 **How agents work:** the agent runs as its own low-privilege user (`mmit-agent` on Linux), connects **outbound only** on HTTPS 443, sends inventory and health, and picks up queued jobs (refresh, dry-run, update). No inbound port is opened on the server.
 

@@ -70,7 +70,15 @@ class _FakeUnlicensedFgt(BaseHTTPRequestHandler):
         if u.path == "/api/v2/monitor/system/config/backup": return self._send(200, raw=f"#config-version=FGT61E-7.2.8\nconfig system admin\n edit admin\n set password {FGT_CFG_SECRET}\n next\nend\n".encode())
         return self._send(404, {"status": "error"})
     do_POST = do_GET
-_fgt_srv = ThreadingHTTPServer(("127.0.0.1", 0), _FakeUnlicensedFgt); threading.Thread(target=_fgt_srv.serve_forever, daemon=True).start(); FGT_PORT = _fgt_srv.server_address[1]
+# MMIT talks HTTPS to FortiGates with TLS verification ON by default, so the fake must speak TLS. run_all.sh makes a per-run test CA
+# that only the isolated test server trusts (SSL_CERT_FILE) and hands us the 127.0.0.1 leaf cert; product verify defaults stay unchanged.
+if not (os.environ.get("E2E_TLS_CERT") and os.environ.get("E2E_TLS_KEY")):
+    skip("needs run_all.sh's per-run TLS fixture (E2E_TLS_CERT / E2E_TLS_KEY) for the fake HTTPS FortiGate")
+import ssl as _ssl
+_fgt_srv = ThreadingHTTPServer(("127.0.0.1", 0), _FakeUnlicensedFgt)
+_tls = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER); _tls.load_cert_chain(os.environ["E2E_TLS_CERT"], os.environ["E2E_TLS_KEY"])
+_fgt_srv.socket = _tls.wrap_socket(_fgt_srv.socket, server_side=True)
+threading.Thread(target=_fgt_srv.serve_forever, daemon=True).start(); FGT_PORT = _fgt_srv.server_address[1]
 
 def watch(page, label):
     page.on("console", lambda m: problems.append(f"{label}: console.{m.type}: {m.text[:200]} @ {m.location.get('url')}") if m.type == "error" else None)

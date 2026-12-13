@@ -12,7 +12,7 @@ def ok(m): print("PASS", m)
 
 assert not any(p.startswith("/agents") for p in security.CSRF_EXEMPT_PREFIXES), security.CSRF_EXEMPT_PREFIXES
 assert not any(p.startswith("/agents") for p in security.CSRF_EXEMPT_EXACT)
-assert "/api/" in security.CSRF_EXEMPT_PREFIXES
+assert "/api/" not in security.CSRF_EXEMPT_PREFIXES and "/api/agent/ingest" in security.CSRF_EXEMPT_EXACT
 ok("no /agents/ CSRF exemption; /api/ machine routes still exempt")
 
 with TestClient(app, raise_server_exceptions=True) as c:

@@ -6,6 +6,7 @@ the cleanup, and what the drill taught us. Lab labels are generic; no addresses,
 
 | Test case | What it proves |
 |---|---|
+| [agent-install-wizard.md](agent-install-wizard.md) | Add Agent wizard: pinned TLS, offline bundles, platform enforcement, live enrollment status on Linux and Windows. |
 | [agent-self-update.md](agent-self-update.md) | Click-only agent self-update: admin queues agent_update, Linux and Windows agents pull it over outbound 443, verify SHA-256 + syntax, keep .bak, swap atomically and report Done; older agents told to re-run the installer once; nothing automatic |
 | [cert-renewal-push.md](cert-renewal-push.md) | Staged cert → Internal Lab CA signs → push refused while the change is pending → approved push to a FIPS-CC PA-VM with fingerprint read-back → rollback proves it is gone; management cert untouched |
 | [config-drift-remediation.md](config-drift-remediation.md) | Out-of-band firewall change → drift + diff → linked change → revert on device → re-pull verifies → closed |
@@ -18,6 +19,7 @@ the cleanup, and what the drill taught us. Lab labels are generic; no addresses,
 | [monitoring-incident.md](monitoring-incident.md) | Outage alert → incident → approved change → live fix → recovery detected → alert resolved → closeout |
 | [no-auto-scan.md](no-auto-scan.md) | MMIT never scans or sweeps the network unless a person starts it or turns on a schedule |
 | [oscal-and-palo-hardening.md](oscal-and-palo-hardening.md) | OSCAL 1.2.3 SSP / POA&M / Assessment Results from the full NIST 800-53 Rev 5 catalog pass NIST's own schemas; read-only Palo Alto hardening check on a Panorama-managed and two standalone firewalls with zero changes |
+| [release-0.37.0-beta.1.md](release-0.37.0-beta.1.md) | Release testing matrix for 0.37.0-beta.1: CSRF, upgrade paths, load test, CIS import formats, installers per OS, Business navigation, alert fix. |
 | [patching-and-software.md](patching-and-software.md) | Agent software inventory + pending updates (Ubuntu, Fedora, Windows) into the CMDB, /software search + CSV, /patching compliance, dry-run through the outbound-443 job queue; nothing installed |
 | [ssl-cert-monitoring.md](ssl-cert-monitoring.md) | SSL certificate monitoring from the right source per device (TLS probe, device API, Linux and Windows agents): 5-day test cert → Critical alert → renewed cert auto-resolves; tiered 30/14/7/expired alerts without spam; device-API inventory of 10 lab devices with CA/vendor-default noise rules |
 | [standalone-cert-automation.md](standalone-cert-automation.md) | Built-in certificate automation (vendored ACR core): live inspect, read-only device facts, ML-DSA blocked on FIPS-CC / 11.x before any change, dry run, audit |

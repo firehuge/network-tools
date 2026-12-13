@@ -126,6 +126,7 @@
 <div class="card">
   <h2>Actions</h2>
   <form method="post" action="/ipsec/{{tun.id}}/check" style="display:inline"><button class="btn">Check tunnel status</button></form>
+  <form method="post" action="/ipsec/{{tun.id}}/monitor" style="display:inline" id="ip-mon"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><input type="hidden" name="on" value="{{'0' if tun.monitor else '1'}}"><button class="btn sec" title="Opt-in: poll this tunnel on a schedule (read-only) and raise an alert when it goes down">{{'Stop scheduled down alerts' if tun.monitor else 'Alert me when this tunnel goes down'}}</button></form>{% if tun.monitor_status %} <span class="muted small">Scheduled check: {{tun.monitor_status}}</span>{% endif %}
   <form method="post" action="/ipsec/{{tun.id}}/change" style="display:inline"><button class="btn sec">Create Change Request</button></form>
   {% if tun.change_id %}<a href="/changes/{{tun.change_id}}">Change #{{tun.change_id}}</a>{% endif %}
   <a class="btn sec" href="/ipsec/{{tun.id}}/worksheet.csv">Export worksheet (CSV)</a>
@@ -170,6 +171,6 @@ function genpsk(){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0
 function revealpsk(id){const e=document.getElementById('pskshow');if(e.dataset.on){e.textContent='••••••••';delete e.dataset.on;return;}
  fetch('/ipsec/'+id+'/psk',{credentials:'same-origin'}).then(r=>r.json()).then(j=>{e.textContent=j.psk||'(not set)';e.dataset.on=1;});}
 ipm();
-<\/script>
+</script>
 {% endif %}
 {% endblock %}

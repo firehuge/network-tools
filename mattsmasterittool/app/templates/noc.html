@@ -1,0 +1,20 @@
+<!doctype html><html lang="en" data-noc-theme="dark"><head><meta charset="utf-8"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f6feb'/%3E%3Ctext x='8' y='12' font-size='10' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='white'%3EM%3C/text%3E%3C/svg%3E"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOC wallboard · MMIT</title><link rel="stylesheet" href="/static/noc.css?v={{ asset_v }}"></head>
+<body><header class="nb-h"><div class="nb-brand"><a href="/monitoring" title="Back to Monitoring">MMIT</a> <span>NOC wallboard</span></div>
+<div class="nb-tabs" role="tablist"><button role="tab" id="nb-t-ov" class="on" data-view="ov" aria-selected="true">Overview</button><button role="tab" id="nb-t-tp" data-view="tp" aria-selected="false">Live topology</button></div>
+<div class="nb-ctl"><label><input type="checkbox" id="nb-rotate"> Rotate views</label><button id="nb-theme" type="button">Light</button><button id="nb-fs" type="button">Full screen</button><span id="nb-upd" class="nb-muted" aria-live="polite">Updated {{D.as_of}}</span></div></header>
+<main><section id="nb-ov" class="nb-view on" aria-labelledby="nb-t-ov">
+<div class="nb-kpis" id="nb-kpis">
+<a class="nb-k up" href="/monitoring?status=Up"><b data-k="up">{{D.k.up}}</b><span>Up</span></a>
+<a class="nb-k warn" href="/monitoring?status=Warning"><b data-k="warn">{{D.k.warn}}</b><span>Warning</span></a>
+<a class="nb-k down" href="/monitoring?status=Down"><b data-k="down">{{D.k.down}}</b><span>Down</span></a>
+<a class="nb-k stale" href="/monitoring?status=Stale"><b data-k="stale">{{D.k.stale}}</b><span>Stale</span></a>
+<a class="nb-k al" href="/alerts"><b data-k="open_n">{{D.open_n}}</b><span>Open alerts</span></a></div>
+<div class="nb-grid"><div class="nb-card"><h2>Down &amp; warning devices</h2><table class="nb-t"><thead><tr><th>Device</th><th>Status</th><th>CPU</th><th>Mem</th><th>Disk</th><th>Last seen</th></tr></thead><tbody id="nb-bad">
+{% for r in D.bad %}<tr class="s-{{r.status|lower}}"><td><a href="/assets/{{r.id}}">{{r.hostname}}</a> <span class="nb-muted">{{r.ip}}</span></td><td><span class="nb-pill s-{{r.status|lower}}">{{r.status}}</span></td><td>{{ '%.0f%%'|format(r.cpu) if r.cpu is not none else '—' }}</td><td>{{ '%.0f%%'|format(r.mem) if r.mem is not none else '—' }}</td><td>{{ '%.0f%%'|format(r.disk) if r.disk is not none else '—' }}</td><td class="nb-muted">{{r.last_seen or 'never'}}</td></tr>
+{% else %}<tr><td colspan="6" class="nb-ok">All monitored devices are healthy.</td></tr>{% endfor %}</tbody></table></div>
+<div class="nb-card"><h2>Open alerts</h2><ul class="nb-al" id="nb-al">{% for a in D.alerts %}<li class="sev-{{a.severity}}"><span class="nb-pill sev-{{a.severity}}">{{a.kind}}</span> {{a.message}} <span class="nb-muted">{{a.ts}}{% if a.state=='acked' %} · acknowledged{% endif %}</span></li>{% else %}<li class="nb-ok">No open alerts.</li>{% endfor %}</ul></div></div>
+</section>
+<section id="nb-tp" class="nb-view" aria-labelledby="nb-t-tp"><div class="nb-card nb-topo"><svg id="nb-svg" viewBox="0 0 1000 600" role="img" aria-label="Live topology"></svg><p class="nb-muted nb-legend"><span class="dot up"></span>Up <span class="dot warn"></span>Warning <span class="dot down"></span>Down <span class="dot stale"></span>Stale / unknown <span class="dot ext"></span>External</p></div></section></main>
+<script type="application/json" id="nb-data">{{ D_json|safe }}</script>
+<script src="/static/noc.js?v={{ asset_v }}" defer></script></body></html>

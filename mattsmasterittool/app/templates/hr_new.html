@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}New HR request{% endblock %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Confidential</div><h1>New HR request</h1></div><div class="rec-act"><a class="btn sec" href="/hr">Cancel</a><button class="btn" form="hr-form">Submit</button></div></div>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="notice warn" id="pii-notice" role="note"><b>Privacy:</b> {{ pii_notice }} HR requests are visible only to you and HR. Entries that look like a Social Security or card number are refused.</div>
+<form id="hr-form" method="post" action="/hr/new" class="grid2">
+<label>Category<select name="category" id="hr-cat">{% for c in categories %}<option {{'selected' if c==category}}>{{c}}</option>{% endfor %}</select></label>
+<label>Subject *<input name="title" required maxlength="200"></label>
+<label>About a person in the directory (optional)<select name="subject_person_id"><option value="">— me / not about a person —</option>{% for p in people %}<option value="{{p.id}}" {{'selected' if p.id==person_id}}>{{p.full_name}}{% if p.department %} · {{p.department}}{% endif %}</option>{% endfor %}</select></label>
+<label>Start date / last day (optional)<input type="date" name="effective_date"></label>
+<label style="grid-column:1/-1">Details<textarea name="body" rows="7" placeholder="What do you need? Work information only."></textarea></label>
+<label style="grid-column:1/-1" id="hr-reason">Reason for leaving (Offboarding only; stays in HR, never sent to IT)<input name="reason"></label>
+<div><button class="btn">Submit</button></div></form>{% endblock %}

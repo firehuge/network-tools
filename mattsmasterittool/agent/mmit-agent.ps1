@@ -1,9 +1,43 @@
 # Matt's Master IT Tool agent for Windows - pure PowerShell 5.1+, no Python. Runs once per invocation (scheduled task every minute).
-param([string]$Server, [string]$KeyFile = "$env:ProgramData\MMITAgent\agent.key", [string]$Enroll = "", [switch]$Insecure)
+param([string]$Server, [string]$KeyFile = "$env:ProgramData\MMITAgent\agent.key", [string]$Enroll = "", [switch]$Insecure, [string]$CaFile = "")
 $Version = "2.4.2"
 $Caps = @("agent_update")   # 2.4.0: click-only self-update job (SHA-256 verified, atomic replace)
 # -Insecure (self-signed lab cert): a compiled policy, because a scriptblock callback fails with 'no Runspace' under remoting/RMM/scheduled runs
 if ($Insecure) { Add-Type 'using System.Net; using System.Security.Cryptography.X509Certificates; public class MmitTrustAll : ICertificatePolicy { public bool CheckValidationResult(ServicePoint s, X509Certificate c, WebRequest r, int p) { return true; } }' -ErrorAction SilentlyContinue; [System.Net.ServicePointManager]::CertificatePolicy = New-Object MmitTrustAll }
+# Pinned TLS (0.37): trust only the MMIT certificate whose SHA-256 was in the install command. Compiled C# delegate (a scriptblock
+# callback fails with 'no Runspace' under scheduled/remoting runs). Accepts the pinned self-signed leaf, or a chain that ends in the
+# pinned CA; expiry is still checked; host name is not (the pin proves the server, and agents often use an IP).
+function Use-MmitPin([string]$CaFile) {
+  if (-not ("MmitPin" -as [type])) { Add-Type -TypeDefinition @"
+using System; using System.Net; using System.Net.Security; using System.Security.Cryptography; using System.Security.Cryptography.X509Certificates;
+public static class MmitPin {
+  public static X509Certificate2 Anchor; public static string Pin;
+  static string H(byte[] b) { using (var s = SHA256.Create()) { return BitConverter.ToString(s.ComputeHash(b)).Replace("-", ""); } }
+  public static void Install(string pemPath) {
+    string t = System.IO.File.ReadAllText(pemPath); int a = t.IndexOf("-----BEGIN CERTIFICATE-----"), z = t.IndexOf("-----END CERTIFICATE-----");
+    if (a < 0 || z < 0) throw new Exception("ca.pem has no certificate");
+    string b64 = t.Substring(a + 27, z - a - 27).Replace("\r", "").Replace("\n", "").Trim();
+    Anchor = new X509Certificate2(Convert.FromBase64String(b64)); Pin = H(Anchor.RawData);
+    ServicePointManager.ServerCertificateValidationCallback = new RemoteCertificateValidationCallback(Check); }
+  public static bool Check(object s, X509Certificate c, X509Chain ch, SslPolicyErrors e) {
+    if (c == null) return false; var leaf = new X509Certificate2(c);
+    if (DateTime.Now > leaf.NotAfter || DateTime.Now < leaf.NotBefore) return false;
+    if (H(leaf.RawData) == Pin) return true;
+    var x = new X509Chain(); x.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck; x.ChainPolicy.ExtraStore.Add(Anchor);
+    x.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+    if (!x.Build(leaf)) return false;
+    var root = x.ChainElements[x.ChainElements.Count - 1].Certificate; return H(root.RawData) == Pin; }
+}
+"@ }
+  [MmitPin]::Install($CaFile)
+}
+function Get-PemSha256([string]$Path) {
+  $t = Get-Content $Path -Raw; $m = [regex]::Match($t, '-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----')
+  if (-not $m.Success) { return "" }
+  $der = [Convert]::FromBase64String(($m.Groups[1].Value -replace '\s', ''))
+  return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($der)) -replace '-', '').ToLower()
+}
+if ($CaFile) { Use-MmitPin $CaFile }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13 } catch { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 }
 function Ident {
   $os = Get-CimInstance Win32_OperatingSystem; $bios = Get-CimInstance Win32_BIOS
@@ -19,7 +53,11 @@ function SaveKey($k) { New-Item -ItemType Directory -Force (Split-Path $KeyFile)
 $key = if (Test-Path $KeyFile) { (Get-Content $KeyFile -Raw).Trim() } else { "" }
 if (-not $key) {
   if (-not $Enroll) { throw "No agent key: run with -Enroll <token>" }
-  $b = Ident; $b.token = $Enroll; $r = Post "/api/agent/enroll" $b $null; $key = $r.agent_key; SaveKey $key; Write-Output "Enrolled as asset $($r.asset_id)"
+  $b = Ident; $b.token = $Enroll; $r = $null
+  $eap0 = $ErrorActionPreference
+  try { $ErrorActionPreference = "Stop"; $r = Post "/api/agent/enroll" $b $null; $ErrorActionPreference = $eap0 } catch { $ErrorActionPreference = $eap0; $d = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { " " + $_.ErrorDetails.Message } else { "" }; Write-Output "Enrollment failed: $($_.Exception.Message)$d"; exit 1 }
+  if (-not $r -or -not $r.agent_key) { Write-Output "Enrollment failed: MMIT returned no agent key"; exit 1 }   # never leave an empty agent.key behind
+  $key = $r.agent_key; SaveKey $key; Write-Output "Enrolled as asset $($r.asset_id)"
 }
 $os = Get-CimInstance Win32_OperatingSystem
 $cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average

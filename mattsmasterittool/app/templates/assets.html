@@ -8,6 +8,7 @@
 </details>
 {% endif %}
 <div class="card row" style="align-items:center"><form class="row" method="get" style="flex:1;margin:0" role="search"><input name="s" value="{{s}}" placeholder="Search name, vendor, model, serial, IP, site…" aria-label="Search the CMDB" style="flex:1"><button class="btn sec">Search</button></form><span class="density" role="group" aria-label="Row density"><button type="button" data-d="comfortable">Comfortable</button><button type="button" data-d="compact">Compact</button></span>
+{% set sv_page = '/assets' %}{% include "_saved_views.html" %}
 {% if u.is_platform_admin %}<a class="btn sec" href="/cmdb/sync">Sync All to CMDB</a>{% endif %}
 <details class="rel"><summary class="btn sec">More ▾</summary><div class="menu">
 <form method="post" action="/assets/import" enctype="multipart/form-data"><b>Import from CSV</b><br><input type="file" name="file" accept=".csv" aria-label="CSV file"><br><button class="btn sm">Import</button> <a href="/assets.template.csv" class="muted">Download template</a></form>

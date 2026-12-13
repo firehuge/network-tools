@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Self-service portal{% endblock %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<section class="portal-hero"><h1>How can we help, {{u.name or u.username}}?</h1>
+<form method="get" action="/portal" class="portal-search" role="search"><input type="search" name="s" value="{{s}}" placeholder="Search help articles (e.g. reset password, VPN, printer)" aria-label="Search help articles"><button class="btn">Search</button></form></section>
+{% if outages %}<div class="card portal-outage" id="portal-outages"><h3>🚦 Current service notices</h3>{% for o in outages %}<div><span class="pill {{'red' if o.impact in ('Major','Critical') else 'yellow'}}">{{o.status}}</span> {{o.title}} <span class="muted small">since {{o.start or ''}}</span></div>{% endfor %}</div>{% endif %}
+<div class="grid2"><div class="card" id="portal-kb"><h3>{{ 'Search results' if s else 'Popular help articles' }}</h3>
+{% for a in arts %}<div class="portal-item">📄 <a href="/portal/kb/{{a.id}}">{{a.title}}</a></div>{% else %}<p class="muted">{{ 'No matching articles — raise a request below and we will help.' if s else 'No help articles published yet.' }}</p>{% endfor %}</div>
+<div class="card" id="portal-new"><h3>Get help</h3><form method="post" action="/portal/submit" class="portal-form">
+<div class="row" role="radiogroup" aria-label="Type"><label><input type="radio" name="kind" value="Issue" checked> Something is broken</label><label><input type="radio" name="kind" value="Request"> I need something</label></div>
+<label>What do you need?<input name="title" required maxlength="150" placeholder="e.g. Cannot connect to VPN from home"></label>
+<label>Details<textarea name="description" rows="3" placeholder="What happened, when, and any error message"></textarea></label>
+<label>How much is this affecting you?<select name="urgency">{% for x in urgency %}<option {{'selected' if loop.index==2}}>{{x}}</option>{% endfor %}</select></label>
+<button class="btn">Submit</button></form></div></div>
+<div class="card" id="portal-mine"><h3>My requests</h3><table class="dense"><thead><tr><th>Number</th><th>Summary</th><th>Type</th><th>Status</th><th>Opened</th></tr></thead><tbody>
+{% for t in mine %}<tr><td><a href="/portal/t/{{t.id}}">{{t.ticket_key or t.id}}</a></td><td>{{t.title}}</td><td>{{ 'Request' if t.ticket_type=='Service Request' else 'Issue' }}</td><td><span class="pill {{'green' if t.status in ('Resolved','Closed') else 'yellow' if t.status=='Waiting' else 'grey'}}">{{ 'Waiting on you' if t.status=='Waiting' else t.status }}</span></td><td class="muted">{{t.created}}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">You have no requests yet.</td></tr>{% endfor %}</tbody></table>
+{% if approvals %}<h3 style="margin-top:12px">Pending approvals</h3>{% for c in approvals %}<div>{{c.change_key or c.id}} {{c.title}} <span class="pill yellow">{{c.status}}</span></div>{% endfor %}{% endif %}</div>
+{% set _dl = cmp_portal_deliverables() %}{% if _dl %}<div class="card" id="portal-deliverables-card"><h2 style="margin-top:0">Contract deliverables</h2><p>{{_dl|length}} deliverable(s) from your service provider. <a href="/portal/deliverables">Review and accept</a></p></div>{% endif %}{% endblock %}

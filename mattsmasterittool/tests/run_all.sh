@@ -34,7 +34,7 @@ _TC=${MMIT_TEST_CONTENT:-$HOME/mmit-test-content}
 if [ -z "${E2E_CONTENT:-}" ] && [ -s "$_TC/nist/NIST_SP-800-53_rev5_catalog.json" ]; then export E2E_CONTENT=$_TC/nist; fi
 export E2E_CONTENT=${E2E_CONTENT:-$R/tests/fixtures/nist}
 echo "content: $E2E_CONTENT"
-export PYTHONPATH=.
+export PYTHONPATH=.${MMIT_EXTRA_PYTHONPATH:+:$MMIT_EXTRA_PYTHONPATH}  # e.g. a playwright venv site-packages for *_browser suites
 # Ensure every e2e process auto-patches httpx for CSRF (suites that never import isolation).
 SITE_CSRF="$T/site-csrf"
 mkdir -p "$SITE_CSRF"
@@ -68,6 +68,28 @@ echo "collectors: syslog=$E2E_SYSLOG tls=$E2E_SYSLOG_TLS netflow=$E2E_NETFLOW sf
 
 .venv/bin/python -c "from tests.isolation import require_isolated; require_isolated(); print('isolation armed', '$T')"
 
+# One test run at a time on this host: pytest + browser E2E running side by side starved each other (and both want :8811).
+if [ "${MMIT_RUNNER_LOCK_HELD:-}" != 1 ]; then exec 9>/tmp/mmit-test-runner.lock; fi
+if [ "${MMIT_RUNNER_LOCK_HELD:-}" != 1 ] && ! flock -n 9; then echo "MMIT tests: another run_all / test_all.sh holds /tmp/mmit-test-runner.lock; refusing to run in parallel" >&2; exit 3; fi
+# Throwaway TLS fixture for fake devices (e2e_netpatch_browser's fake FortiGate): a per-run test CA + 127.0.0.1 leaf cert.
+# Only the isolated test server trusts it (SSL_CERT_FILE = certifi bundle + this CA); product TLS verification stays ON.
+mkdir -p "$T/tls"
+if openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=MMIT E2E Test CA" -keyout "$T/tls/ca.key" -out "$T/tls/ca.pem" \
+     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1 \
+   && openssl req -newkey rsa:2048 -nodes -subj "/CN=127.0.0.1" -keyout "$T/tls/leaf.key" -out "$T/tls/leaf.csr" >/dev/null 2>&1 \
+   && printf "subjectAltName=IP:127.0.0.1,DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n" > "$T/tls/leaf.ext" \
+   && openssl x509 -req -in "$T/tls/leaf.csr" -CA "$T/tls/ca.pem" -CAkey "$T/tls/ca.key" -CAcreateserial -days 2 -extfile "$T/tls/leaf.ext" -out "$T/tls/leaf.pem" >/dev/null 2>&1; then
+  { cat "$(.venv/bin/python -c 'import certifi;print(certifi.where())' 2>/dev/null || echo /etc/ssl/certs/ca-certificates.crt)" 2>/dev/null; cat "$T/tls/ca.pem"; } > "$T/tls/ca-bundle.pem"
+  export SSL_CERT_FILE="$T/tls/ca-bundle.pem" E2E_TLS_CERT="$T/tls/leaf.pem" E2E_TLS_KEY="$T/tls/leaf.key"
+  echo "tls fixture: per-run test CA under $T/tls (trusted only by the isolated test server)"
+else
+  echo "tls fixture: openssl failed; suites needing a TLS fake device will SKIP"
+fi
+server_alive() { [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:8811/login)" = 200 ]; }
+server_dead_report() {
+  echo "TEST SERVER DIED ($1): http://127.0.0.1:8811/login stopped answering. Remaining suites NOT RUN (no cascade of connection-refused failures)."
+  echo "  last lines of $T/server.log:"; tail -n 25 "$T/server.log" 2>/dev/null | sed 's/^/    | /' | cut -c1-240
+}
 bash tests/dev_server.sh
 for i in $(seq 1 90); do
   [ -s "$MMIT_PWFILE" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8811/login)" = 200 ] && break
@@ -90,9 +112,12 @@ except Exception: pass
 c.commit()
 PY
 
-SUITES="e2e_isolation_guard e2e_nav e2e_monlist e2e_cfgstore e2e_netcfg_auth e2e_cfgcopy e2e_projects_tenancy e2e_cloud_tenancy e2e_finance_tenancy e2e_setup_assign e2e_poam e2e_netcfg_edit e2e_vendors e2e_fwretrieve e2e_oncall_tenancy e2e_test e2e_p3 e2e_lib e2e_snmp e2e_tc e2e_forms e2e_remed e2e_cis e2e_netcfg e2e_fwrules e2e_syslog e2e_kb e2e_oncall e2e_pam e2e_backups e2e_status e2e_topo e2e_dcim e2e_ntp e2e_grc e2e_conmon e2e_approvals e2e_tenancy e2e_tenancy_foundation e2e_sso e2e_vulnscan e2e_selfbackup e2e_licenses e2e_flows e2e_siemx e2e_dcimx e2e_ipamx e2e_sbom e2e_mobile e2e_lists e2e_stigview e2e_mir e2e_stigview_rules e2e_lifecycle e2e_stig_carry e2e_stig_official_import e2e_device_remed_loop e2e_guided_ux e2e_tenancy_kb e2e_tenancy_status_backups e2e_siteinfo e2e_ipsec e2e_certs_tenancy e2e_eol_dashboard e2e_setup_checklist e2e_customer_report e2e_update_check e2e_cve_posture e2e_security e2e_csrf_smoke e2e_upload_limits e2e_login_form_body e2e_browser_forms e2e_mfa_enforce e2e_snmpv3 e2e_hw_os_eol e2e_custdir e2e_vuln_scan_opt_in e2e_contacts_global e2e_cis_attest e2e_ux_polish e2e_itil_change e2e_authz_matrix e2e_ux_polish2 e2e_norole_portal e2e_tenant_operator_flow e2e_alert_scope e2e_harden e2e_bod2604 e2e_remedpolicy e2e_logretention e2e_auditlog e2e_bod2602 e2e_cisextras e2e_timezone e2e_evidencepkg e2e_apiread e2e_tbm e2e_assetprop e2e_certauto e2e_netpatch_browser e2e_update_progress_browser e2e_ui_redesign_browser"
+SUITES="e2e_isolation_guard e2e_nav e2e_monlist e2e_cfgstore e2e_netcfg_auth e2e_cfgcopy e2e_projects_tenancy e2e_cloud_tenancy e2e_finance_tenancy e2e_setup_assign e2e_poam e2e_netcfg_edit e2e_vendors e2e_fwretrieve e2e_oncall_tenancy e2e_test e2e_p3 e2e_lib e2e_snmp e2e_tc e2e_forms e2e_remed e2e_cis e2e_netcfg e2e_fwrules e2e_syslog e2e_kb e2e_oncall e2e_pam e2e_backups e2e_status e2e_topo e2e_dcim e2e_ntp e2e_grc e2e_conmon e2e_approvals e2e_tenancy e2e_tenancy_foundation e2e_sso e2e_vulnscan e2e_selfbackup e2e_licenses e2e_flows e2e_siemx e2e_dcimx e2e_ipamx e2e_sbom e2e_mobile e2e_lists e2e_stigview e2e_mir e2e_stigview_rules e2e_lifecycle e2e_stig_carry e2e_stig_official_import e2e_device_remed_loop e2e_guided_ux e2e_tenancy_kb e2e_tenancy_status_backups e2e_siteinfo e2e_ipsec e2e_certs_tenancy e2e_eol_dashboard e2e_setup_checklist e2e_customer_report e2e_update_check e2e_cve_posture e2e_security e2e_csrf_smoke e2e_upload_limits e2e_login_form_body e2e_browser_forms e2e_mfa_enforce e2e_snmpv3 e2e_hw_os_eol e2e_custdir e2e_vuln_scan_opt_in e2e_contacts_global e2e_cis_attest e2e_ux_polish e2e_itil_change e2e_authz_matrix e2e_ux_polish2 e2e_norole_portal e2e_tenant_operator_flow e2e_alert_scope e2e_harden e2e_bod2604 e2e_remedpolicy e2e_logretention e2e_auditlog e2e_bod2602 e2e_cisextras e2e_timezone e2e_evidencepkg e2e_apiread e2e_tbm e2e_assetprop e2e_certauto e2e_netpatch_browser e2e_update_progress_browser e2e_ui_redesign_browser e2e_agent_wizard_browser e2e_monitoring_noc_browser e2e_monitoring_batch2_browser e2e_ticketing_itil_browser e2e_itsm_phase2_browser e2e_enterprise_qol_browser e2e_finance_procurement_browser e2e_projects_proposals_browser e2e_people_hr_browser e2e_compliance_pack_browser"
 fail=0; pass_n=0; skip_n=0; fail_n=0
+server_dead=0; notrun_n=0
 for s in ${@:-$SUITES}; do
+  if [ "$server_dead" = 1 ]; then notrun_n=$((notrun_n+1)); continue; fi
+  if ! server_alive; then server_dead=1; fail=1; fail_n=$((fail_n+1)); server_dead_report "before $s"; notrun_n=$((notrun_n+1)); continue; fi
   if ! .venv/bin/python -c "from tests.isolation import require_isolated; require_isolated()"; then
     echo "$s: FAIL BLOCKED by live-data guard"; fail=1; fail_n=$((fail_n+1)); continue
   fi
@@ -118,10 +143,11 @@ c.commit()" ;;
     fail=1; fail_n=$((fail_n+1))
     echo "$s: FAIL rc=$rc $(echo "$out" | grep -c PASS) pass | $(echo "$finale" | cut -c1-120)"
     echo "$out" | grep -v '^PASS' | tail -6 | sed 's/^/    | /' | cut -c1-240
+    server_alive || { server_dead=1; server_dead_report "during $s: that FAIL is the server dying, not necessarily the suite"; }
   fi
 done
 # Unit tests (tests/test_*.py): each gets its own throwaway DB under the isolated dir.
-if [ -z "${1:-}" ] || [ "${MMIT_UNIT:-}" = 1 ]; then
+if [ "${MMIT_SKIP_UNIT:-}" != 1 ] && { [ -z "${1:-}" ] || [ "${MMIT_UNIT:-}" = 1 ]; }; then
   for f in tests/test_*.py; do
     b=$(basename "$f" .py)
     out=$(PYTHONPATH=. MMIT_TEST_DIR=$T ITOPS_DB=$T/unit_$b.db E2E_DB=$T/unit_$b.db timeout 600 .venv/bin/python "$f" 2>&1); rc=$?
@@ -129,8 +155,9 @@ if [ -z "${1:-}" ] || [ "${MMIT_UNIT:-}" = 1 ]; then
     else fail=1; fail_n=$((fail_n+1)); echo "$b: FAIL (unit) rc=$rc"; echo "$out" | tail -6 | sed 's/^/    | /' | cut -c1-240; fi
   done
 fi
-.venv/bin/python tests/crawl.py http://127.0.0.1:8811 "$MMIT_PWFILE" 2>&1 | tee "$T/crawl.out" | tail -3
+if [ "$server_dead" = 1 ]; then echo "crawl: NOT RUN (test server died)"
+else .venv/bin/python tests/crawl.py http://127.0.0.1:8811 "$MMIT_PWFILE" 2>&1 | tee "$T/crawl.out" | tail -3; fi
 pkill -f "uvicorn app.main:app --port 8811" 2>/dev/null || true
-echo "SUMMARY pass=$pass_n fail=$fail_n skip=$skip_n (fail means unexplained/product; skip is env/fixture with reason)"
+echo "SUMMARY pass=$pass_n fail=$fail_n skip=$skip_n not_run=$notrun_n (fail means unexplained/product; skip is env/fixture with reason)"
 [ "$OWNED_TMP" = 1 ] && echo "isolated DATA_DIR was $T (left in place for inspection; rm -rf to clean)"
 exit $fail

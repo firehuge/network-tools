@@ -18,7 +18,7 @@ for s in M["sections"]:
     assert set(s) == {"name", "key", "links", "subs", "open"}, s.keys()
     for b in s["subs"]:
         labels = [l for _h, l in b["links"]]; assert labels == sorted(labels, key=str.lower), (s["name"], b["name"], labels)
-assert [s["name"] for s in M["sections"]] == ["Service Desk", "Inventory", "Operate", "Security & Compliance", "Reports & Finance", "Admin"]
+assert [s["name"] for s in M["sections"]] == ["Service Desk", "Inventory", "Operate", "Security & Compliance", "Business", "Reports", "Admin"]
 assert all(len(i) == 3 for _n, _k, it in nav.NAV for i in it); assert M["active"][0] == "/dcim/pdus" and [s["name"] for s in M["sections"] if s["open"]] == ["Inventory"]
 allh = {h for _n, _k, it in nav.NAV for h, _l, _g in it}; assert {"/software", "/patching"} <= allh
 assert "More (" not in open(ROOT + "/app/templates/base.html").read() and 'details class="more"' not in open(ROOT + "/app/templates/base.html").read()

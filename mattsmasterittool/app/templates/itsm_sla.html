@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}
+<h1>SLA policies</h1><p class="muted">Response and resolution targets per priority (ISO/IEC 20000-1:2018 clause 8.3.3). The SLA clock pauses while a ticket is Waiting on the customer. Changes apply to new tickets and to priority changes.</p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="card"><h2>Priority matrix (impact × urgency)</h2><table class="dense"><tr><th>Impact \ Urgency</th>{% for x in urgencies %}<th>{{x}}</th>{% endfor %}</tr>{% for i in impacts %}<tr><th>{{i}}</th>{% for x in urgencies %}<td><span class="pill {{'red' if matrix[(i,x)]=='P1' else 'yellow' if matrix[(i,x)]=='P2' else 'grey'}}">{{matrix[(i,x)]}}</span></td>{% endfor %}</tr>{% endfor %}</table></div>
+{% for name, grp in rows|groupby('name') %}<div class="card"><form method="post" action="/itsm/sla/save"><h2>{{name}}</h2><input type="hidden" name="name" value="{{name}}"><table class="dense"><tr><th>Priority</th><th>Response (min)</th><th>Resolution (min)</th></tr>
+{% for p in grp %}<tr><td>{{p.priority}}</td><td><input type="number" min="1" name="{{p.priority}}_response" value="{{p.response_min}}"></td><td><input type="number" min="1" name="{{p.priority}}_resolve" value="{{p.resolve_min}}"></td></tr>{% endfor %}</table><button class="btn sm">Save {{name}}</button></form></div>{% endfor %}
+{% endblock %}

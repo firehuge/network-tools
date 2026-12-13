@@ -3,12 +3,12 @@ DB_PATH = os.environ.get("ITOPS_DB", os.path.join(os.path.dirname(__file__), "..
 DATA_DIR = os.path.dirname(os.path.abspath(DB_PATH))
 from .isolation import guard_app_data_dir
 guard_app_data_dir(DATA_DIR)
-GROUPS = ["Admin", "Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "Customer"]
+GROUPS = ["Admin", "Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "Customer", "HR"]
 # Older / alternate spellings seen in routes, SSO claims and imports -> official role. Applied by migrate_groups() and at login.
 GROUP_ALIASES = {"helpdesk": "Help Desk", "help desk": "Help Desk", "service desk": "Help Desk", "servicedesk": "Help Desk",
                  "security": "ISSO", "systems": "Server", "sysadmin": "Server", "servers": "Server", "networks": "Network",
                  "finance": "Finance", "pm": "PM", "isso": "ISSO", "auditor": "Auditor", "customer": "Customer", "admin": "Admin",
-                 "network": "Network", "server": "Server"}
+                 "network": "Network", "server": "Server", "hr": "HR", "human resources": "HR"}
 
 def canon_groups(groups):
     """'Helpdesk, Security' -> ['Help Desk', 'ISSO']: official names, original order, no duplicates. Unknown names are kept."""

@@ -4,7 +4,7 @@ import os, time, uuid
 from pathlib import Path
 
 APP_NAME = "Matt's Master IT Tool (MMIT)"
-APP_VERSION = "0.36.0-beta.1"
+APP_VERSION = "0.37.0-beta.1"
 RELEASE_CHANNEL = "Public Beta"
 LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/mattsmasterittool"
 SCHEMA_VERSION = "2026.11.10-release"
@@ -76,6 +76,29 @@ def build_info() -> dict:
     }
 
 
+# About page, Agent-based (servers & endpoints): what the shipped agents (agent/mmit_agent.py, agent/mmit-agent.ps1) and the FIM scripts really do.
+# Every cell is checked against the code: dnf/apt inventory + patching, Windows Update (WUA) patching (installs are opt-in with MMIT_ENABLE_PATCHING=1),
+# FIM = separate bash / PowerShell push scripts, hardening = STIG/CIS checklists + evidence (no automatic push to servers), certificates = agent-reported
+# inventory and expiry (live certificate push is PAN-OS only in this version).
+_LINUX_AGENT = "MMIT Agent (systemd, Python)"
+_HARDEN = "Checklists & evidence (STIG / CIS)"
+_CERT = "Inventory & expiry alerts"
+AGENT_ROWS = [
+    {"label": "AlmaLinux / RHEL / Rocky Linux", "agent": _LINUX_AGENT, "metrics": "Yes (CPU, memory, disk, uptime; packages via rpm)",
+     "patching": "Yes (dnf: security flags, dry run, opt-in install)", "harden": _HARDEN, "fim": "Yes (bash script)", "certs": _CERT},
+    {"label": "Debian / Ubuntu", "agent": _LINUX_AGENT, "metrics": "Yes (CPU, memory, disk, uptime; packages via dpkg)",
+     "patching": "Yes (apt: dry run, opt-in install)", "harden": _HARDEN, "fim": "Yes (bash script)", "certs": _CERT},
+    {"label": "Fedora", "agent": _LINUX_AGENT, "metrics": "Yes (CPU, memory, disk, uptime; packages via rpm)",
+     "patching": "Yes (dnf: dry run, opt-in install)", "harden": "Manual checklists & evidence", "fim": "Yes (bash script)", "certs": _CERT},
+    {"label": "macOS", "agent": "MMIT Agent (Python)", "metrics": "Yes (CPU, memory, disk, uptime; no package inventory)",
+     "patching": "", "harden": "", "fim": "", "certs": _CERT},
+    {"label": "Windows Server / Desktop", "agent": "MMIT Agent (PowerShell, scheduled task; no Python)", "metrics": "Yes (CPU, memory, disk, uptime, services, installed programs)",
+     "patching": "Yes (Windows Update: dry run, opt-in install)", "harden": _HARDEN, "fim": "Yes (PowerShell script)", "certs": "Inventory & expiry alerts (LocalMachine\\My, IIS bindings tagged)"},
+]
+
+def agent_rows():
+    return sorted(AGENT_ROWS, key=lambda r: r["label"].lower())
+
 def supported_devices() -> dict:
     """About page: what each device family supports, built from the live connector tables (so it never drifts).
     Rows and agent platforms are alphabetical."""
@@ -96,5 +119,5 @@ def supported_devices() -> dict:
         })
     rows.sort(key=lambda r: r["label"].lower())
     from .p4 import vulnscan
-    return {"devices": rows, "agents": sorted(ag.PLATFORMS.values(), key=str.lower), "vuln_os": vulnscan.SCAN_OS,
+    return {"devices": rows, "agent_rows": agent_rows(), "agents": sorted(ag.PLATFORMS.values(), key=str.lower), "vuln_os": vulnscan.SCAN_OS,
             "cert_adapters": [a["label"] for a in certauto.supported_adapters()]}

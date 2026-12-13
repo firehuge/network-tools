@@ -358,7 +358,12 @@ def explain(server, e):
         if e.code == 403 and ("cloudflare" in e.server_hdr.lower() or "error code: 10" in e.detail):
             return (f"Blocked by a proxy/CDN in front of {server} ({e.server_hdr or 'proxy'}: {e.detail}) before reaching MMIT. "
                     "Use the server's internal URL as MMIT_SERVER, or have the proxy administrator explicitly allow agent access to /api/agent/*.")
+        if e.code == 403 and "platform mismatch" in e.detail: return f"MMIT refused the enrollment: {e.detail}"
+        if e.code == 429: return f"MMIT is rate-limiting this host after repeated failed enrollments ({e.detail}). Wait, then retry with a valid token."
         return f"Server returned HTTP {e.code} ({e.server_hdr or 'unknown server'}): {e.detail}"
+    if isinstance(e, urllib.error.URLError) and "CERTIFICATE_VERIFY_FAILED" in str(e.reason):
+        return (f"TLS certificate of {server} not trusted: {e.reason}. Self-signed or private CA? Use 'Trust MMIT's certificate' in Add Agent "
+                "(MMIT_CA_SHA256); if a pinned certificate fails, MMIT's certificate changed or the connection is being intercepted.")
     if isinstance(e, urllib.error.URLError): return f"Cannot reach {server}: {e.reason}. Check MMIT_SERVER, DNS and TLS (MMIT_INSECURE=1 only for self-signed lab certificates)."
     return f"{type(e).__name__}: {e}"
 
@@ -373,6 +378,12 @@ def ident():
         except Exception: pass
     return {"hostname": socket.gethostname(), "ip": ip, "os": _os_name(), "platform": plat, "version": VERSION, "serial": serial, "caps": CAPS}
 
+def pinned_context(ca_file):
+    """TLS context that trusts only the pinned MMIT certificate (self-signed leaf or private CA). Chain and expiry are verified;
+    the host name is not, because agents often reach MMIT by IP and the pin already authenticates the server."""
+    ctx = ssl.create_default_context(cafile=ca_file); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_REQUIRED
+    return ctx
+
 def save_key(path, key):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.write(fd, key.encode()); os.close(fd)
@@ -380,10 +391,11 @@ def save_key(path, key):
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--server", required=True); p.add_argument("--token"); p.add_argument("--enroll"); p.add_argument("--key-file", default="/etc/mmit-agent/agent.key")
     p.add_argument("--interval", type=int, default=60); p.add_argument("--once", action="store_true"); p.add_argument("--insecure", action="store_true")
+    p.add_argument("--ca-file", help="pinned MMIT certificate (PEM): verify the server against it only; host name not checked (the pin proves the server)")
     p.add_argument("--patch-helper", action="store_true", help="root patch helper (mmit-agent-patch.service only)")
     a = p.parse_args()
     if a.patch_helper: return patch_helper(os.path.dirname(a.key_file) or ".")
-    ctx = ssl._create_unverified_context() if a.insecure else None
+    ctx = pinned_context(a.ca_file) if a.ca_file else ssl._create_unverified_context() if a.insecure else None
     key = a.token
     if not key and os.path.exists(a.key_file): key = open(a.key_file).read().strip()
     if not key:

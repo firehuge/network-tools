@@ -30,15 +30,29 @@ def validate_new_password(pw: str) -> str | None:
 # ---- CSRF (session double-submit) ----
 CSRF_SESSION_KEY = "_csrf"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
-# Machine-to-machine routes only. Browser actions (e.g. /agents/{id}/rotate and /agents/{id}/revoke) are NOT exempt:
-# agents themselves talk to /api/agent/* with their own key, never to /agents/*.
+# Machine-to-machine routes only. Every exempt route authenticates with its own non-cookie credential
+# (agent key header, push token header, URL token, client secret) and never reads the browser session, so a
+# cross-site request carrying the user's cookie gains nothing. Browser/session routes under /api/* (saved views,
+# pins, workspace, activity, monitoring thresholds/maintenance, audit verify, ...) are NOT exempt and need
+# X-CSRF-Token (base.html patches window.fetch to send it). Requests carrying Authorization: Bearer or the
+# proxy key are also exempt (a browser cannot attach those cross-site without a CORS preflight we never allow).
+# tests/test_api_csrf.py walks every mutating route and fails if an exempt route depends on the session user.
 CSRF_EXEMPT_PREFIXES = (
-    "/api/", "/health", "/status", "/fim/report",
     "/page/",  # on-call token ack links (no session; bearer is the URL token)
 )
-# Exact exempt (machine callbacks may POST without browser CSRF)
-CSRF_EXEMPT_EXACT = {"/api/fim/report", "/api/oncall/page",
-                     "/oauth/token"}  # OAuth2 client credentials: machine clients, no session/cookies; authenticated by client secret
+# Exact exempt (machine callbacks may POST without browser CSRF), alphabetical.
+CSRF_EXEMPT_EXACT = {
+    "/api/agent/enroll",        # one-time enrollment token in the JSON body
+    "/api/agent/ingest",        # X-Agent-Token
+    "/api/agent/job-result",    # X-Agent-Token
+    "/api/backups/report",      # X-Backup-Token
+    "/api/fim/report",          # X-FIM-Token
+    "/api/oncall/trigger",      # X-Page-Token
+    "/api/snmp/ingest",         # X-Agent-Token
+    "/api/topology/neighbors",  # X-Topo-Token
+    "/health", "/status",       # unauthenticated probes (read-only)
+    "/oauth/token",             # OAuth2 client credentials: machine clients, no session/cookies; authenticated by client secret
+}
 
 def ensure_csrf(session: dict) -> str:
     tok = session.get(CSRF_SESSION_KEY)

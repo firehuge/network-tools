@@ -91,6 +91,14 @@ def user(request: Request):
         raise
     except Exception:
         pass
+    try:   # global admin "View as role": read-only, privilege-lowering preview (app/p4/qol.py)
+        if request.session.get("preview_role"):
+            from .p4 import qol as _qol
+            u = _qol.apply_preview(request, u)
+    except HTTPException:
+        raise
+    except Exception:
+        pass
     return u
 
 def require(u, *groups):
@@ -139,6 +147,8 @@ T.env.globals["STATUS_COLOR"] = STATUS_COLOR
 from . import nav as _nav
 T.env.globals["menu_for"] = _nav.menu_for
 T.env.globals["palette_items"] = _nav.palette_items
+T.env.globals["workspaces"] = _nav.WORKSPACES
+T.env.globals["ws_hidden"] = _nav.ws_hidden
 from .meta import APP_VERSION as _APPV
 T.env.globals["asset_v"] = _APPV
 def _scan_schedules():
@@ -410,14 +420,14 @@ def global_search(request: Request, u=Depends(user)):
     term = (request.query_params.get("q") or "").strip()[:100]
     res = {"Devices": [], "Tickets": [], "Changes": [], "Knowledge base": []}
     if len(term) >= 2:
-        like = f"%{term}%"; num = int(re.sub(r"^(TKT|CHG)0*", "", term.upper())) if re.fullmatch(r"(?i)(TKT|CHG)?0*\d{1,9}", term) else -1
+        like = f"%{term}%"; num = int(re.sub(r"^(TKT|CHG)0*", "", term.upper())) if re.fullmatch(r"(?i)(TKT|CHG)?0*\d{1,9}", term) else -1; kterm = term.upper()
         res["Devices"] = [dict(href=f"/assets/{r['id']}", title=r["name"], sub=" · ".join(x for x in (r["ip"], r["vendor"], r["model"], r["site"]) if x))
                           for r in q("SELECT id, name, ip, vendor, model, site FROM assets WHERE name LIKE ? OR ip LIKE ? OR serial LIKE ? OR model LIKE ? ORDER BY name LIMIT 25", (like,) * 4)]
-        tsql = "SELECT id, title, status, priority FROM tickets WHERE (title LIKE ? OR id=?)" + (" AND requester=?" if _nav.is_customer_only(u) else "") + " ORDER BY id DESC LIMIT 25"
-        res["Tickets"] = [dict(href=f"/tickets/{r['id']}", title=f"TKT{r['id']:07d} {r['title']}", sub=f"{r['priority']} · {r['status']}")
-                          for r in q(tsql, (like, num) + ((u["username"],) if _nav.is_customer_only(u) else ()))]
-        res["Changes"] = [dict(href=f"/changes/{r['id']}", title=f"CHG{r['id']:07d} {r['title']}", sub=r["status"])
-                          for r in q("SELECT id, title, status FROM changes WHERE title LIKE ? OR id=? ORDER BY id DESC LIMIT 25", (like, num))]
+        tsql = "SELECT id, title, status, priority, ticket_key FROM tickets WHERE (title LIKE ? OR id=? OR ticket_key=?)" + (" AND requester=?" if _nav.is_customer_only(u) else "") + " ORDER BY id DESC LIMIT 25"
+        res["Tickets"] = [dict(href=f"/tickets/{r['id']}", title=f"{r['ticket_key'] or 'TKT%07d' % r['id']} {r['title']}", sub=f"{r['priority']} · {r['status']}")
+                          for r in q(tsql, (like, num, kterm) + ((u["username"],) if _nav.is_customer_only(u) else ()))]
+        res["Changes"] = [dict(href=f"/changes/{r['id']}", title=f"{r['change_key'] or 'CHG%07d' % r['id']} {r['title']}", sub=r["status"])
+                          for r in q("SELECT id, title, status, change_key FROM changes WHERE title LIKE ? OR id=? OR change_key=? ORDER BY id DESC LIMIT 25", (like, num, kterm))]
         res["Knowledge base"] = [dict(href=f"/kb/a/{r['id']}", title=r["title"], sub=r["kind"] or "")
                                  for r in q("SELECT id, title, kind FROM kb_articles WHERE (title LIKE ? OR tags LIKE ?) AND (status='Published' OR who=?) ORDER BY title LIMIT 25", (like, like, u["username"]))]
     return render(request, "search.html", u, term=term, res=res, n=sum(len(v) for v in res.values()))
@@ -694,7 +704,7 @@ def vuln_status(u=Depends(user), asset_id: int = Form(...), cve_id: str = Form(.
 
 # ---------- catalog & tickets ----------
 TICKET_STATES = ["New", "In Progress", "Waiting", "Resolved", "Closed"]
-TICKET_COLS = [("number", "Number"), ("title", "Short description"), ("status", "State"), ("priority", "Priority"), ("group_name", "Assignment group"), ("assignee", "Assigned to"), ("updated", "Updated")]
+TICKET_COLS = [("number", "Number"), ("ticket_type", "Type"), ("title", "Short description"), ("status", "State"), ("priority", "Priority"), ("group_name", "Assignment group"), ("assignee", "Assigned to"), ("updated", "Updated")]
 @app.get("/tickets", response_class=HTMLResponse)
 def tickets(request: Request, group: str = "", view: str = "list", msg: str = "", u=Depends(user)):
     sql, args = "SELECT * FROM tickets WHERE 1=1", []
@@ -705,7 +715,7 @@ def tickets(request: Request, group: str = "", view: str = "list", msg: str = ""
         queue = q("SELECT group_name, COUNT(*) n, AVG((julianday('now','localtime')-julianday(created))*24) age FROM tickets WHERE status NOT IN ('Resolved','Closed') GROUP BY group_name")
         return render(request, "tickets.html", u, rows=rows, group=group, queue=queue, states=TICKET_STATES, msg=msg)
     from . import listview
-    base = ("SELECT t.*, printf('TKT%07d', t.id) number, COALESCE((SELECT MAX(ts) FROM ticket_notes n WHERE n.ticket_id=t.id), t.created) updated FROM ("
+    base = ("SELECT t.*, COALESCE(t.ticket_key, printf('TKT%07d', t.id)) number, COALESCE((SELECT MAX(ts) FROM ticket_notes n WHERE n.ticket_id=t.id), t.created) updated FROM ("
             + sql + ") t")
     if group and not request.query_params.get("f_group_name"):
         return RedirectResponse("/tickets?f_group_name=" + __import__("urllib.parse").parse.quote("=" + group), 303)
@@ -729,13 +739,16 @@ def ticket_new_form(request: Request, asset_id: int = 0, msg: str = "", u=Depend
     plat = u.get("is_platform_admin")
     orgs = ten.q_raw("SELECT id, name FROM orgs ORDER BY name") if plat else [o for o in ten.q_raw("SELECT id, name FROM orgs ORDER BY name") if o["id"] in ((ten.scope_for_user(u["username"]) or {}).get("allowed") or set())]
     return render(request, "ticket_new.html", u, assets=q("SELECT id, name, ip, owner_group FROM assets ORDER BY name"), orgs=orgs, plat=plat,
-                  grp_choices=[g for g in GROUPS if g not in ("Admin", "Customer")], prios=TICKET_PRIORITIES, asset_id=asset_id, msg=msg)
+                  grp_choices=[g for g in GROUPS if g not in ("Admin", "Customer", "HR")], prios=TICKET_PRIORITIES, asset_id=asset_id, msg=msg)
 
 @app.post("/tickets/new")
 def ticket_new_save(u=Depends(user), title: str = Form(...), description: str = Form(""), priority: str = Form("P3"), group_name: str = Form(""),
-                    asset_id: str = Form(""), org_id: str = Form("")):
+                    asset_id: str = Form(""), org_id: str = Form(""), ticket_type: str = Form("Incident"), impact: str = Form(""), urgency: str = Form(""),
+                    service_id: str = Form("")):
     from .main_p2 import go
+    from .p4 import itsm
     title = title.strip()[:150]
+    if impact in itsm.IMPACTS and urgency in itsm.URGENCIES: priority = itsm.priority_for(impact, urgency)
     if not title: return go("/tickets/new", "A short description is required")
     if priority not in dict(TICKET_PRIORITIES): priority = "P3"
     from .main_p3 import _order_org
@@ -743,10 +756,18 @@ def ticket_new_save(u=Depends(user), title: str = Form(...), description: str = 
     aids = [int(asset_id)] if asset_id.isdigit() and int(asset_id) else []
     oid = _order_org(u, aids, org_id)
     a = q("SELECT owner_group FROM assets WHERE id=?", (aids[0],), one=True) if aids else None
-    grp = group_name if group_name in GROUPS and group_name not in ("Admin", "Customer") else ((a or {}).get("owner_group") or "Network")
+    grp = group_name if group_name in GROUPS and group_name not in ("Admin", "Customer", "HR") else ((a or {}).get("owner_group") or "Network")
     tid = _new_ticket(title, description.strip()[:20000], priority, grp, u["username"], aids[0] if aids else None, None, org_id=oid)
+    sid = None
+    if service_id.isdigit():
+        s = q("SELECT id, org_id FROM services WHERE id=?", (int(service_id),), one=True)
+        if s and (s.get("org_id") is None or s.get("org_id") == oid): sid = s["id"]
+    itsm.after_create(tid, ticket_type=ticket_type, impact=impact, urgency=urgency, service_id=sid, source="manual", who=u["username"])
     if priority == "P1": alerts.fire("P1", "critical", f"P1 ticket #{tid}: {title[:120]}", org_id=oid)
-    audit(u, f"new ticket {tid}"); return go(f"/tickets/{tid}", f"Ticket TKT{tid:07d} ({priority}) created")
+    k = itsm.key(q("SELECT id, ticket_key FROM tickets WHERE id=?", (tid,), one=True))
+    from .p4 import pii_guard
+    w = pii_guard.warn_text("ticket", title, description, who=u["username"])
+    audit(u, f"new ticket {tid} {k}"); return go(f"/tickets/{tid}", f"{k} ({priority}) created" + (f". {w}" if w else ""))
 
 @app.post("/tickets/bulk")
 async def tickets_bulk(request: Request, u=Depends(user)):
@@ -759,10 +780,10 @@ async def tickets_bulk(request: Request, u=Depends(user)):
         t = q("SELECT * FROM tickets WHERE id=?", (tid,), one=True)
         if not t: continue
         if act == "state" and f.get("status") in TICKET_STATES:
-            st = f["status"]; ex("UPDATE tickets SET status=?, closed=? WHERE id=?", (st, now() if st in ("Resolved", "Closed") else None, tid)); m = f"status {t['status']}→{st} (bulk)"
+            st = f["status"]; ex("UPDATE tickets SET status=?, closed=?, updated_by=? WHERE id=?", (st, now() if st in ("Resolved", "Closed") else None, u["username"], tid)); m = f"status {t['status']}→{st} (bulk)"
         elif act == "assign" and (f.get("assignee") or f.get("group_name")):
             a, g = f.get("assignee") or t["assignee"], f.get("group_name") or t["group_name"]
-            ex("UPDATE tickets SET assignee=?, group_name=? WHERE id=?", (a, g, tid)); m = f"assigned to {g} / {a or '—'} (bulk)"
+            ex("UPDATE tickets SET assignee=?, group_name=?, updated_by=? WHERE id=?", (a, g, u["username"], tid)); m = f"assigned to {g} / {a or '—'} (bulk)"
         else: return RedirectResponse(back + ("&" if "?" in back else "?") + "msg=Choose+an+action", 303)
         ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], m, "system", "customer")); n += 1
     audit(u, f"bulk {act} on tickets {ids}")
@@ -772,7 +793,7 @@ async def tickets_bulk(request: Request, u=Depends(user)):
 def ticket_update(tid: int, u=Depends(user), status: str = Form(...), assignee: str = Form(""), group_name: str = Form(...), note: str = Form(""), verify_findings: str = Form("")):
     if _nav.is_customer_only(u): raise HTTPException(403, "Customers add notes; staff change status")
     old = q("SELECT * FROM tickets WHERE id=?", (tid,), one=True)
-    ex("UPDATE tickets SET status=?, assignee=?, group_name=?, closed=? WHERE id=?", (status, assignee or None, group_name, now() if status in ("Resolved", "Closed") else None, tid))
+    ex("UPDATE tickets SET status=?, assignee=?, group_name=?, closed=?, updated_by=? WHERE id=?", (status, assignee or None, group_name, now() if status in ("Resolved", "Closed") else None, u["username"], tid))
     sysmsg = "; ".join(x for x in [f"status {old['status']}→{status}" if old["status"] != status else "", f"routed to {group_name}" if old["group_name"] != group_name else "", f"assigned to {assignee}" if (old["assignee"] or "") != assignee else ""] if x)
     if sysmsg: ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], sysmsg, "system", "customer"))
     if note.strip(): ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], note.strip(), "note", "internal"))
@@ -795,7 +816,7 @@ CHANGE_COLS = [("number", "Number"), ("title", "Short description"), ("change_ty
 def changes(request: Request, view: str = "list", msg: str = "", u=Depends(user)):
     if view == "list":
         from . import listview
-        base = ("SELECT c.*, printf('CHG%07d', c.id) number, (SELECT group_name FROM change_approvals WHERE change_id=c.id ORDER BY step LIMIT 1) group_name, "
+        base = ("SELECT c.*, COALESCE(c.change_key, printf('CHG%07d', c.id)) number, (SELECT group_name FROM change_approvals WHERE change_id=c.id ORDER BY step LIMIT 1) group_name, "
                 "CASE WHEN c.status='Rejected' THEN 'Rejected' WHEN EXISTS(SELECT 1 FROM change_approvals WHERE change_id=c.id AND decision='Rejected') THEN 'Rejected' "
                 "WHEN EXISTS(SELECT 1 FROM change_approvals WHERE change_id=c.id AND decision='Pending') THEN 'Requested: ' || (SELECT group_name FROM change_approvals WHERE change_id=c.id AND decision='Pending' ORDER BY step LIMIT 1) "
                 "WHEN EXISTS(SELECT 1 FROM change_approvals WHERE change_id=c.id) THEN 'Approved' ELSE 'Not yet requested' END approval FROM changes c")
@@ -811,7 +832,7 @@ def change_new_form(request: Request, u=Depends(user)):
     from .p4 import tenancy as ten
     plat = u.get("is_platform_admin")
     orgs = ten.q_raw("SELECT id, name FROM orgs ORDER BY name") if plat else [o for o in ten.q_raw("SELECT id, name FROM orgs ORDER BY name") if o["id"] in ((ten.scope_for_user(u["username"]) or {}).get("allowed") or set())]
-    return render(request, "change_new.html", u, orgs=orgs, plat=plat, grp_choices=[g for g in GROUPS if g not in ("Admin", "Customer")])
+    return render(request, "change_new.html", u, orgs=orgs, plat=plat, grp_choices=[g for g in GROUPS if g not in ("Admin", "Customer", "HR")])
 
 @app.post("/changes/new")
 def change_new(u=Depends(user), title: str = Form(...), description: str = Form(""), change_type: str = Form("Normal"), risk: str = Form("Medium"),
@@ -948,14 +969,14 @@ def compliance(request: Request, u=Depends(user)):
                FROM assets a LEFT JOIN compliance r ON r.asset_id=a.id GROUP BY a.id ORDER BY f DESC""")
     return render(request, "compliance.html", u, fw=fw, per=per, controls=q("SELECT * FROM controls ORDER BY framework, control_id"))
 
-@app.get("/compliance/{aid}", response_class=HTMLResponse)
+@app.get("/compliance/{aid:int}", response_class=HTMLResponse)
 def compliance_asset(request: Request, aid: int, u=Depends(user)):
     a = q("SELECT * FROM assets WHERE id=?", (aid,), one=True)
     rows = q("""SELECT c.*, COALESCE(r.status,'Not Reviewed') status, r.who, r.ts FROM controls c LEFT JOIN compliance r ON r.control_pk=c.id AND r.asset_id=?
                 WHERE c.device_type IN (?, 'Any') ORDER BY c.framework, c.control_id""", (aid, a["type"]))
     return render(request, "compliance_asset.html", u, a=a, rows=rows)
 
-@app.post("/compliance/{aid}")
+@app.post("/compliance/{aid:int}")
 async def compliance_save(request: Request, aid: int, u=Depends(user)):
     require(u, "ISSO", "Network", "Server"); f = await request.form()
     for k, v in f.items():
@@ -964,7 +985,7 @@ async def compliance_save(request: Request, aid: int, u=Depends(user)):
                (aid, int(k[2:]), v, now(), u["username"]))
     audit(u, f"compliance updated asset {aid}"); return RedirectResponse(f"/compliance/{aid}?saved=1", 303)
 
-@app.post("/compliance/{aid}/remediate/{pk}")
+@app.post("/compliance/{aid:int}/remediate/{pk}")
 def remediate(aid: int, pk: int, u=Depends(user)):
     """Ansible hook: creates a change + writes a job file the Ansible runner picks up. Actual push is out of MVP scope."""
     a = q("SELECT * FROM assets WHERE id=?", (aid,), one=True); c = q("SELECT * FROM controls WHERE id=?", (pk,), one=True)

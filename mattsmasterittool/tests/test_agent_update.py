@@ -50,7 +50,7 @@ with TestClient(app, raise_server_exceptions=True) as c:
         t = cl.get("/login").text; m = re.search(r'name="csrf_token" value="([^"]+)"', t)
         cl.post("/login", data={"username": un, "password": "Pw-12345678!x", **({"csrf_token": m.group(1)} if m else {})})
     def tok(cl): return (re.search(r'name="csrf-token" content="([^"]+)"', cl.get("/about").text) or [None, ""])[1]
-    _eid, etok = ag.new_enrollment("t", "ubuntu", "padm", 1, 20)
+    _eid, etok = ag.new_enrollment("t", "any", "padm", 1, 20)   # one token reused across platforms needs "any" (platform is enforced)
     def enroll(host, plat, version, caps=None):
         r = c.post("/api/agent/enroll", json={"token": etok, "hostname": host, "platform": plat, "version": version, "ip": ""}).json()
         body = {"platform": plat, "version": version, "cpu": 1, "inventory": {"os": {"family": "windows" if plat == "windows" else "linux", "name": "x"}, "packages": []}}

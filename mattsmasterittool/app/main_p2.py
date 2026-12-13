@@ -1,9 +1,10 @@
 """Phase 2 routes: CVE verify, IPAM, certificates, cloud/FinOps, finance, projects, scan import, switch ports, Ansible jobs,
 circuits, vendors & vendor cases, SLA trends."""
-import os, io, csv, json, ipaddress, datetime as dt, html
+import os, io, csv, json, ipaddress, datetime as dt, html, hashlib, re
 import xml.etree.ElementTree as ET
 from fastapi import APIRouter, Request, Form, UploadFile, File, HTTPException, Depends
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, PlainTextResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, PlainTextResponse, JSONResponse, Response
 from .db import q, ex, now, GROUPS, DATA_DIR
 from . import cve, certs, cloud, runner, alerts, exports
 from .main import user, require, render, audit, _add_approvals, SLA_HOURS, eol_color
@@ -675,6 +676,8 @@ def projects(request: Request, u=Depends(user)):
         cmap = {r["id"]: r["code"] for r in ten.q_raw(f"SELECT id, code FROM charge_codes WHERE id IN ({ph})", tuple(ids))}
     for p in ps:
         p["charge_code"] = cmap.get(p.get("charge_code_id") or 0, "")
+    from .p4 import pm as _pm
+    _pm.portfolio_extra(ps)
     return render(request, "projects.html", u, ps=ps, orgs=worgs, can_create=bool(worgs) or u.get("is_platform_admin"),
                   codes_by_org=codes_by_org)
 
@@ -692,44 +695,40 @@ def project_new(u=Depends(user), name: str = Form(...), owner: str = Form(""), s
              (name, owner or u["username"], start, finish, "Active", description, oid, cc))
     audit(u, f"project #{pid} created org={oid}"); return go(f"/projects/{pid}")
 
-@router.get("/projects/{pid}", response_class=HTMLResponse)
-def project(request: Request, pid: int, msg: str = "", u=Depends(user)):
-    p = _project_guard(u, pid, write=False); t = proj_tasks(pid)
-    raci = {(r["task_id"], r["grp"]): r["val"] for r in q("SELECT * FROM raci WHERE project_id=?", (pid,))}
-    te = q("SELECT e.*, t.wbs, t.name tname FROM time_entries e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=? ORDER BY day DESC", (pid,))
-    from .p4 import tenancy as ten
-    can_write = u.get("is_platform_admin") or (p.get("org_id") is not None and ten.can_write_tenant(u, p["org_id"]))
-    from .p4.custdir import charge_codes_for
-    pcc = None
-    if p.get("charge_code_id"):
-        got = ten.q_raw("SELECT * FROM charge_codes WHERE id=?", (p["charge_code_id"],))
-        pcc = got[0] if got else None
-    return render(request, "project.html", u, p=p, tasks=t, gantt=gantt(t), raci=raci, rgroups=[g for g in GROUPS if g != "Customer"], te=te, msg=msg,
-                  users=q("SELECT username FROM users ORDER BY username"), can_write=can_write,
-                  charge_codes=charge_codes_for(p.get("org_id"), active_only=True) if p.get("org_id") else [],
-                  charge_code=pcc)
+@router.get("/projects/{pid:int}", response_class=HTMLResponse)
+def project(request: Request, pid: int, msg: str = "", tab: str = "wbs", u=Depends(user)):
+    from .p4 import pm
+    return pm.project_page(request, pid, u, tab, msg)
 
-@router.post("/projects/{pid}/task")
-def task_add(pid: int, u=Depends(user), wbs: str = Form(...), name: str = Form(...), owner: str = Form(""), start: str = Form(...), finish: str = Form(...), est_hours: str = Form("0")):
+@router.post("/projects/{pid:int}/task")
+def task_add(pid: int, u=Depends(user), wbs: str = Form(""), name: str = Form(...), owner: str = Form(""), start: str = Form(...), finish: str = Form(...), est_hours: str = Form("0"),
+             parent_id: str = Form(""), type: str = Form("task"), status: str = Form("To Do"), back: str = Form("")):
     require(u, "PM", "Network", "Server", "ISSO"); _project_guard(u, pid, write=True)
-    ex("INSERT INTO tasks(project_id,wbs,name,owner,start,finish,pct,est_hours) VALUES(?,?,?,?,?,?,0,?)", (pid, wbs, name, owner, start, finish, float(est_hours or 0))); return go(f"/projects/{pid}", "Task added")
+    from .p4 import pm
+    par = int(parent_id) if parent_id.strip().isdigit() and q("SELECT 1 FROM tasks WHERE id=? AND project_id=?", (int(parent_id), pid), one=True) else None
+    if finish < start: return go(f"/projects/{pid}", "Finish must be on or after start")
+    tid = ex("INSERT INTO tasks(project_id,wbs,name,owner,start,finish,pct,est_hours,parent_id,type,status,sort) VALUES(?,?,?,?,?,?,0,?,?,?,?,?)",
+             (pid, wbs.strip() or "999", name, owner, start, finish, float(est_hours or 0), par, type if type in pm.TYPES else "task", status if status in pm.STATUSES else "To Do", None if wbs.strip() else 10**5))
+    if type == "gate": ex("INSERT OR IGNORE INTO pm_gates(task_id, project_id, criteria) VALUES(?,?,'[]')", (tid, pid))
+    if par or not wbs.strip(): pm.renumber(pid)
+    pm.log(u, pid, "task added", name[:80]); return go(f"/projects/{pid}" + (f"?tab={back}" if back else ""), "Task added")
 
 def _pid(tid):
     t = q("SELECT project_id FROM tasks WHERE id=?", (tid,), one=True)
     if not t: raise HTTPException(404, "Task not found")
     return t["project_id"]
-@router.post("/tasks/{tid}/update")
+@router.post("/tasks/{tid:int}/update")
 def task_update(tid: int, u=Depends(user), pct: int = Form(...)):
     require(u, "PM", "Network", "Server", "ISSO"); pid = _pid(tid); _project_guard(u, pid, write=True)
     ex("UPDATE tasks SET pct=? WHERE id=?", (max(0, min(100, pct)), tid)); return go(f"/projects/{pid}")
 
-@router.post("/tasks/{tid}/time")
+@router.post("/tasks/{tid:int}/time")
 def task_time(tid: int, u=Depends(user), hours: float = Form(...), day: str = Form(""), note: str = Form("")):
     require(u, "PM", "Network", "Server", "ISSO"); pid = _pid(tid); _project_guard(u, pid, write=True)
     ex("INSERT INTO time_entries(task_id,who,day,hours,note) VALUES(?,?,?,?,?)", (tid, u["username"], day or dt.date.today().isoformat(), hours, note))
     return go(f"/projects/{pid}", f"Logged {hours}h")
 
-@router.post("/projects/{pid}/raci")
+@router.post("/projects/{pid:int}/raci")
 async def raci_save(request: Request, pid: int, u=Depends(user)):
     require(u, "PM", "Network", "Server", "ISSO"); _project_guard(u, pid, write=True)
     f = await request.form(); ex("DELETE FROM raci WHERE project_id=?", (pid,)); bad = []
@@ -740,7 +739,7 @@ async def raci_save(request: Request, pid: int, u=Depends(user)):
         if q("SELECT COUNT(*) n FROM raci WHERE task_id=? AND val='A'", (t["id"],), one=True)["n"] != 1: bad.append(t["wbs"])
     return go(f"/projects/{pid}", "RACI saved" + (f". ⚠️ Each task needs exactly one A (Accountable): check WBS {', '.join(bad)}" if bad else ". Every task has exactly one Accountable ✔"))
 
-@router.get("/projects/{pid}/export")
+@router.get("/projects/{pid:int}/export")
 def project_export(pid: int, fmt: str = "xml", u=Depends(user)):
     p = _project_guard(u, pid, write=False); t = proj_tasks(pid); fn = "".join(c if c.isalnum() else "_" for c in p["name"])[:40]
     if fmt == "xml":  # Microsoft Project XML (MSPDI) - File > Open in MS Project
@@ -762,7 +761,7 @@ def project_export(pid: int, fmt: str = "xml", u=Depends(user)):
     from openpyxl.styles import Font, PatternFill
     wb = Workbook(); ws = wb.active; ws.title = "Tasks"; ws.append(["WBS", "Task", "Owner", "Start", "Finish", "% Complete", "Est hours", "Actual hours"])
     for x in t: ws.append([x["wbs"], x["name"], x["owner"], x["start"], x["finish"], x["pct"], x["est_hours"], x["actual"]])
-    r = wb.create_sheet("RACI"); groups = [g for g in GROUPS if g != "Customer"]; r.append(["WBS", "Task"] + groups)
+    r = wb.create_sheet("RACI"); groups = [g for g in GROUPS if g not in ("Customer", "HR")]; r.append(["WBS", "Task"] + groups)
     raci = {(z["task_id"], z["grp"]): z["val"] for z in q("SELECT * FROM raci WHERE project_id=?", (pid,))}
     for x in t: r.append([x["wbs"], x["name"]] + [raci.get((x["id"], g), "") for g in groups])
     tm = wb.create_sheet("Time"); tm.append(["Date", "Who", "WBS", "Task", "Hours", "Note"])
@@ -1144,6 +1143,9 @@ def ticket_quick(u=Depends(user), asset_id: str = Form(""), circuit_id: str = Fo
     from .main_p3 import _order_org
     oid = _order_org(u, [a["id"]] if a else [], org_id)
     tid = _new_ticket(title or what[:150], desc, pr, grp, u["username"], a["id"] if a else None, c["id"] if c else None, org_id=oid)
+    try:
+        from .p4 import itsm; itsm.after_create(tid, alert_id=al["id"] if al else None, source="alert" if al else "asset" if a else "circuit", who=u["username"])
+    except Exception: pass
     if al:
         try:
             from .p4 import opsloop; opsloop.link_alert_ticket(al["id"], tid)
@@ -1249,22 +1251,72 @@ from . import agents as ag
 AGENT_DIR = os.path.join(os.path.dirname(__file__), "..", "agent")
 def base_url(request): return (setting("base_url") or str(request.base_url)).rstrip("/")
 
-def install_cmds(base, tok, plat, insecure):
+TLS_MODES = ("system", "pin", "skip")
+def install_cmds(base, tok, plat, insecure=False, tls=None, ca_sha=""):
+    """Install commands shown by Add Agent. tls: system (verify with the OS CA store) | pin (trust MMIT's certificate: the bootstrap
+    installer is SHA-256 verified, then the agent pins the CA whose fingerprint is ca_sha) | skip (lab only, -k). insecure=True == skip."""
+    tls = tls if tls in TLS_MODES else ("skip" if insecure else "system")
+    if tls == "pin" and not ca_sha: tls = "system"
+    insecure = tls == "skip"
     k, kf, envk = (" -k", " MMIT_INSECURE=1", "$env:MMIT_INSECURE='1'; ") if insecure else ("", "", "")
-    ps_trust = "[System.Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; " if insecure else ""
-    linux = f"curl -fsSL{k} {base}/agent/download/linux | sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{kf} bash"
-    c = {"ubuntu": [("Ubuntu / Debian (installs systemd service mmit-agent)", linux)],
-         "rhel": [("RHEL / Rocky / Alma / Fedora (installs python3 via dnf if missing, systemd service)", linux),
+    # Compiled certificate policy, not a scriptblock callback: a scriptblock fails with "The underlying connection was closed"
+    # ("no Runspace") when the command is run through WinRM, an RMM tool or a scheduled task. Verified live on Windows Server 2025.
+    trust_all = ("Add-Type 'using System.Net; using System.Security.Cryptography.X509Certificates; public class MmitTrustAll : ICertificatePolicy "
+                 "{ public bool CheckValidationResult(ServicePoint s, X509Certificate c, WebRequest r, int p) { return true; } }' -ErrorAction SilentlyContinue; "
+                 "[Net.ServicePointManager]::CertificatePolicy = New-Object MmitTrustAll; ")
+    trust_reset = "[Net.ServicePointManager]::CertificatePolicy = $null; "
+    ps_trust = trust_all if insecure else ""
+    def sh_pin(platfile, sha_cmd):
+        sha = ag.file_sha(AGENT_FILES[platfile][0])
+        return (f"f=$(mktemp) && curl -fsS -k {base}/agent/download/{platfile} -o \"$f\" && echo \"{sha}  $f\" | {sha_cmd} && "
+                f"sudo MMIT_SERVER={base} MMIT_TOKEN={tok} MMIT_CA_SHA256={ca_sha} bash \"$f\"; rm -f \"$f\"")
+    if tls == "pin":
+        linux = sh_pin("linux", "sha256sum -c --quiet"); mac = sh_pin("macos", "shasum -a 256 -c -s")
+        wsha = ag.file_sha("install-windows.ps1").upper()
+        win = ("[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; " + trust_all +
+               f"iwr -UseBasicParsing {base}/agent/download/windows -OutFile $env:TEMP\\mmit-install.ps1; " + trust_reset +
+               f"if((Get-FileHash $env:TEMP\\mmit-install.ps1 -Algorithm SHA256).Hash -ne '{wsha}'){{throw 'MMIT installer SHA-256 mismatch: not run'}}; "
+               f"$env:MMIT_SERVER='{base}'; $env:MMIT_TOKEN='{tok}'; $env:MMIT_CA_SHA256='{ca_sha}'; powershell -ExecutionPolicy Bypass -File $env:TEMP\\mmit-install.ps1")
+    else:
+        linux = f"curl -fsSL{k} {base}/agent/download/linux | sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{kf} bash"
+        mac = f"curl -fsSL{k} {base}/agent/download/macos | sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{kf} bash"
+        win = (f"{ps_trust}$env:MMIT_SERVER='{base}'; $env:MMIT_TOKEN='{tok}'; {envk}iwr -UseBasicParsing {base}/agent/download/windows -OutFile $env:TEMP\\mmit-install.ps1; "
+               "powershell -ExecutionPolicy Bypass -File $env:TEMP\\mmit-install.ps1")
+    pinv = f" MMIT_CA_SHA256={ca_sha}" if tls == "pin" else kf
+    c = {"ubuntu": [("Linux DEB: Ubuntu / Debian (installs systemd service mmit-agent)", linux),
+                    ("Offline bundle (after copying mmit-agent-linux.tar.gz to the host)", f"tar xzf mmit-agent-linux.tar.gz && cd mmit-agent && sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{pinv} bash install-linux.sh")],
+         "rhel": [("Linux RPM: RHEL / Rocky / Alma / Fedora (installs python3 via dnf if missing, systemd service)", linux),
+                  ("Offline bundle (after copying mmit-agent-linux.tar.gz to the host)", f"tar xzf mmit-agent-linux.tar.gz && cd mmit-agent && sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{pinv} bash install-linux.sh"),
                   ("If SELinux/FIPS: verify afterwards", "systemctl status mmit-agent --no-pager; journalctl -u mmit-agent -n 20")],
-         "macos": [("macOS (launchd daemon)", f"curl -fsSL{k} {base}/agent/download/macos | sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{kf} bash")],
-         "windows": [("Windows - elevated PowerShell (pure PowerShell agent, scheduled task as SYSTEM every minute)",
-                      f"{ps_trust}$env:MMIT_SERVER='{base}'; $env:MMIT_TOKEN='{tok}'; {envk}iwr -UseBasicParsing {base}/agent/download/windows -OutFile $env:TEMP\\mmit-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\\mmit-install.ps1")],
+         "macos": [("macOS (launchd daemon)", mac)],
+         "windows": [("Windows - elevated PowerShell (pure PowerShell agent, scheduled task as SYSTEM every minute)", win)],
          "api": [("1) Enroll once (returns agent_key - store it securely)",
                   f"curl -s{k} -X POST {base}/api/agent/enroll -H 'Content-Type: application/json' -d '{{\"token\":\"{tok}\",\"hostname\":\"myhost\",\"ip\":\"10.0.0.5\",\"platform\":\"api\",\"os\":\"custom\"}}'"),
                  ("2) Push metrics every 1-5 min (missing values are fine)",
                   f"curl -s{k} -X POST {base}/api/agent/ingest -H 'X-Agent-Token: <agent_key>' -H 'Content-Type: application/json' -d '{{\"cpu\":12.5,\"mem\":40,\"disk\":55,\"uptime\":\"3d 2h\",\"down\":false}}'"),
                  ("Response", '{"status": "up"}  (+ "new_agent_key" once if an admin rotated the key - save it)')]}
-    return c[plat]
+    if plat == "windows":
+        c["windows"].append(("Offline bundle (after copying mmit-agent-windows.zip to the host, elevated PowerShell)",
+            f"Expand-Archive mmit-agent-windows.zip -DestinationPath $env:TEMP\\mmit-agent -Force; $env:MMIT_SERVER='{base}'; $env:MMIT_TOKEN='{tok}'; "
+            + (f"$env:MMIT_CA_SHA256='{ca_sha}'; " if tls == "pin" else envk) + "powershell -ExecutionPolicy Bypass -File $env:TEMP\\mmit-agent\\install-windows.ps1"))
+    if plat == "macos":
+        c["macos"].append(("Offline bundle (after copying mmit-agent-macos.tar.gz to the host)", f"tar xzf mmit-agent-macos.tar.gz && cd mmit-agent && sudo MMIT_SERVER={base} MMIT_TOKEN={tok}{pinv} bash install-macos.sh"))
+    return c[plat if plat != "any" else "ubuntu"]
+
+def tls_default(base, ca):
+    if not base.startswith("https://"): return "system"
+    if ca and (ca["self_signed"] or ag.is_private_host(base)): return "pin"
+    return "skip" if ag.is_private_host(base) and not ca else "system"
+
+def _wizard_ctx(request, base):
+    ca = ag.ca_info(base)
+    PH = "enr_•••••••• (created when you click Generate)"
+    tpl = {}
+    for p in ag.PLATFORM_ORDER:
+        for t in TLS_MODES:
+            if t == "pin" and not ca: continue
+            tpl[f"{p}|{t}"] = install_cmds("__BASE__", "__TOKEN__", p, tls=t, ca_sha=ca["sha256"] if ca else "")
+    return ca, tpl, PH
 
 @router.get("/monitoring/agents", response_class=HTMLResponse)
 def agents_page(request: Request, msg: str = "", u=Depends(user)):
@@ -1277,20 +1329,96 @@ def agents_page(request: Request, msg: str = "", u=Depends(user)):
     ens = q("SELECT * FROM agent_enrollments ORDER BY id DESC LIMIT 50")
     for e in ens: e["color"], e["state"] = ag.enrollment_state(e)
     can_update = bool(u.get("is_platform_admin") or u.get("is_admin"))
-    return render(request, "agents.html", u, rows=rows, ens=ens, msg=msg, platforms=ag.PLATFORMS, base=base_url(request), version=ag.AGENT_VERSION,
+    base = base_url(request); ca, tpl, ph = _wizard_ctx(request, base); unused = ag.unused_active()
+    return render(request, "agents.html", u, rows=rows, ens=ens, msg=msg, platforms=ag.PLATFORMS, base=base, version=ag.AGENT_VERSION,
+                  order=ag.PLATFORM_ORDER, labels=ag.LABELS, ca=ca, cmd_tpl=tpl, tls_def=tls_default(base, ca), private=ag.is_private_host(base),
+                  n_unused=len(unused), can_enroll=bool(u.get("is_platform_admin") or u.get("is_admin") or set(u["group_list"]) & {"Server", "Network", "ISSO"}),
                   can_update=can_update, n_ready=sum(1 for g in rows if g["upd_state"] == "ready"), n_outdated=sum(1 for g in rows if g["upd_state"] in ("ready", "reinstall", "pending")))
 
-@router.post("/monitoring/agents/new", response_class=HTMLResponse)
-def agents_new(request: Request, u=Depends(user), platform: str = Form(...), name: str = Form(""), hours: int = Form(24), max_uses: int = Form(1),
-               owner_group: str = Form(""), site: str = Form(""), insecure: str = Form("")):
+def _mint(u, request, f):
+    """Shared by the JS wizard (JSON) and the no-JS form: validate, mint a token, build commands. Returns (ctx dict) or raises HTTPException."""
     require(u, "Server", "Network", "ISSO")
-    if platform not in ag.PLATFORMS: raise HTTPException(400, "platform")
-    hours = max(1, min(hours, 24 * 30)); max_uses = max(1, min(max_uses, 500))
-    eid, tok = ag.new_enrollment(name or ag.PLATFORMS[platform], platform, u["username"], hours, max_uses, owner_group or None, site or None)
-    audit(u, f"agent enrollment #{eid} {platform} uses={max_uses} {hours}h")
+    platform = (f.get("platform") or "").strip()
+    if platform not in ag.PLATFORMS and platform != "any": raise HTTPException(400, "platform")
     base = base_url(request)
-    return render(request, "agent_cmds.html", u, plat=ag.PLATFORMS[platform], cmds=install_cmds(base, tok, platform, bool(insecure) or base.startswith("https://192.") or base.startswith("https://10.")),
-                  eid=eid, hours=hours, max_uses=max_uses, base=base, platform=platform)
+    ov = (f.get("base_override") or "").strip()
+    if ov:
+        base = ag.valid_url(ov)
+        if not base: raise HTTPException(400, "Server URL override must be an http:// or https:// URL (host, optional port and path; no spaces or quotes)")
+    elif not ag.valid_url(base): raise HTTPException(400, "The saved Server URL is not a valid http(s) URL: fix it in Settings or use the override")
+    def num(k, d):
+        try: return int(f.get(k) or d)
+        except (TypeError, ValueError): return d
+    hours = max(1, min(num("hours", 24), 24 * 30)); max_uses = max(1, min(num("max_uses", 1), 500))
+    tls = f.get("tls") or ("skip" if f.get("insecure") else "")
+    ca = ag.ca_info(base) if base.startswith("https://") else None
+    if tls not in TLS_MODES: tls = tls_default(base, ca)
+    if tls == "pin" and not ca: raise HTTPException(400, "Trust MMIT's certificate needs a certificate: none found (paste one under TLS trust, or pick another option)")
+    if not base.startswith("https://"): tls = "system"
+    name = (f.get("name") or "").strip()[:80]
+    eid, tok = ag.new_enrollment(name or ag.LABELS.get(platform, platform), platform, u["username"], hours, max_uses, (f.get("owner_group") or None), (f.get("site") or "").strip()[:80] or None)
+    audit(u, f"agent enrollment #{eid} {platform} uses={max_uses} {hours}h tls={tls}")
+    plat_cmd = platform if platform != "any" else "ubuntu"
+    return dict(eid=eid, token=tok, hours=hours, max_uses=max_uses, base=base, platform=platform, tls=tls, plat=ag.LABELS.get(platform, platform),
+                cmds=install_cmds(base, tok, plat_cmd, tls=tls, ca_sha=ca["sha256"] if (ca and tls == "pin") else ""), ca=ca if tls == "pin" else None)
+
+@router.post("/monitoring/agents/new", response_class=HTMLResponse)
+async def agents_new(request: Request, u=Depends(user)):
+    """No-JS fallback (and API-compatible with earlier releases): renders the command page."""
+    f = dict(await request.form())
+    c = await run_in_threadpool(_mint, u, request, f)   # _mint may fetch this server's own certificate over HTTPS: never block the event loop with that
+    return render(request, "agent_cmds.html", u, **c)
+
+@router.post("/monitoring/agents/generate")
+async def agents_generate(request: Request, u=Depends(user)):
+    """JS wizard: mint on the click of Generate install command; returns the real commands (token shown once)."""
+    try: f = await request.json()
+    except Exception: raise HTTPException(400, "JSON body")
+    if not isinstance(f, dict): raise HTTPException(400, "JSON body")
+    c = await run_in_threadpool(_mint, u, request, {k: (str(v) if v is not None else "") for k, v in f.items()})   # off the event loop (self-fetch of the certificate)
+    return JSONResponse({"eid": c["eid"], "token": c["token"], "platform": c["platform"], "tls": c["tls"], "hours": c["hours"], "max_uses": c["max_uses"],
+                         "base": c["base"], "commands": [{"title": t, "cmd": x} for t, x in c["cmds"]],
+                         "status_url": f"/monitoring/agents/enrollments/{c['eid']}/status"}, headers={"Cache-Control": "no-store"})
+
+@router.post("/monitoring/agents/token-check")
+async def agents_token_check(request: Request, u=Depends(user)):
+    """Use an existing token: look a pasted token up by hash (never listed back). Returns its state so the wizard can reuse it."""
+    require(u, "Server", "Network", "ISSO")
+    try: tok = ((await request.json()) or {}).get("token") or ""
+    except Exception: tok = ""
+    tok = str(tok).strip()
+    if not re.fullmatch(r"enr_[A-Za-z0-9_\-]{16,64}", tok): return JSONResponse({"ok": False, "error": "That is not an MMIT enrollment token (enr_…)."}, headers={"Cache-Control": "no-store"})
+    e = ag.lookup_token(tok)
+    if not e: return JSONResponse({"ok": False, "error": "Token not found on this MMIT (revoked and purged, or from another server)."}, headers={"Cache-Control": "no-store"})
+    st = ag.token_state(e)
+    return JSONResponse({"ok": st == "active", "eid": e["id"], "state": st, "platform": e["platform"], "uses": e["uses"], "max_uses": e["max_uses"], "expires": e["expires"],
+                         "error": "" if st == "active" else f"This token is {st}: generate a new one.", "status_url": f"/monitoring/agents/enrollments/{e['id']}/status"},
+                        headers={"Cache-Control": "no-store"})
+
+@router.get("/monitoring/agents/enrollments/{eid}/status")
+def agents_enroll_status(eid: int, u=Depends(user)):
+    require(u, "Server", "Network", "ISSO")
+    st = ag.enrollment_status(eid)
+    if not st: raise HTTPException(404)
+    return JSONResponse(st, headers={"Cache-Control": "no-store"})
+
+@router.post("/monitoring/agents/enrollments/revoke-unused")
+def agents_revoke_unused(u=Depends(user)):
+    require(u, "Server", "Network", "ISSO")
+    ids = [e["id"] for e in ag.unused_active()]
+    for i in ids: ex("UPDATE agent_enrollments SET revoked=1 WHERE id=?", (i,))
+    audit(u, f"revoked {len(ids)} unused enrollment token(s): {','.join(map(str, ids))[:200]}")
+    return go("/monitoring/agents", f"Revoked {len(ids)} unused enrollment token(s)")
+
+@router.post("/settings/agent-ca")
+def set_agent_ca(u=Depends(user), pem: str = Form(""), clear: str = Form("")):
+    require(u, "Admin")
+    if clear: setset("agent_ca_pem", ""); audit(u, "agent CA cleared"); return go("/monitoring/agents", "Agent trust certificate cleared")
+    p = ag._first_pem(pem)
+    try: info = ag.ca_describe(p, "Settings") if p else None
+    except Exception: info = None
+    if not info: return go("/monitoring/agents", "That is not a PEM certificate (-----BEGIN CERTIFICATE-----)")
+    setset("agent_ca_pem", p); audit(u, f"agent CA set sha256={info['sha256'][:16]}"); return go("/monitoring/agents", f"Agent trust certificate saved: {info['subject']}")
 
 @router.post("/agents/{gid}/revoke")
 def agent_revoke(gid: int, u=Depends(user)): require(u, "Server", "Network", "ISSO"); ex("UPDATE agents SET revoked=1 WHERE id=?", (gid,)); audit(u, f"agent {gid} revoked"); return go("/monitoring/agents", "Agent key revoked - its next check-in will be rejected")
@@ -1301,22 +1429,76 @@ def enr_revoke(eid: int, u=Depends(user)): require(u, "Server", "Network", "ISSO
 
 @router.post("/api/agent/enroll")
 async def api_enroll(request: Request):
-    body = await request.json()
-    r, err = ag.enroll(body.get("token"), body, request.client.host if request.client else None)
-    if err: raise HTTPException(401, err)
+    ip = request.client.host if request.client else None
+    wait = ag.enroll_blocked(ip)
+    if wait: return JSONResponse({"detail": f"too many failed enrollment attempts from {ip}; retry in {wait} s"}, status_code=429, headers={"Retry-After": str(wait)})
+    try: body = await request.json()
+    except Exception: body = None
+    if not isinstance(body, dict): ag.enroll_failed(ip, "bad JSON"); raise HTTPException(400, "JSON body")
+    r, err = ag.enroll(body.get("token"), body, ip)
+    if err:
+        ag.enroll_failed(ip, err)
+        raise HTTPException(403 if err.startswith("platform mismatch") else 401, err)
     return r
 
 AGENT_FILES = {"linux": ("install-linux.sh", "text/x-shellscript"), "ubuntu": ("install-linux.sh", "text/x-shellscript"), "rhel": ("install-linux.sh", "text/x-shellscript"),
                "macos": ("install-macos.sh", "text/x-shellscript"), "windows": ("install-windows.ps1", "text/plain"), "windows-agent": ("mmit-agent.ps1", "text/plain"), "py": ("mmit_agent.py", "text/x-python")}
+@router.get("/agent/download/ca.pem")
+def agent_ca(request: Request):
+    """Public on purpose: a certificate is not a secret. Agents verify it against the SHA-256 in their install command before trusting it."""
+    ca = ag.ca_info(base_url(request))
+    if not ca: raise HTTPException(404, "no certificate configured for agents")
+    return Response(ca["pem"].encode(), media_type="application/x-pem-file", headers={"X-MMIT-CA-SHA256": ca["sha256"], "Cache-Control": "no-store"})
+
 @router.get("/agent/download/{plat}")
 def agent_file(plat: str):
-    """Public on purpose: these files contain no secrets; enrollment needs a token from the wizard."""
+    """Public on purpose: these files contain no secrets; enrollment needs a token from the wizard. Served byte-for-byte (the pinned
+    install command checks their SHA-256)."""
     if plat not in AGENT_FILES: raise HTTPException(404)
-    f, mime = AGENT_FILES[plat]; return PlainTextResponse(open(os.path.join(AGENT_DIR, f)).read(), media_type=mime)
+    f, mime = AGENT_FILES[plat]
+    with open(os.path.join(AGENT_DIR, f), "rb") as fh: data = fh.read()
+    return Response(data, media_type=mime + "; charset=utf-8", headers={"X-MMIT-SHA256": hashlib.sha256(data).hexdigest()})
+
+BUNDLES = {"linux": ("mmit-agent-linux.tar.gz", ["install-linux.sh", "mmit_agent.py"]), "macos": ("mmit-agent-macos.tar.gz", ["install-macos.sh", "mmit_agent.py"]),
+           "windows": ("mmit-agent-windows.zip", ["install-windows.ps1", "mmit-agent.ps1"])}
+@router.get("/monitoring/agents/bundle/{kind}")
+def agent_bundle(kind: str, request: Request, ca: int = 1, u=Depends(user)):
+    """Offline bundle: installer + agent script (+ ca.pem) + SHA256SUMS + README. No token inside: the token comes from the wizard."""
+    require(u, "Server", "Network", "ISSO")
+    if kind not in BUNDLES: raise HTTPException(404)
+    import tarfile, zipfile, time as _t
+    name, files = BUNDLES[kind]
+    blobs = {}
+    for fn in files:
+        with open(os.path.join(AGENT_DIR, fn), "rb") as fh: blobs[fn] = fh.read()
+    cinfo = ag.ca_info(base_url(request)) if ca else None
+    if cinfo: blobs["ca.pem"] = cinfo["pem"].encode()
+    inst = files[0]
+    run = (f"Expand-Archive {name} -DestinationPath $env:TEMP\\mmit-agent -Force; $env:MMIT_SERVER='<server>'; $env:MMIT_TOKEN='<enr_ token>'; "
+           f"powershell -ExecutionPolicy Bypass -File $env:TEMP\\mmit-agent\\{inst}") if kind == "windows" else           f"tar xzf {name} && cd mmit-agent && sudo MMIT_SERVER=<server> MMIT_TOKEN=<enr_ token> bash {inst}"
+    blobs["README.txt"] = (f"MMIT agent {ag.AGENT_VERSION} offline bundle ({kind}).\n\nNo download is needed on the host: the installer uses the files next to it.\n"
+        f"The host still needs outbound HTTPS to MMIT to enroll and check in.\n\n1. Verify: sha256sum -c SHA256SUMS (Windows: Get-FileHash)\n"
+        f"2. Run the 'Offline bundle' command from MMIT > Monitoring > Add Agent (it carries the one-time token), for example:\n   {run}\n"
+        + ("\nca.pem is the certificate the agent pins. Its SHA-256 is " + cinfo["sha256"] + "; add MMIT_CA_SHA256=<that value> to pin it.\n" if cinfo else "")).encode()
+    blobs["SHA256SUMS"] = "".join(f"{hashlib.sha256(v).hexdigest()}  {k}\n" for k, v in sorted(blobs.items()) if k != "README.txt").encode()
+    buf = io.BytesIO()
+    if kind == "windows":
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for k, v in blobs.items(): z.writestr(k, v)
+    else:
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            for k, v in blobs.items():
+                ti = tarfile.TarInfo(f"mmit-agent/{k}"); ti.size = len(v); ti.mtime = int(_t.time()); ti.mode = 0o755 if k.endswith(".sh") else 0o644
+                t.addfile(ti, io.BytesIO(v))
+    audit(u, f"agent offline bundle {kind} downloaded")
+    return Response(buf.getvalue(), media_type="application/zip" if kind == "windows" else "application/gzip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 @router.post("/settings/base-url")
 def set_base(u=Depends(user), base_url_v: str = Form("")):
-    require(u, "Admin"); setset("base_url", base_url_v.strip().rstrip("/")); audit(u, f"base url {base_url_v}"); return go("/monitoring/agents", "Server URL saved")
+    require(u, "Admin"); v = base_url_v.strip().rstrip("/")
+    if v and not ag.valid_url(v): return go("/monitoring/agents", "Server URL not saved: use an http:// or https:// URL (host, optional port and path; no spaces or quotes)")
+    setset("base_url", v); audit(u, f"base url {v}"); return go("/monitoring/agents", "Server URL saved")
 
 def _snmp_cfg(f):
     from . import snmpv3

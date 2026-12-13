@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block body %}
+<h1>Problems</h1>
+<p class="muted">Find and remove the root cause behind incidents (ISO/IEC 20000-1:2018 clause 8.6.3). Open a problem from a P1, repeat or resolved incident, the war room, or a failed change.</p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="row"><a class="btn sec sm {{'on' if not status}}" href="/problems">Open</a>{% for x in statuses %}<a class="btn sec sm {{'on' if status==x}}" href="/problems?status={{x|urlencode}}">{{x}}</a>{% endfor %}<a class="btn sec sm {{'on' if status=='all'}}" href="/problems?status=all">All</a></div>
+<div class="card"><table class="dense" id="prb-table"><thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Priority</th><th>Service</th><th>Incidents</th><th>Open actions</th><th>Owner</th></tr></thead><tbody>
+{% for p in rows %}<tr><td><a href="/problems/{{p.id}}">{{prb_key(p)}}</a></td><td>{{p.title}}</td><td><span class="pill {{'green' if p.status in ('Resolved','Closed') else 'red' if p.status=='New' else 'yellow'}}">{{p.status}}</span></td><td>{{p.priority}}</td><td>{{p.service or '—'}}</td><td>{{p.n_inc}}</td><td>{{p.n_open}}</td><td>{{p.owner or '—'}}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No problems here. Open one below or with “Create Problem / RCA” on an incident.</td></tr>{% endfor %}</tbody></table></div>
+<details class="card" id="new-problem"><summary><b>➕ New problem</b></summary>
+<form method="post" action="/problems/new" class="rec-grid">
+<div class="f wide"><label>Title</label><input name="title" required maxlength="200"></div>
+<div class="f"><label>Priority</label><select name="priority">{% for x in prios %}<option {{'selected' if x=='P3'}}>{{x}}</option>{% endfor %}</select></div>
+<div class="f"><label>Service</label><select name="service_id"><option value="">—</option>{% for s in services %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select></div>
+{% if orgs %}<div class="f"><label>Customer</label><select name="org_id">{% if u.is_platform_admin %}<option value="">Global (internal)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>{% endif %}
+<div class="f wide"><label>Description</label><textarea name="description" rows="3"></textarea></div>
+<div class="f"><label></label><button class="btn">Create problem</button></div></form></details>
+{% endblock %}

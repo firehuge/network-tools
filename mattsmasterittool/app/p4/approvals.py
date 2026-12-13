@@ -27,7 +27,14 @@ MEANING = {"change": "I approve / reject this change as a CAB member", "risk": "
            "poam": "I approve / reject this POA&M item and its milestone", "isso": "I certify the remediation has been verified / rejected",
            "dr": "I approve / reject this deviation request",
            "cisattest": "I attest / reject this CIS benchmark item based on the evidence attached to it",
-           "chgmodel": "I approve this standard change model as pre-authorized (or retire it) as change manager"}
+           "chgmodel": "I approve this standard change model as pre-authorized (or retire it) as change manager",
+           "finreq": "I approve / reject this purchase request as a spending approver",
+           "finpo": "I approve issuing this purchase order on behalf of Finance",
+           "pmgate": "I approve / reject this project stage gate as its accountable owner",
+           "pmaccept": "I accept / reject this project deliverable on behalf of the customer",
+           "bidnobid": "I approve this bid / no-bid decision on behalf of the business",
+           "cdrl": "I accept this contract deliverable on behalf of the customer", "accessreview": "I certify this access review is complete and every decision is correct",
+           "policyack": "I have read, understand and agree to follow this policy / training"}
 
 def enforced(): return setting("approvals_enforce", "on") == "on"
 
@@ -44,6 +51,14 @@ def canon(d): return json.dumps(d, sort_keys=True, separators=(",", ":"), defaul
 def _body(r): return canon({k: r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash")})
 
 def snapshot(kind, ref):
+    if kind in ("pmgate", "pmaccept"):
+        from . import pm; return pm.snapshot(kind, ref)
+    if kind in ("cdrl", "accessreview", "policyack"):
+        from . import cmppack; return cmppack.snapshot(kind, ref)
+    if kind == "bidnobid":
+        from . import proposals; return proposals.snapshot(kind, ref)
+    if kind in ("finreq", "finpo"):
+        from . import finproc; return finproc.snapshot(kind, ref)
     if kind == "change":
         o = q("SELECT * FROM changes WHERE id=?", (ref,), one=True); o = dict(o or {}); o["approvals"] = [dict(a) for a in q("SELECT step,group_name,decision,approver FROM change_approvals WHERE change_id=? ORDER BY step", (ref,))]
     elif kind == "dr": o = dict(q("SELECT * FROM conmon_dr WHERE id=?", (ref,), one=True) or {})
@@ -54,6 +69,8 @@ def snapshot(kind, ref):
 
 def requester(kind, obj):
     if kind == "chgmodel": return obj.get("created_by")
+    if kind == "finreq": return obj.get("requester")
+    if kind in ("finpo", "pmgate", "pmaccept", "bidnobid", "cdrl", "accessreview", "policyack"): return None
     return obj.get("requester") if kind == "change" else obj.get("requested_by") if kind == "dr" else obj.get("proposed_by") if kind == "cisattest" else obj.get("disp_by")
 
 def prior_signers(kind, ref):
@@ -130,12 +147,15 @@ def inbox(u):
             for d in q("SELECT id,dr_type,requested_by,system_id FROM conmon_dr WHERE status='Pending'"):
                 out.append({"kind": "dr", "ref": d["id"], "title": f"DR-{d['id']} ({d['dr_type']})", "by": d["requested_by"], "step": "ISSO", "url": f"/conmon?sid={d['system_id']}"})
         except Exception: pass
+    try:
+        from . import finproc; out += finproc.inbox_items(u)
+    except Exception: pass
     for o in out: o["mine"] = o["by"] == u["username"]
     return out
 
 @router.get("/approvals")
 def page(request: Request, u=Depends(user)):
-    require(u, "ISSO", "Auditor", "Network", "Server")
+    require(u, "ISSO", "Auditor", "Network", "Server", "Finance", "PM")
     return render(request, "approvals.html", u, items=inbox(u), sigs=q("SELECT * FROM esign ORDER BY id DESC LIMIT 200"), v=verify(), enforced=enforced(),
                   msg=request.query_params.get("msg", ""))
 

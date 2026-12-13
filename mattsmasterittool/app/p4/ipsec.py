@@ -451,12 +451,18 @@ def check_side(asset, peer_ip, names):
             return G.parse_forti_ipsec(r.json(), peer_ip, names)
         if v == "ftd": return "Unknown", "FDM REST has no read-only VPN status call; see FDM Monitoring > Site-to-Site VPN or 'show crypto ikev2 sa'"
         cmds = {"vyos": [P.VYOS_W + "show vpn ipsec sa"], "mikrotik": ["/ip ipsec active-peers print detail without-paging", "/ip ipsec peer print terse"],
-                "pfsense": ["swanctl --list-sas 2>/dev/null"], "cisco": ["show crypto ikev2 sa", "show crypto isakmp sa"]}.get(v)
+                "pfsense": ["swanctl --list-sas 2>&1"], "cisco": ["show crypto ikev2 sa", "show crypto isakmp sa"]}.get(v)
         if not cmds: return "Unknown", f"status check not supported for {v}"
         out, _ = topo.ssh_run(cn, cmds)
         if v == "vyos": return G.parse_vyos_sa(out.get(cmds[0]), peer_ip)
         if v == "mikrotik": return G.parse_ros_peers(out.get(cmds[0]), out.get(cmds[1]), peer_ip)
-        if v == "pfsense": return G.parse_swanctl(out.get(cmds[0]), peer_ip)
+        if v == "pfsense":
+            txt = out.get(cmds[0]) or ""
+            if G.swanctl_denied(txt):   # read-only account: try a non-interactive sudo (never prompts), else say so instead of "no SA"
+                o2, _ = topo.ssh_run(cn, ["sudo -n swanctl --list-sas 2>&1"])
+                t2 = o2.get("sudo -n swanctl --list-sas 2>&1") or ""
+                if t2 and not G.swanctl_denied(t2) and "password is required" not in t2 and "not found" not in t2: return G.parse_swanctl(t2, peer_ip)
+            return G.parse_swanctl(txt, peer_ip)
         return G.parse_ios_sa("\n".join(out.get(c) or "" for c in cmds), peer_ip)
     except Exception as e:
         return "Unknown", f"check failed: {type(e).__name__}"[:200]

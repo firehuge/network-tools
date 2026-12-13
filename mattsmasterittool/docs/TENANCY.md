@@ -21,7 +21,7 @@ Source of truth in code: `app.p4.tenancy.MODULE_ACCESS` (plus `LOCKED_PREFIXES` 
 
 | Prefix | Status | Notes |
 |--------|--------|-------|
-| `/assets`, `/tickets`, `/changes`, `/findings`, `/vault`, `/scans`, `/mir`, `/ipam`, `/grc`, `/conmon`, `/certs`, `/compliance`, `/monitoring`, `/jobs`, `/orgs`, `/apidocs` | **tenant** | Scoped; global admin sees all |
+| `/assets`, `/tickets`, `/changes`, `/findings`, `/vault`, `/scans`, `/mir`, `/ipam`, `/grc`, `/conmon`, `/certs`, `/compliance`, `/monitoring` (incl. `/monitoring/thresholds`, `/monitoring/maintenance`), `/alerts` (incl. `/alerts/routing`), `/noc`, `/views`, `/api/views/list`, `/jobs`, `/orgs`, `/apidocs` | **tenant** | Scoped; global admin sees all |
 | `/dcim` | **shared_facility** | Structure: shared NULL or tenant-owned. Mounts follow asset org; co-tenant U shown as anonymous “Reserved”. |
 | `/topology` | **tenant** | Links filtered to in-scope assets (incl. DCIM cable edges) |
 | `/kb` | **tenant** | Articles org-stamped; versions/links/runs via article; export/delete scoped |
@@ -29,6 +29,15 @@ Source of truth in code: `app.p4.tenancy.MODULE_ACCESS` (plus `LOCKED_PREFIXES` 
 | `/licenses` | **tenant** | Shared catalog + org-owned entitlements/inventory/assignments/hosts; see Licenses section |
 | `/vendors`, `/cases` | **tenant** | Org-owned vendor records; entitlements/cases via asset; see Vendors section |
 | `/flows`, `/api/flows` | **tenant** | Flow data owned via exporter → bound asset → org; see Flows section |
+| `/finance/procurement`, `/finance/requests`, `/finance/orders`, `/finance/invoices`, `/finance/capital`, `/stockroom` | **tenant** | fin_requests / fin_orders / fin_invoices / fin_approvals / fin_suggestions are org-owned; lines, quotes, receipts and fin_events follow their request or order; stockroom follows the asset org. Approval thresholds (fin_policy) are global. Customers 403. |
+| `/projects`, `/projects/templates`, `/portal/projects` | **tenant** | projects, tasks and pm_deps / pm_baselines / pm_gates / pm_raid / pm_links / pm_events follow the project org. Customers see only customer-visible projects of their own org in the portal and sign acceptance there. |
+| `/proposals` | **system_only** (GLOBAL_ONLY) | bd_* tables are never visible to tenants (scope predicate is false); customers and tenant users get 403 and Ctrl-K never returns proposals for them. fin_customer_contracts is org-owned. |
+| `/people`, `/people/org-chart` | **tenant** | Internal work directory: people / teams with org_id NULL are visible to every staff account (work fields only); org-owned rows follow in_scope(org_id); team_members follow the person; people_customers also need the customer in scope; people_sync_queue (access suggestions) is global-admin only. Customers 403. |
+| `/compliance/hub`, `/compliance/poam`, `/compliance/capa`, `/compliance/dr`, `/compliance/policies`, `/compliance/calendar`, `/compliance/access-reviews`, `/reports/iso` | **tenant** | cmp_poam / cmp_capa / cmp_dr_plans / cmp_policies / cmp_ar_campaigns / cmp_audit_dates: NULL org_id = internal record visible to staff, customer-owned rows follow in_scope(org_id); test logs, review rows and acknowledgements follow their parent. Auto-feed only proposes findings the viewer can see. Access reviews: ISSO / Auditor, plus assigned reviewers for their own rows. Customers 403. |
+| `/compliance/cdrl`, `/reports/qbr`, `/portal/deliverables` | **tenant** | cmp_cdrl / cmp_qbr_snapshots are strictly org-scoped (NULL = global admin only); cmp_cdrl_log follows the deliverable. Staff need ISSO / Auditor / PM / Finance. Customers see only submitted, customer-visible deliverables of their own org in the portal (never internal notes) and e-sign acceptance there (operator / tenant admin, not viewers). |
+| `/api/audit/verify` | **tenant** | ISSO / Auditor / global admin. GET or POST; POST checks the session CSRF token itself because /api/* is CSRF-exempt for machine clients. |
+| `/hr` | **tenant** (requester-or-HR isolation) | hr_cases / hr_notes / hr_activity are not org data: every handler allows only the requester and HR group members (global admins not in HR get 404). No other module reads hr_* tables; customers 403. |
+| `/vendors/{id}` | **tenant** | Vendor detail; vendor_reviews follow the vendor org. Incident vendor case # lives on the ticket. |
 | `/oncall`, `/m/oncall` | **tenant** | Org-owned schedules/policies/pages; see On-call section |
 | `/api/oncall/trigger` | **token_unowned** | Shared MSP token; creates/acks unowned pages only |
 | `/projects` | **tenant** | Unlocked PR #12 — `projects.org_id`; tasks/raci/time_entries via project_id |
@@ -37,6 +46,15 @@ Source of truth in code: `app.p4.tenancy.MODULE_ACCESS` (plus `LOCKED_PREFIXES` 
 | `/sam` | **tenant** | Redirects to `/licenses` |
 | `/statuspage` | **tenant** | Private by default; public `/status` only `public=1` rows; org filter for global admin |
 | `/backups` | **tenant** | Customer backup inventory (Veeam/etc.); org-stamped sources/jobs; restore = authorize-only mock. Distinct from host `/settings/backup` |
+| `/services` | **tenant** | ITSM service catalogue: `services.org_id` (NULL = global service, global admin only); `service_links` scoped through the service. Ticket routes (`/tickets/{id}/itsm`, `/tickets/{id}/war-room*`) and change routes (`/changes/{id}/maintenance`, `/changes/{id}/itsm`) authorize through the parent ticket / change; `itsm_events` and `war_room_events` are scoped through their parent ticket or change |
+| `/problems` | **tenant** | ITSM problems: `problems.org_id` (NULL = global problem, global admin only); `problem_links`, `problem_whys`, `problem_actions` and `itsm_events` (kind `problem`) scoped through the problem. Staff roles only; customers 403. |
+| `/portal` | **tenant** | Self-service portal: KB rows limited to Published + Self-Service in the user's tenants; tickets limited to the signed-in requester and customer-visible notes; new requests go to the requester's lowest assigned organization; status notices from `sp_incidents` in scope. On `/kb` customers see only Published Self-Service articles (Internal / unpublished = 404) and every KB authoring route answers 403; `kb_reviews` scoped through the article. |
+| `/api/search` | **tenant** | Ctrl-K live lookup (`/api/search/quick`): every query runs through SCOPE_HOOK; each record type also needs the matching menu permission (`can_open`). Customers: own tickets (requester) + Published Self-Service KB only; never assets, changes, problems or Internal KB. |
+| `/api/activity` | **tenant** | Jobs & notifications drawer: `activity_jobs` rows shown to the owner, members of the row's org, or global admins (NULL org = global admin / owner only); scan / hardening rows via SCOPE_HOOK; Ansible and CMDB sync jobs global admin only; approvals from the approvals inbox for the user's groups. |
+| `/api/ui` | **tenant** | Per-user UI preferences (`ui_prefs`: workspace, pins, drawer seen). Pins are validated against the user's own menu. CSRF checked in the route. |
+| `/preview` | **system_only** | Global admin "View as role": session flag, privilege-lowering, read-only (every non-GET request 403 except `/preview/exit`). |
+| `/change/cab` | **tenant** | CAB agenda: changes filtered by SCOPE_HOOK |
+| `/itsm/sla` | **system_only** | Global SLA policies (global admin) |
 | `/settings/time`, `/settings/backup`, `/ha` | **system_only** | Host NTP / MMIT self-backup / HA |
 | `/status`, `/health`, `/login` | **public** | Unauthenticated or public status |
 
@@ -275,3 +293,8 @@ No tenancy model change. Retrieval remains asset-scoped via SCOPE_HOOK; API 403 
 
 ### Vendor lifecycle
 `asset_lifecycle`, `lifecycle_previews`, `lifecycle_flags` are org-scoped via the asset. Settings (`/settings/lifecycle`) are platform-admin only.
+
+
+### Monitoring Batch 2 tables
+
+`mon_thresholds`, `maint_windows`, `alert_suppressions`, `notify_routes` and `notify_route_log` are org-scoped (`ORG_TABLES`); NULL org = global default / platform-owned (global admin only). `iface_stats` is scoped through its asset. `saved_views` are personal, or shared with users of the creator's customer (global admins' shared views are visible to global admins only). Customer routes match only that customer's alerts. Global thresholds, global maintenance windows, all-customer routes and the IPsec poll-all setting are global-admin only.

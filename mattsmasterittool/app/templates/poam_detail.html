@@ -2,6 +2,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted"><a href="/poam">← All POA&amp;Ms</a></p>
 <h1>POA&amp;M — {{p.system_name}}</h1>
+<p class="muted legacy-poam">Legacy per-system POA&amp;M (DoW workbook). The POA&amp;M &amp; risk register lives in the <a href="/compliance/poam">Compliance Hub</a>.</p>
 <p class="legend">{{p.org_display}} · org #{{p.org_id}} · ISSO <b>{{p.isso_username or '—'}}</b> · Tech <b>{{p.tech_resource or '—'}}</b>
 · <a href="/poam/{{p.id}}/export.xlsx">Export XLSX (DoW)</a>
 · <a href="/poam/{{p.id}}/export.csv">CSV open</a>

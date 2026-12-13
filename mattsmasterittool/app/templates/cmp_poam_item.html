@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}{{r.poam_key}}{% endblock %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind"><a href="/compliance/poam">POA&amp;M &amp; risk register</a></div><h1>{{r.poam_key}} {{r.title}}</h1></div></div>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">{{r.org}} · source {{r.source_type}}{% if r.source_ref %} ({{r.source_ref}}){% endif %} · created {{r.created}} by {{r.who}}</p>
+<form method="post" action="/compliance/poam/{{r.id}}/save" class="grid2 card" id="poam-edit"><label>Title *<input name="title" value="{{r.title}}" required {{'disabled' if not can_w}}></label><label>Weakness<input name="weakness" value="{{r.weakness or ''}}"></label>
+<label>Source<select name="source_type">{% for s in sources %}<option {{'selected' if s==r.source_type}}>{{s}}</option>{% endfor %}</select></label><label>Control / clause<input name="control_ref" value="{{r.control_ref or ''}}"></label>
+<label>Severity<select name="severity">{% for s in levels %}<option {{'selected' if s==r.severity}}>{{s}}</option>{% endfor %}</select></label><label>Likelihood<select name="likelihood">{% for s in levels %}<option {{'selected' if s==r.likelihood}}>{{s}}</option>{% endfor %}</select></label>
+<label>Impact<select name="impact">{% for s in levels %}<option {{'selected' if s==r.impact}}>{{s}}</option>{% endfor %}</select></label>
+<label>Owner (People Directory)<select name="owner_person_id"><option value="">— none —</option>{% for p in people %}<option value="{{p.id}}" {{'selected' if p.id==r.owner_person_id}}>{{p.full_name}}</option>{% endfor %}</select></label>
+<label>Owner (free text)<input name="owner" value="{{r.owner or ''}}"></label><label>Scheduled completion<input type="date" name="scheduled_completion" value="{{r.scheduled_completion or ''}}"></label>
+<label>Status<select name="status">{% for s in statuses %}<option {{'selected' if s==r.status}}>{{s}}</option>{% endfor %}</select></label><span></span>
+<label>Milestones<textarea name="milestones" rows="4">{{r.milestones or ''}}</textarea></label><label>Mitigation<textarea name="mitigation" rows="4">{{r.mitigation or ''}}</textarea></label>
+<label>Comments<textarea name="comments" rows="3">{{r.comments or ''}}</textarea></label>{% if can_w %}<div><button class="btn">Save</button></div>{% endif %}</form>{% endblock %}

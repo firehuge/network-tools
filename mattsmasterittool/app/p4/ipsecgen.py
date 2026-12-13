@@ -479,9 +479,19 @@ def parse_ros_peers(active_txt, peers_txt, peer_ip):
     return "Unknown", f"no peer {peer_ip or '?'} configured on the device"
 
 
+SWANCTL_DENIED = re.compile(r"permission denied|connecting to '[^']*vici' failed|EACCES|Operation not permitted|not permitted to", re.I)
+PFSENSE_PERM_MSG = ("permission denied: this SSH account cannot read strongSwan's control socket (charon.vici), so the SA list could not be read. "
+                    "Tunnel state is unknown, not down. Use an account allowed to run swanctl (admin, or sudo for 'swanctl --list-sas'), or check Status > IPsec in the GUI.")
+
+def swanctl_denied(txt):
+    return bool(SWANCTL_DENIED.search(txt or ""))
+
+
 def parse_swanctl(txt, peer_ip):
     """pfSense / strongSwan 'swanctl --list-sas': IKE SA lines '... ESTABLISHED ... remote ... @ IP' with child 'INSTALLED' lines."""
     t = txt or ""
+    if SWANCTL_DENIED.search(t):
+        return "Unknown", PFSENSE_PERM_MSG
     blocks = re.split(r"\n(?=\S)", t)
     for b in blocks:
         if _has_ip(b, peer_ip):

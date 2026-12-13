@@ -414,7 +414,7 @@ def assign_undo(u=Depends(user), batch_id: str = Form(...)):
 CHECKLIST_STEPS = (
     ("customer", "Create a customer", "Add the first customer (tenant organization). The guided setup walks you through it.", "/setup/customer"),
     ("devices", "Add devices", "Put your devices in the CMDB. Monitoring, backups, lifecycle and compliance all start from a device.", "/assets"),
-    ("collectors", "Connect devices", "Give MMIT a way to read each device: an agent for servers, or a read-only API/SSH account or SNMPv3 for firewalls, switches and appliances.", "/monitoring/add"),
+    ("collectors", "Connect devices", "Give MMIT a way to read each device: an agent for servers, or a read-only API/SSH account or SNMPv3 for firewalls, switches and appliances.", "/monitoring/agents"),
     ("configs", "Back up device configs", "Pull the first config backup so drift, compliance and firewall analysis have real data.", "/netcfg"),
     ("backup", "Back up MMIT itself", "Take a full MMIT backup so you can restore this install.", "/settings/backup"),
     ("demo", "Remove demo data", "The sample DEMO devices, tickets and users are for trying MMIT out. Remove them before real use (Settings).", "/settings"),

@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block body %}
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1>POA&amp;M tracker</h1>
+<p class="muted legacy-poam">Legacy per-system POA&amp;M (DoW workbook). The POA&amp;M &amp; risk register lives in the <a href="/compliance/poam">Compliance Hub</a>.</p>
 <p class="muted">DoW-style Plan of Action &amp; Milestones per customer and system. Tenant-scoped. Export matches the DoW workbook (open + completed sheets). Completing an item moves it to the Completed sheet.</p>
 <table><tr><th>#</th><th>System</th><th>Organization</th><th>ISSO</th><th>Tech resource</th><th>Open</th><th>Completed</th><th>Updated</th></tr>
 {% for p in plans %}<tr>

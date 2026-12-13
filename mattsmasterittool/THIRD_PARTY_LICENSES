@@ -29,6 +29,7 @@ binaries that bundle OS packages.
 | boto3 / botocore / s3transfer | Apache-2.0 | OK |
 | pywinrm | MIT | OK |
 | pdfplumber | MIT | OK |
+| PyYAML | MIT | OK (YAML import of cis-bench exports) |
 | jsonschema | MIT | OK |
 | PyJWT | MIT | OK |
 | signxml | Apache-2.0 | OK |

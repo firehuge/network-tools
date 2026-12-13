@@ -205,4 +205,39 @@ except urllib.error.HTTPError as e: code, body = e.code, e.read().decode(errors=
 assert code == 401 and "invalid_client" in body, (code, body[:200])
 ok("/oauth/token reachable by a sessionless machine client (401 invalid_client, not CSRF 403)")
 
+# --- Browser-session /api/* mutations now require CSRF (the blanket /api/ exemption is gone) ---
+# urllib with the session cookie copied by hand: run_all's sitecustomize auto-injects CSRF into httpx, which would hide a gap.
+def raw_post(path, body=b"{}", headers=None, cookies=True):
+    h = {"Content-Type": "application/json", "Accept": "application/json", **(headers or {})}
+    if cookies:
+        h["Cookie"] = "; ".join(f"{k}={v}" for k, v in c.cookies.items())
+    try:
+        resp = urllib.request.urlopen(urllib.request.Request(B + path, data=body, headers=h, method="POST"), timeout=30)
+        return resp.status, resp.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace")
+pin = json.dumps({"href": "/assets", "pinned": True}).encode()
+for path, body in [("/api/ui/pins", pin), ("/api/activity/seen", b"{}"), ("/api/monitoring/thresholds", b"{}"),
+                   ("/api/monitoring/maintenance", b"{}"), ("/api/audit/verify", b"{}"), ("/statuspage/settings", b"{}")]:
+    code, body_txt = raw_post(path, body)
+    assert code == 403 and "CSRF" in body_txt, (path, code, body_txt[:200])
+    code, _ = raw_post(path, body, {"X-CSRF-Token": "forged-" + "x" * 30})
+    assert code == 403, (path, "forged", code)
+ok("cookie-session POST to /api/ui/pins, /api/activity/seen, /api/monitoring/*, /api/audit/verify, /statuspage/* without (or with forged) CSRF -> 403")
+code, body_txt = raw_post("/api/ui/pins", pin, {"X-CSRF-Token": csrf()})
+assert code == 200 and '"pins"' in body_txt, (code, body_txt[:200])
+code, body_txt = raw_post("/api/audit/verify", b"{}", {"X-CSRF-Token": csrf()})
+assert code == 200 and "status" in body_txt, (code, body_txt[:200])
+ok("cookie-session POST /api/ui/pins and /api/audit/verify with X-CSRF-Token -> 200")
+# Machine callers: no cookies, no CSRF; reach their own token check (401), never CSRF 403
+for path, hdr in [("/api/agent/ingest", {"X-Agent-Token": "nope"}), ("/api/backups/report", {"X-Backup-Token": "nope"}),
+                  ("/api/fim/report", {"X-FIM-Token": "nope"}), ("/api/oncall/trigger", {"X-Page-Token": "nope"}),
+                  ("/api/topology/neighbors", {"X-Topo-Token": "nope"})]:
+    code, body_txt = raw_post(path, b"{}", hdr, cookies=False)
+    assert code == 401 and "CSRF" not in body_txt, (path, code, body_txt[:200])
+ok("machine /api/* callbacks (agent/backup/FIM/on-call/topology tokens) bypass CSRF and hit their own auth (401)")
+code, body_txt = raw_post("/api/monitoring/thresholds", b"{}", {"Authorization": "Bearer not-a-real-token"}, cookies=False)
+assert code != 403 and "CSRF validation failed" not in body_txt, (code, body_txt[:200])  # no session -> login page (which has a csrf meta tag)
+ok(f"Bearer POST without CSRF is not CSRF-blocked (status {code}; no session -> login)")
+
 print("CSRF SESSION SMOKE OK")

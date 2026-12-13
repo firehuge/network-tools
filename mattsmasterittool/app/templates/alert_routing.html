@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<div class="sect" style="margin-top:0"><h1>Alert routing</h1><div class="row"><a class="btn sec sm" href="/alerts">Alerts</a><a class="btn sec sm" href="/monitoring/thresholds">Threshold rules</a><a class="btn sec sm" href="/oncall">On-call</a></div></div>
+{% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
+<p class="muted">Send matching alerts to a team's webhook, email or on-call schedule, in addition to the global sinks in Settings. Team comes from the device's Owner team. Empty match fields match everything. Customer routes only ever see that customer's alerts.</p>
+<div class="card"><table class="dense keep" id="rt-table"><thead><tr><th>Name</th><th>Customer</th><th>Team</th><th>Alert kind</th><th>Min severity</th><th>Target</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+{% for r in rows %}<tr data-route="{{r.id}}"><td>{{r.name}}</td><td>{{ (orgs|selectattr('id','equalto',r.org_id)|map(attribute='name')|first) if r.org_id else 'All customers' }}</td><td>{{r.match_team or 'Any'}}</td><td>{{r.match_kind or 'Any'}}</td><td>{{r.min_severity or 'Any'}}</td><td>{{r.target_type}}: <code>{{r.target}}</code></td>
+<td>{% if can_act %}<form method="post" action="/alerts/routing/{{r.id}}/delete"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sm ghost">Delete</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No routes yet: alerts go only to the global sinks.</td></tr>{% endfor %}</tbody></table></div>
+{% if can_act %}<form class="card row rt-new" method="post" action="/alerts/routing/save" id="rt-new"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><h2 style="width:100%;margin:0">New route</h2>
+<label>Name <input name="name" required maxlength="80"></label>
+<label>Customer <select name="org_id">{% if u.is_platform_admin %}<option value="">All customers</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Team <input name="match_team" list="rt-teams" placeholder="Any"><datalist id="rt-teams">{% for t in teams %}<option value="{{t}}">{% endfor %}</datalist></label>
+<label>Alert kind <select name="match_kind"><option value="">Any</option>{% for k in kinds %}<option>{{k}}</option>{% endfor %}</select></label>
+<label>Min severity <select name="min_severity"><option value="">Any</option>{% for s in sevs %}<option value="{{s}}">{{s|capitalize}}</option>{% endfor %}</select></label>
+<label>Target type <select name="target_type">{% for t in types %}<option value="{{t}}">{{ {'email':'Email','oncall':'On-call (group or blank)','webhook':'Webhook'}[t] }}</option>{% endfor %}</select></label>
+<label>Target <input name="target" placeholder="https://…, name@example.com, or on-call group"></label><button class="btn">Save route</button></form>{% endif %}
+<div class="card"><h2 style="margin-top:0">Recent deliveries</h2><table class="dense keep"><thead><tr><th>Time</th><th>Route</th><th>Kind</th><th>Result</th></tr></thead><tbody>{% for l in logs %}<tr><td><small>{{l.ts}}</small></td><td>#{{l.route_id}}</td><td>{{l.kind}}</td><td>{{l.result}}</td></tr>{% else %}<tr><td colspan="4" class="muted">No deliveries yet.</td></tr>{% endfor %}</tbody></table></div>
+<style>.rt-new label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.rt-new{align-items:flex-end;flex-wrap:wrap}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+{% endblock %}

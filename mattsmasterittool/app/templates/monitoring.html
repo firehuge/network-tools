@@ -1,28 +1,51 @@
-{% extends "base.html" %}{% block body %}<h1>Monitoring</h1><div class="row card"><a class="btn" href="/monitoring/agents">➕ Add Agent (servers & PCs)</a><a class="btn" href="/monitoring/add">🛡️ Add Device — agentless (firewalls & appliances: API / service account / SNMP)</a>{% if u.is_platform_admin %}<a class="btn" href="/cmdb/sync">Sync All to CMDB</a>{% endif %}<a class="btn sec" href="/monitoring/snmp">📶 SNMP discovery (IP / range)</a><a class="btn sec" href="/monitoring/library">📚 SNMP &amp; API vendor library (52)</a></div>
-<p class="legend">SNMP polls network gear every 60 s over <b>SNMPv3 only</b> (firewalls, switches, appliances). Servers report through the agent. Firewalls and appliances never get agents: API, read-only service account, or SNMP. Worst problems first by default; click a column heading to sort.</p>
+{% extends "base.html" %}{% block body %}{% macro bar(v) %}{% if v is none %}<span class="muted mb-na">—</span>{% else %}<span class="mb" title="{{'%.0f'|format(v)}}%"><span class="mb-f {{'r' if v>=90 else 'y' if v>=75 else 'g'}}" style="width:{{ [[v,0]|max,100]|min }}%"></span></span><span class="mb-v">{{'%.0f'|format(v)}}%</span>{% endif %}{% endmacro %}
+<div class="sect" style="margin-top:0"><h1>Monitoring</h1><div class="row"><a class="btn sm" href="/noc">🖥 NOC wallboard</a><a class="btn sm sec" href="/alerts">🔔 Alerts inbox</a><a class="btn sm sec" href="/monitoring/maintenance">Maintenance windows</a><a class="btn sm sec" href="/monitoring/thresholds">Threshold rules</a></div></div>
+<div class="row card"><a class="btn" href="/monitoring/agents">➕ Add Agent (servers & PCs)</a><a class="btn" href="/monitoring/add">🛡️ Add Device — agentless (firewalls & appliances: API / service account / SNMP)</a>{% if u.is_platform_admin %}<a class="btn" href="/cmdb/sync">Sync All to CMDB</a>{% endif %}<a class="btn sec" href="/monitoring/snmp">📶 SNMP discovery (IP / range)</a><a class="btn sec" href="/monitoring/library">📚 SNMP &amp; API vendor library (52)</a></div>
+{% if request.query_params.get('msg') %}<div class="card flash" role="status">{{request.query_params.get('msg')}}</div>{% endif %}
+{% set sv_page = '/monitoring' %}{% include "_saved_views.html" %}
 {% if snmp_needs_v3 %}
-<div class="card" style="border-color:var(--y);background:#fef9c3">
+<div class="card" style="border-color:var(--y);background:color-mix(in srgb,var(--y) 16%,var(--card,#fff))">
 <b>SNMP needs v3 setup ({{snmp_needs_v3|length}})</b> — retired v2c communities are not polled.
 <ul>{% for a in snmp_needs_v3 %}<li><a href="/assets/{{a.id}}">{{a.name}}</a> {{a.ip or ''}}</li>{% endfor %}</ul>
 </div>
 {% endif %}
-<form method="get" class="row mon-f" role="search">
+<div id="mon-live">
+<div class="kpis mon-kpis" id="mon-kpis">
+<a class="kpi {{'ok' if L.kpi.up else ''}}" href="/monitoring?status=Up" data-k="up"><span class="kl">Up</span><span class="kn">{{L.kpi.up}}</span><span class="kd">Reporting normally</span></a>
+<a class="kpi {{'warn' if L.kpi.warn else 'ok'}}" href="/monitoring?status=Warning" data-k="warn"><span class="kl">Warning</span><span class="kn">{{L.kpi.warn}}</span><span class="kd">CPU / memory / disk ≥ 90% or an interface down</span></a>
+<a class="kpi {{'bad' if L.kpi.down else 'ok'}}" href="/monitoring?status=Down" data-k="down"><span class="kl">Down</span><span class="kn">{{L.kpi.down}}</span><span class="kd">Not answering its collector</span></a>
+<a class="kpi {{'warn' if L.kpi.stale else 'ok'}}" href="/monitoring?status=Stale" data-k="stale"><span class="kl">Stale</span><span class="kn">{{L.kpi.stale}}</span><span class="kd">No good data for 15+ min · {{L.kpi.total}} total · {{L.kpi.notmon}} not monitored</span></a>
+</div>
+<form method="get" class="row mon-f" role="search" id="mon-search">
 <input type="hidden" name="sort" value="{{L.p.sort}}"><input type="hidden" name="dir" value="{{L.p.dir}}">
 <label>Search <input name="q" value="{{L.p.q}}" placeholder="Hostname or IP"></label>
 <label>Device type <select name="type"><option value="">All</option>{% for t in L.types %}<option {{'selected' if t==L.p.type}}>{{t}}</option>{% endfor %}</select></label>
 <label>Status <select name="status"><option value="">All</option>{% for t in L.statuses %}<option {{'selected' if t==L.p.status}}>{{t}}</option>{% endfor %}</select></label>
 <label>Collection <select name="coll"><option value="">All</option>{% for t in L.collections %}<option {{'selected' if t==L.p.coll}}>{{t}}</option>{% endfor %}</select></label>
 <button class="btn sm">Apply</button>{% if L.filtered %}<a class="btn sec sm" href="/monitoring">Clear filters</a>{% endif %}
-<a class="btn sec sm" href="{{L.csv}}">⬇ Export CSV</a></form>
+<a class="btn sec sm" href="{{L.csv}}">⬇ Export CSV</a>
+<span class="mon-rf"><label>Auto-refresh <select id="mon-refresh" aria-label="Auto-refresh"><option value="0">Off</option><option value="30">30s</option><option value="60">60s</option></select></label><span id="mon-upd" class="muted small" aria-live="polite">Updated just now</span></span></form>
+<form method="post" action="/monitoring/bulk" id="mon-bulk" class="row mon-bar"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="back" value="/monitoring">
+<span class="muted small" id="mon-sel">0 selected</span><button class="btn sm sec" name="action" value="poll" title="Polls up to 50 devices in the background, one at a time">📡 Bulk poll now</button>
+<label class="small">Collection method <select name="method"><option>API</option><option>SNMP</option><option>SSH</option></select></label><button class="btn sm ghost" name="action" value="method" title="Make this saved method the active collector on the selected devices">Set method</button></form>
 <p class="lv-count" aria-live="polite">{% if L.total %}Showing {{L.first}}–{{L.last}} of {{L.total}}{% else %}No devices match{% endif %}{% if L.filtered %} (filtered from {{L.overall}}){% endif %}
 {% if L.pages > 1 %} · {% if L.prev %}<a href="{{L.prev}}">‹ Prev</a>{% endif %} Page {{L.p.page}}/{{L.pages}} {% if L.next %}<a href="{{L.next}}">Next ›</a>{% endif %}{% endif %}</p>
-<div class="mon-wrap"><table class="dense mon"><caption class="sr-only">Monitored devices</caption><thead><tr>
-{% for h in L.hdr %}<th scope="col" aria-sort="{{h.aria}}"><a href="{{h.url}}">{{h.label}}{% if h.sorted %} <span aria-hidden="true">{{'▲' if h.sorted=='asc' else '▼'}}</span>{% endif %}</a></th>{% endfor %}<th scope="col">Last seen</th></tr></thead>
-<tbody>{% for r in L.page_rows %}<tr>
+<div class="mon-wrap"><table class="dense mon"><caption class="sr-only">Monitored devices</caption><thead><tr><th scope="col" class="mon-cb"><input type="checkbox" id="mon-all" aria-label="Select all devices"></th>
+{% for h in L.hdr %}<th scope="col" aria-sort="{{h.aria}}"><a href="{{h.url}}">{{h.label}}{% if h.sorted %} <span aria-hidden="true">{{'▲' if h.sorted=='asc' else '▼'}}</span>{% endif %}</a></th>{% endfor %}<th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Disk</th><th scope="col">Last seen</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+<tbody>{% for r in L.page_rows %}<tr data-asset="{{r.id}}">
+<td class="mon-cb"><input type="checkbox" name="ids" value="{{r.id}}" form="mon-bulk" class="mon-c" aria-label="Select {{r.hostname}}"></td>
 <td><a href="/assets/{{r.id}}">{{r.hostname}}</a>{% if r.host_src=='agent' and r.name and r.name!=r.hostname %}<br><small class="muted">asset: {{r.name}}</small>{% endif %}{% if r.demo %} <span class="demo">DEMO</span>{% endif %}</td>
 <td><code>{{r.ip or '—'}}</code></td><td>{{r.type}}</td>
-<td class="{{r.color}}">{{r.status}}{% if r.status=='Not monitored' %}<br><small>saved: {{r.saved}}</small>{% endif %}</td><td>{{r.collection}}</td><td><small>{{r.last_seen or 'never'}}</small></td></tr>
-{% else %}<tr><td colspan="6" class="muted">No devices match these filters.</td></tr>{% endfor %}</tbody></table></div>
-<p class="muted small">Hostname is the name the agent reported; otherwise the saved asset name. Device type comes from the asset record (Unknown if blank). Stale = last good data older than 15 minutes. Not monitored = no agent, SNMP, API or SSH is set up, so there is no live health; the saved inventory status is shown underneath but is not proof the device is up. MMIT has no ping-only monitor, so collection shows Agent, API, SSH, SNMP, Multiple or Not configured.</p>
-<style>.mon-f label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.mon-f{align-items:flex-end;flex-wrap:wrap}.mon-wrap{overflow-x:auto}.mon th a{color:inherit}.mon td.grey{font-weight:600}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+<td class="{{r.color}}">{{r.status}}{% if r.status=='Not monitored' %}<br><small>saved: {{r.saved}}</small>{% endif %}</td><td>{{r.collection}}</td>
+<td class="mbc">{{ bar(r.cpu) }}</td><td class="mbc">{{ bar(r.mem) }}</td><td class="mbc">{{ bar(r.disk) }}</td>
+<td><small>{{r.last_seen or 'never'}}</small></td>
+<td class="mon-qa"><form method="post" action="/monitoring/{{r.id}}/poll-now"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="back" value="/monitoring"><button class="btn sm ghost" title="Poll now">📡<span class="sr-only"> Poll now</span></button></form><a class="btn sm ghost" href="/assets/{{r.id}}" title="Open asset">🗂<span class="sr-only"> Open asset</span></a><a class="btn sm ghost mon-if" href="/assets/{{r.id}}#interfaces" title="Interfaces">🔌<span class="sr-only"> Interfaces</span></a><form method="post" action="/tickets/quick"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="asset_id" value="{{r.id}}"><button class="btn sm ghost" title="Open ticket">🎫<span class="sr-only"> Open ticket</span></button></form><a class="btn sm ghost" href="/logs?asset_id={{r.id}}" title="Host logs">📜<span class="sr-only"> Host logs</span></a></td></tr>
+{% else %}<tr><td colspan="11" class="muted">No devices match these filters.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<p class="muted small">Hostname is the name the agent reported; otherwise the saved asset name. Device type comes from the asset record (Unknown if blank). Stale = last good data older than 15 minutes. Not monitored = no agent, SNMP, API or SSH is set up, so there is no live health; the saved inventory status is shown underneath but is not proof the device is up. MMIT has no ping-only monitor, so collection shows Agent, API, SSH, SNMP, Multiple or Not configured. Auto-refresh pauses while you have devices selected or are typing in Search.</p>
+<style>.mon-f label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.mon-f{align-items:flex-end;flex-wrap:wrap}.mon-wrap{overflow:visible}.mon th a{color:inherit}.mon td.grey{font-weight:600}.mon td.yellow{color:#1c1400;font-weight:600}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.mon-kpis{margin:.6rem 0}.mon-rf{margin-left:auto;display:flex;align-items:flex-end;gap:8px}.mon-bar{align-items:center;margin:.3rem 0}.mon-bar label{display:flex;gap:4px;align-items:center}
+.mbc{white-space:nowrap;min-width:92px}.mb{display:inline-block;width:52px;height:7px;border-radius:4px;background:rgba(127,127,127,.22);vertical-align:middle;overflow:hidden}.mb-f{display:block;height:100%;border-radius:4px}.mb-f.g{background:#16a34a}.mb-f.y{background:#eab308}.mb-f.r{background:#dc2626}.mb-v{font-size:12px;margin-left:5px;font-variant-numeric:tabular-nums}
+.mon-qa{white-space:nowrap}.mon-qa form{display:inline}.mon-qa .btn{padding:2px 6px}.mon-cb{width:28px}</style>
+<script src="/static/monitoring.js?v={{ asset_v }}" defer></script>
 {% endblock %}

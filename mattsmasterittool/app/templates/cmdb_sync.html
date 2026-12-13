@@ -36,7 +36,7 @@
 <div class="tile"><div class="n">{{cur.jobs.picked_up}}/{{cur.jobs.queued}}</div><div class="l">Agent jobs picked up</div></div></div>
 <table><tr><th>Asset</th><th>Source</th><th>Status</th><th>Fields changed</th><th>Message</th><th>ms</th></tr>
 {% for r in cur.results %}<tr><td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}">{{r.asset_name}}</a>{% else %}{{r.asset_name}}{% endif %}</td><td>{{ sources.get(r.source, r.source) }}</td><td>{{r.status}}{% if r.job_status %} <small class="muted">(job {{r.job_status}})</small>{% endif %}</td><td><small>{{r.fields_changed or ''}}</small></td><td><small>{{r.message or ''}}</small></td><td>{{r.duration_ms}}</td></tr>{% else %}<tr><td colspan="6" class="muted">No results yet…</td></tr>{% endfor %}</table></div>
-{% if cur.run.status == 'running' %}<script>setTimeout(function(){location.reload()},3000)<\/script>{% endif %}{% endif %}
+{% if cur.run.status == 'running' %}<script>setTimeout(function(){location.reload()},3000)</script>{% endif %}{% endif %}
 <div class="card"><h2>Run history</h2><table><tr><th>Run</th><th>Started</th><th>Trigger</th><th>Who</th><th>Status</th><th>Summary</th></tr>
 {% for r in runs %}<tr><td><a href="/cmdb/sync?run={{r.id}}">#{{r.id}}</a></td><td>{{r.started}}</td><td>{{r.trigger}}</td><td>{{r.who}}</td><td>{{r.status}}</td><td><small>{{r.summary or ''}}</small></td></tr>{% else %}<tr><td colspan="6" class="muted">No runs yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}

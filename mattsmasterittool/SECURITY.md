@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.20.x  | Yes |
-| < 0.20  | Best-effort (upgrade recommended) |
+| 0.37.x (beta) | Yes |
+| < 0.37  | No (upgrade recommended) |
 
 Security fixes ship on the current minor line. Upgrade with `install/server/upgrade.sh` (see `docs/UPGRADING.md`).
 
