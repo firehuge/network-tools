@@ -50,9 +50,13 @@ def migrate():
         c.execute("CREATE TRIGGER IF NOT EXISTS bd_activity_no_upd BEFORE UPDATE ON bd_activity BEGIN SELECT RAISE(ABORT, 'bd_activity is append-only'); END")
         c.execute("CREATE TRIGGER IF NOT EXISTS bd_activity_no_del BEFORE DELETE ON bd_activity BEGIN SELECT RAISE(ABORT, 'bd_activity is append-only'); END")
 
-def _gate(u):
-    """Internal-only: global administrators (BD / capture). Customers and tenant-scoped accounts are refused (also by GLOBAL_ONLY_PREFIXES)."""
-    if _nav.is_customer_only(u) or not u.get("is_platform_admin"): raise HTTPException(403, "New Business & Proposals is internal-only (global administrators).")
+def _gate(u, admin_only=False):
+    """Internal-only (BD / capture): global administrators, and provider-side Business staff (Finance or PM role; MSP Business template).
+    Customer-side accounts are always refused. The Won hand-off (creates customers, budgets, contracts) stays global-administrator only."""
+    if u.get("is_platform_admin"): return
+    from . import tenancy as _t
+    ok = not admin_only and not _nav.is_customer_only(u) and bool({"Finance", "PM"} & set(u.get("group_list") or [])) and _t._rbac_side(u["username"])[0]
+    if not ok: raise HTTPException(403, "New Business & Proposals is internal-only (provider Finance / PM staff and global administrators)." if not admin_only else "Launching the Won transition needs a global administrator.")
 def _num(s, d=0.0):
     try: return float(str(s).replace("$", "").replace(",", "").strip() or d)
     except ValueError: raise HTTPException(400, "Amounts must be numbers")
@@ -225,7 +229,7 @@ def _wiz_args(o, org_mode, org_name, org_id, start, contract_value, months, budg
 
 @router.get("/proposals/{oid:int}/won", response_class=HTMLResponse)
 def won_preview(request: Request, oid: int, org_mode: str = "", org_name: str = "", org_id: str = "", start: str = "", contract_value: str = "", months: str = "", budget: str = "", msg: str = "", u=Depends(user)):
-    _gate(u); o = _opp(oid)
+    _gate(u, True); o = _opp(oid)
     if o["stage"] != "Won": return go(f"/proposals/{oid}", "Mark the opportunity Won first")
     h = q("SELECT * FROM bd_handoffs WHERE opp_id=? AND status='Launched'", (oid,), one=True)
     args = _wiz_args(o, org_mode, org_name, org_id, start, contract_value, months, budget)
@@ -234,7 +238,7 @@ def won_preview(request: Request, oid: int, org_mode: str = "", org_name: str = 
 
 @router.post("/proposals/{oid:int}/won/launch")
 def won_launch(oid: int, u=Depends(user), org_mode: str = Form("new"), org_name: str = Form(""), org_id: str = Form(""), start: str = Form(""), contract_value: str = Form(""), months: str = Form("12"), budget: str = Form("")):
-    _gate(u); o = _opp(oid)
+    _gate(u, True); o = _opp(oid)
     if o["stage"] != "Won": raise HTTPException(409, "Only a Won opportunity can launch a transition")
     if q("SELECT 1 FROM bd_handoffs WHERE opp_id=? AND status='Launched'", (oid,), one=True): return go(f"/proposals/{oid}/won", "Already launched (idempotent: nothing duplicated)")
     mode, name, org_i, s, cv, mo, bg = _wiz_args(o, org_mode, org_name, org_id, start, contract_value, months, budget)

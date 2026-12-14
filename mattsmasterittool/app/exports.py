@@ -80,7 +80,7 @@ def export(name, fmt, data=None, title=None, raw=False):
         st = getSampleStyleSheet(); small = st["BodyText"].clone("s", fontSize=7, leading=8)
         b = io.BytesIO(); doc = SimpleDocTemplate(b, pagesize=landscape(letter), leftMargin=20, rightMargin=20, topMargin=24, bottomMargin=24)
         data = [[Paragraph(f"<b>{c}</b>", small) for c in cols]] + [[Paragraph(str(v if v is not None else "")[:200].replace("&", "&amp;").replace("<", "&lt;"), small) for v in r] for r in rows]
-        tbl = Table(data or [["No data"]], repeatRows=1)
+        tbl = Table(data if len(data) > 1 else [["No data"]], repeatRows=1 if len(data) > 1 else 0)
         tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbe4f0")), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
                                  ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f5f7fa")]), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
         doc.build([Paragraph(f"Matt's Master IT Tool report: {title or name}", st["Title"]), Paragraph(f"Generated {dt.datetime.now():%Y-%m-%d %H:%M}", st["Normal"]), Spacer(1, 8), tbl])

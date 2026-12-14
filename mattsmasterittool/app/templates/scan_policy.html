@@ -6,4 +6,4 @@ cron <input name="cron" value="{{p.cron or ''}}" size="12"> <label><input type="
 {% if p.builtin and p.types=='vuln' and p.schedule=='daily' %}<p class="muted"><small>Off by default. Turn on to scan all assets every night at 01:00.</small></p>{% endif %}
 {{ tg.picker(p.t, p.o, p.types.split(','), (p.cred_ids or '').split(',')) }}<button class="btn">Save</button></form>
 <form method="post" action="/scans/policies/{{p.id}}/run" class="row"><button class="btn">▶ Run now</button></form>
-{% if not p.builtin %}<form method="post" action="/scans/policies/{{p.id}}/delete" onsubmit="return confirm('Delete policy?')"><button class="btn sec sm">Delete policy</button></form>{% endif %}{% endblock %}
+{% if not p.builtin %}<form method="post" action="/scans/policies/{{p.id}}/delete" data-confirm="Delete policy?"><button class="btn sec sm">Delete policy</button></form>{% endif %}{% endblock %}

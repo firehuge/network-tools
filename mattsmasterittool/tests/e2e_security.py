@@ -63,10 +63,10 @@ ok("login failure uses safe message")
 b3 = httpx.Client(base_url=B, follow_redirects=False, timeout=30)
 b3.get("/login")
 lock_user = "lockstore_e2e_nosuch"
-for i in range(8):
+for i in range(5):   # per address+account threshold (Admin > Sign-in security, default 5)
     last = b3.post("/login", data={"username": lock_user, "password": "wrong-password-xx"})
     assert last.status_code == 401, (i, last.status_code)
-# lock is recorded on the 8th failure; the next attempt is 429
+# the lock is recorded on the 5th failure; the next attempt is 429
 last = b3.post("/login", data={"username": lock_user, "password": "wrong-password-xx"})
 assert last.status_code == 429, last.status_code
 assert "Too many failed" in last.text
@@ -76,6 +76,6 @@ b4 = httpx.Client(base_url=B, follow_redirects=False, timeout=30)
 b4.get("/login")
 r = b4.post("/login", data={"username": lock_user, "password": "wrong-password-xx"})
 assert r.status_code == 429 and "Too many failed" in r.text
-ok("8 failures lock in SQLite; a new client sees the same lock")
+ok("5 failures lock in SQLite; a new client sees the same lock")
 
 print("SECURITY HARDENING OK")

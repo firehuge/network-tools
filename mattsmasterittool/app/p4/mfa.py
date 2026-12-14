@@ -51,9 +51,14 @@ def user_has_totp(u) -> bool:
     # login path may have a fresh users row
     return False
 
+def admin_mfa_required(u) -> bool:
+    """Admin > Sign-in security can require TOTP for local administrator accounts (off by default; SSO/directory accounts are the IdP's job)."""
+    from .. import authguard as ag
+    return bool(u) and ag.setting("sec_require_mfa_admins") == "on" and ag.is_admin_row(u) and (u.get("source") or "local") == "local"
+
 def user_needs_mfa_enroll(u) -> bool:
-    """Tenant requires MFA and this account has not opted in yet. Does not flip totp_enabled."""
-    return bool(u) and tenant_requires_mfa(u) and not user_has_totp(u)
+    """Tenant or the administrator policy requires MFA and this account has not opted in yet. Does not flip totp_enabled."""
+    return bool(u) and (tenant_requires_mfa(u) or admin_mfa_required(u)) and not user_has_totp(u)
 
 def mfa_enroll_path(path: str) -> bool:
     pth = path or "/"
@@ -83,6 +88,26 @@ def verify_totp(secret: str, code: str) -> bool:
         return False
     return bool(pyotp.TOTP(secret).verify(code.strip().replace(" ", ""), valid_window=1))
 
+def verify_totp_once(u, code: str) -> bool:
+    """Sign-in check: a valid code, never accepted twice (a code seen by a shoulder-surfer or proxy cannot be replayed within its window)."""
+    import hmac, time
+    try:
+        import pyotp
+    except ImportError:
+        return False
+    secret, code = u.get("totp_secret") or "", (code or "").strip().replace(" ", "")
+    if not secret or not code.isdigit():
+        return False
+    t, now_step = pyotp.TOTP(secret), int(time.time()) // 30
+    for step in (now_step, now_step - 1, now_step + 1):
+        if hmac.compare_digest(t.at(step * 30), code):
+            key = f"mfa_last_step:{u['id']}"
+            with conn() as c:
+                c.execute("INSERT OR IGNORE INTO settings(k,v) VALUES(?,?)", (key, "0"))
+                won = c.execute("UPDATE settings SET v=? WHERE k=? AND CAST(v AS INTEGER) < ?", (str(step), key, step)).rowcount
+            return bool(won)
+    return False
+
 def verify_recovery(u, code: str) -> bool:
     try:
         digests = json.loads(u.get("totp_recovery") or "[]")
@@ -102,7 +127,7 @@ def mfa_page(request: Request, u=Depends(user)):
     enabled = bool(row.get("totp_enabled") and row.get("totp_secret"))
     pending = request.session.get("mfa_setup_secret")
     recovery_once = request.session.pop("mfa_recovery_once", None)
-    required = tenant_requires_mfa(u)
+    required = tenant_requires_mfa(u) or admin_mfa_required(u)
     return render(request, "mfa.html", u, enabled=enabled, pending=pending,
                   recovery_once=recovery_once, msg=request.query_params.get("msg"), required=required)
 
@@ -155,7 +180,7 @@ def mfa_disable(request: Request, u=Depends(user), password: str = Form(...), co
     row = q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
     if not row or not checkpw(password, row["pw_hash"]):
         return _go("/settings/mfa", "Password required to disable MFA")
-    if tenant_requires_mfa(u):
+    if tenant_requires_mfa(u) or admin_mfa_required(u):
         return _go("/settings/mfa", "Your organization requires MFA — disable is not available while that setting is on")
     if row.get("totp_enabled") and row.get("totp_secret"):
         if not (verify_totp(row["totp_secret"], code) or verify_recovery(row, code)):
@@ -166,31 +191,43 @@ def mfa_disable(request: Request, u=Depends(user), password: str = Form(...), co
 
 @router.get("/login/mfa", response_class=HTMLResponse)
 def mfa_login_page(request: Request):
-    if not request.session.get("mfa_uid"):
+    from .. import authguard as ag
+    if not ag.mfa_pending_ok(request.session):
         return RedirectResponse("/login", 303)
     try: csrf = sec.ensure_csrf(request.session)
     except Exception: csrf = ""
     return T.TemplateResponse(request, "login_mfa.html",
                               {"error": None, "theme": request.cookies.get("theme", "system"), "csrf_token": csrf})
 
+def _mfa_page(request, msg, status):
+    try: csrf = sec.ensure_csrf(request.session)
+    except Exception: csrf = ""
+    return T.TemplateResponse(request, "login_mfa.html", {"error": msg, "theme": request.cookies.get("theme", "system"), "csrf_token": csrf}, status_code=status)
+
 @router.post("/login/mfa")
 def mfa_login_post(request: Request, code: str = Form(...)):
+    from .. import authguard as ag
     uid = request.session.get("mfa_uid")
-    if not uid:
+    if not uid or not ag.mfa_pending_ok(request.session):
+        request.session.pop("mfa_uid", None); request.session.pop("mfa_ts", None)
         return RedirectResponse("/login", 303)
     u = q("SELECT * FROM users WHERE id=?", (uid,), one=True)
     if not u or not u.get("totp_enabled"):
         request.session.pop("mfa_uid", None)
         return RedirectResponse("/login", 303)
-    ok = verify_totp(u.get("totp_secret") or "", code) or verify_recovery(u, code)
-    if not ok:
-        try: csrf = sec.ensure_csrf(request.session)
-        except Exception: csrf = ""
-        return T.TemplateResponse(request, "login_mfa.html",
-                                  {"error": "Invalid code", "theme": request.cookies.get("theme", "system"),
-                                   "csrf_token": csrf}, status_code=401)
-    request.session.pop("mfa_uid", None)
-    request.session["uid"] = u["id"]
+    wait = ag.blocked_seconds(request, u["username"])
+    if wait:   # same lockout as the password step: a stolen password must not buy unlimited code guesses
+        ag.log_event("LOGIN_LOCKED", request, u["username"], step="mfa")
+        r = _mfa_page(request, "Too many failed attempts. Try again later.", 429)
+        r.headers["Retry-After"] = str(wait)
+        return r
+    if not (verify_totp_once(u, code) or verify_recovery(u, code)):
+        ag.register_failure(request, u["username"], "mfa_bad_code")
+        return _mfa_page(request, "Invalid code", 401)
+    ag.register_success(request, u["username"])
+    ag.new_session(request, uid=u["id"])
+    from ..main import bind_session; bind_session(request, u["id"])
     sec.touch_session(request.session)
+    ag.log_event("LOGIN_OK", request, u["username"], mfa="yes")
     audit(u, "login (mfa)")
     return RedirectResponse("/", 303)

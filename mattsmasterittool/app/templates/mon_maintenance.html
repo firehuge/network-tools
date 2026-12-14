@@ -16,5 +16,5 @@
 <label>Reason <input name="reason" maxlength="500" placeholder="Change number, vendor work…"></label><button class="btn">Save window</button></form>{% endif %}
 <div class="card"><h2 style="margin-top:0">Silenced alerts</h2><table class="dense keep" id="supp-table"><thead><tr><th>Time</th><th>Kind</th><th>Severity</th><th>Message</th><th>Why</th></tr></thead><tbody>
 {% for s in supp %}<tr><td><small>{{s.ts}}</small></td><td>{{s.kind}}</td><td>{{s.severity}}</td><td>{{s.message}}</td><td>{{s.reason}}</td></tr>{% else %}<tr><td colspan="5" class="muted">Nothing silenced yet.</td></tr>{% endfor %}</tbody></table></div>
-<style>.mw-new label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.mw-new{align-items:flex-end;flex-wrap:wrap}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+<style nonce="{{ csp_nonce() }}">.mw-new label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.mw-new{align-items:flex-end;flex-wrap:wrap}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
 {% endblock %}

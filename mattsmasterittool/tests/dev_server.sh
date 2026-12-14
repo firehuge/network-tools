@@ -3,6 +3,7 @@
 set -u
 T=${MMIT_TEST_DIR:-/tmp/p3}; R="$(cd "$(dirname "$0")/.." && pwd)"
 export MMIT_E2E=${MMIT_E2E:-1}
+export MMIT_LOCK_THRESHOLD_ADDRESS=${MMIT_LOCK_THRESHOLD_ADDRESS:-100000} MMIT_LOCK_THRESHOLD_ACCOUNT=${MMIT_LOCK_THRESHOLD_ACCOUNT:-1000} MMIT_AUTH_LOG=${MMIT_AUTH_LOG-}
 export MMIT_REQUIRE_ISOLATED=${MMIT_REQUIRE_ISOLATED:-1}
 export MMIT_LIVE_DATA_DIR=${MMIT_LIVE_DATA_DIR:-/opt/mmit/data}
 case "$(realpath -m "$T")" in
@@ -24,7 +25,7 @@ export ITOPS_NETFLOW_PORT=${ITOPS_NETFLOW_PORT:-2055}
 export ITOPS_SFLOW_PORT=${ITOPS_SFLOW_PORT:-6343}
 cd "$R"
 .venv/bin/python -c "from tests.isolation import require_isolated; require_isolated()"
-pkill -f "uvicorn app.main:app --port 8811" 2>/dev/null || true; sleep 1
+pkill -f "uvicorn app.main:app --port ${MMIT_TEST_PORT:-8811}" 2>/dev/null || true; sleep 1
 cd "$R" && \
   MMIT_E2E=1 MMIT_REQUIRE_ISOLATED=1 MMIT_TEST_DIR=$T ITOPS_DB=$T/itops.db \
   MMIT_ENROLL_FAIL_MAX=${MMIT_ENROLL_FAIL_MAX:-1000} ITOPS_POLLER=${ITOPS_POLLER:-0} ITOPS_P4=1 ITOPS_SCANNER=1 ITOPS_RUNNER=1 ITOPS_RUNNER_SECONDS=5 ITOPS_SCANNER_SECONDS=3 ITOPS_P4_SECONDS=3 \
@@ -36,5 +37,5 @@ cd "$R" && \
   ITOPS_TOPO_FIXTURE_DIR=$R/tests/fixtures/topo ITOPS_NTP_DIR=$T/ntp \
   ITOPS_CFG_S3_STUB=$ITOPS_CFG_S3_STUB ITOPS_CLOUD_STUB=$ITOPS_CLOUD_STUB \
   ITOPS_NTP_HELPER=/nonexistent ITOPS_CHRONYC=${ITOPS_CHRONYC:-$R/tests/fixtures/ntp/chronyc} \
-  nohup .venv/bin/uvicorn app.main:app --port 8811 > $T/server.log 2>&1 &
+  nohup .venv/bin/uvicorn app.main:app --port ${MMIT_TEST_PORT:-8811} > $T/server.log 2>&1 &
 sleep 4; tail -1 $T/server.log

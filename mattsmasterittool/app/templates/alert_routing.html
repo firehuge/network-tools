@@ -15,5 +15,5 @@
 <label>Target type <select name="target_type">{% for t in types %}<option value="{{t}}">{{ {'email':'Email','oncall':'On-call (group or blank)','webhook':'Webhook'}[t] }}</option>{% endfor %}</select></label>
 <label>Target <input name="target" placeholder="https://…, name@example.com, or on-call group"></label><button class="btn">Save route</button></form>{% endif %}
 <div class="card"><h2 style="margin-top:0">Recent deliveries</h2><table class="dense keep"><thead><tr><th>Time</th><th>Route</th><th>Kind</th><th>Result</th></tr></thead><tbody>{% for l in logs %}<tr><td><small>{{l.ts}}</small></td><td>#{{l.route_id}}</td><td>{{l.kind}}</td><td>{{l.result}}</td></tr>{% else %}<tr><td colspan="4" class="muted">No deliveries yet.</td></tr>{% endfor %}</tbody></table></div>
-<style>.rt-new label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.rt-new{align-items:flex-end;flex-wrap:wrap}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+<style nonce="{{ csp_nonce() }}">.rt-new label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.rt-new{align-items:flex-end;flex-wrap:wrap}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
 {% endblock %}

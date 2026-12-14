@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}<h1>Status page</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p><a href="/status" target="_blank">Open public page ↗</a> · <a href="/status.json">JSON</a> · <a href="/status/rss">RSS</a>
 <small> — public page shows <b>only</b> components/incidents marked public (default private; no other-tenant leak)</small></p>
-{% if u.is_platform_admin and orgs %}<form method="get" action="/statuspage">Filter org <select name="org" onchange="this.form.submit()"><option value="0">All tenants</option>{% for o in orgs %}<option value="{{o.id}}" {% if filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></form>{% endif %}
+{% if u.is_platform_admin and orgs %}<form method="get" action="/statuspage">Filter org <select name="org" data-autosubmit><option value="0">All tenants</option>{% for o in orgs %}<option value="{{o.id}}" {% if filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></form>{% endif %}
 <h2>{% if pre.ticket_id %}Publish incident for ticket #{{pre.ticket_id}}{% elif pre.change_id %}Publish maintenance for change #{{pre.change_id}}{% else %}New incident / maintenance{% endif %}</h2>
 {% if pre.hint %}<p><small>Internal title: {{pre.hint}} — write a customer-safe title below.</small></p>{% endif %}
 <form method="post" action="/statuspage/incidents" class="card">
@@ -17,7 +17,7 @@ Ticket # <input name="ticket_id" size="6" value="{{pre.ticket_id or ''}}"> Chang
 {% if i.status not in ('Resolved','Completed') %}<form method="post" action="/statuspage/incidents/{{i.id}}/update"><select name="status">{% for s in (SP_MSTAT if i.kind == 'maintenance' else SP_ISTAT) %}<option>{{s}}</option>{% endfor %}</select> <input name="body" size="50" required placeholder="Update"> <label><input type="checkbox" name="public" value="1" {% if i.public %}checked{% endif %}> public</label> <button class="btn sec">Post update</button></form>{% endif %}</div>{% else %}<p>No incidents.</p>{% endfor %}
 <h2>Components</h2><table><tr><th>Group</th><th>Name</th><th>Public</th><th>Status</th></tr>{% for c in comps %}<tr><td>{{c.grp}}</td><td>{{c.name}}</td><td>{% if c.public %}yes{% else %}no{% endif %}</td><td><form method="post" action="/statuspage/components/{{c.id}}"><select name="status">{% for s in SP_CSTAT %}<option {% if s == c.status %}selected{% endif %}>{{s}}</option>{% endfor %}</select>
 <select name="public"><option value="0" {% if not c.public %}selected{% endif %}>private</option><option value="1" {% if c.public %}selected{% endif %}>public</option></select>
-<button class="btn sec">Set</button> <button class="btn sec" name="delete" value="1" onclick="return confirm('Delete?')">Delete</button></form></td></tr>{% endfor %}</table>
+<button class="btn sec">Set</button> <button class="btn sec" name="delete" value="1" data-confirm="Delete?">Delete</button></form></td></tr>{% endfor %}</table>
 <form method="post" action="/statuspage/components">Add component <input name="name" required placeholder="Email"> group <input name="grp" placeholder="Core services">
 {% if orgs %}<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(optional)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select>{% endif %}
 <label><input type="checkbox" name="public" value="1"> public</label> <button class="btn sec">Add</button></form>

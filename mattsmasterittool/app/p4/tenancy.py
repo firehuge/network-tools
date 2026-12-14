@@ -60,7 +60,9 @@ ORG_TABLES = ["assets", "tickets", "changes", "grc_systems", "vault_creds", "vs_
               # Proposals Won handoff: the customer (revenue) contract is owned by the won customer org
               "fin_customer_contracts",
               # People & Org Directory: NULL org_id = internal work directory (visible to staff); memberships follow the person
-              "people", "teams"]
+              "people", "teams",
+              # Access model follow-up: scan runs and the e-sign ledger carry their owner (NULL = global admin only / MSP-internal respectively)
+              "vs_runs", "esign"]
 # Shared facility: NULL org_id is VISIBLE to tenants (structure only). Other NULL-org tables stay hidden.
 SHARED_FACILITY_TABLES = frozenset({
     "dcim_sites", "dcim_rooms", "dcim_rows", "dcim_racks", "dcim_circuits", "dcim_pdus",
@@ -75,7 +77,6 @@ GLOBAL_ONLY_PREFIXES = (
     "/settings/backup", # MMIT self-backup
     "/ha",              # HA snapshot/health
     "/setup",           # customer onboard + legacy assign (platform admin only)
-    "/proposals",       # New Business & Proposals (BD / capture): internal-only, never tenant-visible
 )
 
 # Coverage inventory (code source of truth; mirrored in docs/TENANCY.md). Values:
@@ -297,6 +298,8 @@ def enforce_module_locks(request, u):
     from .. import nav as _nav
     if _nav.is_customer_only(u) and not _nav.customer_may_open(u, path):
         raise HTTPException(403, "This page is for IT staff. Customer accounts can use Tickets, the Service catalog, the Knowledge base and the Contact directory.")
+    from . import rbac as _rbac
+    _rbac.gate(request, u)   # hidden == forbidden: same NAV rule as the sidebar
 
 def subtree(oids):
     """Descendants of explicitly assigned org ids only (intentional hierarchy). No siblings."""
@@ -319,14 +322,42 @@ def scope_for_user(username):
     """None = platform (unscoped). Else dict with allowed/roles/admin_orgs (may be empty = deny)."""
     if is_platform_admin_user(username):
         return None
+    msp, allc, trole = _rbac_side(username)
     m = q_raw("SELECT org_id, role FROM org_members WHERE username=? ORDER BY org_id", (username,))
+    if allc:   # MSP staff with scope 'all': every customer (including new ones) at the template's customer role
+        m = [{"org_id": o["id"], "role": trole} for o in q_raw("SELECT id FROM orgs")]
     if not m:
-        return {"allowed": set(), "roles": {}, "admin_orgs": set(), "deny": True}
+        return {"allowed": set(), "roles": {}, "admin_orgs": set(), "deny": True, "msp": msp}
     roles = {int(r["org_id"]): norm_role(r["role"]) for r in m}
     assigned = set(roles)
     allowed = subtree(assigned)
     admin_orgs = subtree([oid for oid, role in roles.items() if role == "tenant_admin"])
-    return {"allowed": allowed, "roles": roles, "admin_orgs": admin_orgs, "deny": False}
+    return {"allowed": allowed, "roles": roles, "admin_orgs": admin_orgs, "deny": False, "msp": msp}
+
+def _rbac_side(username):
+    """(msp_side, all_customers, template tenant role) from app.p4.rbac, memoised per request (helpers call scope_for_user often)."""
+    r = _req.get()
+    st = r.scope.setdefault("state", {}) if r is not None else None
+    key = "mmit_rbac_side:" + str(username)
+    if st is not None and key in st: return st[key]
+    v = _rbac_side_uncached(username)
+    if st is not None: st[key] = v
+    return v
+
+def _rbac_side_uncached(username):
+    try:
+        r = q_raw("SELECT a.scope_mode, t.side, t.tenant_role FROM rbac_assign a JOIN rbac_templates t ON t.key=a.template_key WHERE a.username=?", (username,))
+    except Exception:
+        return True, False, "operator"
+    if not r:   # account created after the upgrade mapping (Users editor, SCIM, auditor form): judge it like the mapper does
+        from . import rbac as _rbac
+        ur = q_raw("SELECT * FROM users WHERE username=?", (username,))
+        if not ur: return False, False, "readonly"
+        roles = [x["role"] for x in q_raw("SELECT role FROM org_members WHERE username=?", (username,))]
+        key, _m = _rbac.legacy_template(ur[0].get("groups"), ur[0].get("platform_admin"), ur[0].get("auditor"), roles)
+        return key.startswith("msp_"), False, "operator"
+    side = r[0]["side"] or "msp"
+    return side == "msp", side == "msp" and r[0]["scope_mode"] == "all", norm_role(r[0]["tenant_role"])
 
 def current():
     forced = _forced_scope.get()
@@ -361,23 +392,29 @@ def tables():
                 _tables[t] = ("(a_asset IN (SELECT id FROM main.assets WHERE in_scope(org_id))"
                               " AND (b_asset IS NULL OR b_asset IN (SELECT id FROM main.assets WHERE in_scope(org_id))))")
             elif t in ("people", "teams") and "org_id" in cols:
-                _tables[t] = "(org_id IS NULL OR in_scope(org_id))"   # internal work directory (work fields only); customers 403 on /people
+                _tables[t] = "((org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"   # internal work directory (work fields only); customers 403 on /people
             elif t == "team_members":
-                _tables[t] = "person_id IN (SELECT id FROM main.people WHERE org_id IS NULL OR in_scope(org_id))"
+                _tables[t] = "person_id IN (SELECT id FROM main.people WHERE (org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"
             elif t == "people_customers":
-                _tables[t] = "in_scope(org_id) AND person_id IN (SELECT id FROM main.people WHERE org_id IS NULL OR in_scope(org_id))"
+                _tables[t] = "in_scope(org_id) AND person_id IN (SELECT id FROM main.people WHERE (org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"
             elif t in ("cmp_poam", "cmp_capa", "cmp_dr_plans", "cmp_policies", "cmp_ar_campaigns", "cmp_audit_dates"):
-                _tables[t] = "(org_id IS NULL OR in_scope(org_id))"   # Compliance Hub: NULL = internal record (staff only; customers 403 on /compliance)
+                _tables[t] = "((org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"   # Compliance Hub: NULL = internal record (staff only; customers 403 on /compliance)
             elif t in ("cmp_cdrl", "cmp_qbr_snapshots"):
                 _tables[t] = "in_scope(org_id)"   # deliverables / report snapshots: strictly customer-owned (NULL = global admin only)
             elif t == "cmp_cdrl_log":
                 _tables[t] = "cdrl_id IN (SELECT id FROM main.cmp_cdrl WHERE in_scope(org_id))"
             elif t == "cmp_dr_tests":
-                _tables[t] = "plan_id IN (SELECT id FROM main.cmp_dr_plans WHERE org_id IS NULL OR in_scope(org_id))"
+                _tables[t] = "plan_id IN (SELECT id FROM main.cmp_dr_plans WHERE (org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"
             elif t == "cmp_ar_items":
-                _tables[t] = "campaign_id IN (SELECT id FROM main.cmp_ar_campaigns WHERE org_id IS NULL OR in_scope(org_id))"
+                _tables[t] = "campaign_id IN (SELECT id FROM main.cmp_ar_campaigns WHERE (org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"
             elif t == "cmp_policy_acks":
-                _tables[t] = "policy_id IN (SELECT id FROM main.cmp_policies WHERE org_id IS NULL OR in_scope(org_id))"
+                _tables[t] = "policy_id IN (SELECT id FROM main.cmp_policies WHERE (org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"
+            elif t == "esign":
+                _tables[t] = "((org_id IS NULL AND in_scope(-1)) OR in_scope(org_id))"   # NULL = MSP-internal decision (change models, bid/no-bid)
+            elif t == "ansible_jobs":
+                _tables[t] = "((change_id IS NULL AND in_scope(-1)) OR change_id IN (SELECT id FROM main.changes WHERE in_scope(org_id)))"
+            elif t == "pam_history":
+                _tables[t] = "cred_id IN (SELECT id FROM main.vault_creds WHERE in_scope(org_id))"
             elif t == "people_sync_queue":
                 _tables[t] = "0"   # access suggestions: global administrators only
             elif t in SHARED_FACILITY_TABLES and "org_id" in cols:
@@ -419,7 +456,7 @@ def tables():
             elif t in ("pm_deps", "pm_baselines", "pm_gates", "pm_raid", "pm_links", "pm_events"):
                 _tables[t] = "project_id IN (SELECT id FROM main.projects WHERE in_scope(org_id))"
             elif t in ("bd_opps", "bd_criteria", "bd_scores", "bd_requirements", "bd_pricing", "bd_activity", "bd_handoffs"):
-                _tables[t] = "0"   # New Business & Proposals: internal-only, never tenant-visible
+                _tables[t] = "in_scope(-1)"   # New Business & Proposals: provider-side staff only, never customer-side accounts
             elif t == "vendor_reviews":
                 _tables[t] = "vendor_id IN (SELECT id FROM main.vendors WHERE in_scope(org_id))"
             elif t in ("problem_links", "problem_whys", "problem_actions"):
@@ -466,7 +503,9 @@ def hook(sql, write=False):
     sc = current()
     if sc is None: return None  # platform admin or background (no request user)
     allowed = sc.get("allowed") or set()
-    fn = lambda oid: 1 if oid is not None and oid in allowed else 0
+    msp = sc.get("msp", True)
+    # in_scope(-1) is the "MSP-internal record" probe: true only for provider-side staff (customer-side accounts never see NULL internal rows)
+    fn = lambda oid: 1 if (oid is not None and oid in allowed) or (oid == -1 and msp) else 0
     T = tables()
     head = sql.lstrip()[:7].upper()
     if not write:

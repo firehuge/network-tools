@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS vs_findings(id INTEGER PRIMARY KEY, target_id INTEGER
 CREATE TABLE IF NOT EXISTS vs_runs(id INTEGER PRIMARY KEY, started TEXT, finished TEXT, who TEXT, targets INTEGER, ok INTEGER, failed INTEGER,
   lookups INTEGER, findings INTEGER, note TEXT);
 """
-def migrate(): pass
+def migrate():
+    from .. import db
+    with db.conn() as c:
+        if "org_id" not in {r[1] for r in c.execute("PRAGMA table_info(vs_runs)").fetchall()}: c.execute("ALTER TABLE vs_runs ADD COLUMN org_id INTEGER")
 LOCK = threading.Lock()
 def cfg(k, d=""): return setting("vs_" + k, d)
 
@@ -321,7 +324,11 @@ def run_scan(who="schedule", target_ids=None):
     if not LOCK.acquire(blocking=False): return None
     try:
         PROGRESS.clear()
-        rid = ex("INSERT INTO vs_runs(started,who,targets,ok,failed,lookups,findings) VALUES(?,?,0,0,0,0,0)", (now(), who))
+        try:
+            from . import tenancy as _ten; _sc = _ten.current()
+            _org = min(_sc["roles"]) if isinstance(_sc, dict) and _sc.get("roles") else None   # a tenant's run belongs to it; global / scheduled runs: NULL = global admin only
+        except Exception: _org = None
+        rid = ex("INSERT INTO vs_runs(started,who,targets,ok,failed,lookups,findings,org_id) VALUES(?,?,0,0,0,0,0,?)", (now(), who, _org))
         ts = [t for t in q("SELECT * FROM vs_targets WHERE enabled=1") if not target_ids or t["id"] in target_ids]
         res = {}
         _prog(phase="Collecting package lists", done=0, total=len(ts), who=who, run=rid)

@@ -64,7 +64,7 @@ Everything here is a <b>manual click</b>: nothing runs on boot or on a schedule,
 <table><tr><th>#</th><th>When</th><th>Device</th><th>Object</th><th>Change</th><th>Status</th><th>By</th><th></th></tr>
 {% for p in pushes %}<tr><td>{{p.id}}</td><td><small>{{p.ts}}</small></td><td>{{p.aname}}</td><td><code>{{p.object_name}}</code><br><small>{{(p.sha256 or '')[:16]}}&hellip;</small></td><td>{% if p.change_id %}<a href="/changes/{{p.change_id}}">#{{p.change_id}}</a>{% endif %}</td>
 <td><span class="pill {{ {'pushed':'green','rolled-back':'grey','failed':'red','blocked':'red','rollback-unverified':'red'}.get(p.status,'yellow') }}">{{p.status}}</span>{% if p.rolled_back_by %}<br><small>by {{p.rolled_back_by}} {{p.rolled_back_ts}}</small>{% endif %}</td><td>{{p.who}}</td>
-<td>{% if can_edit and p.status == 'pushed' %}<form method="post" action="/certauto/pushes/{{p.id}}/rollback" onsubmit="return confirm('Remove {{p.object_name}} from {{p.aname}} and commit?')"><button class="btn sm sec">Roll back</button></form>{% endif %}</td></tr>
+<td>{% if can_edit and p.status == 'pushed' %}<form method="post" action="/certauto/pushes/{{p.id}}/rollback" data-confirm="Remove {{p.object_name}} from {{p.aname}} and commit?"><button class="btn sm sec">Roll back</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="8" class="muted">No pushes yet.</td></tr>{% endfor %}</table>
 </div>
 <div class="card" id="adapters"><h2 style="margin-top:0">3. Supported device adapters</h2>

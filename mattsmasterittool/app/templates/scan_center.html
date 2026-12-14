@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% import "_targets.html" as tg with context %}{% block body %}<h1>Scans</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<div class="row"><a class="btn" href="#run" onclick="document.getElementById('run').open=true" style="font-size:1.25em;padding:12px 22px">▶ Run Scan</a>
+<div class="row"><a class="btn" href="#run" data-onclick="openDetails" data-args='["run"]' style="font-size:1.25em;padding:12px 22px">▶ Run Scan</a>
 <a class="btn sec" href="/findings">🧾 Findings</a>{% if can_open(u, '/vault') %}<a class="btn sec" href="/vault">🔑 Credential Vault</a>{% endif %}<a class="btn sec" href="/library">📚 Control libraries</a><a class="btn sec" href="/scans/imports">⬆️ Import .nessus / .ckl</a>
 <a class="btn sec sm" href="/export/scan_jobs?fmt=xlsx">Export job history</a></div>
 <details class="card" id="run" {{'open' if not jobs}}><summary><b>▶ Run a scan now</b></summary>

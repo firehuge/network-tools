@@ -3,7 +3,7 @@
 <h1>Update our contacts</h1>
 <p class="muted">This form updates your organization’s contact directory. Entries are reference data only — saving does not send email or notifications. <a href="/contacts">Full directory</a></p>
 {% if orgs|length > 1 or (is_platform and orgs) %}
-<form method="get" action="/contacts/update" class="row"><label>Customer <select name="org" onchange="this.form.submit()">{% if not org %}<option value="">Select…</option>{% endif %}{% if is_platform %}<option value="global" {% if org=='global' %}selected{% endif %}>Global (internal / MSP)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></label></form>
+<form method="get" action="/contacts/update" class="row"><label>Customer <select name="org" data-autosubmit>{% if not org %}<option value="">Select…</option>{% endif %}{% if is_platform %}<option value="global" {% if org=='global' %}selected{% endif %}>Global (internal / MSP)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></label></form>
 {% endif %}
 {% if is_platform and not orgs %}<p class="muted">No customers exist yet, so these are global (internal / MSP) contacts. <a href="/orgs">Add a customer</a> to keep per-customer contacts.</p>{% endif %}
 {% if not org %}{% if orgs or is_platform %}<p>Pick a customer to continue.</p>{% endif %}{% else %}

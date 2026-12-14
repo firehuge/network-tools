@@ -48,5 +48,6 @@ See also root [`SECURITY.md`](../../SECURITY.md) for vulnerability reporting.
 7. **MFA** — Local accounts can opt in to TOTP under Settings → MFA. Per-tenant `require_mfa` defaults off and is not forced onto existing accounts.
 8. **Dependencies** — Periodically run `pip-audit -r install/requirements.txt` in a venv and apply safe upgrades; pin breaks go through a normal PR.
 9. **Backups** — Use Settings → Backup & HA with a strong passphrase; treat backup blobs as containing server keys.
-10. **Do not** commit `data/`, secrets, or `initial_admin_password.txt` to git.
+10. **Internet exposure** — Keep MMIT behind a VPN, Cloudflare Access or a TLS reverse proxy; see [`docs/security/DEPLOYMENT-SECURITY.md`](../../docs/security/DEPLOYMENT-SECURITY.md). Install the fail2ban filter and jail from [`docs/security/fail2ban`](../../docs/security/fail2ban). Under **Settings → Sign-in security** review the lockout thresholds, optionally require MFA for administrators and set the administrator network allowlist.
+11. **Do not** commit `data/`, secrets, or `initial_admin_password.txt` to git.
 

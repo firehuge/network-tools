@@ -8,7 +8,7 @@
 {% if sel.notes %}<div class="msg">{{sel.notes}}</div>{% endif %}{% if sel.api %}<div class="msg" style="border-color:#2a7">{{sel.api}}{% if '✅' in sel.api %} <a href="/monitoring/add">Set up the API integration →</a>{% endif %}</div>{% endif %}
 <form class="row" method="get"><input type="hidden" name="vendor" value="{{sel.key}}"><input type="hidden" name="ver" value="3">
 SNMPv3 user <input name="user" value="{{v3user}}" size="8"><button class="btn sm sec">Regenerate</button></form>
-<h3>Paste-ready config</h3><pre class="log" id="cfg" style="max-height:none">{{cfg}}</pre><button class="btn sm sec" type="button" onclick="navigator.clipboard.writeText(document.getElementById('cfg').innerText)">📋 Copy</button>
+<h3>Paste-ready config</h3><pre class="log" id="cfg" style="max-height:none">{{cfg}}</pre><button class="btn sm sec" type="button" data-onclick="copyElementText" data-args='["cfg"]'>📋 Copy</button>
 <h3>OIDs MMIT polls</h3><table>{% for n,o in sel.oids %}<tr><td>{{n}}</td><td><code>{{o}}</code></td></tr>{% endfor %}</table>
 <h3>🔌 Test against a device</h3><form method="post" action="/monitoring/library/test" autocomplete="off"><input type="hidden" name="vendor" value="{{sel.key}}">
 <input name="target" value="{{target or ''}}" placeholder="device IP" list="aips" required><datalist id="aips">{% for a in assets %}<option value="{{a.ip}}">{{a.name}}</option>{% endfor %}</datalist>

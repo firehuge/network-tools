@@ -10,7 +10,7 @@
 <td>{% if r.score is not none %}<span class="pill {{'green' if r.score>=90 else 'yellow' if r.score>=70 else 'red'}}">{{r.score}}%</span>{% endif %}</td><td><small>{{r.summary or ''}}</small></td><td>{% if r.report %}<a href="/scans/report/{{r.asset_id}}" target="_blank">OpenSCAP report</a>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
 <h2>Findings from this job ({{fs|length}})</h2><table><tr><th>Asset</th><th>Kind</th><th>Finding</th><th>Severity</th><th>Status</th></tr>
 {% for f in fs %}<tr><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a></td><td>{{f.kind}}</td><td><a href="/findings/{{f.id}}">{{f.title}}</a></td><td><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span></td><td>{{f.status}}</td></tr>{% else %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}</table>
-<script>
+<script nonce="{{ csp_nonce() }}">
 const live={{'true' if j.status in ['Queued','Running'] else 'false'}};
 async function poll(){const r=await fetch('/scans/jobs/{{j.id}}/status');if(!r.ok)return;const j=await r.json();
  const pb=document.getElementById('pb');pb.max=j.total||1;pb.value=j.progress;document.getElementById('pct').innerText=j.total?Math.round(100*j.progress/j.total)+'%':'';

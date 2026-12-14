@@ -44,8 +44,31 @@ CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, se
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts TEXT, who TEXT, action TEXT);
 """
 
+class _Conn(sqlite3.Connection):
+    """'with conn() as c:' commits or rolls back AND closes. A plain sqlite3 connection only commits/rolls back on exit and is
+    left to the garbage collector, which under concurrent requests let memory grow by gigabytes within a minute (a crawler or
+    attacker with one session could exhaust RAM). Use one connection per 'with' block; do not touch c after the block."""
+    def __exit__(self, *a):
+        try: return super().__exit__(*a)
+        finally: self.close()
+
+_anchor = {"path": None, "c": None}
+
+def _keep_open():
+    """One idle connection stays open for the life of the process. SQLite checkpoints and deletes the WAL when the LAST connection to a
+    database closes; with every request closing its own connection that happened on almost every query and made each one several times slower."""
+    if _anchor["path"] != DB_PATH:
+        try:
+            old = _anchor["c"]; _anchor["c"] = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10); _anchor["path"] = DB_PATH
+            _anchor["c"].execute("PRAGMA journal_mode=WAL")
+            _anchor["c"].execute("SELECT count(*) FROM sqlite_master").fetchall()   # attaches the shared WAL index so this connection counts as open
+            if old is not None: old.close()
+        except sqlite3.Error:
+            pass
+
 def conn():
-    c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
+    _keep_open()
+    c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10, factory=_Conn)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     return c
@@ -98,7 +121,7 @@ def init():
     from .forms import init11; init11()
     from .remed import init12; init12()
     from .p4 import init13; init13()
-    from . import security as _sec; _sec.migrate_lockout()
+    from . import authguard as _ag; _ag.migrate()
     from .p4 import mfa as _mfa; _mfa.migrate()
     from . import snmpv3 as _snmpv3; _snmpv3.migrate()
     migrate_groups()

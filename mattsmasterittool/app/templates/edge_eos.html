@@ -16,10 +16,10 @@ Dates come from the end-of-life data on each device (hardware EOL, OS EOL, vendo
 <div class="card"><b>Deadlines</b>
 <ul class="small">
 <li><b>Now:</b> update supported devices that run end-of-support software{% if s.update_now %} ({{s.update_now}} device{{'s' if s.update_now != 1}}){% endif %}.</li>
-<li><b>{{d.inv.strftime('%b %-d, %Y')}}:</b> inventory devices on CISA's EOS Edge Device List (passed).</li>
-<li><b>{{d.feb27.strftime('%b %-d, %Y')}}</b> ({{s.days_feb27}} days): remove devices on the CISA list with end of support on or before that date, and send CISA the inventory of edge devices that are, or within 12 months will be, past end of support.</li>
-<li><b>{{d.aug27.strftime('%b %-d, %Y')}}</b> ({{s.days_aug27}} days): remove all edge devices past end of support.</li>
-<li><b>{{d.feb28.strftime('%b %-d, %Y')}}:</b> keep finding edge devices all the time, and remove each one on or before its end-of-support date.</li>
+<li><b>{{d.inv.strftime('%b')}} {{d.inv.day}}, {{d.inv.year}}:</b> inventory devices on CISA's EOS Edge Device List (passed).</li>
+<li><b>{{d.feb27.strftime('%b')}} {{d.feb27.day}}, {{d.feb27.year}}</b> ({{s.days_feb27}} days): remove devices on the CISA list with end of support on or before that date, and send CISA the inventory of edge devices that are, or within 12 months will be, past end of support.</li>
+<li><b>{{d.aug27.strftime('%b')}} {{d.aug27.day}}, {{d.aug27.year}}</b> ({{s.days_aug27}} days): remove all edge devices past end of support.</li>
+<li><b>{{d.feb28.strftime('%b')}} {{d.feb28.day}}, {{d.feb28.year}}:</b> keep finding edge devices all the time, and remove each one on or before its end-of-support date.</li>
 </ul>
 {% if s.exposure_unset %}<p class="muted small">{{s.exposure_unset}} network device{{'s' if s.exposure_unset != 1}} have <b>Reachable from the internet</b> not set, so they are counted as edge devices to be safe. Set it on the device page.</p>{% endif %}
 </div>

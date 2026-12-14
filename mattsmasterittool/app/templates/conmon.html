@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}<h1>Continuous monitoring</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="row" style="margin-bottom:14px"><a class="btn sec" href="/sprs">SPRS / NIST 800-171 calculator</a><a class="btn sec" href="/grc">RMF systems</a></div>
 {% if not systems %}<div class="empty"><b>No RMF systems yet</b><br>Create a system and its boundary under <a href="/grc">RMF systems</a> first.</div>{% else %}
-<form class="card row"><b>System</b><select name="sid" onchange="this.form.submit()">{% for s in systems %}<option value="{{s.id}}" {% if s.id==sid %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select>
+<form class="card row"><b>System</b><select name="sid" data-autosubmit>{% for s in systems %}<option value="{{s.id}}" {% if s.id==sid %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select>
 <b>Month</b><input type="month" name="month" value="{{month}}"><button class="btn sec">Show</button><a class="btn" href="/conmon/{{sid}}/package/{{month}}">Download ConMon package (.zip)</a></form>
 {% set t = sm.by_sev %}<div class="tiles">
 <div class="tile {{'red' if t.High.open else 'green'}}"><div class="n">{{t.High.open}}</div><div class="l">High open</div></div>

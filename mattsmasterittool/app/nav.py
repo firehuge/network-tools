@@ -105,7 +105,7 @@ NAV = [
         ("/finance/procurement", "Procurement", ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO", "Help Desk")),
         ("/projects/templates", "Project templates", None),
         ("/projects", "Projects", None),
-        ("/proposals", "Proposals & pipeline", "platform"),
+        ("/proposals", "Proposals & pipeline", ("Finance", "PM")),
     ]),
     ("Reports", "rep", [
         ("/reports", "Reports", None),
@@ -117,11 +117,14 @@ NAV = [
         ("/auditors", "Auditor accounts", "tenant_admin"),
         ("/settings/backup", "Backup & HA", "platform"),
         ("/setup/customer", "Customer setup", "platform"),
+        ("/settings/access", "Access & roles", "platform"),
+        ("/admin/users", "Users & access", "tenant_admin"),
         ("/orgs", "Customers & API", "platform"),
         ("/diagnostics", "Diagnostics", "platform"),
         ("/setup/checklist", "First-run checklist", "platform"),
         ("/legal", "Legal", None),
         ("/settings", "Settings", "platform"),
+        ("/settings/security", "Sign-in security", "platform"),
         ("/settings/sso", "SSO / SCIM / CAC", "platform"),
         ("/settings/time", "Time / NTP", "platform"),
         ("/itsm/sla", "SLA policies", "platform"),
@@ -159,9 +162,9 @@ CUSTOMER_MENU = {"/portal", "/tickets", "/catalog", "/kb", "/changes", "/calenda
 # Server-side allow-list for customer accounts (users whose only role is Customer).
 # Everything else is IT-staff only and answers with the friendly 403, whatever the method.
 CUSTOMER_ALLOW = ("/", "/portal", "/search", "/tickets", "/catalog", "/kb", "/changes", "/calendar", "/statuspage", "/contacts",
-                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/me/timezone", "/status", "/status.json", "/page", "/contacts.csv",
+                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/me/timezone", "/me/password", "/status", "/status.json", "/page", "/contacts.csv",
                   "/api/search/quick", "/api/ui", "/api/activity", "/preview/exit")
-CUSTOMER_TENANT_ADMIN_ALLOW = ("/reports/customer", "/orgs")
+CUSTOMER_TENANT_ADMIN_ALLOW = ("/reports/customer", "/orgs", "/admin/users")
 
 # Roles that make someone IT staff. Anyone without one of these (Customer only, no role at all, or only
 # unknown/retired role names) is a portal user: customer pages only, enforced server-side in tenancy.enforce_module_locks.

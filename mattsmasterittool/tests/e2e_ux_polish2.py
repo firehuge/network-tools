@@ -26,7 +26,7 @@ assert r.status_code == 200 and "/changes/" in str(r.url) and db.execute("SELECT
 
 # friendly errors for bad URLs / bad posts
 r = adm.get("/changes/notanumber")
-assert r.status_code == 404 and "Not found" in r.text and "<style>" in r.text and "Form could not be submitted" not in r.text; ok("bad id in URL gives the styled 404 page")
+assert r.status_code == 404 and "Not found" in r.text and "<style" in r.text and "Form could not be submitted" not in r.text; ok("bad id in URL gives the styled 404 page")
 r = adm.post("/changes/new", data={"risk": "Low"})  # title missing
 assert r.status_code == 400 and "Please check your input" in r.text and "Go back" in r.text; ok("incomplete form post gives the styled 400 page")
 

@@ -83,7 +83,7 @@ threading.Thread(target=_fgt_srv.serve_forever, daemon=True).start(); FGT_PORT =
 def watch(page, label):
     page.on("console", lambda m: problems.append(f"{label}: console.{m.type}: {m.text[:200]} @ {m.location.get('url')}") if m.type == "error" else None)
     page.on("pageerror", lambda e: problems.append(f"{label}: pageerror: {str(e)[:200]}"))
-    page.on("requestfailed", lambda r: problems.append(f"{label}: requestfailed {r.url} {r.failure}") if not (r.failure == "net::ERR_ABORTED" and ("/runbook.txt" in r.url or "/report." in r.url)) else None)
+    page.on("requestfailed", lambda r: problems.append(f"{label}: requestfailed {r.url} {r.failure}") if not (r.failure == "net::ERR_ABORTED" and ("/runbook.txt" in r.url or "/report." in r.url or "/api/activity/drawer" in r.url)) else None)   # the browser cancels an in-flight background fetch (activity drawer poll) when the test navigates away; not an app error
     page.on("response", lambda r: problems.append(f"{label}: HTTP {r.status} {r.url}") if r.status >= 400 else None)
 
 def login(br, user, pwd):

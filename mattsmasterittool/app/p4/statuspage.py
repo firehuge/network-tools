@@ -93,7 +93,7 @@ def public_status():
         banner = "No public status published"
         worst = 0
     out = [f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><meta http-equiv='refresh' content='60'><title>{title}</title>",
-           "<style>body{font-family:system-ui,sans-serif;max-width:820px;margin:2em auto;padding:0 1em;color:#1f2328}.b{padding:1em;border-radius:8px;color:#fff;font-weight:600}.c{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:.6em 0}.i{border:1px solid #ddd;border-radius:8px;padding:1em;margin:1em 0}small{color:#666}</style>",
+           __import__("app.security", fromlist=["x"]).style_tag() + "body{font-family:system-ui,sans-serif;max-width:820px;margin:2em auto;padding:0 1em;color:#1f2328}.b{padding:1em;border-radius:8px;color:#fff;font-weight:600}.c{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:.6em 0}.i{border:1px solid #ddd;border-radius:8px;padding:1em;margin:1em 0}small{color:#666}</style>",
            f"<link rel='alternate' type='application/rss+xml' href='/status/rss'></head><body><h1>{title}</h1><div class='b' style='background:{list(PILL.values())[worst]}'>{banner}</div>"]
     if not comps and not incs:
         out.append("<p><small>Status components and incidents are private by default. Nothing is shown here until an operator intentionally marks them public.</small></p>")

@@ -48,7 +48,8 @@ gets = sorted(p for p, ops in spec["paths"].items() if "get" in ops)
 posts = sorted(p for p, ops in spec["paths"].items() if "post" in ops)
 assert len(gets) > 200, len(gets); ok(f"route inventory from OpenAPI: {len(gets)} GET, {len(posts)} POST")
 SIDE = re.compile(r"logout|download|restore|promote|/poll|/sync|/run\b|keygen|wipe|delete|test-alert|/act\b|/ack|/issue|\.(xlsx|pdf|zip|ckl|cklb|docx)$|/export|/qr\.png|/oauth|/sso/|/scim|/\.well|/agent|/api/|/page/")
-PUBLIC = {"/ha/health", "/ha/status", "/ha/snapshot", "/setup/first-admin"}  # load-balancer probes, the standby's token-auth snapshot pull + first-run wizard: no session
+PUBLIC = {"/ha/health", "/ha/status", "/ha/snapshot", "/setup/first-admin", "/forgot", "/reset/{tok}"}  # + self-service password reset (no session; off by default / token-gated)
+#  # load-balancer probes, the standby's token-auth snapshot pull + first-run wizard: no session
 def fill(p): return re.sub(r"\{[^}]+\}", "999999", p)
 cust = S("az_cust", P)
 def cust_check(p):

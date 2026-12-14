@@ -38,7 +38,7 @@
 <td>{{it.scheduled_completion or '—'}}</td>
 <td>{% if it.asset_id %}<a href="/assets/{{it.asset_id}}">{{it.asset_name or it.asset_id}}</a>{% endif %}</td>
 <td class="row">{% if can_write %}
-<form method="post" action="/poam/items/{{it.id}}/complete" onsubmit="return confirm('Move to Completed?')"><button class="btn sm">Complete</button></form>
+<form method="post" action="/poam/items/{{it.id}}/complete" data-confirm="Move to Completed?"><button class="btn sm">Complete</button></form>
 <details><summary class="btn sm sec">Edit</summary>
 <form method="post" action="/poam/items/{{it.id}}/update" class="card">
 <label>Weakness<textarea name="weakness" rows="2" required>{{it.weakness}}</textarea></label>
@@ -86,7 +86,7 @@
 <td><span class="pill {{it.risk_color}}">{{it.risk_level}}</span></td>
 <td><span class="pill green">Completed</span> <small>{{(it.completed_ts or '')[:10]}}</small></td>
 <td><small>{{(it.comments or '')[:160]}}</small></td>
-<td>{% if can_write %}<form method="post" action="/poam/items/{{it.id}}/reopen" class="row" style="gap:4px;align-items:center" onsubmit="return confirm('Reopen this item? History will record the reopen.')">
+<td>{% if can_write %}<form method="post" action="/poam/items/{{it.id}}/reopen" class="row" style="gap:4px;align-items:center" data-confirm="Reopen this item? History will record the reopen.">
 <input name="reason" placeholder="Reason (optional)" size="18"><button class="btn sm sec">Reopen</button></form>{% endif %}</td>
 </tr>{% else %}<tr><td colspan="7">None completed yet.</td></tr>{% endfor %}</table>
 {% endif %}

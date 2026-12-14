@@ -21,7 +21,43 @@ CREATE TABLE IF NOT EXISTS esign(id INTEGER PRIMARY KEY, ts TEXT, signer TEXT, s
   comment TEXT, obj_hash TEXT, prev_hash TEXT, hash TEXT, sig TEXT);
 CREATE TABLE IF NOT EXISTS esign_fail(id INTEGER PRIMARY KEY, username TEXT, ts TEXT);
 """
-def migrate(): pass
+_ORG_SQL = {   # kind -> SQL returning the owning customer for ref (None/NULL = MSP-internal)
+    "change": "SELECT org_id FROM changes WHERE id=?",
+    "risk": "SELECT a.org_id FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.id=?",
+    "poam": "SELECT a.org_id FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.id=?",
+    "isso": "SELECT a.org_id FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.id=?",
+    "dr": "SELECT s.org_id FROM conmon_dr d JOIN grc_systems s ON s.id=d.system_id WHERE d.id=?",
+    "cisattest": "SELECT a.org_id FROM cis_attest c JOIN assets a ON a.id=c.asset_id WHERE c.id=?",
+    "finreq": "SELECT org_id FROM fin_requests WHERE id=?", "finpo": "SELECT org_id FROM fin_orders WHERE id=?",
+    "pmgate": "SELECT p.org_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
+    "pmaccept": "SELECT p.org_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
+    "cdrl": "SELECT org_id FROM cmp_cdrl WHERE id=?", "accessreview": "SELECT org_id FROM cmp_ar_campaigns WHERE id=?",
+    "policyack": "SELECT org_id FROM cmp_policies WHERE id=?",
+}   # chgmodel / bidnobid stay NULL: MSP-internal
+
+def _raw(sql, args=()):
+    from .. import db
+    with db.conn() as c: return [dict(r) for r in c.execute(sql, args).fetchall()]
+
+def owner_org(kind, ref):
+    """Owning customer id of the signed object (unscoped lookup) or None."""
+    sql = _ORG_SQL.get(kind)
+    if not sql: return None
+    try:
+        r = _raw(sql, (int(ref),))
+        return r[0]["org_id"] if r else None
+    except Exception: return None
+
+def migrate():
+    """Idempotent: add esign.org_id and backfill it from the signed object. org_id is NOT part of the signed hash body, so the chain is untouched."""
+    from .. import db
+    with db.conn() as c:
+        if "org_id" not in {r[1] for r in c.execute("PRAGMA table_info(esign)").fetchall()}: c.execute("ALTER TABLE esign ADD COLUMN org_id INTEGER")
+        rows = c.execute("SELECT id, kind, ref FROM esign WHERE org_id IS NULL").fetchall()
+    for r in rows:
+        o = owner_org(r[1], r[2])
+        if o is not None:
+            with db.conn() as c: c.execute("UPDATE esign SET org_id=? WHERE id=? AND org_id IS NULL", (o, r[0]))
 GENESIS = "0" * 64
 MEANING = {"change": "I approve / reject this change as a CAB member", "risk": "I accept / reject this risk on behalf of the authorizing official",
            "poam": "I approve / reject this POA&M item and its milestone", "isso": "I certify the remediation has been verified / rejected",
@@ -74,7 +110,7 @@ def requester(kind, obj):
     return obj.get("requester") if kind == "change" else obj.get("requested_by") if kind == "dr" else obj.get("proposed_by") if kind == "cisattest" else obj.get("disp_by")
 
 def prior_signers(kind, ref):
-    return {r["signer"] for r in q("SELECT signer FROM esign WHERE kind=? AND ref=?", (kind, str(ref)))}
+    return {r["signer"] for r in _raw("SELECT signer FROM esign WHERE kind=? AND ref=?", (kind, str(ref)))}
 
 def check_sod(u, kind, ref, obj=None):
     obj = obj if obj is not None else snapshot(kind, ref)
@@ -105,14 +141,14 @@ def sign(u, password, kind, ref, decision, comment="", force=False):
     obj = snapshot(kind, ref)
     err = check_sod(u, kind, ref, obj) or reauth(u, password)
     if err: return None, err
-    prev = (q("SELECT hash FROM esign ORDER BY id DESC LIMIT 1", one=True) or {"hash": GENESIS})["hash"]
+    prev = (_raw("SELECT hash FROM esign ORDER BY id DESC LIMIT 1") or [{"hash": GENESIS}])[0]["hash"]   # the chain is global: never read it through a tenant scope
     r = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "signer": u["username"], "signer_name": u.get("name") or u["username"],
          "kind": kind, "ref": str(ref), "decision": decision, "meaning": MEANING.get(kind, "I sign this decision"), "comment": comment or "",
          "obj_hash": hashlib.sha256(canon(obj).encode()).hexdigest(), "prev_hash": prev}
     r["hash"] = hashlib.sha256(_body(r).encode()).hexdigest()
     r["sig"] = base64.b64encode(_key().sign(r["hash"].encode())).decode()
-    r["id"] = ex("INSERT INTO esign(ts,signer,signer_name,kind,ref,decision,meaning,comment,obj_hash,prev_hash,hash,sig) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                 tuple(r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash", "hash", "sig")))
+    r["id"] = ex("INSERT INTO esign(ts,signer,signer_name,kind,ref,decision,meaning,comment,obj_hash,prev_hash,hash,sig,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 tuple(r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash", "hash", "sig")) + (owner_org(kind, ref),))
     audit(u, f"e-signed {kind} {ref}: {decision} (#{r['id']} {r['hash'][:12]})")
     try:
         from . import tenancy; tenancy.emit("esign.created", {k: r[k] for k in ("id", "ts", "signer", "kind", "ref", "decision", "hash")})
@@ -121,7 +157,7 @@ def sign(u, password, kind, ref, decision, comment="", force=False):
 
 def verify():
     pub, prev, bad = _key().public_key(), GENESIS, []
-    rows = q("SELECT * FROM esign ORDER BY id")
+    rows = _raw("SELECT * FROM esign ORDER BY id")   # integrity is checked over the whole chain, whoever asks
     for r in rows:
         r = dict(r)
         if r["prev_hash"] != prev: bad.append((r["id"], "prev_hash does not match the previous record"))
@@ -130,6 +166,14 @@ def verify():
         except Exception: bad.append((r["id"], "signature invalid"))
         prev = r["hash"]
     return {"records": len(rows), "ok": not bad, "problems": [{"id": i, "problem": p} for i, p in bad], "head": prev}
+
+def verify_for(u):
+    """verify() shaped for the viewer: tenants get their own record count and only the problems that concern records they can see."""
+    v = verify()
+    if u.get("is_platform_admin"): return v
+    mine = {r["id"] for r in q("SELECT id FROM esign")}
+    v = dict(v); v["records"] = len(mine); v["problems"] = [p for p in v["problems"] if p["id"] in mine]; v["head"] = ""
+    return v
 
 def open_request(kind, ref, title, u): audit(u, f"approval requested: {kind} {ref} {title}")
 
@@ -156,12 +200,12 @@ def inbox(u):
 @router.get("/approvals")
 def page(request: Request, u=Depends(user)):
     require(u, "ISSO", "Auditor", "Network", "Server", "Finance", "PM")
-    return render(request, "approvals.html", u, items=inbox(u), sigs=q("SELECT * FROM esign ORDER BY id DESC LIMIT 200"), v=verify(), enforced=enforced(),
+    return render(request, "approvals.html", u, items=inbox(u), sigs=q("SELECT * FROM esign ORDER BY id DESC LIMIT 200"), v=verify_for(u), enforced=enforced(),
                   msg=request.query_params.get("msg", ""))
 
 @router.get("/approvals/verify")
 def verify_route(request: Request, u=Depends(user)):
-    require(u, "ISSO", "Auditor"); v = verify()
+    require(u, "ISSO", "Auditor"); v = verify_for(u)
     if "text/html" in request.headers.get("accept", "") and request.query_params.get("format") != "json":
         return go("/approvals", ("Signature chain verified: " if v.get("ok") else "Signature chain PROBLEM: ") + f"{v.get('records', 0)} record(s)" + ("" if v.get("ok") else " — " + "; ".join((f"record #{x.get('id')} altered" if isinstance(x, dict) else str(x)) for x in v.get("problems", [])[:3])))
     return JSONResponse(v)
@@ -169,7 +213,7 @@ def verify_route(request: Request, u=Depends(user)):
 @router.get("/approvals/ledger.json")
 def ledger(u=Depends(user)):
     require(u, "ISSO", "Auditor"); audit(u, "exported e-signature ledger")
-    return Response(json.dumps({"public_key_pem": pubkey_pem().decode(), "verify": verify(), "records": [dict(r) for r in q("SELECT * FROM esign ORDER BY id")]}, indent=1),
+    return Response(json.dumps({"public_key_pem": pubkey_pem().decode(), "verify": verify_for(u), "records": [dict(r) for r in q("SELECT * FROM esign ORDER BY id")]}, indent=1),
                     media_type="application/json", headers={"Content-Disposition": "attachment; filename=esign-ledger.json"})
 
 @router.get("/approvals/pubkey.pem")

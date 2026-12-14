@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p><a href="/admin/users">&larr; Users &amp; access</a></p>
+<h1>{{r.name or r.username}} <small class="muted">{{r.username}}</small>{% if r.source!='local' %} <span class="pill">Managed by {{r.source|upper}}</span>{% endif %}{% if not r.active %} <span class="pill">disabled</span>{% endif %}</h1>
+{% if temp_pw %}<div class="msg" style="border-color:#c90">One-time temporary password (shown once, not stored in clear, not logged): <code id="temp-pw">{{temp_pw}}</code><br>They must set a new password at next sign-in.</div>{% endif %}
+<div class="grid3">
+<div class="card"><h3>Profile</h3><form method="post" action="/admin/users/{{r.id}}/profile"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Name</label><input name="name" value="{{r.name}}" {{'readonly' if r.source!='local'}}><label>Email</label><input name="email" value="{{r.email}}" {{'readonly' if r.source!='local'}}>
+{% if r.source=='local' %}<button class="btn sm">Save profile</button>{% else %}<p class="muted">Read-only: managed by the identity provider.</p>{% endif %}</form>
+<p class="muted">Last sign-in: {{r.last_login[:16] if r.last_login else 'never'}} · MFA {{'on' if r.mfa else 'off'}}{% if r.must_change %} · password change pending{% endif %}</p></div>
+<div class="card"><h3>Role &amp; customers</h3><form method="post" action="/admin/users/{{r.id}}/access"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Role template</label><select name="template">{% for t in tpls %}<option value="{{t.key}}" {{'selected' if t.key==r.template}}>{{t.name}}</option>{% endfor %}</select>
+<label>Customer scope</label><select name="scope"><option value="">template default</option>{% if glob %}<option value="all" {{'selected' if r.scope=='all'}}>all customers</option>{% endif %}<option value="assigned" {{'selected' if r.scope=='assigned'}}>specific customers</option><option value="own" {{'selected' if r.scope=='own'}}>own customer</option></select>
+<label>Customers</label><select name="org_ids" multiple size="4">{% for o in orgs %}<option value="{{o.id}}" {{'selected' if o.id in r.orgs|map(attribute='id')|list}}>{{o.name}}</option>{% endfor %}</select>
+{% if glob %}<label>Extra roles</label><select name="extra_groups" multiple size="4">{% for g in groups_all %}<option>{{g}}</option>{% endfor %}</select>{% endif %}
+<button class="btn sm">Save access</button></form><p class="muted">Current roles: {{r.groups or '—'}}</p></div>
+<div class="card"><h3>Account</h3>
+{% if r.source=='local' %}<form method="post" action="/admin/users/{{r.id}}/reset-password"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm">Reset password (temporary, shown once)</button></form><form method="post" action="/admin/users/{{r.id}}/email-reset"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec" {{'disabled' if not r.email}}>Email a one-time reset link</button></form>{% else %}<p class="muted">Password is managed by the identity provider.</p>{% endif %}
+<form method="post" action="/admin/users/{{r.id}}/reset-mfa"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">Reset MFA</button></form>
+<form method="post" action="/admin/users/{{r.id}}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="active" value="{{'0' if r.active else '1'}}"><button class="btn sm {{'red' if r.active}}">{{'Disable' if r.active else 'Enable'}}</button></form>
+<form method="post" action="/admin/users/{{r.id}}/unlock"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">Clear sign-in lockout</button></form>
+<form method="post" action="/admin/users/{{r.id}}/revoke-sessions"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">Sign out all sessions</button></form></div>
+</div>
+<div class="card"><h3>Effective permissions</h3><p><b>Data scope:</b> {{scope}}</p>
+<div style="columns:3">{% for s, l, ok in eff if ok %}<div>✓ {{l}} <small class="muted">{{s}}</small></div>{% endfor %}</div>
+<details><summary class="muted">Hidden sections ({{eff|rejectattr(2)|list|length}})</summary><div style="columns:3">{% for s, l, ok in eff if not ok %}<div class="muted">{{l}}</div>{% endfor %}</div></details></div>
+<div class="card"><h3>API keys</h3><table><tr><th>Client ID</th><th>Name</th><th>Customer</th><th>Scopes</th><th></th></tr>{% for k in keys %}<tr><td><code>{{k.client_id}}</code></td><td>{{k.name}}</td><td>{{k.org_id}}</td><td>{{k.scopes}}</td><td>{% if k.disabled %}revoked{% else %}<form method="post" action="/admin/users/{{r.id}}/keys/{{k.id}}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm red">Revoke</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan=5 class="muted">No API clients created by this user.</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Recent activity</h3><table><tr><th>When</th><th>Who</th><th>Action</th></tr>{% for a in acts %}<tr><td class="muted">{{a.ts[:16]}}</td><td>{{a.who}}</td><td>{{a.action}}</td></tr>{% else %}<tr><td colspan=3 class="muted">No activity yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

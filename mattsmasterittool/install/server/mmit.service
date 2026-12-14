@@ -5,7 +5,7 @@ After=network.target
 User=mmit
 WorkingDirectory=/opt/mmit
 Environment=ITOPS_DB=/opt/mmit/data/itops.db
-ExecStart=/opt/mmit/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --proxy-headers --forwarded-allow-ips=127.0.0.1
+ExecStart=/opt/mmit/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-server-header --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=always
 # NoNewPrivileges must stay off so the capability-enabled /opt/mmit/bin/nmap works; the bounding set below
 # caps what any child can ever gain to raw sockets only.

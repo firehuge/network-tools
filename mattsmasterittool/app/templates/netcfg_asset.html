@@ -20,7 +20,7 @@
 <label>Scheduled <select name="enabled"><option value="1" {{'selected' if t.enabled}}>on</option><option value="0" {{'selected' if not t.enabled}}>paused</option></select></label>
 <p class="legend">Secrets are never shown. Credentials are managed in the vault (or as device credentials under Monitoring); pick one here. Required login/key is checked before saving. History and schedule are kept.</p>
 <button class="btn">Save connection</button></form></details>
-<details><summary>Delete connection</summary><form method="post" action="/netcfg/{{a.id}}/target/delete" class="card" onsubmit="return confirm('Remove the scheduled backup connection for {{a.name}}? Saved versions, baseline, the CMDB asset and credentials are kept.')">
+<details><summary>Delete connection</summary><form method="post" action="/netcfg/{{a.id}}/target/delete" class="card" data-confirm="Remove the scheduled backup connection for {{a.name}}? Saved versions, baseline, the CMDB asset and credentials are kept.">
 <p>Removes the <b>scheduled backup connection</b> only. Saved config versions, the approved baseline, drift history, the CMDB asset and all credentials are kept.</p>
 <label><input type="checkbox" name="confirm" value="yes" required> I understand scheduled pulls for this device stop</label> <button class="btn danger">Delete connection</button></form></details>{% endif %}
 {% else %}<p class="muted">Not scheduled. <a href="/netcfg">Add it</a>, or upload a config.</p>{% endif %}

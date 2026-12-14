@@ -8,13 +8,13 @@ def ok(m): print("PASS", m)
 class _V:
     def __init__(s, v): s.values = v
 class _E(dict):
-    displayName = "Dir User"; mail = "d@example.invalid"
+    displayName = "Dir User"; mail = "d@example.invalid"; entry_dn = "CN=Dir User,DC=example,DC=invalid"
     def __init__(s): super().__init__(memberOf=1); s.memberOf = _V(["CN=NetEng,DC=example,DC=invalid"])
 class Connection:
     def __init__(s, *a, **k): s.entries = []
     def bind(s): return True
     def search(s, *a, **k): s.entries = [_E()]
-fake = types.ModuleType("ldap3"); fake.Server = lambda *a, **k: None; fake.Connection = Connection; fake.ALL = fake.SUBTREE = 0
+fake = types.ModuleType("ldap3"); fake.Server = fake.Tls = lambda *a, **k: None; fake.Connection = Connection; fake.ALL = fake.SUBTREE = 0
 sys.modules["ldap3"] = fake
 from app.db import conn, SCHEMA, init2, init3, init4, ex, q, hashpw
 with conn() as c: c.executescript(SCHEMA)

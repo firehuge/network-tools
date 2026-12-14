@@ -124,8 +124,9 @@ def test_projects_proposals():
     except Exception as e: assert "append-only" in str(e)
     ok("immutable project audit trail (pm_events append-only triggers)")
     # ---- proposals: internal-only
-    for un in ("pp_cust", "pp_pm", "pp_net"): assert C[un].get("/proposals").status_code == 403, un
-    assert P("pp_pm", "/proposals/new", name="x").status_code == 403
+    for un in ("pp_cust", "pp_net"): assert C[un].get("/proposals").status_code == 403, un
+    assert C["pp_pm"].get("/proposals").status_code == 200   # provider-side Business (PM / Finance) role may use Capture & growth
+    assert P("pp_cust", "/proposals/new", name="x").status_code == 403 and P("pp_net", "/proposals/new", name="x").status_code == 403
     assert C["pp_adm"].post("/proposals/new", data={"name": "nocsrf"}).status_code in (400, 403) and not q("SELECT 1 FROM bd_opps WHERE name='nocsrf'", one=True)
     r = P("pp_adm", "/proposals/new", name="Network ops recompete", customer_name="Example Agency", opp_type="RFP", est_value="1000000", due_ts=(dt.date.today() + dt.timedelta(days=10)).isoformat())
     oid = int(loc(r).split("/proposals/")[1].split("?")[0]); o = q("SELECT * FROM bd_opps WHERE id=?", (oid,), one=True); assert o["number"] == "OPP-0001" and o["org_id"] is None
@@ -160,12 +161,12 @@ def test_projects_proposals():
     # ---- Ctrl-K + isolation
     j = C["pp_adm"].get("/api/search/quick?q=recompete").json()["results"]; assert any(x["type"] == "Proposal" for x in j)
     assert any(x["type"] == "Project" for x in C["pp_pm"].get("/api/search/quick?q=FW refresh").json()["results"])
-    for un in ("pp_cust", "pp_pm"): assert not any(x["type"] == "Proposal" for x in C[un].get("/api/search/quick?q=recompete").json()["results"]), un
+    for un in ("pp_cust", "pp_net"): assert not any(x["type"] == "Proposal" for x in C[un].get("/api/search/quick?q=recompete").json()["results"]), un
     assert not any(x["type"] == "Project" for x in C["pp_custb"].get("/api/search/quick?q=FW refresh").json()["results"])
     from app.p4 import tenancy as ten
     with ten.as_scope({"allowed": {oa}, "roles": {oa: "operator"}, "admin_orgs": set(), "deny": False}) if hasattr(ten, "as_scope") else __import__("contextlib").nullcontext():
         pass
-    ok("Ctrl-K: projects (tenant-scoped) and proposals (global admin only; never for customers or tenant PMs)")
+    ok("Ctrl-K: projects (tenant-scoped) and proposals (provider Business staff and global admin only; never for customers or Network staff)")
     # ---- nav
     from app import nav
     assert ("/proposals", "Proposals & pipeline") in nav.HUBS["projects"] and "/proposals" in nav.WS_EXTRA["pm"] and [l for _h, l in nav.HUBS["projects"]] == sorted([l for _h, l in nav.HUBS["projects"]], key=str.lower)

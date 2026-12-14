@@ -1,0 +1,18 @@
+# Sample jail. Install as /etc/fail2ban/jail.d/mmit-auth.local and adjust logpath to the MMIT data directory
+# (default /var/lib/mmit/auth.log for the systemd install; the container writes the same lines to "docker logs").
+#
+# MMIT already locks an address after 30 failures and a user/address pair after 5, with growing waits. fail2ban adds a network-level
+# block so a persistent source stops reaching the login page at all. Put the proxy's address in ignoreip only if MMIT sits behind one
+# AND MMIT is started with --forwarded-allow-ips set to that proxy, so the log shows the real client address.
+[mmit-auth]
+enabled  = true
+filter   = mmit-auth
+logpath  = /var/lib/mmit/auth.log
+port     = http,https
+maxretry = 10
+findtime = 10m
+bantime  = 1h
+bantime.increment = true
+bantime.factor    = 2
+bantime.maxtime   = 1w
+# ignoreip = 127.0.0.1/8 ::1 192.0.2.0/24

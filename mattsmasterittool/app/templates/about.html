@@ -23,7 +23,7 @@ Offline or air-gapped? Use <b>Get the latest version</b>, then <code>python -m a
   <button class="btn sm">Check for updates</button>
 </form>
 
-<style>
+<style nonce="{{ csp_nonce() }}">
 .upd-tracker{margin:1rem 0;padding:var(--s3) var(--s4);border:1px solid var(--line);border-radius:8px;background:var(--th)}
 .upd-top{display:flex;justify-content:space-between;gap:var(--s2);font-weight:600;flex-wrap:wrap}
 .upd-bar{height:12px;background:var(--line);border-radius:99px;overflow:hidden;margin:var(--s2) 0}
@@ -63,11 +63,11 @@ Offline or air-gapped? Use <b>Get the latest version</b>, then <code>python -m a
 <p class="row" style="gap:.75rem;align-items:center;flex-wrap:wrap"><label><input type="radio" name="when" value="now" checked> Install now</label>
 <label><input type="radio" name="when" value="later"> Schedule later at <input type="datetime-local" name="at"></label>
 <button class="btn sm">Install</button></p></form>
-<script>document.getElementById('tzoff').value=new Date().getTimezoneOffset();</script></div>{% endif %}
+<script nonce="{{ csp_nonce() }}">document.getElementById('tzoff').value=new Date().getTimezoneOffset();</script></div>{% endif %}
 {% if update_state and update_state.request %}<div id="upd-static"><p style="margin-bottom:0"><b>Install requested:</b> MMIT {{update_state.request.version}} by {{update_state.request.requested_by}}.</p>
 <form method="post" action="/about/update-install/cancel#updates"><button class="btn sm sec">Cancel</button></form></div>{% endif %}
 {% if update_state and update_state.result %}<p class="muted">Last install: MMIT {{update_state.result.version}}: {{update_state.result.status}} ({{update_state.result.ts}}). {{update_state.result.message}}</p>{% endif %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
 var T=document.getElementById('upd-tracker');if(!T)return;
 var init={{ update_status|tojson }}||{};

@@ -30,22 +30,33 @@ def gmap(raw_groups, which):
         if t and (t != "Admin" or cfg(which + "_allow_admin") == "on"): out.add(t)
     return ",".join(sorted(out))
 
-def provision(username, name, email, groups, source, ext_id=None):
+def provision(username, name, email, groups, source, ext_id=None, raw_groups=None):
     """Find or create an SSO user. Local accounts are never taken over by SSO (prevents IdP-side account hijack of 'admin')."""
     username = (username or "").strip().lower()[:120]
     if not re.match(r"^[\w.@+-]+$", username): raise HTTPException(400, "IdP sent an unusable username")
     u = q("SELECT * FROM users WHERE username=?", (username,), one=True)
     if u and (u["source"] or "local") == "local": raise HTTPException(403, "A local account with this username exists; SSO can't sign in as it. Ask an admin to link it.")
+    from . import rbac as _rbac
+    plan = None
+    if raw_groups is not None:   # OIDC / SAML: decide from the groups claim (no mapped group -> denied unless the portal default is on)
+        try: plan = _rbac.idp_plan(raw_groups, groups)
+        except HTTPException:
+            if u: _rbac.revoke_idp_access(username)
+            raise
+        groups = ",".join(sorted(plan["groups"]))
     if u:
         if not u.get("active", 1): raise HTTPException(403, "Account disabled")
         ex("UPDATE users SET name=?, email=?, groups=?, source=?, ext_id=COALESCE(?, ext_id) WHERE id=?", (name or u["name"], email or u["email"], groups, source, ext_id, u["id"]))
+        if plan: _rbac.idp_apply(username, plan, source)
         return q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
     if cfg("auto_create", "on") != "on": raise HTTPException(403, "No MMIT account for this user (auto-create is off)")
     ex("INSERT INTO users(username, pw_hash, name, email, groups, source, ext_id, active) VALUES(?,?,?,?,?,?,?,1)", (username, hashpw(secrets.token_hex(24)), name, email, groups, source, ext_id))
+    if plan: _rbac.idp_apply(username, plan, source)
     return q("SELECT * FROM users WHERE username=?", (username,), one=True)
 
 def start_session(request, u, how):
-    request.session.clear(); request.session["uid"] = u["id"]; request.session["auth"] = how; audit(u, f"login via {how}")
+    request.session.clear(); request.session["uid"] = u["id"]; request.session["auth"] = how
+    from ..main import bind_session; bind_session(request, u["id"]); audit(u, f"login via {how}")
     from .. import nav as _nav
     return RedirectResponse("/catalog" if _nav.is_customer_only(u) and not _nav.has_no_role(u) else "/", 303)
 
@@ -92,7 +103,7 @@ def oidc_callback(request: Request, code: str = "", state: str = "", error: str 
     if not secrets.compare_digest(c.get("nonce", ""), s["nonce"]): raise HTTPException(401, "Nonce mismatch")
     claim = cfg("oidc_username_claim", "preferred_username")
     gs = c.get(cfg("oidc_groups_claim", "groups"), []) or []; gs = [gs] if isinstance(gs, str) else gs
-    u = provision(c.get(claim) or c.get("email"), c.get("name", ""), c.get("email", ""), gmap(gs, "oidc"), "oidc", c["iss"] + "|" + c["sub"])
+    u = provision(c.get(claim) or c.get("email"), c.get("name", ""), c.get("email", ""), gmap(gs, "oidc"), "oidc", c["iss"] + "|" + c["sub"], raw_groups=gs)
     return start_session(request, u, "oidc")
 
 # ---------------- SAML ----------------
@@ -117,6 +128,14 @@ def saml_login(request: Request):
     return RedirectResponse(cfg("saml_idp_sso_url") + sep + urllib.parse.urlencode({"SAMLRequest": enc, "RelayState": "/"}), 303)
 
 def _t(s): return dt.datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc).timestamp()
+
+def saml_attrs(assertion):
+    """Attribute name -> all values. An IdP may repeat the same Attribute once per value (Keycloak with 'Single Group Attribute' off,
+    some ADFS rules): the values are merged, never overwritten, or a user's other groups would silently disappear."""
+    attrs = {}
+    for at in assertion.findall("saml:AttributeStatement/saml:Attribute", NS):
+        attrs.setdefault(at.get("Name"), []).extend(v.text or "" for v in at.findall("saml:AttributeValue", NS))
+    return attrs
 
 def saml_verify(b64, expect_id, acs, sp):
     """Returns (nameid, attrs). Only reads data from the XML that the signature covers (XSW-safe)."""
@@ -151,10 +170,7 @@ def saml_verify(b64, expect_id, acs, sp):
     ex("DELETE FROM sso_replay WHERE exp<?", (nowt,))
     if q("SELECT 1 FROM sso_replay WHERE id=?", (aid,), one=True): raise HTTPException(401, "Assertion replay")
     ex("INSERT INTO sso_replay(id, exp) VALUES(?,?)", (aid, _t(cnd.get("NotOnOrAfter")) + sk))
-    attrs = {}
-    for at in a.findall("saml:AttributeStatement/saml:Attribute", NS):
-        attrs[at.get("Name")] = [v.text or "" for v in at.findall("saml:AttributeValue", NS)]
-    return a.findtext("saml:Subject/saml:NameID", namespaces=NS), attrs
+    return a.findtext("saml:Subject/saml:NameID", namespaces=NS), saml_attrs(a)
 
 @router.post("/sso/saml/acs")
 def saml_acs(request: Request, SAMLResponse: str = Form(...), RelayState: str = Form("")):
@@ -164,7 +180,7 @@ def saml_acs(request: Request, SAMLResponse: str = Form(...), RelayState: str = 
     nid, at = saml_verify(SAMLResponse, s["id"], base_url(request) + "/sso/saml/acs", sp_entity(request))
     f = lambda k, d="": (at.get(cfg(k), [d]) or [d])[0]
     un = f("saml_username_attr") if cfg("saml_username_attr") else nid
-    u = provision(un, f("saml_name_attr", ""), f("saml_email_attr", ""), gmap(at.get(cfg("saml_groups_attr", "groups"), []), "saml"), "saml", nid)
+    u = provision(un, f("saml_name_attr", ""), f("saml_email_attr", ""), gmap(at.get(cfg("saml_groups_attr", "groups"), []), "saml"), "saml", nid, raw_groups=at.get(cfg("saml_groups_attr", "groups"), []))
     return start_session(request, u, "saml")
 
 # ---------------- CAC / PIV ----------------

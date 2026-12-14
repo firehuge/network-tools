@@ -12,7 +12,7 @@ function paused(){return nsel()>0||typing}
 function ago(){var s=Math.round((Date.now()-last)/1000);if(!upd)return;var p=paused()&&+sel.value?' · paused':'';upd.textContent=(s<5?'Updated just now':'Updated '+(s<60?s+'s':Math.floor(s/60)+'m')+' ago')+p}
 function refresh(){if(busy||paused()||document.hidden)return;busy=true;
  fetch(location.href,{headers:{'X-Requested-With':'mmit-refresh'},cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.text()}).then(function(t){
-  if(paused())return;var d=new DOMParser().parseFromString(t,'text/html'),n=d.getElementById('mon-live'),o=document.getElementById('mon-live');
+  if(paused())return;var tp=document.createElement('template');tp.innerHTML=t;var n=tp.content.getElementById('mon-live'),o=document.getElementById('mon-live');
   if(n&&o){var v=sel.value;o.innerHTML=n.innerHTML;sel=document.getElementById('mon-refresh');upd=document.getElementById('mon-upd');sel.value=v;bindSel();bindAll();watchSearch();syncSel();last=Date.now();ago()}
  }).catch(function(){}).then(function(){busy=false})}
 function arm(){if(timer)clearInterval(timer);timer=null;var s=+sel.value;try{localStorage.setItem(KEY,String(s))}catch(e){}if(s)timer=setInterval(refresh,s*1000)}

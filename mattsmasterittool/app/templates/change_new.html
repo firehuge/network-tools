@@ -1,7 +1,7 @@
-{% extends "base.html" %}{% block title %}New change<style>.ready-card{margin:.6rem 0 1rem;padding:.7rem 1rem}.checklist{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem 1.2rem}
+{% extends "base.html" %}{% block title %}New change<style nonce="{{ csp_nonce() }}">.ready-card{margin:.6rem 0 1rem;padding:.7rem 1rem}.checklist{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem 1.2rem}
 .checklist li::before{content:"○ ";color:#a33}.checklist li.ok::before{content:"✓ ";color:#1a7f37}.checklist li.ok{color:#1a7f37}.checklist li.opt::before{content:"– ";color:#667}.req{color:#a33}
 .field-miss textarea,.field-miss input{border-color:#d33;box-shadow:0 0 0 2px #fdd}</style>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   const $=id=>document.getElementById(id), f=$("cnew");
   const val=id=>($(id)&&$(id).value||"").trim();
@@ -61,10 +61,10 @@
 <div class="f wide"><label for="c_back">Backout plan <span class="req">*</span></label><textarea id="c_back" name="backout" rows="3" placeholder="How to roll back if it goes wrong"></textarea></div>
 </div></form>
 <p class="muted small">Times are {{ local_tz_label() }}. When the readiness checks pass (window, plans, risk) the change goes to <b>Pending Approval</b>; otherwise it is saved as <b>Draft</b> and the change page lists what is missing.</p>
-<style>.ready-card{margin:.6rem 0 1rem;padding:.7rem 1rem}.checklist{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem 1.2rem}
+<style nonce="{{ csp_nonce() }}">.ready-card{margin:.6rem 0 1rem;padding:.7rem 1rem}.checklist{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem 1.2rem}
 .checklist li::before{content:"○ ";color:#a33}.checklist li.ok::before{content:"✓ ";color:#1a7f37}.checklist li.ok{color:#1a7f37}.checklist li.opt::before{content:"– ";color:#667}.req{color:#a33}
 .field-miss textarea,.field-miss input{border-color:#d33;box-shadow:0 0 0 2px #fdd}</style>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   const $=id=>document.getElementById(id), f=$("cnew");
   const val=id=>($(id)&&$(id).value||"").trim();

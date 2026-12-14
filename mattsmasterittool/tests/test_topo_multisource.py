@@ -351,7 +351,7 @@ for needed in ("Tiered (Clean)", "Force (Spread)", "Fit to view", "Re-layout", "
                'data-x="jpeg"', 'data-x="lucid"', 'data-x="png"', 'data-x="svg"', 'data-x="vsdx"', "/topology/export.vsdx", "/topology/export/lucid.csv", "/topology.json", "localStorage", "topo-prefs-v1", "toBlob", "Title and legend", "name=\"src\""):
     assert needed in html, needed
 exp = re.findall(r'data-x="(\w+)">([^<]+)</a>|<a href="/topology.json[^"]*">(JSON)</a>', html); labels = [(a[1] or a[2]) for a in exp]; assert labels == ["JPEG", "JSON", "Lucidchart CSV", "PNG", "SVG", "Visio (.vsdx)"], labels; ok("page: layout, filter, fit/reset, sources and export controls present; Export menu alphabetical (JPEG, JSON, Lucidchart CSV, PNG, SVG, Visio)")
-assert "'#000'" not in html and "'#fff'" not in html and "background:#" not in html.split("<style>")[1].split("</style>")[0]; ok("page: still no hard-coded light colours")
+assert "'#000'" not in html and "'#fff'" not in html and "background:#" not in re.split(r"<style[^>]*>", html)[1].split("</style>")[0]; ok("page: still no hard-coded light colours")
 # collection never starts on its own
 started = []; topo.collect_all = lambda *a, **k: started.append(1); topo.tick(); import time; time.sleep(0.2); assert not started; ok("tick() does nothing unless topo_enabled is on")
 print("ALL TOPO MULTISOURCE PASS")

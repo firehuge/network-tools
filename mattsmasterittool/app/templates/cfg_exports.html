@@ -19,7 +19,7 @@
 <form method="post" action="/netcfg/exports/{{d.id}}/sync" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm" {{'disabled' if d.busy or not d.enabled}}>Sync now</button></form>
 <a class="btn sm sec" href="/netcfg/exports?edit={{d.id}}">Edit</a>
 <form method="post" action="/netcfg/exports/{{d.id}}/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
-<form method="post" action="/netcfg/exports/{{d.id}}/delete" style="display:inline" onsubmit="return confirm('Delete this destination? Files already exported stay where they are.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm red">Delete</button></form>
+<form method="post" action="/netcfg/exports/{{d.id}}/delete" style="display:inline" data-confirm="Delete this destination? Files already exported stay where they are."><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm red">Delete</button></form>
 <details><summary class="small">Schedule</summary><form method="post" action="/netcfg/exports/{{d.id}}/schedule"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <label><input type="checkbox" name="enabled" value="1" {{'checked' if d.sched_enabled}}> Enable scheduled export</label>
 <label style="font-weight:400"><input type="radio" name="mode" value="interval" {{'checked' if d.sched_mode != 'time'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if d.sched_hours == h}}>{{h}}</option>{% endfor %}</select> hours</label>
@@ -53,10 +53,10 @@
 <label class="x-git">Commit author name <input name="author_name" value="{{ ed.author_name if ed and ed.author_name else 'MMIT Config Export' }}"></label>
 <label class="x-git">Commit author email <input name="author_email" value="{{ ed.author_email if ed and ed.author_email else 'mmit-export@localhost' }}"></label>
 <p><button class="btn">{{ 'Save changes' if ed else 'Save destination' }}</button>{% if ed %} <a class="btn sec" href="/netcfg/exports">Cancel</a>{% endif %}</p></form></div>
-<script>(function(){var s=document.getElementById('xkind');if(!s)return;function f(){var k=s.value;document.querySelectorAll('#dest-form .x-ftp,#dest-form .x-git,#dest-form .x-sftp').forEach(function(e){e.style.display=e.classList.contains('x-'+k)?'':'none'})}s.addEventListener('change',f);f()})()</script>
+<script nonce="{{ csp_nonce() }}">(function(){var s=document.getElementById('xkind');if(!s)return;function f(){var k=s.value;document.querySelectorAll('#dest-form .x-ftp,#dest-form .x-git,#dest-form .x-sftp').forEach(function(e){e.style.display=e.classList.contains('x-'+k)?'':'none'})}s.addEventListener('change',f);f()})()</script>
 
 <div class="card"><h2>Run history</h2><table class="dense"><tr><th>Run</th><th>Destination</th><th>Trigger</th><th>Who</th><th>Started</th><th>Status</th><th>Exported</th><th>Unchanged</th><th>Skipped</th><th>Errors</th><th>ms</th><th>Commit</th><th>Error summary</th></tr>
 {% for r in runs %}<tr {% if r.id == cur %}class="hl"{% endif %}><td>#{{r.id}}</td><td>{{r.dest_label}}</td><td>{{r.trigger}}</td><td>{{r.who}}</td><td>{{r.started}}</td><td>{{r.status}}</td><td>{{r.exported}}</td><td>{{r.unchanged}}</td><td>{{r.skipped}}</td><td>{{r.errors}}</td><td>{{r.duration_ms or ''}}</td><td><code>{{r.commit_id or ''}}</code></td><td><small>{{r.error_summary or ''}}</small></td></tr>
 {% else %}<tr><td colspan="13" class="muted">No export runs yet.</td></tr>{% endfor %}</table></div>
-{% if running %}<script>setTimeout(function(){location.reload()},3000)</script>{% endif %}
+{% if running %}<script nonce="{{ csp_nonce() }}">setTimeout(function(){location.reload()},3000)</script>{% endif %}
 {% endblock %}

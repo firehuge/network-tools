@@ -7,4 +7,4 @@
 {% if s.gateway %}<tr><td>{{s.gateway}}</td><td>gateway</td><td></td><td><span class="pill blue">Gateway</span></td><td></td><td></td></tr>{% endif %}
 {% for i in ips %}<tr><td><b>{{i.ip}}</b>{% if i.ip in dup %} <span class="pill red">DUPLICATE</span>{% endif %}</td><td>{{i.hostname or ''}}{% if i.mac %}<br><small class="muted">{{i.mac}}</small>{% endif %}</td><td>{% if i.asset_id %}<a href="/assets/{{i.asset_id}}">{{i.aname}}</a>{% endif %}</td>
 <td><span class="pill {{'grey' if i.status=='Reserved' else 'blue' if i.status=='DHCP' else 'green'}}">{{i.status}}</span></td><td>{{i.note or ''}}</td>
-<td><form method="post" action="/ipam/ip/{{i.id}}/delete" onsubmit="return confirm('Release {{i.ip}}?')"><button class="btn sm sec">Release</button></form></td></tr>{% endfor %}</table>{% endblock %}
+<td><form method="post" action="/ipam/ip/{{i.id}}/delete" data-confirm="Release {{i.ip}}?"><button class="btn sm sec">Release</button></form></td></tr>{% endfor %}</table>{% endblock %}

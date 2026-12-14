@@ -2,12 +2,13 @@
 <title>{% block title %}Matt's Master IT Tool{% endblock %} · MMIT</title>
 <meta name="color-scheme" content="light dark">
 <meta name="csrf-token" content="{{ csrf_for(request) if request is defined else (csrf_token or '') }}">
-<style>/* critical: theme background before the stylesheet loads */html{background:#f4f5f7}html[data-theme=dark]{background:#0b0f17}@media (prefers-color-scheme:dark){html[data-theme=system]{background:#0b0f17}}</style>
+<style nonce="{{ csp_nonce() }}">/* critical: theme background before the stylesheet loads */html{background:#f4f5f7}html[data-theme=dark]{background:#0b0f17}@media (prefers-color-scheme:dark){html[data-theme=system]{background:#0b0f17}}</style>
 <link rel="stylesheet" href="/static/mmit.css?v={{ asset_v }}">
 <script src="/static/mmit.js?v={{ asset_v }}" defer></script>
 <script src="/static/shortcuts.js?v={{ asset_v }}" defer></script>
 <script src="/static/qol.js?v={{ asset_v }}" defer></script>
-<script>document.addEventListener('click',e=>{if(document.body.classList.contains('navopen')&&!e.target.closest('aside.side,#sidetoggle'))document.body.classList.remove('navopen')});
+<script src="/static/csp-actions.js?v={{ asset_v }}" defer></script>
+<script nonce="{{ csp_nonce() }}">document.addEventListener('click',e=>{if(document.body.classList.contains('navopen')&&!e.target.closest('aside.side,#sidetoggle'))document.body.classList.remove('navopen')});
 function tabsInit(){const T=document.querySelector('.tabs');if(!T)return;const show=h=>{let hit=false;T.querySelectorAll('a').forEach(a=>{const on=a.getAttribute('href')===h;a.classList.toggle('on',on);hit=hit||on});if(!hit)return show(T.querySelector('a').getAttribute('href'));document.querySelectorAll('section.tab').forEach(x=>x.classList.toggle('on','#'+x.id===h))};
  T.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;e.preventDefault();history.replaceState(null,'',a.getAttribute('href'));show(a.getAttribute('href'))});window.addEventListener('hashchange',()=>show(location.hash||''));show(location.hash||'')}
 document.addEventListener('DOMContentLoaded',tabsInit);
@@ -24,7 +25,7 @@ document.addEventListener('DOMContentLoaded',function(){document.querySelectorAl
   inp.addEventListener('input',upd);upd();t.parentNode.insertBefore(d,t)}
 })});
 
-document.addEventListener('submit',function(e){var f=e.target;if(!f||f.dataset.noconfirm!==undefined||f.getAttribute('onsubmit'))return;if((f.getAttribute('method')||'get').toLowerCase()!=='post')return;
+document.addEventListener('submit',function(e){var f=e.target;if(!f||f.dataset.noconfirm!==undefined||f.getAttribute('onsubmit')||f.hasAttribute('data-confirm'))return;if((f.getAttribute('method')||'get').toLowerCase()!=='post')return;
  var b=e.submitter||f.querySelector('button,input[type=submit]');var t=((b&&(b.innerText||b.value))||'')+' '+(f.getAttribute('action')||'');
  if(/\b(delete|remove|revoke|wipe|purge|retire|decommission|disable|reset|rollback|revert)\b/i.test(t)){var lbl=((b&&(b.innerText||b.value))||'this action').trim();if(!confirm(lbl+'?\n\nThis cannot be undone from here. Continue?')){e.preventDefault();}}},true);
 
@@ -43,15 +44,15 @@ function cp(b){const t=b.parentElement.querySelector('pre').innerText;navigator.
 {% set WS = ui_workspace(u) if u else "all" %}{% set M = menu_for(u, navp) if u else {"sections": [], "active": None} %}{% set WOFF = ws_hidden(M, WS) %}{% set PINS = ui_pins(u) if u else [] %}
 {% set act = M.active %}
 {% if u and not portal_layout %}<a class="skip" href="#main">Skip to content</a><div class="shell"><aside class="side noprint" aria-label="Main navigation"><a class="brand" href="/" title="Matt's Master IT Tool"><span class="logo">🛡️</span><span>MMIT<small>Matt's Master IT Tool</small></span></a>
-<button type="button" class="navk" data-palette-open aria-label="Jump to a page (Ctrl+K)"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Jump to…</span><kbd>Ctrl K</kbd></button><form class="wsform" method="post" action="/api/ui/workspace"><input type="hidden" name="back" value="{{navp}}"><label for="ws-sel">Workspace</label><select id="ws-sel" name="workspace" onchange="this.form.submit()"{% if u.preview_role %} disabled title="Fixed while previewing"{% endif %}>{% for k, l in workspaces %}<option value="{{k}}"{% if k == WS %} selected{% endif %}>{{l}}</option>{% endfor %}</select></form>
+<button type="button" class="navk" data-palette-open aria-label="Jump to a page (Ctrl+K)"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Jump to…</span><kbd>Ctrl K</kbd></button><form class="wsform" method="post" action="/api/ui/workspace"><input type="hidden" name="back" value="{{navp}}"><label for="ws-sel">Workspace</label><select id="ws-sel" name="workspace" data-autosubmit{% if u.preview_role %} disabled title="Fixed while previewing"{% endif %}>{% for k, l in workspaces %}<option value="{{k}}"{% if k == WS %} selected{% endif %}>{{l}}</option>{% endfor %}</select></form>
 
 <div class="items top"><a href="/" class="{{'on' if navp == '/' else ''}}"{% if navp == '/' %} aria-current="page"{% endif %}><svg class="ico" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a></div>
-<div id="pinned" class="items pinned"{% if not PINS %} hidden{% endif %}>{% if PINS %}<span class="subh">Pinned</span>{% for p in PINS %}<a href="{{p.h}}" class="{{'on' if p.h == navp else ''}}">{{p.l}}</a>{% endfor %}{% endif %}</div><script type="application/json" id="pins-data">{{ PINS|map(attribute='h')|list|tojson }}</script>
+<div id="pinned" class="items pinned"{% if not PINS %} hidden{% endif %}>{% if PINS %}<span class="subh">Pinned</span>{% for p in PINS %}<a href="{{p.h}}" class="{{'on' if p.h == navp else ''}}">{{p.l}}</a>{% endfor %}{% endif %}</div><script nonce="{{ csp_nonce() }}" type="application/json" id="pins-data">{{ PINS|map(attribute='h')|list|tojson }}</script>
 {% for s in M.sections %}<details data-sec="{{s.key}}" {% if s.open or (not act and loop.first) %}open{% endif %}{% if s.links and WOFF[s.key]|length == s.links|length %} class="ws-off"{% endif %}><summary><svg viewBox="0 0 24 24">{{ICONS[s.key]|safe}}</svg>{{s.name}}<svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary>
 <div class="items">{% for b in s.subs %}{% if b.name %}<div class="subblk"><span class="subh" role="presentation">{{b.name}}</span><div class="subitems">{% endif %}{% for href, label in b.links %}<a href="{{href}}" class="{{'on' if act and href == act[0] else ''}}{{' ws-off' if href in WOFF[s.key] else ''}}"{% if act and href == act[0] %} aria-current="page"{% endif %}>{{label}}</a>{% endfor %}{% if b.name %}</div></div>{% endif %}{% endfor %}</div></details>{% endfor %}
 {% if WS != 'all' %}<div class="ws-note">{{ dict(workspaces)[WS] }} workspace{% if not u.preview_role %} · <form method="post" action="/api/ui/workspace" class="inl"><input type="hidden" name="workspace" value="all"><input type="hidden" name="back" value="{{navp}}"><button class="linkbtn">Show all tools</button></form>{% endif %}</div>{% endif %}
-<script type="application/json" id="palette-data">{{ palette_items(u, navp)|tojson }}</script>
-</aside><div class="content"><header class="topbar noprint"><button id="sidetoggle" onclick="document.body.classList.toggle('navopen')" aria-label="Menu">☰</button>
+<script nonce="{{ csp_nonce() }}" type="application/json" id="palette-data">{{ palette_items(u, navp)|tojson }}</script>
+</aside><div class="content"><header class="topbar noprint"><button id="sidetoggle" data-onclick="toggleNav" aria-label="Menu">☰</button>
 <a class="mbrand" href="/" style="display:none">MMIT</a><nav class="crumbs" aria-label="Breadcrumb"><a href="/">MMIT</a>{% if act %}<span class="sep">/</span><span>{{act[2]}}</span><span class="sep">/</span>{% if navp != act[0] %}<a href="{{act[0]}}">{{act[1]}}</a><span class="sep">/</span>{% set TB = M.tab %}{% if TB %}{% if navp != TB[0] %}<a href="{{TB[0]}}">{{TB[1]}}</a><span class="sep">/</span><b>{{ crumb if crumb is defined else crumbtail(navp[TB[0]|length:]) }}</b>{% else %}<b>{{TB[1]}}</b>{% endif %}{% else %}<b>{{ crumb if crumb is defined else (crumbtail(navp[act[0]|length:]) if navp[act[0]|length:].strip('/') else act[1]) }}</b>{% endif %}{% else %}<b>{{act[1]}}</b>{% endif %}{% elif navp == "/" %}<span class="sep">/</span><b>Home</b>{% else %}<span class="sep">/</span><b>{{ crumbtail(navp)|title }}</b>{% endif %}</nav>
 <form class="gsearch" action="/search" method="get" role="search"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input type="search" name="q" placeholder="Search devices, tickets, changes, KB…" aria-label="Search" value="{{ request.query_params.get('q','') if navp == '/search' else '' }}"><button type="button" class="kbd" data-palette-open title="Jump to any page (Ctrl+K / Cmd+K)">Ctrl K</button></form>
 <button type="button" id="pinpage" class="iconbtn" title="Pin this page to the sidebar" aria-label="Pin this page" aria-pressed="{{'true' if navp in PINS|map(attribute='h')|list else 'false'}}">{{'★' if navp in PINS|map(attribute='h')|list else '☆'}}</button>
@@ -75,7 +76,7 @@ function cp(b){const t=b.parentElement.querySelector('pre').innerText;navigator.
 <main>{{ self.body() }}</main>
 <footer class="site-footer noprint muted" style="padding:12px 20px;font-size:12px;text-align:center">
 <a href="/about">About</a> · <a href="/legal">Legal</a> · freeware AS IS (draft)
-</footer>{% endif %}<script>(function(){
+</footer>{% endif %}<script nonce="{{ csp_nonce() }}">(function(){
 var m=document.querySelector('meta[name=csrf-token]');
 window.mmitCsrf=function(){return (m&&m.content)||(document.cookie.match(/(?:^|; )csrf_token=([^;]*)/)||[])[1]||'';};
 var v=window.mmitCsrf();

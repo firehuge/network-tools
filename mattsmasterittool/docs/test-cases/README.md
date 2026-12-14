@@ -6,12 +6,14 @@ the cleanup, and what the drill taught us. Lab labels are generic; no addresses,
 
 | Test case | What it proves |
 |---|---|
+| [access-and-identity.md](access-and-identity.md) | Role templates, MSP/customer isolation, Users & access lifecycle, password reset paths, IdP mappings (live vs isolated vs documented-only). |
 | [agent-install-wizard.md](agent-install-wizard.md) | Add Agent wizard: pinned TLS, offline bundles, platform enforcement, live enrollment status on Linux and Windows. |
 | [agent-self-update.md](agent-self-update.md) | Click-only agent self-update: admin queues agent_update, Linux and Windows agents pull it over outbound 443, verify SHA-256 + syntax, keep .bak, swap atomically and report Done; older agents told to re-run the installer once; nothing automatic |
 | [cert-renewal-push.md](cert-renewal-push.md) | Staged cert → Internal Lab CA signs → push refused while the change is pending → approved push to a FIPS-CC PA-VM with fingerprint read-back → rollback proves it is gone; management cert untouched |
 | [config-drift-remediation.md](config-drift-remediation.md) | Out-of-band firewall change → drift + diff → linked change → revert on device → re-pull verifies → closed |
 | [cve-remediation.md](cve-remediation.md) | Credentialed vulnerability scan → finding → ticket → approved change → patch → automatic re-scan marks it fixed |
 | [enterprise-governance-pack.md](enterprise-governance-pack.md) | BOD 26-02 edge report, CIS extras, OSCAL 1.2.3, per-user time zones, signed evidence package, scoped read API, TBM, property register |
+| [external-attack-hardening.md](external-attack-hardening.md) | Login and app protection for an internet-facing install: lockouts, enumeration, sessions, MFA limits, strict CSP, headers, request limits, OWASP ZAP before/after. |
 | [fedora-rpm-vuln-scan.md](fedora-rpm-vuln-scan.md) | Fedora/RHEL-family host: RPM packages + DNF security advisories → grouped findings → patch → re-scan marks fixed |
 | [ipsec-tunnels.md](ipsec-tunnels.md) | IPsec tunnels: Managed <-> Managed and Managed <-> External partner, matching vendor configs (7 vendors + Generic / Other vendor-neutral), Partner Handoff Sheet with PSK omitted, Change Request, topology links, read-only status check; no device changed |
 | [itil-ticket-change.md](itil-ticket-change.md) | Ticket → change → two-step approval → execution → closeout, for a Linux server and a firewall |
@@ -19,6 +21,7 @@ the cleanup, and what the drill taught us. Lab labels are generic; no addresses,
 | [monitoring-incident.md](monitoring-incident.md) | Outage alert → incident → approved change → live fix → recovery detected → alert resolved → closeout |
 | [no-auto-scan.md](no-auto-scan.md) | MMIT never scans or sweeps the network unless a person starts it or turns on a schedule |
 | [oscal-and-palo-hardening.md](oscal-and-palo-hardening.md) | OSCAL 1.2.3 SSP / POA&M / Assessment Results from the full NIST 800-53 Rev 5 catalog pass NIST's own schemas; read-only Palo Alto hardening check on a Panorama-managed and two standalone firewalls with zero changes |
+| [release-0.38.0-beta.1.md](release-0.38.0-beta.1.md) | Release testing matrix for 0.38.0-beta.1: access model, AD and Keycloak live, forgot/reset, installers on 7 platforms, ZAP rescan, strict-CSP crawl |
 | [release-0.37.0-beta.1.md](release-0.37.0-beta.1.md) | Release testing matrix for 0.37.0-beta.1: CSRF, upgrade paths, load test, CIS import formats, installers per OS, Business navigation, alert fix. |
 | [patching-and-software.md](patching-and-software.md) | Agent software inventory + pending updates (Ubuntu, Fedora, Windows) into the CMDB, /software search + CSV, /patching compliance, dry-run through the outbound-443 job queue; nothing installed |
 | [ssl-cert-monitoring.md](ssl-cert-monitoring.md) | SSL certificate monitoring from the right source per device (TLS probe, device API, Linux and Windows agents): 5-day test cert → Critical alert → renewed cert auto-resolves; tiered 30/14/7/expired alerts without spam; device-API inventory of 10 lab devices with CA/vendor-default noise rules |

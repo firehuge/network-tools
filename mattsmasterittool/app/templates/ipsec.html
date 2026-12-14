@@ -5,7 +5,7 @@
 
 {% if not form_mode %}
 <p>{% if u.is_platform_admin %}<form method="get" action="/ipsec" class="row" style="display:inline-flex"><label>Tenant filter
-<select name="org" onchange="this.form.submit()"><option value="0">All</option>{% for o in orgs %}<option value="{{o.id}}" {{"selected" if filter_org==o.id}}>{{o.name}}</option>{% endfor %}</select></label></form>{% endif %}
+<select name="org" data-autosubmit><option value="0">All</option>{% for o in orgs %}<option value="{{o.id}}" {{"selected" if filter_org==o.id}}>{{o.name}}</option>{% endfor %}</select></label></form>{% endif %}
 <a class="btn" href="/ipsec/new?mode=managed">New Managed &harr; Managed tunnel</a>
 <a class="btn" href="/ipsec/new?mode=partner">New Managed &harr; External partner tunnel</a></p>
 <table>
@@ -32,7 +32,7 @@
 <input type="hidden" name="id" value="{{tun.id or 0}}">
 <h2>{{ modes.get(tun.mode or 'partner') }}</h2>
 <div class="row">
-  <label>Tunnel type <select name="mode" id="mode" onchange="ipm()">{% for k, v in modes.items() %}<option value="{{k}}" {{'selected' if (tun.mode or 'partner')==k}}>{{v}}</option>{% endfor %}</select></label>
+  <label>Tunnel type <select name="mode" id="mode" data-onchange="ipm">{% for k, v in modes.items() %}<option value="{{k}}" {{'selected' if (tun.mode or 'partner')==k}}>{{v}}</option>{% endfor %}</select></label>
   <label>Name <input name="name" value="{{tun.name or ''}}" required size="28"></label>
   <label>Status <select name="status">{% for s in statuses %}<option {{'selected' if tun.status==s}}>{{s}}</option>{% endfor %}</select></label>
   {% if orgs %}<label>Tenant
@@ -66,7 +66,7 @@
 
 <fieldset><legend>Side A (managed device)</legend>
 <div class="row">
-  <label>Device <select name="asset_id" id="asset_a" onchange="ipfill('a')"><option value="">—</option>
+  <label>Device <select name="asset_id" id="asset_a" data-onchange="ipfill" data-args='["a"]'><option value="">—</option>
     {% for a in assets %}<option value="{{a.id}}" data-ip="{{a.ip_only}}" data-vendor="{{a.gen_vendor}}" {{'selected' if tun.asset_id==a.id}}>{{a.name}} ({{a.vendor or a.type}})</option>{% endfor %}
   </select></label>
   <label>Config vendor <select name="vendor" id="vendor_a">{% for v in vendors %}<option value="{{v}}" {{'selected' if tun.vendor==v}}>{{vlabel[v]}}</option>{% endfor %}</select></label>
@@ -83,7 +83,7 @@
 
 <fieldset><legend id="b_legend">{{ 'Side B (managed device)' if managed else 'External partner' }}</legend>
 <div class="row managed-only">
-  <label>Device <select name="b_asset_id" id="asset_b" onchange="ipfill('b')"><option value="">—</option>
+  <label>Device <select name="b_asset_id" id="asset_b" data-onchange="ipfill" data-args='["b"]'><option value="">—</option>
     {% for a in assets %}<option value="{{a.id}}" data-ip="{{a.ip_only}}" data-vendor="{{a.gen_vendor}}" {{'selected' if tun.b_asset_id==a.id}}>{{a.name}} ({{a.vendor or a.type}})</option>{% endfor %}
   </select></label>
 </div>
@@ -112,9 +112,9 @@
 {% if show_psk or u.is_platform_admin %}
 <div class="row"><label>Pre-shared key (blank keeps existing)
   <input name="psk" id="psk" type="password" value="" autocomplete="new-password" size="40" placeholder="{{'•••• set — enter to replace' if tun.psk_enc else 'enter or generate a PSK'}}"></label>
-  <button type="button" class="btn sm sec" onclick="genpsk()">Generate 32-char PSK</button>
-  <button type="button" class="btn sm sec" onclick="const p=document.getElementById('psk');p.type=p.type=='password'?'text':'password'">Show / hide</button>
-  {% if tun.id and tun.psk_enc %}<button type="button" class="btn sm sec" onclick="revealpsk({{tun.id}})">Reveal saved PSK</button> <code id="pskshow" class="muted">••••••••</code>{% endif %}
+  <button type="button" class="btn sm sec" data-onclick="genpsk">Generate 32-char PSK</button>
+  <button type="button" class="btn sm sec" data-onclick="togglePassword" data-args='["psk"]'>Show / hide</button>
+  {% if tun.id and tun.psk_enc %}<button type="button" class="btn sm sec" data-onclick="revealpsk" data-args='[{{tun.id|int}}]'>Reveal saved PSK</button> <code id="pskshow" class="muted">••••••••</code>{% endif %}
 </div>
 {% else %}
 <p class="muted small">The PSK is set and viewed only by platform admins. It never appears in worksheets, Change Requests or handoff sheets.</p>
@@ -142,7 +142,7 @@
   <a class="btn" href="/ipsec/{{tun.id}}/handoff.md">Download Markdown</a>
   <a class="btn sec" href="/ipsec/{{tun.id}}/handoff" target="_blank">Printable view</a>
   {% if u.is_platform_admin and tun.psk_enc %}
-  <p class="small"><label><input type="checkbox" id="incpsk" onchange="document.getElementById('pskdl').style.display=this.checked?'':'none'"> I need to include the PSK in this sheet (it will be in the file in clear text)</label>
+  <p class="small"><label><input type="checkbox" id="incpsk" data-onchange="showIfChecked" data-args='["pskdl"]'> I need to include the PSK in this sheet (it will be in the file in clear text)</label>
   <span id="pskdl" style="display:none"><a class="btn sm sec" href="/ipsec/{{tun.id}}/handoff.md?include_psk=1&amp;confirm=1">Download Markdown with PSK</a></span></p>
   {% endif %}
 </div>
@@ -154,12 +154,12 @@
   <h3>{{lbl}} — {{vlabel.get(cfg[k][0], cfg[k][0])}}
     <a class="btn sm sec" href="/ipsec/{{tun.id}}/config/{{k}}.txt">Download</a>
     {% if u.is_platform_admin and tun.psk_enc %}<a class="btn sm sec" href="/ipsec/{{tun.id}}/config/{{k}}.txt?include_psk=1">Download with PSK</a>{% endif %}</h3>
-  <div class="copyblock"><button type="button" class="btn sm" onclick="cp(this)">Copy</button><pre>{{cfg[k][1]}}</pre></div>
+  <div class="copyblock"><button type="button" class="btn sm" data-onclick="cp" data-args='["$this"]'>Copy</button><pre>{{cfg[k][1]}}</pre></div>
   {% endif %}{% endfor %}
 </div>
-<form method="post" action="/ipsec/{{tun.id}}/delete" onsubmit="return confirm('Delete this tunnel?')"><button class="btn sm sec">Delete tunnel</button></form>
+<form method="post" action="/ipsec/{{tun.id}}/delete" data-confirm="Delete this tunnel?"><button class="btn sm sec">Delete tunnel</button></form>
 {% endif %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 function ipm(){const m=document.getElementById('mode').value;document.querySelectorAll('.managed-only').forEach(e=>e.style.display=m=='managed'?'':'none');
  document.querySelectorAll('.partner-only').forEach(e=>e.style.display=m=='partner'?'':'none');
  document.getElementById('b_legend').textContent=m=='managed'?'Side B (managed device)':'External partner';}

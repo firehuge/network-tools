@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}<h1>Topology map</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% set can_collect = u.is_admin or 'Network' in u.group_list or 'ISSO' in u.group_list %}
-<style>
+<style nonce="{{ csp_nonce() }}">
 #topo{width:100%;height:640px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:grab;display:block;resize:vertical;overflow:hidden}
 #topo text{fill:var(--ink);font-family:inherit}#topo .muted{fill:var(--muted)}
 #topo .nd{fill:var(--card)}#topo .hub{fill:var(--th)}
@@ -21,7 +21,7 @@ details.dd .menu label{display:block}details.dd .menu small{color:var(--muted)}
 <span>SNMPv3 <b>{{elig.snmp}}</b> device(s)</span><span>Device API <b>{{elig.api}}</b></span><span>SSH <b>{{elig.ssh}}</b></span><span>Config backups <b>{{elig.config}}</b></span><span>IPAM subnets <b>{{elig.ipam}}</b></span><span>DCIM cables <b>{{elig.dcim}}</b></span><span>IPsec tunnels <b>{{elig.ipsec}}</b></span><span>Neighbor API pushes <b>{{elig.push}}</b></span><br>
 Drag nodes (they stay where you put them), scroll to zoom, drag the background to pan, click a node to open it. Filters, layout and exports follow what you see.</small></p>
 <div class="tb">
-<form method="get">Site <select name="site" onchange="this.form.submit()"><option value="">All</option>{% for s in sites %}<option {% if s == site %}selected{% endif %}>{{s}}</option>{% endfor %}</select></form>
+<form method="get">Site <select name="site" data-autosubmit><option value="">All</option>{% for s in sites %}<option {% if s == site %}selected{% endif %}>{{s}}</option>{% endfor %}</select></form>
 {% if can_collect %}<form method="post" action="/topology/collect" id="cf"><input type="hidden" name="src_form" value="1"><button class="btn">Collect now</button>
 <details class="dd"><summary class="btn sec">Collection sources ({{src_on|length}} of {{srcs|length}} on)</summary><div class="menu">{% for k, lab in srcs %}<label><input type="checkbox" name="src" value="{{k}}" {% if k in src_on %}checked{% endif %}> {{lab}} <small>({{elig[k]}})</small></label>{% endfor %}
 <small>Only ticked sources are collected and drawn.<br>Saved when you click Collect now or Save only.</small><button class="btn sec" formaction="/topology/sources">Save only</button></div></details></form>{% endif %}
@@ -39,8 +39,8 @@ Drag nodes (they stay where you put them), scroll to zoom, drag the background t
 <p id="legend" style="margin:6px 0"></p>
 <svg id="topo"><g id="vp"><g id="edges"></g><g id="nodes"></g></g></svg>
 <div id="tip"></div>
-<script id="gdata" type="application/json">{{ g|tojson }}</script>
-<script>
+<script nonce="{{ csp_nonce() }}" id="gdata" type="application/json">{{ g|tojson }}</script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
 const G=JSON.parse(document.getElementById('gdata').textContent),LT={{ link_types|tojson }},SITE={{ site|tojson }};
 const svg=document.getElementById('topo'),vp=document.getElementById('vp'),NS='http://www.w3.org/2000/svg',tip=document.getElementById('tip'),gE=document.getElementById('edges'),gN=document.getElementById('nodes');

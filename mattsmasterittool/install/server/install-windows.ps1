@@ -100,7 +100,7 @@ rem Matt's Master IT Tool (MMIT) launcher - started by the '$TaskName' scheduled
 cd /d "$InstallDir"
 set ITOPS_DB=$InstallDir\data\itops.db
 set PYTHONUNBUFFERED=1
-"$InstallDir\.venv\Scripts\python.exe" -m uvicorn app.main:app --host $Bind --port $Port --proxy-headers --forwarded-allow-ips=127.0.0.1 >> "$InstallDir\logs\mmit.log" 2>&1
+"$InstallDir\.venv\Scripts\python.exe" -m uvicorn app.main:app --host $Bind --port $Port --no-server-header --proxy-headers --forwarded-allow-ips=127.0.0.1 >> "$InstallDir\logs\mmit.log" 2>&1
 "@
 Set-Content "$InstallDir\run-mmit.cmd" $run -Encoding ascii
 

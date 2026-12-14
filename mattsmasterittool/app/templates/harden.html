@@ -19,6 +19,6 @@ Every applied run can be reverted to the exact prior values. Management interfac
 <button class="btn">Apply selected fixes</button></form></div>{% endif %}
 <div class="card"><b>Runs</b><table><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Mode</th><th>Fixes</th><th>Status</th><th>Verify</th><th></th></tr>
 {% for r in runs %}<tr><td>{{r.id}}</td><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{r.action}}{% if r.revert_of %} of #{{r.revert_of}}{% endif %}</td><td>{{r.mode or ''}}</td><td><small>{{r.fixes}}</small></td><td>{{r.status}}</td><td><small>{{r.verify or ''}}</small></td>
-<td>{% if r.action == 'apply' and r.status.startswith('Applied') %}<form method="post" action="/harden/{{a.id}}/revert/{{r.id}}" onsubmit="return confirm('Revert run #{{r.id}} to the prior values?')"><input type="hidden" name="confirm" value="yes"><button class="btn">Revert</button></form>{% endif %}</td></tr>
+<td>{% if r.action == 'apply' and r.status.startswith('Applied') %}<form method="post" action="/harden/{{a.id}}/revert/{{r.id}}" data-confirm="Revert run #{{r.id}} to the prior values?"><input type="hidden" name="confirm" value="yes"><button class="btn">Revert</button></form>{% endif %}</td></tr>
 <tr><td></td><td colspan="8"><details><summary class="small">log</summary><pre class="small">{{r.log}}</pre></details></td></tr>{% else %}<tr><td colspan="9" class="muted">No runs yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}

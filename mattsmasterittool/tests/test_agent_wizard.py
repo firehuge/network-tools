@@ -67,7 +67,7 @@ with TestClient(app) as c:
         page = a.get("/monitoring/agents").text
         assert q("SELECT COUNT(*) n FROM agent_enrollments", one=True)["n"] == n0
         labels = re.findall(r'class="pcard" data-plat="(\w+)"', page); assert labels == ["api", "ubuntu", "rhel", "macos", "windows"], labels
-        tpl = json.loads(re.search(r'<script type="application/json" id="agent-tpl">(.*?)<\/script>', page, re.S).group(1))
+        tpl = json.loads(re.search(r'<script[^>]*id="agent-tpl"[^>]*>(.*?)<\/script>', page, re.S).group(1))
         assert "ubuntu|pin" in tpl and "__TOKEN__" in tpl["ubuntu|pin"][0][1] and fp in tpl["ubuntu|pin"][0][1]
         assert 'value="pin" checked' in page and ca["sha256_colon"] in page and "/agent/download/ca.pem" in page and "/static/agents.js" in page
         ok("wizard page: platform cards API, Linux DEB, Linux RPM, macOS, Windows; templates for live preview; pinned TLS preselected for a private self-signed URL; no token minted by viewing")

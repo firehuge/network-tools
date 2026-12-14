@@ -6,7 +6,7 @@
 {% if orgs and not is_platform %}
 <p>Customer: <b>{{orgs|selectattr('id','equalto',org)|map(attribute='name')|first}}</b></p>
 {% elif is_platform and orgs %}
-<form method="get" action="/contacts/roles" class="row"><label>Customer (for tenant-specific roles) <select name="org" onchange="this.form.submit()"><option value="0">—</option>{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></label></form>
+<form method="get" action="/contacts/roles" class="row"><label>Customer (for tenant-specific roles) <select name="org" data-autosubmit><option value="0">—</option>{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></label></form>
 {% endif %}
 
 <div class="card">

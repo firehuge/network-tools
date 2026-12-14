@@ -8,6 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .db import init, q, ex, now, hashpw, checkpw, GROUPS, DATA_DIR, DB_PATH
 from . import monitor, cve, alerts, exports
 from . import security as sec
+from . import csvsafe; csvsafe.install()   # every CSV export neutralises spreadsheet formulas
 
 app = FastAPI(title="Matt's Master IT Tool (MVP)")
 secret_file = os.path.join(DATA_DIR, "session_secret")
@@ -26,6 +27,9 @@ app.add_middleware(sec.CSRFMiddleware)
 app.add_middleware(sec.SessionIdleMiddleware)
 app.add_middleware(SessionMiddleware, secret_key=open(secret_file).read().strip(), max_age=8 * 3600,
                    same_site="lax", https_only=_https_only)
+app.add_middleware(sec.SecureCookieMiddleware)   # outermost: Secure flag on every cookie served over HTTPS
+app.add_middleware(sec.RequestSizeMiddleware)
+app.add_middleware(sec.RedirectGuardMiddleware)   # outermost: no redirect may leave this host (forged 'back' fields)
 T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
 from fastapi.staticfiles import StaticFiles
 class _CachedStatic(StaticFiles):
@@ -51,6 +55,15 @@ def _start():
 # ---------- helpers ----------
 class NeedLogin(Exception): pass
 class NeedMfaEnroll(Exception): pass
+class NeedPwChange(Exception): pass
+@app.exception_handler(NeedPwChange)
+def _npc(req, exc): return RedirectResponse("/me/password?msg=Set%20a%20new%20password%20to%20continue.", 303)
+def bind_session(request, uid):
+    """Sign-in: remember the account's session epoch (revocation) and the last sign-in time."""
+    r = q("SELECT COALESCE(sess_epoch,0) e FROM users WHERE id=?", (uid,), one=True) or {}
+    request.session["ep"] = int(r.get("e") or 0)
+    try: ex("UPDATE users SET last_login=? WHERE id=?", (now(), uid))
+    except Exception: pass
 @app.exception_handler(NeedLogin)
 def _nl(req, exc): return RedirectResponse("/login", 303)
 @app.exception_handler(NeedMfaEnroll)
@@ -61,6 +74,10 @@ def user(request: Request):
     uid = request.session.get("uid")
     u = q("SELECT * FROM users WHERE id=?", (uid,), one=True) if uid else None
     if not u or u.get("active", 1) == 0: raise NeedLogin()
+    if int(u.get("sess_epoch") or 0) != int(request.session.get("ep") or 0):   # Admin -> Users & access: sessions revoked
+        request.session.clear(); raise NeedLogin()
+    if u.get("must_change_pw") and (request.url.path or "/") not in ("/me/password", "/logout", "/theme"):
+        raise NeedPwChange()
     from .db import canon_groups
     u["group_list"] = canon_groups(u["groups"])
     # Tenancy v2: global privilege is users.platform_admin only (set by migrate/bootstrap).
@@ -151,6 +168,7 @@ T.env.globals["workspaces"] = _nav.WORKSPACES
 T.env.globals["ws_hidden"] = _nav.ws_hidden
 from .meta import APP_VERSION as _APPV
 T.env.globals["asset_v"] = _APPV
+T.env.globals["csp_nonce"] = sec.csp_nonce
 def _scan_schedules():
     from . import scanner; return scanner.schedule_summary()
 T.env.globals["scan_schedules"] = _scan_schedules
@@ -216,11 +234,11 @@ async def _friendly_server_error(request: Request, exc: Exception):
     if not _is_browser_request(request):
         return JSONResponse({"detail": "Internal Server Error", "ref": ref}, status_code=500)
     body = ("<!doctype html><html><head><meta charset='utf-8'><title>Something went wrong · MMIT</title><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<style>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}</style></head>"
+            "<style nonce='" + sec.csp_nonce() + "'>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}</style></head>"
             "<body><main style='max-width:640px;margin:4rem auto;padding:0 1rem'><h1>Something went wrong</h1>"
             "<div class='err'>MMIT hit an unexpected error and may not have finished this request. Check the record before trying again.</div>"
             f"<p class='muted'>Error 500 · reference <b>{_h.escape(ref)}</b> (an administrator can find the details in the server log under this reference).</p>"
-            "<p><a class='btn' href='javascript:history.back()'>Go back</a> <a class='btn sec' href='/'>Home</a></p></main></body></html>")
+            "<p><a class='btn' href='/'>Home</a></p></main></body></html>")
     return HTMLResponse(body, status_code=500)
 
 @app.exception_handler(_StarletteHTTPException)
@@ -239,9 +257,9 @@ async def _friendly_http_error(request: Request, exc: _StarletteHTTPException):
         detail = "That page or record does not exist, or it belongs to a customer you do not have access to."
     ref = request.headers.get("referer") or ""
     host = request.headers.get("host") or ""
-    back = ref if ref and host and ("//" + host + "/") in (ref + "/") else "/"
+    back = ref if ref and host and (ref + "/").startswith(("http://" + host + "/", "https://" + host + "/")) else "/"
     body = (f"<!doctype html><html><head><meta charset='utf-8'><title>{_h.escape(title)} · MMIT</title>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}</style></head>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><style nonce='" + sec.csp_nonce() + "'>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}</style></head>"
             f"<body><main style='max-width:640px;margin:4rem auto;padding:0 1rem'><h1>{_h.escape(title)}</h1>"
             f"<div class='msg err'>{_h.escape(detail)}</div><p class='muted'>Error {exc.status_code}.</p>"
             f"<p><a class='btn' href='{_h.escape(back)}'>Go back</a> <a class='btn sec' href='/'>Home</a></p></main></body></html>")
@@ -271,31 +289,39 @@ def login_page(request: Request):
 
 @app.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...)):
-    un = username.strip()
-    if sec.login_is_locked(request, un):
-        return T.TemplateResponse(request, "login.html", _login_ctx(request, "Too many failed attempts. Try again later."), status_code=429)
+    from . import authguard as ag
+    un = username.strip()[:128]
+    wait = ag.blocked_seconds(request, un)
+    if wait:
+        ag.log_event("LOGIN_LOCKED", request, un)
+        r = T.TemplateResponse(request, "login.html", _login_ctx(request, "Too many failed attempts. Try again later."), status_code=429)
+        r.headers["Retry-After"] = str(wait)
+        return r
     u = q("SELECT * FROM users WHERE username=?", (un,), one=True)
-    ok = u and checkpw(password, u["pw_hash"])
+    ok = ag.verify_password(u, password)   # same bcrypt cost whether or not the account exists
+    reason = "bad_credentials"
     if not ok and q("SELECT v FROM settings WHERE k='ldap_enabled'", one=True) == {"v": "on"}:
         from .ldap_auth import ldap_login
         ok_u = ldap_login(username, password)
         if ok_u: u, ok = ok_u, True
-    if ok and u.get("active", 1) == 0: ok = False
-    if ok and u.get("expires_at") and str(u["expires_at"])[:19] < now(): ok = False   # time-boxed (Auditor) account past its end date
+    if ok and u.get("active", 1) == 0: ok, reason = False, "disabled"
+    if ok and u.get("expires_at") and str(u["expires_at"])[:19] < now(): ok, reason = False, "expired"   # time-boxed (Auditor) account past its end date
+    if ok and not ag.admin_ip_ok(request, u): ok, reason = False, "admin_network"
     if not ok:
-        sec.login_register_failure(request, un)
+        ag.register_failure(request, un, reason)
         return T.TemplateResponse(request, "login.html", _login_ctx(request, "Wrong username or password"), status_code=401)
-    sec.login_register_success(request, un)
     # TOTP challenge when this account already opted in.
     # Tenant require_mfa (opt-in, default off) forces enrollment; it does not auto-enable TOTP.
+    # Failure counters are NOT cleared before the code is accepted, or a stolen password would give unlimited code guesses.
     if u.get("totp_enabled") and u.get("totp_secret"):
-        request.session.pop("uid", None)
-        request.session["mfa_uid"] = u["id"]
-        sec.ensure_csrf(request.session)
+        ag.new_session(request, mfa_uid=u["id"], mfa_ts=__import__("time").time())
+        ag.log_event("LOGIN_PASSWORD_OK", request, un, next="mfa")
         return RedirectResponse("/login/mfa", 303)
-    request.session["uid"] = u["id"]
+    ag.register_success(request, un)
+    ag.new_session(request, uid=u["id"])   # fresh session id and login time; nothing from the pre-login cookie survives
+    bind_session(request, u["id"])   # rbac-msp: tie the fresh session to the user's current access version
     sec.touch_session(request.session)
-    sec.ensure_csrf(request.session)
+    ag.log_event("LOGIN_OK", request, un)
     audit(u, "login")
     try:
         from .p4 import mfa as _mfa
@@ -337,13 +363,19 @@ def first_admin_save(request: Request, username: str = Form(...), name: str = Fo
     uid = ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,1)",
              (un, hashpw(password), name or un, email, "Admin"))
     ex("INSERT OR REPLACE INTO settings(k,v) VALUES('first_admin_done','1')")
-    request.session["uid"] = uid
+    request.session["uid"] = uid; bind_session(request, uid)
     sec.touch_session(request.session)
     audit({"username": un}, "first-admin created (no default password shipped)")
     return RedirectResponse("/?msg=Admin%20account%20created", 303)
 
 @app.get("/logout")
-def logout(request: Request): request.session.clear(); return RedirectResponse("/login", 303)
+def logout(request: Request):
+    from . import authguard as ag
+    uid = request.session.get("uid")
+    if uid:
+        ag.revoke_session(request.session)   # the signed cookie itself stops working, not just the browser's copy
+        ag.log_event("LOGOUT", request, (q("SELECT username FROM users WHERE id=?", (uid,), one=True) or {}).get("username", ""))
+    request.session.clear(); return RedirectResponse("/login", 303)
 
 # ---------- dashboard ----------
 @app.get("/", response_class=HTMLResponse)
@@ -1015,7 +1047,7 @@ def settings(request: Request, u=Depends(user)):
                   backups=sorted(os.listdir(os.path.join(DATA_DIR, "backups"))) if os.path.isdir(os.path.join(DATA_DIR, "backups")) else [])
 
 SETTING_KEYS = ["smtp_host", "smtp_port", "smtp_user", "smtp_pass", "smtp_from", "smtp_tls", "alert_emails", "webhook_url", "splunk_hec_url", "splunk_hec_token",
-                "nvd_api_key", "ldap_enabled", "ldap_url", "ldap_base_dn", "ldap_user_dn_format", "ldap_group_map"]
+                "nvd_api_key", "ldap_enabled", "ldap_url", "ldap_base_dn", "ldap_user_dn_format", "ldap_group_map", "ldap_ca_file", "ldap_nested"]
 @app.post("/settings")
 async def settings_save(request: Request, u=Depends(user)):
     require(u, "Admin"); f = await request.form()

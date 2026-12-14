@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.38.0-beta.1 - 2026-12-13 (Public Beta)
+
+- **Behaviour change: unmapped LDAP/SSO users are now denied by default.** A directory or SSO account whose groups map to no role template on Admin > Access & roles can no longer sign in (it used to land as a Customer-group user). To keep the old behaviour, map the groups or turn on the least-privilege portal default on Access & roles. Forgot-password requests now honour the sign-in lockouts and write fail2ban lines.
+- **Sign-in security for internet-facing installs** (Settings > Sign-in security; details in docs/security/external-threat-review.md):
+  - **Lockouts that scale:** failures are counted per address+account, per account (any address) and per address (any account), with exponential backoff up to a cap, admin unlock (audit-logged) and a Sign-in security page. Unknown names lock like real ones.
+  - **No account enumeration:** one error message and equal timing for unknown names; a half-finished MFA sign-in opens nothing and expires after 5 minutes; TOTP guessing and code replay are blocked.
+  - **Sessions:** new session id at every sign-in, server-side revocation at sign-out (and "sign out everywhere"), 12-hour absolute limit next to the 2-hour idle limit, both editable.
+  - **Strict CSP with a per-request nonce:** no inline scripts, no inline event handlers (replaced with delegated data-* actions), still zero external hosts. New headers: COOP/CORP, `Cache-Control: no-store` on pages. API docs and openapi.json are administrator-only.
+  - **Request limits:** sign-in and token bodies capped at 64 KiB; `Server` header removed; error pages no longer echo anything unescaped.
+  - **Alerts without spam:** at most one brute-force alert per day plus one "successful sign-in right after a failure burst" alert per account per day.
+  - **Optional:** administrator network allowlist (refuses a list that would lock you out) and "Require MFA for administrators".
+  - **fail2ban:** one-line-per-event `auth.log` with a ready filter and jail in docs/security/fail2ban. nginx samples throttle `/login`.
+  - **CSV exports** neutralise spreadsheet formulas (a name starting with = + - @ is stored as text).
+  - **Fixed: unclosed database connections** (a long crawl of the app grew memory without limit); every connection is now closed after use.
+  - **Docs:** docs/security/DEPLOYMENT-SECURITY.md (VPN, Cloudflare Access or TLS proxy; do not expose the login page directly).
+- **Access model for MSPs and customers** (Admin > Access & roles): built-in role templates on the provider side (MSP) and the customer side, each with a scope (all customers, assigned customers, or own customer). Existing accounts are mapped once to the template that matches what they could already do. The server enforces the same rule the sidebar shows: a section that is hidden from your menu answers 403 with a friendly page.
+- **Users & access** (Admin > Users & access): list, detail, disable / enable, reset MFA, clear a sign-in lockout, bulk assign a role, and one-time reset links sent by an administrator (no password in the email). Customer administrators manage only their own customer's customer-side accounts.
+- **Password reset policy:** self-service "Forgot password?" is off by default and only ever applies to local accounts; it gives the same answer for every name and honours the sign-in lockouts. AD / SSO users get an administrator-set https link to their organization's own reset portal.
+- **LDAP / Active Directory:** nested AD groups, group-to-role and group-to-customer mapping on Access & roles (DN or CN), TLS-validated LDAPS, and a directory login can never take over a local or SSO account. A denied directory or SSO sign-in also removes the access that directory had granted.
+- **AD account management (write-back, optional):** OU-scoped LDAPS, per-customer permission, step-up confirmation and a full audit trail; see the admin guide.
+- **SSO:** repeated SAML attributes are merged (group lists were cut to one value). Keycloak (including Keycloak federated to AD over LDAPS) is live-tested; Okta, Entra ID, Google, Ping and Duo are documented, not live-tested.
+- **Fixed: access and customer-scope issues.** Several pages and actions now check the signed-in user's role and customer scope consistently on the server (data stays within the customers a user may see); forged return links in forms can no longer send a user to another site; tenant administrators can manage their own customer again, and a user who must set up MFA can always reach the MFA page.
+- **Fixed:** the Edge / EOS lifecycle page returned an error on Windows installs (a Linux-only date format); a test now guards against it.
+- **Testing:** see [docs/test-cases/release-0.38.0-beta.1.md](docs/test-cases/release-0.38.0-beta.1.md) (full unit + E2E run, installers on 7 platforms, AD and Keycloak live, OWASP ZAP rescan, strict-CSP browser crawl).
+
 ## 0.37.0-beta.1 - 2026-12-13 (Public Beta)
 
 - **Fixed: repeat alert emails (RENEWAL, EOL and other scheduled checks).** On single-team installs, background alerts were saved with no owner and moved into the default organization a moment later, so the 1-hour duplicate check never matched and the same alert was recorded and emailed on every scheduler tick (about every 30 s). Alerts are now owned by the default organization when they are created, and the duplicate check treats an unowned alert as the same owner. A one-time, idempotent cleanup runs on upgrade: it collapses each run of identical open alerts into the earliest one, never removes alerts someone acknowledged, assigned, annotated or linked to a ticket/change, skips DEVICE_DOWN/RECOVERED, and writes one summary line to the audit log.

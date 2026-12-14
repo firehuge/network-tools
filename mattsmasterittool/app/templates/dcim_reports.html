@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<h1>DCIM capacity</h1><span class="exports"><a href="javascript:print()">Print / PDF</a></span>
+{% extends "base.html" %}{% block body %}<h1>DCIM capacity</h1><span class="exports"><a href="#" data-onclick="printPage">Print / PDF</a></span>
 <h2>Rooms — space, power, cooling</h2><table><tr><th>Site / room</th><th>Racks</th><th>Space</th><th>Power load</th><th>Heat</th><th>Cooling</th></tr>{% for r in rooms %}<tr><td>{{r.site}} / <b>{{r.name}}</b></td><td>{{r.racks}}</td>
 <td>{{r.u_used}} / {{r.u_total}} U</td><td>{{(r.power_w/1000)|round(2)}} / {{(r.cap_w/1000)|round(2)}} kW</td><td>{{r.btu}} BTU/h</td>
 <td>{% if r.cool_pct is not none %}<span class="pill {{'red' if r.cool_pct>90 else 'yellow' if r.cool_pct>75 else 'green'}}">{{r.cool_pct}}%</span> of {{r.cooling_kw}} kW{% else %}<small>set room cooling kW</small>{% endif %}</td></tr>{% else %}<tr><td colspan="6">No rooms yet.</td></tr>{% endfor %}</table>

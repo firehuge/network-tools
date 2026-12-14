@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.37.x (beta) | Yes |
-| < 0.37  | No (upgrade recommended) |
+| 0.38.x (beta) | Yes |
+| < 0.38  | No (upgrade recommended) |
 
 Security fixes ship on the current minor line. Upgrade with `install/server/upgrade.sh` (see `docs/UPGRADING.md`).
 
@@ -25,10 +25,11 @@ You should receive an acknowledgement within 7 days. We aim to ship a fix or mit
 ## Hardening summary (app defaults)
 
 - **CSRF**: session token required on cookie-authenticated state-changing requests (form field `csrf_token` or `X-CSRF-Token` header). API Bearer / agent token paths are exempt.
-- **Sessions**: signed cookie, `SameSite=Lax`, 8h absolute max-age, 2h idle timeout (`MMIT_SESSION_IDLE_SECS`). Set `MMIT_COOKIE_HTTPS=1` (or `MMIT_TLS=1`) behind TLS for the `Secure` flag. HSTS is set automatically when the request is HTTPS / `X-Forwarded-Proto: https`.
-- **Login**: per-IP+username rate limit / lockout after repeated failures; generic error messages.
+- **Sessions**: signed cookie, `SameSite=Lax`, new session id at sign-in, server-side revocation at sign-out, 2h idle and 12h absolute timeouts (editable under Settings > Sign-in security). Set `MMIT_COOKIE_HTTPS=1` (or `MMIT_TLS=1`) behind TLS for the `Secure` flag. HSTS is set automatically when the request is HTTPS / `X-Forwarded-Proto: https`.
+- **Login**: three-scope lockouts (address+account, account, address) with exponential backoff, admin unlock, one generic error and equal timing for unknown names, brute-force alerts (one per day), fail2ban-format auth log, optional administrator network allowlist and MFA requirement. See [docs/security/DEPLOYMENT-SECURITY.md](docs/security/DEPLOYMENT-SECURITY.md).
 - **Passwords**: new passwords must be ≥12 chars with a letter and a digit. **Existing hashes and sessions are not rotated** by upgrades.
-- **Headers**: CSP (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy.
+- **Headers**: nonce-based CSP (no inline scripts or handlers, no external hosts, `frame-ancestors 'none'`), HSTS behind TLS, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy, COOP/CORP, `Cache-Control: no-store` on pages.
+- **Exposure**: keep MMIT behind a VPN, an identity-aware proxy (for example Cloudflare Access) or a TLS reverse proxy; do not publish the login page directly. API docs are administrator-only. CSV exports neutralise spreadsheet formulas.
 - **Uploads**: default 32 MiB cap (`MMIT_MAX_UPLOAD_BYTES`) and extension allow-list on helpers.
 - **Downloads**: path checks reject `..` / absolute escapes under data roots.
 - **Secrets at rest**: `session_secret` and Fernet `secrets.key` are created mode `0600` (existing keys are chmod'd, never rotated in place by this hardening).

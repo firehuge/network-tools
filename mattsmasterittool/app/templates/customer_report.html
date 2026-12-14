@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}
-<style>
+<style nonce="{{ csp_nonce() }}">
 @media print {
   .noprint, aside, .topbar, .site-footer, .navq { display:none !important; }
   .shell, .content, main { margin:0 !important; padding:0 !important; width:100% !important; }
@@ -27,7 +27,7 @@
 
 {% if data and org_row %}
 <div class="row noprint" style="margin:0.5rem 0;gap:0.5rem">
-  <button class="btn sm" onclick="window.print()">🖨 Print / Save PDF</button>
+  <button class="btn sm" data-print>🖨 Print / Save PDF</button>
   <a class="btn sm sec" href="/reports/customer.xlsx?org={{org}}&date_from={{date_from}}&date_to={{date_to}}">⬇ Download XLSX</a>
   <a class="btn sm sec" href="/reports/customer">Clear</a>
 </div>

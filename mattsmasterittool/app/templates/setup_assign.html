@@ -40,7 +40,7 @@
 <table><tr><th>Table</th><th>Row</th><th>From</th><th>To</th></tr>
 {% for i in preview.items %}<tr><td>{{i.table}}</td><td>{{i.pk}}</td><td>NULL</td><td>{{i.new}}</td></tr>{% endfor %}
 </table>
-<form method="post" action="/setup/assign/confirm" onsubmit="return confirm('Assign exactly these rows?')">
+<form method="post" action="/setup/assign/confirm" data-confirm="Assign exactly these rows?">
 <input type="hidden" name="batch_id" value="{{preview.batch_id}}">
 <button class="btn">Confirm assignment</button>
 </form>
@@ -54,7 +54,7 @@
 <td>{{'yes' if b.dry_run else 'no'}}</td><td>{{'yes' if b.undone else 'no'}}</td>
 <td><small>{{b.summary_json}}</small></td>
 <td>{% if not b.dry_run and not b.undone %}
-<form method="post" action="/setup/assign/undo" onsubmit="return confirm('Undo this batch?')"><input type="hidden" name="batch_id" value="{{b.id}}"><button class="btn sm sec">Undo</button></form>
+<form method="post" action="/setup/assign/undo" data-confirm="Undo this batch?"><input type="hidden" name="batch_id" value="{{b.id}}"><button class="btn sm sec">Undo</button></form>
 {% endif %}</td></tr>
 {% else %}<tr><td colspan="8">No batches yet.</td></tr>{% endfor %}
 </table>

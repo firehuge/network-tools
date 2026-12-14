@@ -16,5 +16,5 @@
 <div class="nb-card"><h2>Open alerts</h2><ul class="nb-al" id="nb-al">{% for a in D.alerts %}<li class="sev-{{a.severity}}"><span class="nb-pill sev-{{a.severity}}">{{a.kind}}</span> {{a.message}} <span class="nb-muted">{{a.ts}}{% if a.state=='acked' %} · acknowledged{% endif %}</span></li>{% else %}<li class="nb-ok">No open alerts.</li>{% endfor %}</ul></div></div>
 </section>
 <section id="nb-tp" class="nb-view" aria-labelledby="nb-t-tp"><div class="nb-card nb-topo"><svg id="nb-svg" viewBox="0 0 1000 600" role="img" aria-label="Live topology"></svg><p class="nb-muted nb-legend"><span class="dot up"></span>Up <span class="dot warn"></span>Warning <span class="dot down"></span>Down <span class="dot stale"></span>Stale / unknown <span class="dot ext"></span>External</p></div></section></main>
-<script type="application/json" id="nb-data">{{ D_json|safe }}</script>
+<script nonce="{{ csp_nonce() }}" type="application/json" id="nb-data">{{ D_json|safe }}</script>
 <script src="/static/noc.js?v={{ asset_v }}" defer></script></body></html>

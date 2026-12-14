@@ -13,7 +13,8 @@ acme>=2.9
 josepy>=1.14
 paramiko>=3.4
 boto3>=1.34
-# optional: ldap3 (AD login), google-cloud-bigquery (GCP billing export)
+ldap3>=2.9
+# optional: google-cloud-bigquery (GCP billing export)
 pywinrm
 pdfplumber>=0.11
 jsonschema>=4.20

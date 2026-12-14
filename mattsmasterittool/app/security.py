@@ -1,11 +1,10 @@
-"""App-level security helpers: CSRF, login rate-limit, password policy, headers, uploads, safe paths.
+"""App-level security helpers: CSRF, password policy, headers/CSP, request limits, uploads, safe paths (sign-in lockouts: authguard.py).
 
 Does not rotate existing passwords, sessions, or Fernet keys. Existing logins keep working.
 """
 from __future__ import annotations
 import os, re, time, secrets, hashlib, logging
 from pathlib import Path
-from collections import defaultdict
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response, JSONResponse, HTMLResponse
@@ -74,106 +73,7 @@ def check_csrf(request: Request) -> bool:
         return False
     return secrets.compare_digest(str(expected), str(got))
 
-# ---- Login rate limit / lockout (SQLite; shared across workers) ----
-# In-memory dicts remain as a fallback if the DB is unavailable; they are not the source of truth.
-_fail: dict[str, list[float]] = defaultdict(list)
-_lock_until: dict[str, float] = {}
-LOGIN_WINDOW = 15 * 60
-LOGIN_MAX_FAIL = 8
-LOGIN_LOCK_SECS = 15 * 60
-_lockout_ready = False
-
-def _client_ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for", "")
-    if xff:
-        return xff.split(",")[0].strip()[:64]
-    return (request.client.host if request.client else "unknown")[:64]
-
-def login_key(request: Request, username: str) -> str:
-    return f"{_client_ip(request)}|{username.strip().lower()}"
-
-def migrate_lockout() -> None:
-    """Create lockout tables. Uses raw conn() so tenancy SCOPE_HOOK cannot rewrite these."""
-    global _lockout_ready
-    from .db import conn
-    with conn() as c:
-        c.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS login_fail(k TEXT NOT NULL, ts REAL NOT NULL);
-            CREATE INDEX IF NOT EXISTS ix_login_fail_kts ON login_fail(k, ts);
-            CREATE TABLE IF NOT EXISTS login_lock(k TEXT PRIMARY KEY, until REAL NOT NULL);
-            """
-        )
-    _lockout_ready = True
-
-def _lock_conn():
-    from .db import conn
-    return conn()
-
-def _ensure_lockout() -> bool:
-    global _lockout_ready
-    if _lockout_ready:
-        return True
-    try:
-        migrate_lockout()
-        return True
-    except Exception:
-        log.exception("login lockout store unavailable; using in-memory fallback")
-        return False
-
-def login_is_locked(request: Request, username: str) -> bool:
-    k = login_key(request, username)
-    now = time.time()
-    if _ensure_lockout():
-        try:
-            with _lock_conn() as c:
-                row = c.execute("SELECT until FROM login_lock WHERE k=?", (k,)).fetchone()
-                if row and float(row["until"]) > now:
-                    return True
-                if row and float(row["until"]) <= now:
-                    c.execute("DELETE FROM login_lock WHERE k=?", (k,))
-            return False
-        except Exception:
-            log.exception("login_is_locked db read failed")
-    return now < _lock_until.get(k, 0)
-
-def login_register_failure(request: Request, username: str) -> None:
-    k = login_key(request, username)
-    now = time.time()
-    cutoff = now - LOGIN_WINDOW
-    if _ensure_lockout():
-        try:
-            with _lock_conn() as c:
-                c.execute("DELETE FROM login_fail WHERE k=? AND ts<?", (k, cutoff))
-                c.execute("INSERT INTO login_fail(k, ts) VALUES(?,?)", (k, now))
-                n = c.execute("SELECT COUNT(*) AS n FROM login_fail WHERE k=? AND ts>=?", (k, cutoff)).fetchone()["n"]
-                if n >= LOGIN_MAX_FAIL:
-                    c.execute("INSERT INTO login_lock(k, until) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET until=excluded.until",
-                              (k, now + LOGIN_LOCK_SECS))
-                    log.warning("login lockout for %s", k.split("|")[0])
-            return
-        except Exception:
-            log.exception("login_register_failure db write failed")
-    _fail[k] = [t for t in _fail[k] if t >= cutoff]
-    _fail[k].append(now)
-    if len(_fail[k]) >= LOGIN_MAX_FAIL:
-        _lock_until[k] = now + LOGIN_LOCK_SECS
-        log.warning("login lockout for %s", k.split("|")[0])
-
-def login_register_success(request: Request, username: str) -> None:
-    k = login_key(request, username)
-    if _ensure_lockout():
-        try:
-            with _lock_conn() as c:
-                c.execute("DELETE FROM login_fail WHERE k=?", (k,))
-                c.execute("DELETE FROM login_lock WHERE k=?", (k,))
-        except Exception:
-            log.exception("login_register_success db clear failed")
-    _fail.pop(k, None)
-    _lock_until.pop(k, None)
-
-# ---- Idle session timeout (absolute max_age still set on SessionMiddleware) ----
-IDLE_SECS = int(os.environ.get("MMIT_SESSION_IDLE_SECS", str(2 * 3600)))  # 2h idle default
+# ---- Idle session timeout (absolute lifetime, revocation and admin-network checks live in authguard) ----
 LAST_SEEN_KEY = "_last_seen"
 
 def touch_session(session: dict) -> None:
@@ -184,7 +84,8 @@ def session_idle_expired(session: dict) -> bool:
     if last is None:
         return False  # first request after login will set it
     try:
-        return (time.time() - float(last)) > IDLE_SECS
+        from . import authguard
+        return (time.time() - float(last)) > authguard.idle_secs()
     except Exception:
         return False
 
@@ -225,24 +126,64 @@ def safe_under(root: str | Path, name: str) -> Path:
         raise HTTPException(404)
     return target
 
-# ---- Security headers middleware ----
+# ---- Security headers, CSP nonce, session checks ----
+import contextvars
+_nonce_var: contextvars.ContextVar[str] = contextvars.ContextVar("csp_nonce", default="")
+
+def csp_nonce() -> str:
+    """Per-request nonce for inline <script>/<style> blocks (Jinja global; see templates)."""
+    return _nonce_var.get()
+
+PERMISSIONS_POLICY = ("accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), "
+                      "magnetometer=(), microphone=(), midi=(), payment=(), usb=(), interest-cohort=()")
+
+def build_csp(nonce: str) -> str:
+    """Strict, offline-first policy: everything from this origin only. Inline <script>/<style> blocks need the per-request nonce;
+    inline event-handler attributes and javascript: URLs are blocked (script-src-attr 'none'); only style="" attributes stay allowed."""
+    return "; ".join([
+        "default-src 'self'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'",
+        "img-src 'self' data:", "connect-src 'self'",
+        f"script-src 'self' 'nonce-{nonce}'", "script-src-attr 'none'",
+        f"style-src 'self' 'nonce-{nonce}'", "style-src-attr 'unsafe-inline'",
+    ])
+
+def _is_https(request: Request) -> bool:
+    return request.url.scheme == "https"   # uvicorn --proxy-headers rewrites the scheme only for trusted proxies
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
-        # CSP: allow self + inline styles/scripts used by current templates (tighten later)
-        response.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-            "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
-        # HSTS only when request is HTTPS (direct or behind TLS-terminating proxy)
-        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-        if proto == "https":
-            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        nonce = secrets.token_urlsafe(16)
+        tok = _nonce_var.set(nonce)
+        try:
+            response = await call_next(request)
+        finally:
+            _nonce_var.reset(tok)
+        h = response.headers
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Referrer-Policy", "same-origin")
+        h.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        h.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        h.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+        h.setdefault("Content-Security-Policy", build_csp(nonce))
+        path = request.url.path or "/"
+        if not path.startswith("/static/"):
+            h.setdefault("Cache-Control", "no-store")   # signed-in pages and API answers must not sit in browser or proxy caches
+            h.setdefault("Pragma", "no-cache")
+        if _is_https(request):
+            h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
+
+def style_tag() -> str:
+    """'<style nonce="...">' for HTML that Python builds itself (falls back to a bare tag outside a request, e.g. files written to disk)."""
+    n = csp_nonce()
+    return f'<style nonce="{n}">' if n else "<style>"
+
+_DOC_PATHS = ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")
+
+def _html_403(msg: str) -> HTMLResponse:
+    return HTMLResponse(f"<!doctype html><title>403</title><h1>403</h1><p>{msg}</p>", status_code=403)
 
 class SessionIdleMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -251,16 +192,125 @@ class SessionIdleMiddleware(BaseHTTPMiddleware):
             sess = request.session
         except AssertionError:
             return await call_next(request)
+        from . import authguard
         path = request.url.path or "/"
-        if path.startswith("/static/") or path.startswith("/login") or path.startswith("/setup/first-admin") or path in ("/health", "/status", "/about", "/legal"):
+        if path in _DOC_PATHS and not authguard.docs_allowed(sess):
+            return Response("Not Found", status_code=404)
+        if path.startswith("/static/"):
             return await call_next(request)
-        if sess.get("uid") and session_idle_expired(sess):
+        public = path.startswith("/login") or path.startswith("/setup/first-admin") or path in ("/health", "/status", "/about", "/legal")
+        if sess.get("mfa_uid") and not authguard.mfa_pending_ok(sess):
+            sess.pop("mfa_uid", None); sess.pop("mfa_ts", None)
+        if sess.get("uid") and not public and authguard.session_problem(sess):
+            sess.clear()
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse("/login?msg=Please%20sign%20in%20again", 303)
+        if not public and sess.get("uid") and session_idle_expired(sess):
             sess.clear()
             from fastapi.responses import RedirectResponse
             return RedirectResponse("/login?msg=Session%20expired%20due%20to%20inactivity", 303)
-        if sess.get("uid"):
+        if sess.get("uid") and authguard.allowlist_nets():
+            from .db import conn
+            try:
+                with conn() as c:
+                    r = c.execute("SELECT platform_admin, groups FROM users WHERE id=?", (sess["uid"],)).fetchone()
+            except Exception:
+                r = None
+            if r and not authguard.admin_ip_ok(request, {"platform_admin": r[0], "groups": r[1]}):
+                authguard.log_event("ADMIN_IP_BLOCKED", request, str(sess.get("uid")), path=path)
+                return _html_403("Administrator access is limited to approved networks.")
+        if sess.get("uid") and not public:
             touch_session(sess)
         return await call_next(request)
+
+class SecureCookieMiddleware:
+    """Outermost ASGI layer. Adds Secure to every cookie when the request arrived over HTTPS (directly or through a trusted proxy),
+    so plain-HTTP lab installs still log in while TLS installs never leak a cookie over HTTP."""
+    def __init__(self, app): self.app = app
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("scheme") != "https":
+            return await self.app(scope, receive, send)
+        async def send2(message):
+            if message["type"] == "http.response.start":
+                hdrs = []
+                for k, v in message.get("headers") or []:
+                    if k.lower() == b"set-cookie" and b"; secure" not in v.lower():
+                        v = v + b"; Secure"
+                    hdrs.append((k, v))
+                message = {**message, "headers": hdrs}
+            await send(message)
+        await self.app(scope, receive, send2)
+
+def _limit_for(path: str, ctype: str) -> int:
+    if path in ("/login", "/login/mfa", "/setup/first-admin", "/oauth/token"):
+        return 64 * 1024
+    if "multipart/form-data" in ctype:
+        return int(os.environ.get("MMIT_MAX_MULTIPART_BYTES", str(128 * 1024 * 1024)))
+    return int(os.environ.get("MMIT_MAX_BODY_BYTES", str(16 * 1024 * 1024)))
+
+class RequestSizeMiddleware:
+    """Refuses oversized request bodies before anything buffers them (Content-Length up front, byte count while streaming)."""
+    def __init__(self, app): self.app = app
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)
+        hdr = {k.lower(): v for k, v in scope.get("headers") or []}
+        limit = _limit_for(scope.get("path", "/"), hdr.get(b"content-type", b"").decode("latin-1"))
+        cl = hdr.get(b"content-length")
+        if cl and cl.isdigit() and int(cl) > limit:
+            await Response("Request body too large", status_code=413)(scope, receive, send)
+            return
+        seen = 0
+        async def counted():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body") or b"")
+                if seen > limit:
+                    return {"type": "http.disconnect"}
+            return msg
+        await self.app(scope, counted, send)
+
+
+_REDIR_EXEMPT = ("/sso/", "/scim/")   # these hand the browser to the configured identity provider on purpose
+
+def _is_external_location(loc: str, host: str) -> bool:
+    l = loc.strip()
+    if l.startswith(("//", "\\", "/\\")):
+        return True                                   # protocol-relative: https://evil.example through the current scheme
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.\-]*:", l):
+        if l.lower().startswith(("http://", "https://")):
+            return l.split("/", 3)[2].split("@")[-1].lower() != host.lower()
+        return True                                   # javascript:, data:, and the like
+    return False
+
+class RedirectGuardMiddleware:
+    """Last line of defence against open redirects. Many forms carry a 'back' field; a forged one must never send a signed-in user to another site.
+    Any redirect that points off this host is replaced with '/', except the identity-provider hand-offs under /sso/."""
+    def __init__(self, app): self.app = app
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "/")
+        host = dict((k.lower(), v) for k, v in scope.get("headers") or []).get(b"host", b"").decode("latin-1")
+        async def send2(message):
+            if message["type"] == "http.response.start":
+                hdrs = []
+                for k, v in message.get("headers") or []:
+                    if (k.lower() == b"location" and message.get("status") in (301, 302, 303, 307, 308) and not path.startswith(_REDIR_EXEMPT)
+                            and _is_external_location(v.decode("latin-1"), host)):
+                        log.warning("blocked off-site redirect from %s", path)
+                        v = b"/"
+                    hdrs.append((k, v))
+                have = {k.lower() for k, _ in hdrs}
+                # answers produced before the header layer (CSRF refusals, size limits, redirects) still get the baseline headers
+                for k, v in ((b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+                             (b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"), (b"referrer-policy", b"same-origin"), (b"cache-control", b"no-store")):
+                    if k not in have and not (k == b"cache-control" and path.startswith("/static/")):
+                        hdrs.append((k, v))
+                message = {**message, "headers": hdrs}
+            await send(message)
+        await self.app(scope, receive, send2)
 
 def _attach_csrf_cookie(response: Response, tok: str) -> Response:
     """Readable cookie so browser JS / e2e clients can send X-CSRF-Token (double-submit with session)."""

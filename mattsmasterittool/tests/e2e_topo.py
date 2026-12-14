@@ -22,7 +22,7 @@ h11 = has("tsw1", "tsrv11", "mac"); assert len(h11) == 1 and h11[0]["a_port"] ==
 h12 = has("tsw2", "tsrv12", "mac"); assert len(h12) == 1 and h12[0]["a_port"] == "Gi1/0/5"; ok("host tsrv12 → tsw2 Gi1/0/5 (MAC case-insensitive)")
 bad = [l for l in L if A["tsrv13"] in (l["a_asset"], l["b_asset"]) and l["proto"] not in ("subnet", "arp")]
 assert not bad, bad; ok("MAC on trunk-like port (5 MACs) not mapped to a switch port (only an optional LAN-subnet / ARP link)")
-p = c.get("/topology").text; g = json.loads(re.search(r'<script id="gdata" type="application/json">(.*?)</script>', p, re.S).group(1))
+p = c.get("/topology").text; g = json.loads(re.search(r'<script[^>]*id="gdata"[^>]*>(.*?)</script>', p, re.S).group(1))
 assert "<svg" in p and {"tsw1", "tsw2", "trtr1", "tsrv11", "ap-lobby"} <= {n["name"] for n in g["nodes"]}; ok("SVG page embeds graph")
 j = c.get("/topology.json", params={"site": "DR"}).json(); assert {n["name"] for n in j["nodes"] if n["type"] != "subnet"} == {"tsrv12", "tsw2", "trtr1"}, [(n["name"], n["type"], n["site"]) for n in j["nodes"]]; ok("site filter keeps site nodes + their neighbors (tsw2 by MAC, trtr1 by ARP)")
 assert httpx.post(B + "/api/topology/neighbors", json={"device": "tsrv13"}, headers={"X-Topo-Token": "x"}).status_code == 401; ok("neighbor API rejects bad token")

@@ -17,7 +17,7 @@
 {% for c in contracts %}<tr><td>{{c.name}}{% if c.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{c.vendor}}</td><td>{{c.kind}}</td><td>{{c.category}}</td><td>${{'{:,.0f}'.format(c.cost or 0)}}</td>
 <td><span class="pill {{c.color}}">{{c.renewal_date or '—'}}{% if c.days is not none %} ({{c.days}}d){% endif %}</span></td><td>{{c.owner or ''}}</td><td>{% if c.asset_id %}<a href="/assets/{{c.asset_id}}">{{c.aname}}</a>{% endif %}</td>
 <td>{{c.charge_code or ''}}</td>
-<td>{% if can_write %}<form method="post" action="/finance/contract/{{c.id}}/delete" onsubmit="return confirm('Delete?')"><button class="btn sm sec">✕</button></form>{% endif %}</td></tr>{% endfor %}</table>
+<td>{% if can_write %}<form method="post" action="/finance/contract/{{c.id}}/delete" data-confirm="Delete?"><button class="btn sm sec">✕</button></form>{% endif %}</td></tr>{% endfor %}</table>
 {% if can_write %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Add contract</h2><form method="post" action="/finance/contract" class="grid2">
 <label>Organization <select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(platform / unassigned)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
 <label>Name<input name="name" required></label><label>Vendor<input name="vendor"></label><label>Kind<select name="kind">{% for k in ['Support','License','Subscription','Circuit','Lease','Other'] %}<option>{{k}}</option>{% endfor %}</select></label>

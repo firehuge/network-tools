@@ -30,7 +30,7 @@
 <label>Advisory / CVE notes <textarea name="advisory" rows="2">{{edit_baseline.advisory if edit_baseline else ''}}</textarea></label></div></div><button class="btn">Save baseline</button></form>{% endif %}
 <table><tr><th>Vendor</th><th>Model</th><th>Target</th><th>Minimum</th><th>Advisory / CVE notes</th><th>Updated</th>{% if can_baseline %}<th></th>{% endif %}</tr>
 {% for b in baselines|sort(attribute='vendor') %}<tr><td>{{ (vendors|selectattr(0, 'equalto', b.vendor)|first or [b.vendor, b.vendor])[1] }}</td><td>{{b.model or 'All models'}}</td><td>{{b.target_version}}</td><td>{{b.min_version or ''}}</td><td>{{b.advisory or ''}}</td><td>{{b.updated_at or ''}}</td>
-{% if can_baseline %}<td><a class="btn sm sec" href="/netpatch?tab=baselines&edit={{b.id}}">Edit</a> <form method="post" action="/netpatch/baselines/{{b.id}}/delete" style="display:inline" onsubmit="return confirm('Delete this baseline?')"><button class="btn sm red">Delete</button></form></td>{% endif %}</tr>
+{% if can_baseline %}<td><a class="btn sm sec" href="/netpatch?tab=baselines&edit={{b.id}}">Edit</a> <form method="post" action="/netpatch/baselines/{{b.id}}/delete" style="display:inline" data-confirm="Delete this baseline?"><button class="btn sm red">Delete</button></form></td>{% endif %}</tr>
 {% else %}<tr><td colspan="7" class="muted">No baselines yet. Add a target version per vendor (and optionally per model).</td></tr>{% endfor %}</table>
 <h3>Panorama-managed firewalls</h3><p class="muted">MMIT links a Palo Alto firewall to the only Panorama in its organization automatically; pick one here when there are several. A firewall is never planned above its Panorama's version.</p>
 <table><tr><th>Firewall</th><th>Version</th><th>Managing Panorama</th>{% if can_write %}<th>Override</th>{% endif %}</tr>
@@ -49,7 +49,7 @@
 <button class="btn">Save group</button></form>{% endif %}
 <table><tr><th>Ring</th><th>Group</th><th>Window</th><th>Devices</th><th>Compliant</th>{% if can_write %}<th></th>{% endif %}</tr>
 {% for g in pgroups %}<tr><td>{{g.ring}}</td><td>{{g.name}}<br><small class="muted">{{g.description or ''}}</small></td><td>{{g.maint_window or ''}}</td><td>{{g.stats.devices}}</td><td>{{ g.stats.pct ~ '%' if g.stats.pct is not none else '—' }}</td>
-{% if can_write %}<td><a class="btn sm sec" href="/netpatch?tab=groups&edit={{g.id}}">Edit</a> <form method="post" action="/netpatch/groups/{{g.id}}/plan" style="display:inline"><button class="btn sm">Plan upgrades</button></form> <form method="post" action="/netpatch/groups/{{g.id}}/delete" style="display:inline" onsubmit="return confirm('Delete this group? Devices are not changed.')"><button class="btn sm red">Delete</button></form></td>{% endif %}</tr>
+{% if can_write %}<td><a class="btn sm sec" href="/netpatch?tab=groups&edit={{g.id}}">Edit</a> <form method="post" action="/netpatch/groups/{{g.id}}/plan" style="display:inline"><button class="btn sm">Plan upgrades</button></form> <form method="post" action="/netpatch/groups/{{g.id}}/delete" style="display:inline" data-confirm="Delete this group? Devices are not changed."><button class="btn sm red">Delete</button></form></td>{% endif %}</tr>
 {% else %}<tr><td colspan="6" class="muted">No patch groups yet. Roll out Lab → Non-Prod → Prod-Secondary → Prod-Primary.</td></tr>{% endfor %}</table>
 {% elif tab == 'plans' %}
 <table><tr><th>Plan</th><th>Device</th><th>Current</th><th>Target</th><th>Status</th><th>Change</th><th>Updated</th></tr>

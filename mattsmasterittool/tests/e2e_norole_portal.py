@@ -40,7 +40,7 @@ spec = adm.get("/openapi.json", headers={"Accept": "application/json"}).json()
 gets = sorted(p for p, ops in spec["paths"].items() if "get" in ops)
 posts = sorted(p for p, ops in spec["paths"].items() if "post" in ops)
 SIDE = re.compile(r"logout|download|restore|promote|/poll|/sync|/run\b|keygen|wipe|delete|test-alert|/act\b|/ack|/issue|\.(xlsx|pdf|zip|ckl|cklb|docx)$|/export|/qr\.png|/oauth|/sso/|/scim|/\.well|/agent|/api/|/page/")
-PUBLIC = {"/ha/health", "/ha/status", "/setup/first-admin"}
+PUBLIC = {"/ha/health", "/ha/status", "/setup/first-admin", "/forgot", "/reset/{tok}"}  # self-service password reset pages need no session
 def fill(p): return re.sub(r"\{[^}]+\}", "999999", p)
 unk, _ = S("nr_unknown", P)
 for name, c, gl in (("no role", none, []), ("unknown role", unk, ["Retired-Team"])):

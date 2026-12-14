@@ -14,17 +14,17 @@
 {% for f in item.form %}<div class="ff" data-name="{{f.name}}" {% if f.show_if %}data-show-field="{{f.show_if.field}}" data-show-in='{{ f.show_if["in"]|tojson }}'{% endif %}>
 {% if f.type == 'rows' %}<label>{{f.label}}{% if f.required %} *{% endif %}</label>{% if f.help %}<div class="muted small">{{f.help}}</div>{% endif %}
 <table class="rows" data-rows="{{f.name}}" data-max="{{f.max_rows or 50}}"><thead><tr><th>#</th>{% for s in f.fields %}<th>{{s.label}}{% if s.required %} *{% endif %}</th>{% endfor %}<th></th></tr></thead><tbody>
-{% set rows = (vals.get(f.name) or [{}]) %}{% for r in rows %}{% set ri = loop.index0 %}<tr><td class="rn">{{loop.index}}</td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__' ~ ri ~ '__' ~ s.name, r.get(s.name), roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" onclick="rowDel(this)">✕</button></td></tr>{% endfor %}</tbody></table>
-<template data-tpl="{{f.name}}"><tr><td class="rn"></td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__IDX__' ~ s.name, '', roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" onclick="rowDel(this)">✕</button></td></tr></template>
-<button type="button" class="btn small" onclick="rowAdd(this, '{{f.name}}')">＋ Add another {{ f.row_label or 'row' }}</button>
-<button type="button" class="btn small" onclick="rowDup(this, '{{f.name}}')">⧉ Duplicate last</button>
+{% set rows = (vals.get(f.name) or [{}]) %}{% for r in rows %}{% set ri = loop.index0 %}<tr><td class="rn">{{loop.index}}</td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__' ~ ri ~ '__' ~ s.name, r.get(s.name), roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" data-onclick="rowDel" data-args='["$this"]'>✕</button></td></tr>{% endfor %}</tbody></table>
+<template data-tpl="{{f.name}}"><tr><td class="rn"></td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__IDX__' ~ s.name, '', roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" data-onclick="rowDel" data-args='["$this"]'>✕</button></td></tr></template>
+<button type="button" class="btn small" data-onclick="rowAdd" data-args='{{ ["$this", f.name]|tojson|forceescape }}'>＋ Add another {{ f.row_label or 'row' }}</button>
+<button type="button" class="btn small" data-onclick="rowDup" data-args='{{ ["$this", f.name]|tojson|forceescape }}'>⧉ Duplicate last</button>
 {% for k, e in errors.items() if k.startswith(f.name ~ '.') or k == f.name %}<div class="err">⚠ {{e}}</div>{% endfor %}
 {% else %}<label>{{f.label}}{% if f.required %} *{% endif %}</label>{{ input(f, f.name, vals.get(f.name), roles) }}{% if f.help %}<div class="muted small">{{f.help}}</div>{% endif %}
 {% if errors.get(f.name) %}<div class="err">⚠ {{errors[f.name]}}</div>{% endif %}{% endif %}</div>{% endfor %}
 {% endmacro %}
 
-{% macro script(roles) %}<style>.err{color:#c0392b;font-size:13px;margin:2px 0}.rows td{padding:2px}.rows input,.rows select{min-width:110px}.small{font-size:12px}.ff{margin-bottom:6px}</style>
-<script>
+{% macro script(roles) %}<style nonce="{{ csp_nonce() }}">.err{color:#c0392b;font-size:13px;margin:2px 0}.rows td{padding:2px}.rows input,.rows select{min-width:110px}.small{font-size:12px}.ff{margin-bottom:6px}</style>
+<script nonce="{{ csp_nonce() }}">
 const ROLES = {{ (roles or {})|tojson }};
 function renum(tb){[...tb.rows].forEach((tr,i)=>{tr.querySelector('.rn').textContent=i+1;tr.querySelectorAll('[name]').forEach(e=>{e.name=e.name.replace(/__(\d+|IDX)__(?!.*__\d+__)/,'__'+i+'__')})})}
 function rowAdd(b,n,copy){const box=b.closest('.ff'),tb=box.querySelector('table[data-rows] tbody'),max=+box.querySelector('table').dataset.max;if(tb.rows.length>=max){alert('Maximum '+max+' rows');return}

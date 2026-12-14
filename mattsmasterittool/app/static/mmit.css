@@ -313,3 +313,4 @@ aside .subblk .subh{color:var(--navsub);padding:0 10px 5px 22px;font-size:10.5px
 aside .subitems{margin-left:27px;border-left:1px solid #ffffff24}
 aside .subitems a{padding-left:12px;border-radius:0 7px 7px 0}
 aside .subitems a.on{box-shadow:inset 2px 0 0 var(--acc)}
+.row.tight{gap:4px}

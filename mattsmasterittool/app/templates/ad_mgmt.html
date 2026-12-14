@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>AD accounts</h1>
+<p class="muted">Manage Active Directory users and groups inside the OUs configured for each directory. Changes are written to AD over certificate-validated LDAPS by a delegated service account. Every change asks for your password (or authenticator code) again and is audit-logged. AD and SSO users never get a public password reset; resets happen only here.</p>
+{% macro stepup() %}<input type="password" name="password" placeholder="your password" aria-label="Your password (re-authentication)" autocomplete="current-password" size="14"><input name="code" placeholder="or authenticator code" aria-label="Authenticator code" size="10" autocomplete="one-time-code">{% endmacro %}
+<div class="card"><h3>Directories</h3>
+{% if dirs %}<form method="get" action="/sysadmin/ad" class="row"><select name="did" aria-label="Directory">{% for x in dirs %}<option value="{{x.id}}" {{'selected' if d and x.id==d.id}}>{{x.name}} — {{x.oname or 'Provider (internal)'}}</option>{% endfor %}</select><button class="btn sm">Open</button></form>
+{% else %}<p class="muted">No directory configured{% if not u.is_platform_admin %} for your customers{% endif %}.</p>{% endif %}
+{% if d %}<p class="muted">Scope: {% for o in ous %}<code>{{o}}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if err %}<div class="msg err">{{err}}</div>{% endif %}</div>
+{% if d and not err %}
+<div class="card"><h3>Users ({{users|length}})</h3>
+<table><tr><th>Account</th><th>Name</th><th>Mail</th><th>Status</th><th>Groups</th><th>Actions</th></tr>
+{% for x in users %}<tr><td><code>{{x.sam}}</code></td><td>{{x.name}}</td><td>{{x.mail}}</td><td>{{'Disabled' if x.disabled else 'Enabled'}}</td>
+<td class="muted">{% for g in x.groups %}{{g.split(',')[0][3:]}}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+<td><details><summary>Manage</summary>
+<form method="post" action="/sysadmin/ad/{{d.id}}/user/edit" class="row tight"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="dn" value="{{x.dn}}">
+{% for k in editable %}<input name="{{k}}" value="{{x[k] or ''}}" placeholder="{{k}}" aria-label="{{k}}" size="12">{% endfor %}{{ stepup() }}<button class="btn sm">Save</button></form>
+<form method="post" action="/sysadmin/ad/{{d.id}}/user/groups" class="row tight"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="dn" value="{{x.dn}}">
+<select name="groups" multiple size="4" aria-label="Groups">{% for g in ad_groups %}<option value="{{g.dn}}" {{'selected' if g.dn in x.groups}}>{{g.cn}}</option>{% endfor %}</select>{{ stepup() }}<button class="btn sm">Set groups</button></form>
+<form method="post" action="/sysadmin/ad/{{d.id}}/user/reset" class="row tight"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="dn" value="{{x.dn}}">
+<input type="password" name="new_password" placeholder="new password (12+)" aria-label="New password" autocomplete="new-password" minlength="12" required><label><input type="checkbox" name="must_change" checked> must change at next logon</label>{{ stepup() }}<button class="btn sm">Reset password</button></form>
+<form method="post" action="/sysadmin/ad/{{d.id}}/user/status" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="dn" value="{{x.dn}}"><input type="hidden" name="enable" value="{{'1' if x.disabled else '0'}}">{{ stepup() }}<button class="btn sec sm">{{'Enable' if x.disabled else 'Disable'}}</button></form>
+</details></td></tr>{% else %}<tr><td colspan=6 class="muted">No users in scope.</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>New user</h3><form method="post" action="/sysadmin/ad/{{d.id}}/user/new" class="row tight"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<select name="ou" aria-label="OU">{% for o in ous %}<option value="{{o}}">{{o}}</option>{% endfor %}</select><input name="sam" placeholder="account name" aria-label="Account name" required maxlength="20"><input name="given" placeholder="first name" aria-label="First name"><input name="sn" placeholder="last name" aria-label="Last name"><input name="mail" placeholder="mail" aria-label="Mail">
+<input type="password" name="new_password" placeholder="initial password (12+)" aria-label="Initial password" minlength="12" required autocomplete="new-password"><label><input type="checkbox" name="must_change" checked> must change at next logon</label>
+<select name="groups" multiple size="4" aria-label="Groups">{% for g in ad_groups %}<option value="{{g.dn}}">{{g.cn}}</option>{% endfor %}</select>{{ stepup() }}<button class="btn sm">Create</button></form></div>
+<div class="card"><h3>Groups ({{ad_groups|length}})</h3><table><tr><th>Group</th><th>Members</th></tr>{% for g in ad_groups %}<tr><td>{{g.cn}}</td><td class="muted">{{g.members|length}}</td></tr>{% else %}<tr><td colspan=2 class="muted">No groups in scope.</td></tr>{% endfor %}</table></div>
+{% endif %}
+{% if d %}<div class="card"><h3>Audit (latest 50)</h3><table><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Before</th><th>After</th><th>Result</th></tr>
+{% for a in audit_rows %}<tr><td>{{a.ts}}</td><td>{{a.actor}}</td><td>{{a.action}}</td><td><code>{{a.target}}</code></td><td class="muted">{{a.before or ''}}</td><td class="muted">{{a.after or ''}}</td><td>{{a.result}}</td></tr>{% else %}<tr><td colspan=7 class="muted">No changes yet.</td></tr>{% endfor %}</table></div>{% endif %}
+{% if u.is_platform_admin %}
+<div class="card"><h3>Add or edit a directory</h3><p class="muted">Use a delegated service account limited to these OUs (never Domain Admin). ldaps:// only; the certificate is validated (give a CA bundle path if the DC uses a private CA).</p>
+<form method="post" action="/sysadmin/ad/dirs" class="row tight"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<select name="did" aria-label="Directory to edit"><option value="0">new directory</option>{% for x in dirs %}<option value="{{x.id}}">{{x.name}}</option>{% endfor %}</select>
+<input name="name" placeholder="name" aria-label="Name" required><select name="org_id" aria-label="Customer"><option value="">Provider (internal)</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select>
+<input name="url" placeholder="ldaps://dc.example.com:636" aria-label="LDAPS URL" required><input name="bind_dn" placeholder="service account DN or UPN" aria-label="Service account" required><input type="password" name="bind_pw" placeholder="service account password" aria-label="Service account password" autocomplete="new-password">
+<textarea name="ous" rows="3" cols="50" placeholder="one OU DN per line" aria-label="OUs" required></textarea><input name="ca_file" placeholder="CA bundle path (optional)" aria-label="CA bundle"><input name="upn_suffix" placeholder="UPN suffix (example.com)" aria-label="UPN suffix">{{ stepup() }}<button class="btn sm">Save directory</button></form></div>
+<div class="card"><h3>Who may manage AD accounts (ad.manage)</h3><table><tr><th>User</th><th>Customer</th><th></th></tr>{% for g in grants %}<tr><td>{{g.username}}</td><td>{{g.oname}}</td><td><form method="post" action="/sysadmin/ad/grant"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="username" value="{{g.username}}"><input type="hidden" name="org_id" value="{{g.org_id}}"><input type="hidden" name="remove" value="1"><button class="btn sec sm">Revoke</button></form></td></tr>{% else %}<tr><td colspan=3 class="muted">Only global administrators so far.</td></tr>{% endfor %}</table>
+<form method="post" action="/sysadmin/ad/grant" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input name="username" placeholder="username" aria-label="Username" required><select name="org_id" aria-label="Customer">{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select><button class="btn sm">Grant</button></form></div>
+{% endif %}{% endblock %}

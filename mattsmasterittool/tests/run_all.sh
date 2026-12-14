@@ -17,11 +17,13 @@ case "$(realpath -m "$T")" in
 esac
 mkdir -p "$T/ntp" "$T/cfgfx" "$T/pdufx" "$T/s3stub" "$T/cloudstub"
 export MMIT_TEST_DIR=$T MMIT_E2E=1 MMIT_REQUIRE_ISOLATED=1
+# every test client is 127.0.0.1: lift the per-address / per-account sign-in lockout (e2e_signin_security.py sets its own values through the settings page)
+export MMIT_LOCK_THRESHOLD_ADDRESS=100000 MMIT_LOCK_THRESHOLD_ACCOUNT=1000 MMIT_AUTH_LOG=
 export MMIT_PWFILE=$T/initial_admin_password.txt
 export E2E_NTP_DIR=$T/ntp E2E_CFG_DIR=$T/cfgfx
 export ITOPS_CFG_FIXTURE_DIR=${ITOPS_CFG_FIXTURE_DIR:-$T/cfgfx}
 # Isolated harness must not inherit ITOPS_P4=0 / ITOPS_SCANNER=0 from a parent shell
-export ITOPS_P4=1 ITOPS_SCANNER=1 ITOPS_RUNNER=1
+export ITOPS_P4=1 ITOPS_SCANNER=1 ITOPS_RUNNER=1 ITOPS_P4_SECONDS=${ITOPS_P4_SECONDS:-5}
 export ITOPS_POLLER=${ITOPS_POLLER:-0}
 export ITOPS_DB=$T/itops.db E2E_DB=$T/itops.db
 export ITOPS_CLOUD_STUB_DIR=${ITOPS_CLOUD_STUB_DIR:-$T/cloudstub}
@@ -68,7 +70,7 @@ echo "collectors: syslog=$E2E_SYSLOG tls=$E2E_SYSLOG_TLS netflow=$E2E_NETFLOW sf
 
 .venv/bin/python -c "from tests.isolation import require_isolated; require_isolated(); print('isolation armed', '$T')"
 
-# One test run at a time on this host: pytest + browser E2E running side by side starved each other (and both want :8811).
+# One test run at a time on this host: pytest + browser E2E running side by side starved each other (and both want :${MMIT_TEST_PORT:-8811}).
 if [ "${MMIT_RUNNER_LOCK_HELD:-}" != 1 ]; then exec 9>/tmp/mmit-test-runner.lock; fi
 if [ "${MMIT_RUNNER_LOCK_HELD:-}" != 1 ] && ! flock -n 9; then echo "MMIT tests: another run_all / test_all.sh holds /tmp/mmit-test-runner.lock; refusing to run in parallel" >&2; exit 3; fi
 # Throwaway TLS fixture for fake devices (e2e_netpatch_browser's fake FortiGate): a per-run test CA + 127.0.0.1 leaf cert.
@@ -85,19 +87,19 @@ if openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=MMIT E2E Test CA
 else
   echo "tls fixture: openssl failed; suites needing a TLS fake device will SKIP"
 fi
-server_alive() { [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:8811/login)" = 200 ]; }
+server_alive() { [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:${MMIT_TEST_PORT:-8811}/login)" = 200 ]; }
 server_dead_report() {
-  echo "TEST SERVER DIED ($1): http://127.0.0.1:8811/login stopped answering. Remaining suites NOT RUN (no cascade of connection-refused failures)."
+  echo "TEST SERVER DIED ($1): http://127.0.0.1:${MMIT_TEST_PORT:-8811}/login stopped answering. Remaining suites NOT RUN (no cascade of connection-refused failures)."
   echo "  last lines of $T/server.log:"; tail -n 25 "$T/server.log" 2>/dev/null | sed 's/^/    | /' | cut -c1-240
 }
 bash tests/dev_server.sh
 for i in $(seq 1 90); do
-  [ -s "$MMIT_PWFILE" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8811/login)" = 200 ] && break
+  [ -s "$MMIT_PWFILE" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:${MMIT_TEST_PORT:-8811}/login)" = 200 ] && break
   sleep 1
 done
 if [ ! -s "$MMIT_PWFILE" ]; then
   echo "MMIT isolation: test server failed to write password file under $T" >&2
-  pkill -f "uvicorn app.main:app --port 8811" 2>/dev/null || true
+  pkill -f "uvicorn app.main:app --port ${MMIT_TEST_PORT:-8811}" 2>/dev/null || true
   exit 2
 fi
 # Isolated defaults: approvals off; clear MSP alert sinks so suites that refuse sinks stay green
@@ -112,7 +114,7 @@ except Exception: pass
 c.commit()
 PY
 
-SUITES="e2e_isolation_guard e2e_nav e2e_monlist e2e_cfgstore e2e_netcfg_auth e2e_cfgcopy e2e_projects_tenancy e2e_cloud_tenancy e2e_finance_tenancy e2e_setup_assign e2e_poam e2e_netcfg_edit e2e_vendors e2e_fwretrieve e2e_oncall_tenancy e2e_test e2e_p3 e2e_lib e2e_snmp e2e_tc e2e_forms e2e_remed e2e_cis e2e_netcfg e2e_fwrules e2e_syslog e2e_kb e2e_oncall e2e_pam e2e_backups e2e_status e2e_topo e2e_dcim e2e_ntp e2e_grc e2e_conmon e2e_approvals e2e_tenancy e2e_tenancy_foundation e2e_sso e2e_vulnscan e2e_selfbackup e2e_licenses e2e_flows e2e_siemx e2e_dcimx e2e_ipamx e2e_sbom e2e_mobile e2e_lists e2e_stigview e2e_mir e2e_stigview_rules e2e_lifecycle e2e_stig_carry e2e_stig_official_import e2e_device_remed_loop e2e_guided_ux e2e_tenancy_kb e2e_tenancy_status_backups e2e_siteinfo e2e_ipsec e2e_certs_tenancy e2e_eol_dashboard e2e_setup_checklist e2e_customer_report e2e_update_check e2e_cve_posture e2e_security e2e_csrf_smoke e2e_upload_limits e2e_login_form_body e2e_browser_forms e2e_mfa_enforce e2e_snmpv3 e2e_hw_os_eol e2e_custdir e2e_vuln_scan_opt_in e2e_contacts_global e2e_cis_attest e2e_ux_polish e2e_itil_change e2e_authz_matrix e2e_ux_polish2 e2e_norole_portal e2e_tenant_operator_flow e2e_alert_scope e2e_harden e2e_bod2604 e2e_remedpolicy e2e_logretention e2e_auditlog e2e_bod2602 e2e_cisextras e2e_timezone e2e_evidencepkg e2e_apiread e2e_tbm e2e_assetprop e2e_certauto e2e_netpatch_browser e2e_update_progress_browser e2e_ui_redesign_browser e2e_agent_wizard_browser e2e_monitoring_noc_browser e2e_monitoring_batch2_browser e2e_ticketing_itil_browser e2e_itsm_phase2_browser e2e_enterprise_qol_browser e2e_finance_procurement_browser e2e_projects_proposals_browser e2e_people_hr_browser e2e_compliance_pack_browser"
+SUITES="e2e_isolation_guard e2e_nav e2e_monlist e2e_cfgstore e2e_netcfg_auth e2e_cfgcopy e2e_projects_tenancy e2e_cloud_tenancy e2e_finance_tenancy e2e_setup_assign e2e_poam e2e_netcfg_edit e2e_vendors e2e_fwretrieve e2e_oncall_tenancy e2e_test e2e_p3 e2e_lib e2e_snmp e2e_tc e2e_forms e2e_remed e2e_cis e2e_netcfg e2e_fwrules e2e_syslog e2e_kb e2e_oncall e2e_pam e2e_backups e2e_status e2e_topo e2e_dcim e2e_ntp e2e_grc e2e_conmon e2e_approvals e2e_tenancy e2e_tenancy_foundation e2e_sso e2e_vulnscan e2e_selfbackup e2e_licenses e2e_flows e2e_siemx e2e_dcimx e2e_ipamx e2e_sbom e2e_mobile e2e_lists e2e_stigview e2e_mir e2e_stigview_rules e2e_lifecycle e2e_stig_carry e2e_stig_official_import e2e_device_remed_loop e2e_guided_ux e2e_tenancy_kb e2e_tenancy_status_backups e2e_siteinfo e2e_ipsec e2e_certs_tenancy e2e_eol_dashboard e2e_setup_checklist e2e_customer_report e2e_update_check e2e_cve_posture e2e_security e2e_csrf_smoke e2e_upload_limits e2e_login_form_body e2e_browser_forms e2e_mfa_enforce e2e_snmpv3 e2e_hw_os_eol e2e_custdir e2e_vuln_scan_opt_in e2e_contacts_global e2e_cis_attest e2e_ux_polish e2e_itil_change e2e_authz_matrix e2e_ux_polish2 e2e_norole_portal e2e_tenant_operator_flow e2e_alert_scope e2e_harden e2e_bod2604 e2e_remedpolicy e2e_logretention e2e_auditlog e2e_bod2602 e2e_cisextras e2e_timezone e2e_evidencepkg e2e_apiread e2e_tbm e2e_assetprop e2e_certauto e2e_netpatch_browser e2e_update_progress_browser e2e_ui_redesign_browser e2e_agent_wizard_browser e2e_monitoring_noc_browser e2e_monitoring_batch2_browser e2e_ticketing_itil_browser e2e_itsm_phase2_browser e2e_enterprise_qol_browser e2e_finance_procurement_browser e2e_projects_proposals_browser e2e_people_hr_browser e2e_compliance_pack_browser e2e_signin_security e2e_forgot_reset e2e_csp_browser"
 fail=0; pass_n=0; skip_n=0; fail_n=0
 server_dead=0; notrun_n=0
 for s in ${@:-$SUITES}; do
@@ -128,7 +130,7 @@ for s in ${@:-$SUITES}; do
 [c.execute(\"INSERT INTO settings(k,v) VALUES(?, '') ON CONFLICT(k) DO UPDATE SET v=''\",(k,)) for k in ('webhook_url','splunk_hec_url','smtp_host','alert_emails','sms_hook_url','oncall_webhook_url')];
 c.commit()" ;;
   esac
-  out=$(.venv/bin/python tests/$s.py http://127.0.0.1:8811 2>&1); rc=$?
+  out=$(.venv/bin/python tests/$s.py http://127.0.0.1:${MMIT_TEST_PORT:-8811} 2>&1); rc=$?
   skip_line=$(echo "$out" | grep -E '^SKIP ' | tail -1 || true)
   # Whole-suite skip: skip() exits 0 after printing SKIP and typically has few/no PASS lines, or explicitly skipped before work.
   # Optional mid-suite NOTE/SKIP (e.g. Postgres) with an ALL/PHASE3 finale still counts as PASS.
@@ -156,8 +158,8 @@ if [ "${MMIT_SKIP_UNIT:-}" != 1 ] && { [ -z "${1:-}" ] || [ "${MMIT_UNIT:-}" = 1
   done
 fi
 if [ "$server_dead" = 1 ]; then echo "crawl: NOT RUN (test server died)"
-else .venv/bin/python tests/crawl.py http://127.0.0.1:8811 "$MMIT_PWFILE" 2>&1 | tee "$T/crawl.out" | tail -3; fi
-pkill -f "uvicorn app.main:app --port 8811" 2>/dev/null || true
+else .venv/bin/python tests/crawl.py http://127.0.0.1:${MMIT_TEST_PORT:-8811} "$MMIT_PWFILE" 2>&1 | tee "$T/crawl.out" | tail -3; fi
+pkill -f "uvicorn app.main:app --port ${MMIT_TEST_PORT:-8811}" 2>/dev/null || true
 echo "SUMMARY pass=$pass_n fail=$fail_n skip=$skip_n not_run=$notrun_n (fail means unexplained/product; skip is env/fixture with reason)"
 [ "$OWNED_TMP" = 1 ] && echo "isolated DATA_DIR was $T (left in place for inspection; rm -rf to clean)"
 exit $fail

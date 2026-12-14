@@ -24,7 +24,7 @@
 {% endif %}
 {% elif pending %}
 <p>Secret: <code>{{ pending }}</code></p>
-<p><img src="/settings/mfa/qr.png" alt="QR" style="background:#fff;padding:8px;border-radius:8px" onerror="this.style.display='none'"></p>
+<p><img src="/settings/mfa/qr.png" alt="QR" style="background:#fff;padding:8px;border-radius:8px" data-onerror="hideSelf"></p>
 <form method="post" action="/settings/mfa/confirm">
 <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
 <label>Authenticator code</label><input name="code" autofocus required autocomplete="one-time-code">
