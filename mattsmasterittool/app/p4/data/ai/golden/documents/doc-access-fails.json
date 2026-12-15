@@ -1,0 +1,22 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Last access review completed 2025-01-15."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-ACCESS",
+  "params": {
+   "as_of": "2026-12-15",
+   "max_age_days": 90
+  },
+  "requirement": "Review user access at least every 90 days. (synthetic)",
+  "title": "User access is reviewed every quarter"
+ },
+ "expected": "Open",
+ "id": "doc-access-fails",
+ "must_cite": [
+  "completed 2025-01-15"
+ ]
+}

@@ -45,7 +45,7 @@ def rows(aid):
     out = []
     for f in fws:
         for r in content._rows_for(aid, f["id"]):
-            r = dict(r); r.update(fw=f["name"], fw_id=f["id"], kind=f["kind"], lvl=level(r)); r["manual"] = manual(r); out.append(r)
+            r = dict(r); r.update(fw=f["name"], fw_id=f["id"], fw_key=f["key"], kind=f["kind"], lvl=level(r)); r["manual"] = manual(r); out.append(r)
     return fws, out
 
 def _lines(rx, cfg):
@@ -207,7 +207,7 @@ def snapshot(aid, label, who):
     ex("INSERT INTO stv_snapshots(asset_id,label,data,who,ts) VALUES(?,?,?,?,?)", (aid, label, json.dumps(data), who, now()))
 
 @router.get("/devices/{aid:int}/checklist")
-def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", sev: str = "", lvl: str = "", fw: int = 0, qs: str = "", a: int = 0, b: int = 0, msg: str = "", aq: str = "", u=Depends(user)):
+def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", sev: str = "", lvl: str = "", fw: int = 0, qs: str = "", a: int = 0, b: int = 0, msg: str = "", aq: str = "", f_class: str = "", u=Depends(user)):
     asset = _asset(u, aid, write=False)
     fws, allr = rows(aid)
     from . import cisattest
@@ -217,12 +217,17 @@ def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", s
         r["reg_mode"] = ck.mode if ck else None
         r["att_need"] = cisattest.needs_attestation(r, ck) if r["kind"] == "cis" else False
         r["att"] = _af.get(r["id"]); r["aq"] = cisattest.queue_state(r["att"], r["att_need"])
+    _cc = {(x["framework_key"], x["ctrl_id"]): x for x in q("SELECT framework_key, ctrl_id, class, state, basis FROM control_class")}
+    for r in allr:
+        k = _cc.get((r.get("fw_key"), r["ctrl_id"])); r["cls"] = k["class"] if k else None; r["cstate"] = k["state"] if k else None
+    ccnt = {c: sum(1 for r in allr if r["cls"] == c) for c in ("A", "B", "C")}
     from collections import Counter as _Ctr
     aqcnt = dict(_Ctr(r["aq"] for r in allr if r["aq"]))
     if aq: allr = [r for r in allr if r["aq"] == aq]
     cnt = {s: sum(r["status"] == s for r in allr) for s in content.STATUSES}
     if fwk in ("stig", "cis"): allr = [r for r in allr if r["kind"] == fwk and (not fw or r["fw_id"] == fw)]
     cnt = {s: sum(r["status"] == s for r in allr) for s in content.STATUSES}
+    if f_class in ("A", "B", "C"): allr = [r for r in allr if r["cls"] == f_class]
     lv_ok = lambda r: not lvl or r["lvl"] == lvl or (lvl == "L2" and r["lvl"] == "L1")
     rs = [r for r in allr if fwk and (not st or r["status"] == st) and (not sev or r["severity"] == sev) and lv_ok(r) and (not fw or r["fw_id"] == fw)
           and (not qs or qs.lower() in f"{r['ctrl_id']} {r['vuln_id']} {r['title']}".lower())]
@@ -270,7 +275,7 @@ def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", s
         att_cur = cisattest.current(aid, cur["id"])
     return render(request, "stigview.html", u, ra=ra, raw=raw, mplan=mplan, att_cur=att_cur, cur_chk=cur_chk, aq=aq, aqcnt=aqcnt,
                   is_isso=bool(u.get("is_admin") or u.get("is_platform_admin") or "ISSO" in u["group_list"]), fwk=fwk, asset=asset, fws=fws, rs=rs[:1500], n=len(rs), total=len(allr), cnt=cnt, cur=cur, art=art, meta=meta, snaps=snaps, cmp=cmp, creds=creds, flags=flags,
-                  labels=content.LABEL, statuses=content.STATUSES, f=dict(fwk=fwk, st=st, sev=sev, lvl=lvl, fw=fw, qs=qs), sevs=sorted({r["severity"] for r in allr if r["severity"] and not r["lvl"]}),
+                  labels=content.LABEL, statuses=content.STATUSES, f=dict(fwk=fwk, st=st, sev=sev, lvl=lvl, fw=fw, qs=qs, cls=f_class), ccnt=ccnt, sevs=sorted({r["severity"] for r in allr if r["severity"] and not r["lvl"]}),
                   can_edit=u["is_admin"] or any(g in u["group_list"] for g in EDIT), msg=msg)
 
 @router.post("/devices/{aid:int}/checklist/{pk:int}")
@@ -289,7 +294,9 @@ async def save(aid: int, pk: int, request: Request, u=Depends(user)):
         data = await sec.read_upload_limited(up)
         if len(data) > 25 * 2**20: return go(f"/devices/{aid}/checklist?pk={pk}", "File over 25 MB")
         os.makedirs(ADIR, exist_ok=True); name = re.sub(r"[^\w.-]", "_", up.filename)[:80]; p = os.path.join(ADIR, f"{aid}_{pk}_{now().replace(' ', 'T').replace(':', '')}_{name}")
-        open(p, "wb").write(data); ex("INSERT INTO stv_artifacts(asset_id,control_pk,kind,fname,path,who,ts,tenant_id) VALUES(?,?,?,?,?,?,?,?)", (aid, pk, "file", name, p, u["username"], now(), oid))
+        open(p, "wb").write(data); _xid = ex("INSERT INTO stv_artifacts(asset_id,control_pk,kind,fname,path,who,ts,tenant_id) VALUES(?,?,?,?,?,?,?,?)", (aid, pk, "file", name, p, u["username"], now(), oid))
+        try: from . import ocr as _ocr; _ocr.on_stv_upload(_xid, u["username"])   # B-24: read images, PDFs and text for search and support
+        except Exception: pass
     try:
         from . import cisextras; cisextras.backfill(50)  # SHA-256 of new evidence right away
     except Exception: pass

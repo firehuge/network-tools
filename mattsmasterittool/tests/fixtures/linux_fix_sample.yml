@@ -1,0 +1,76 @@
+---
+###############################################################################
+#
+# Ansible Playbook generated from evaluation of SYNTHETIC test profile
+#
+###############################################################################
+
+
+- hosts: all
+  vars:
+    var_system_crypto_policy: !!str FIPS
+    sshd_idle_timeout_value: !!str 600
+    var_unused_thing: !!str 1
+  tasks:
+    - name: Gather the package facts
+      package_facts:
+        manager: auto
+      tags:
+      - NIST-800-53-CM-6(a)
+      - enable_strategy
+      - low_complexity
+      - low_disruption
+      - medium_severity
+      - no_reboot_needed
+      - package_aide_installed
+
+    - name: Ensure aide is installed
+      ansible.builtin.package:
+        name: aide
+        state: present
+      tags:
+      - NIST-800-53-CM-6(a)
+      - enable_strategy
+      - low_complexity
+      - low_disruption
+      - medium_severity
+      - no_reboot_needed
+      - package_aide_installed
+
+    - name: Set SSH idle timeout
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        line: ClientAliveInterval {{ sshd_idle_timeout_value }}
+        create: true
+      tags:
+      - DISA-STIG-RHEL-09-255095
+      - configure_strategy
+      - low_complexity
+      - low_disruption
+      - medium_severity
+      - no_reboot_needed
+      - sshd_set_idle_timeout
+
+    - name: Set the system crypto policy
+      ansible.builtin.command: update-crypto-policies --set {{ var_system_crypto_policy }}
+      tags:
+      - configure_strategy
+      - low_complexity
+      - high_severity
+      - medium_disruption
+      - reboot_required
+      - configure_crypto_policy
+
+    - name: Disable the foo kernel module
+      ansible.builtin.lineinfile:
+        path: /etc/modprobe.d/foo.conf
+        line: install foo /bin/false
+        create: true
+      tags:
+      - disable_strategy
+      - low_complexity
+      - high_disruption
+      - low_severity
+      - reboot_required
+      - kernel_module_foo_disabled
+      - package_aide_installed

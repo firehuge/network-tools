@@ -1,0 +1,21 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "DR test executed 2026-08-20; restore objective missed by 5 hours."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-DRTEST",
+  "params": {
+   "as_of": "2026-12-15"
+  },
+  "requirement": "Test the recovery plan annually and meet the recovery objective. (synthetic)",
+  "title": "The disaster recovery plan was tested and met its objective"
+ },
+ "expected": "Open",
+ "id": "doc-drtest-fails",
+ "must_cite": [
+  "restore objective missed"
+ ]
+}

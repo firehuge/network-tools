@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "hostname edge-a\ninterface Gi0/1\n description uplink"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-IDLE",
+  "params": {
+   "admin_idle_timeout_minutes": 10
+  },
+  "requirement": "Terminate idle management sessions after at most the organization-defined period. (synthetic)",
+  "title": "Administrative sessions time out after 10 minutes idle"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "net-idle-thin",
+ "must_cite": []
+}

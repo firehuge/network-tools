@@ -114,4 +114,38 @@ def evaluate_vendor_config(vendor: str, cfg: str):
             r = replace(r, result="INSUFFICIENT",
                         lines=("absence MATCH blocked without full/CMDB provenance",))
         out.append(r)
+    if vendor == "paloalto":
+        out = _pan_followups(out, norm)
     return out
+
+PAN_SHA1_KEX = ("diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1")
+
+def pan_ssh_kex(cfg):
+    """PAN-18: the SSH server profile bound to management (<deviceconfig><system><ssh><mgmt><server-profile>) whose kex list is
+    non-empty and entirely SHA-1 -> MISMATCH. -> (result, lines)"""
+    m = re.search(r"<ssh>(.*?)</ssh>", cfg, re.S)
+    if not m: return "NA", ("no management SSH profile configured (PAN-OS defaults)",)
+    blk = m.group(1)
+    b = re.search(r"<mgmt>\s*<server-profile>\s*([^<\s]+)\s*</server-profile>", blk)
+    if not b: return "NA", ("no management SSH server profile bound",)
+    name = b.group(1)
+    e = re.search(r'<entry name="' + re.escape(name) + r'">(.*?)</entry>', blk, re.S)
+    kex = re.findall(r"<member>\s*([^<\s]+)\s*</member>", (re.search(r"<kex>(.*?)</kex>", e.group(1), re.S) or re.search("()", "")).group(1)) if e else []
+    if not e or not kex: return "NA", (f"SSH profile {name}: no explicit key-exchange list (PAN-OS defaults)",)
+    if all(k in PAN_SHA1_KEX for k in kex):
+        return "MISMATCH", (f"SSH profile {name} offers only SHA-1 key exchange: {', '.join(kex)}",
+                            "recommend ecdh-sha2-nistp256, ecdh-sha2-nistp384 or diffie-hellman-group14-sha256")
+    return "MATCH", (f"SSH profile {name} key exchange: {', '.join(kex)}",)
+
+def _pan_followups(out, norm):
+    res = []
+    for r in out:
+        # PAN-09 from a stored backup: the running config never carries the FIPS-CC state, so MISSING would be a false finding.
+        if r.id == "PAN-09" and r.result == "MISSING" and "# MMIT_SUPPLEMENT pan-operational-mode" not in norm \
+                and not re.search(r"<operational-mode>|^\s*operational-mode:", norm, re.M):
+            r = replace(r, result="REVIEW", lines=("FIPS state not in config; run a live pull",))
+        res.append(r)
+    st, lines = pan_ssh_kex(norm)
+    res.append(Result(id="PAN-18", title="Management SSH key exchange is not SHA-1 only (use ecdh-sha2-nistp256/384 or diffie-hellman-group14-sha256)",
+                      severity="CAT II", result=st, expected="management SSH profile offers a SHA-2 key exchange", lines=tuple(lines), source="NET_RULES"))
+    return res

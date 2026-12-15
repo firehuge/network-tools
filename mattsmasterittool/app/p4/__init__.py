@@ -1,7 +1,7 @@
 """Phase 4 modules. Each module exposes SCHEMA (sql), router (APIRouter) and optionally tick() (called by the Phase 4 scheduler)."""
 import os, threading, time, logging, importlib
 from ..db import conn
-MODULES = ["chgctl", "netcfg", "cfgcopy", "fwrules", "fwretrieve", "syslogd", "kb", "oncall", "pam", "backups", "statuspage", "topo", "dcim", "ntp", "grc", "conmon", "approvals", "tenancy", "rbac", "useradmin", "admgmt", "sso", "vulnscan", "selfbackup", "licenses", "flows", "fim", "dcimx", "ipamx", "sbom", "records", "stigview", "mir", "onboard", "poam", "lifecycle", "siteinfo", "ipsec", "custreport", "cveposture", "mfa", "custdir", "harden", "cisattest", "bod2604", "remedpolicy", "logretention", "auditlog", "bod2602", "cisextras", "tzdisplay", "evidencepkg", "apiread", "tbm", "assetprop", "svcmon", "certauto", "certmon", "opsloop", "patching", "netpatch", "panos_upgrade", "fortigate_upgrade", "cmdbsync", "cfgexport", "agentupdate", "noc", "monv2", "itsm", "problems", "portal", "qol", "finproc", "pm", "proposals", "pii_guard", "people", "hr", "cmppack", "alertdedup", "signin", "milestones"]
+MODULES = ["profiles", "cryptoadm", "linuxscans", "linuxevid", "linuxremed", "chgctl", "netcfg", "cfgcopy", "fwrules", "fwretrieve", "syslogd", "kb", "oncall", "pam", "backups", "statuspage", "topo", "dcim", "ntp", "grc", "conmon", "approvals", "tenancy", "rbac", "useradmin", "admgmt", "sso", "vulnscan", "selfbackup", "licenses", "flows", "fim", "dcimx", "ipamx", "sbom", "records", "stigview", "mir", "onboard", "poam", "lifecycle", "siteinfo", "ipsec", "custreport", "cveposture", "mfa", "custdir", "harden", "cisattest", "bod2604", "remedpolicy", "logretention", "auditlog", "bod2602", "cisextras", "tzdisplay", "evidencepkg", "apiread", "tbm", "assetprop", "svcmon", "certauto", "certmon", "opsloop", "patching", "netpatch", "panos_upgrade", "fortigate_upgrade", "cmdbsync", "cfgexport", "agentupdate", "noc", "monv2", "itsm", "problems", "portal", "qol", "finproc", "pm", "proposals", "pii_guard", "people", "hr", "cmppack", "alertdedup", "signin", "banner", "milestones", "repsched", "apiq", "cisrollup", "csf", "compworkspace", "ctrlclass", "evidence", "capture", "aieval", "ocr", "pwpolicy", "sessions", "servicenow"]
 log = logging.getLogger("mmit.p4")
 
 def mods():
@@ -38,3 +38,8 @@ def register(app, templates):
     for m in mods():
         if getattr(m, "router", None): app.include_router(m.router)
         for k, v in getattr(m, "JINJA", {}).items(): templates.env.globals[k] = v
+    # API quality (B-36): its /api/v{n} catch-all answers unknown versions and paths, so it must be tried after every real route,
+    # whichever module registered last. Move that module's router entry to the end.
+    from . import apiq as _apiq
+    for r in [r for r in app.router.routes if getattr(r, "original_router", None) is _apiq.router]:
+        app.router.routes.remove(r); app.router.routes.append(r)

@@ -1,7 +1,9 @@
 """Backup / restore / HA for MMIT itself.
-* Backups: consistent SQLite snapshot (online backup API, integrity-checked) + the data directory (secrets.key, session secret, CA and
-  certificate keys, evidence, attachments, content) in a tar.gz with a SHA-256 manifest; optionally encrypted with a passphrase
-  (scrypt -> Fernet, header MMITBK1). Scheduled (sb_hours, default 24 h), retention (sb_keep), files 0600 in DATA_DIR/backups.
+* Backups: consistent SQLite snapshot (online backup API, integrity-checked) + the data directory (session secret, CA and
+  certificate keys, evidence, attachments, content). The master key ring (keyring.json / secrets.key / cfgredact.key) is NEVER included
+  (CR-02): keep the key escrow file (Admin -> Crypto & keys) separately. Restore refuses a backup whose secrets no key here can open.
+  The HA snapshot is the exception: the standby must decrypt the primary's secrets, so it carries the key ring (encrypted with the HA token) in a tar.gz with a SHA-256 manifest; optionally encrypted with a passphrase
+  (PBKDF2-HMAC-SHA256 600k -> AES-256-GCM, header MMITBK2; the older scrypt -> Fernet header MMITBK1 still restores). Scheduled (sb_hours, default 24 h), retention (sb_keep), files 0600 in DATA_DIR/backups.
 * One-click restore (Admin + password re-entry): the archive is validated first (whitelisted paths only, hashes, integrity_check, at least
   one local Admin), a pre-restore safety backup is taken, then the database is copied into the live file with the SQLite backup API.
 * Postgres option: after each backup the whole database can be mirrored into a PostgreSQL schema `mmit` (built in `mmit_new`, swapped
@@ -11,8 +13,12 @@
   the active primary, for keepalived / a load balancer health check."""
 import os, io, json, time, tarfile, hashlib, secrets, sqlite3, threading, tempfile, base64, re
 import httpx
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives import hashes
 from .. import security as sec
 from fastapi import APIRouter, Request, Form, Depends, UploadFile, File, HTTPException, Header
 from fastapi.responses import Response, JSONResponse, HTMLResponse
@@ -22,7 +28,7 @@ from ..db import q, ex, now, checkpw, DATA_DIR
 from ..isolation import check_data_dir
 from ..main import user, require, render, audit, app
 from ..main_p2 import go, setting, setset
-from .. import cloud
+from .. import cloud, keyvault
 router = APIRouter()
 SCHEMA = "CREATE TABLE IF NOT EXISTS sb_log(id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, name TEXT, size INTEGER, who TEXT, ok INTEGER, note TEXT);"
 def migrate(): pass
@@ -31,18 +37,49 @@ MAGIC = b"MMITBK1\n"
 SKIP_DIRS = {"backups", "mmit-backups", "cis-staging", "__pycache__"}
 def bdir():
     d = setting("sb_dir", "") or os.path.join(DATA_DIR, "mmit-backups"); os.makedirs(d, exist_ok=True); return d
-def _kdf(pp, salt): return base64.urlsafe_b64encode(Scrypt(salt=salt, length=32, n=2 ** 15, r=8, p=1).derive(pp.encode()))
-def encrypt(raw, pp): salt = os.urandom(16); return MAGIC + salt + Fernet(_kdf(pp, salt)).encrypt(raw)
+MAGIC2 = b"MMITBK2\n"   # MAGIC2 | iterations (u32 BE) | salt 16 | nonce 12 | AES-256-GCM(ciphertext | tag); AAD = everything before the nonce
+PBKDF2_ITER = 600_000
+MMITBK1_FIPS = ("this is an older MMITBK1 backup (scrypt + Fernet) and scrypt is not available on a FIPS-mode host: restore it on a "
+                "non-FIPS MMIT, then take a new backup there (new backups are MMITBK2: PBKDF2 + AES-256-GCM)")
+def _kdf(pp, salt): return base64.urlsafe_b64encode(Scrypt(salt=salt, length=32, n=2 ** 15, r=8, p=1).derive(pp.encode()))   # v1 (read only)
+def _kdf2(pp, salt, iters): return PBKDF2HMAC(hashes.SHA256(), 32, salt, iters).derive(pp.encode())
+def cipher_mode():
+    """'aesgcm' (PBKDF2 + AES-256-GCM, default) or 'legacy' (scrypt + Fernet, readable by MMIT versions before B-20). FIPS-strict forces aesgcm,
+    and so does a FIPS-mode host even with strict off: its OpenSSL has no scrypt, so a legacy backup could not even be written there."""
+    from .. import fips
+    v = os.environ.get("MMIT_BACKUP_CIPHER") or setting("backup_cipher", "auto") or "auto"
+    return "legacy" if v == "legacy" and not fips.strict_enabled() and not fips.host_fips() else "aesgcm"
+def set_cipher(v):
+    if v not in ("auto", "legacy"): raise ValueError("backup cipher must be auto or legacy")
+    setset("backup_cipher", v)
+def encrypt(raw, pp, iters=PBKDF2_ITER):
+    if cipher_mode() == "legacy": salt = os.urandom(16); return MAGIC + salt + Fernet(_kdf(pp, salt)).encrypt(raw)
+    salt, nonce = os.urandom(16), os.urandom(12); hdr = MAGIC2 + iters.to_bytes(4, "big") + salt
+    return hdr + nonce + AESGCM(_kdf2(pp, salt, iters)).encrypt(nonce, raw, hdr)
 def decrypt(raw, pp):
+    if raw.startswith(MAGIC2):
+        if not pp: raise ValueError("this backup is encrypted: passphrase required")
+        try:
+            iters = int.from_bytes(raw[8:12], "big"); salt = raw[12:28]; nonce = raw[28:40]
+            if not (10_000 <= iters <= 10_000_000): raise ValueError
+            return AESGCM(_kdf2(pp, salt, iters)).decrypt(nonce, raw[40:], raw[:28])
+        except Exception: raise ValueError("wrong passphrase or damaged backup")
     if not raw.startswith(MAGIC): return raw
     if not pp: raise ValueError("this backup is encrypted: passphrase required")
-    try: return Fernet(_kdf(pp, raw[8:24])).decrypt(raw[24:])
+    try: key = _kdf(pp, raw[8:24])
+    except UnsupportedAlgorithm: raise ValueError(MMITBK1_FIPS)   # scrypt is not in an OpenSSL FIPS provider (seen live on Rocky 9.9 FIPS)
+    try: return Fernet(key).decrypt(raw[24:])
     except Exception: raise ValueError("wrong passphrase or damaged backup")
 def passphrase(): return (cloud.dec(setting("sb_pass_enc", "")) or {}).get("p", "")
 
-def build_archive():
-    """Returns tar.gz bytes of a consistent snapshot."""
-    buf = io.BytesIO(); man = {"created": now(), "format": 1, "files": {}}
+def _is_key_file(rel):
+    kd = os.path.relpath(keyvault.key_dir(), DATA_DIR)
+    return rel in keyvault.KEY_FILES or rel.startswith(keyvault.RING_NAME) or (not kd.startswith("..") and kd != "." and (rel == kd or rel.startswith(kd + os.sep)))
+
+def build_archive(include_keys=False):
+    """Returns tar.gz bytes of a consistent snapshot. Key files only with include_keys (HA snapshot)."""
+    ring = keyvault.load()
+    buf = io.BytesIO(); man = {"created": now(), "format": 1, "files": {}, "keys_included": bool(include_keys), "key_ids": [k["id"] for k in ring["keys"]]}
     with tempfile.TemporaryDirectory() as td:
         snap = os.path.join(td, "itops.db"); src = sqlite3.connect(DB.DB_PATH, timeout=30); dst = sqlite3.connect(snap)
         with dst: src.backup(dst)
@@ -57,7 +94,11 @@ def build_archive():
                 for f in files:
                     p = os.path.join(root, f); rel = os.path.relpath(p, DATA_DIR)
                     if rel.startswith("itops.db") or f.endswith(".log") or not os.path.isfile(p) or os.path.islink(p): continue
+                    if _is_key_file(rel): continue
                     add(p, "files/" + rel)
+            if include_keys:
+                add(keyvault.ring_path(), "files/" + keyvault.RING_NAME)
+                keyvault.redaction_key(); add(os.path.join(keyvault.key_dir(), keyvault.REDACT_NAME), "files/" + keyvault.REDACT_NAME)   # same redaction markers after a failover
             mb = json.dumps(man, indent=1).encode(); ti = tarfile.TarInfo("manifest.json"); ti.size = len(mb); ti.mtime = time.time(); tar.addfile(ti, io.BytesIO(mb))
     return buf.getvalue()
 def make_backup(who="schedule", kind="auto"):
@@ -112,6 +153,9 @@ def validate(raw, pp):
         except sqlite3.DatabaseError as e: raise ValueError(f"database in backup unreadable: {e}")
         finally: c.close()
         if not adm: raise ValueError("backup has no local Admin account; restoring it would lock everyone out")
+        _bk = keyvault.keys_from_backup_files(files)
+        miss = keyvault.missing_for_db(t.name, _bk) + keyvault.missing_for_files(files, _bk)   # database secrets and the lab CA key files
+        if miss: raise ValueError(f"{miss} secret(s) in this backup were encrypted with a key this server does not hold - import the key escrow file first (Admin -> Crypto & keys), then restore")
     return files, man
 HA_KEEP = ("ha_role", "ha_primary_url", "ha_token_enc", "ha_interval", "ha_verify", "ha_last_sync", "ha_last_error")
 def restore(raw, pp, who, safety=True, keep_ha=False):
@@ -133,7 +177,12 @@ def restore(raw, pp, who, safety=True, keep_ha=False):
             src = sqlite3.connect(p); live = sqlite3.connect(DB.DB_PATH, timeout=60)
             with live: src.backup(live)
             src.close(); live.close()
+        keyvault.merge_backup_keys(files, "ha" if keep_ha else "backup")   # keys never overwrite this server's ring; they are added decrypt-only
+        if keep_ha and files.get("files/" + keyvault.REDACT_NAME):   # HA sync only: the standby uses the primary's redaction key
+            try: keyvault.adopt_redaction_key(files["files/" + keyvault.REDACT_NAME])
+            except ValueError: pass
         for arc, b in files.items():
+            if _is_key_file(arc[len("files/"):]): continue
             dest = os.path.join(DATA_DIR, arc[len("files/"):]); real = os.path.realpath(dest)
             if not real.startswith(os.path.realpath(DATA_DIR) + os.sep): continue
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -188,7 +237,7 @@ def _tok_ok(auth):
 def snapshot(authorization: str = Header("")):
     if role() != "primary" or not _tok_ok(authorization):
         raise HTTPException(403, "HA snapshot: this is a machine endpoint for the warm standby. It needs the standby's bearer token and answers only on the primary node; it is not a page for signed-in users.")
-    data = encrypt(build_archive(), authorization[7:]); ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "ha-standby", "HA snapshot served to standby"))
+    data = encrypt(build_archive(include_keys=True), authorization[7:]); ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "ha-standby", "HA snapshot served to standby"))
     return Response(data, media_type="application/octet-stream")
 @router.get("/ha/health")
 def health():
@@ -280,7 +329,7 @@ def _bpath(name):
     return p
 @router.get("/settings/backup/download/{name}")
 def download(name: str, u=Depends(user)):
-    require(u, "Admin"); p = _bpath(name); audit(u, f"backup DOWNLOADED {name} (contains server keys)")
+    require(u, "Admin"); p = _bpath(name); audit(u, f"backup DOWNLOADED {name}")
     return Response(open(p, "rb").read(), media_type="application/octet-stream", headers={"Content-Disposition": f"attachment; filename={name}"})
 @router.post("/settings/backup/delete/{name}")
 def delete(name: str, u=Depends(user)):
@@ -346,7 +395,7 @@ def download_full(u=Depends(user), passphrase_new: str = Form(""), use_saved: st
     with os.fdopen(fd, "wb") as f: f.write(data)
     os.replace(path + ".part", path)
     ex("INSERT INTO sb_log(ts,kind,name,size,who,ok,note) VALUES(?,?,?,?,?,1,?)", (now(), "full-download", name, len(data), u["username"], "encrypted full backup downloaded"))
-    audit(u, f"full backup DOWNLOADED {name} (contains server keys)")
+    audit(u, f"full backup DOWNLOADED {name} (master key ring not included - keep the key escrow separately)")
     return Response(data, media_type="application/octet-stream", headers={"Content-Disposition": f"attachment; filename={name}"})
 
 def preview_backup(raw, pp):

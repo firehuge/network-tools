@@ -1546,6 +1546,7 @@ def _views_for(u, name=None):
 @router.get("/reports/view/{name}", response_class=HTMLResponse)
 def report_view(request: Request, name: str, u=Depends(user)):
     if name not in exports.REPORTS: raise HTTPException(404, "unknown report")
+    exports.authorize(name, u)
     p = _rv_params(request); d = rv.apply(name, p)
     size = max(10, min(int(p.get("size", 50)), 1000)); pages = max(1, -(-len(d["rows"]) // size)); page = max(1, min(int(p.get("page", 1)), pages))
     shown, rows = rv.view_rows(d); rows = rows[(page - 1) * size: page * size]
@@ -1554,11 +1555,12 @@ def report_view(request: Request, name: str, u=Depends(user)):
     qs = lambda **kw: urlencode({k: v for k, v in dict(p, **kw).items() if v not in (None, "")})
     return render(request, "report_view.html", u, name=name, label=label, d=d, shown=shown, rows=rows, p=p, page=page, pages=pages, size=size, qs=qs, cc=rv.cell_color, rp=p,
                   bar=rv.svg_bar(d["groups"], bool(d["sumcol"])), pie=rv.svg_pie(d["colors"]), trend=rv.svg_trend(d["trend"]), views=_views_for(u, name),
-                  print_mode=request.query_params.get("print") == "1", qsall=qs(), schedules=q("SELECT s.*, v.name vname FROM report_schedules s JOIN report_views v ON v.id=s.view_id WHERE v.report=?", (name,)))
+                  print_mode=request.query_params.get("print") == "1", qsall=qs(), schedules=__import__("app.p4.repsched", fromlist=["x"]).for_report(u, name))
 
 @router.get("/reports/view/{name}/export")
 def report_view_export(request: Request, name: str, fmt: str = "csv", u=Depends(user)):
     if name not in exports.REPORTS: raise HTTPException(404)
+    exports.authorize(name, u)
     d = rv.apply(name, _rv_params(request)); audit(u, f"export view {name} {fmt} {len(d['rows'])} rows")
     return exports.export(name, fmt, data=rv.view_rows(d), title=dict((n, l) for n, l, _ in exports.REPORT_INFO).get(name, name) + " (filtered view)")
 
@@ -1583,21 +1585,27 @@ def report_view_del(vid: int, u=Depends(user)):
     ex("DELETE FROM report_schedules WHERE view_id=?", (vid,)); ex("DELETE FROM report_views WHERE id=?", (vid,)); return go(f"/reports/view/{v['report']}", "View deleted")
 
 @router.post("/reports/schedule")
-def report_schedule(u=Depends(user), view_id: int = Form(...), freq: str = Form("weekly"), fmt: str = Form("xlsx"), emails: str = Form(...)):
-    if fmt not in ("csv", "xlsx", "pdf") or freq not in ("daily", "weekly", "monthly"): raise HTTPException(400)
+def report_schedule(u=Depends(user), view_id: int = Form(...), freq: str = Form("weekly"), fmt: str = Form("xlsx"), emails: str = Form("")):
+    """Retired: the old report email schedule. Sends the user to the scheduled-reports form with the saved view's filter, where the owner, organisation and recipients are checked."""
+    from urllib.parse import urlencode
     v = q("SELECT * FROM report_views WHERE id=?", (view_id,), one=True)
-    sid = ex("INSERT INTO report_schedules(view_id,freq,fmt,emails,owner) VALUES(?,?,?,?,?)", (view_id, freq, fmt, emails.strip(), u["username"]))
-    audit(u, f"report schedule {sid} view {view_id} {freq} to {emails}"); return go(f"/reports/view/{v['report']}", f"Scheduled {freq} {fmt.upper()} email of '{v['name']}' (uses SMTP settings)")
+    if not v: raise HTTPException(404)
+    p = json.loads(v["params"] or "{}"); p.pop("r", None)
+    return go(f"/reports/schedules/new?report={v['report']}&legacy=1&{urlencode(p)}", "Email schedules moved to Scheduled reports: they run as you, in your customer scope, and only to allowed recipients")
 
 @router.post("/reports/schedule/{sid}/send")
 def report_schedule_send(sid: int, u=Depends(user)):
-    r = rv.send_scheduled(sid); s = q("SELECT v.report FROM report_schedules s JOIN report_views v ON v.id=s.view_id WHERE s.id=?", (sid,), one=True)
-    return go(f"/reports/view/{s['report']}", f"Send now: {r[0][1] if r else 'nothing'}")
+    """Retired: nothing is sent from here any more."""
+    s = q("SELECT migrated_to FROM report_schedules WHERE id=?", (sid,), one=True)
+    return go(f"/reports/schedules/{s['migrated_to']}" if s and (s.get("migrated_to") or 0) > 0 else "/reports/schedules", "Send now moved to Scheduled reports (Run now). Nothing was sent.")
 
 @router.post("/reports/schedule/{sid}/delete")
 def report_schedule_del(sid: int, u=Depends(user)):
-    s = q("SELECT v.report FROM report_schedules s JOIN report_views v ON v.id=s.view_id WHERE s.id=?", (sid,), one=True); ex("DELETE FROM report_schedules WHERE id=?", (sid,))
-    return go(f"/reports/view/{s['report']}", "Schedule removed")
+    s = q("SELECT * FROM report_schedules WHERE id=?", (sid,), one=True)
+    if not s: raise HTTPException(404)
+    if s["owner"] != u["username"]: require(u, "Admin")
+    ex("DELETE FROM report_schedules WHERE id=?", (sid,)); audit(u, f"old report schedule {sid} removed")
+    return go("/reports/schedules", "Old schedule record removed")
 
 # ---------- Theme ----------
 @router.get("/theme/{mode}")
@@ -1652,6 +1660,7 @@ async def add_device_post(request: Request, u=Depends(user)):
         al.save(aid, vendor, method, host, port, cr, verify)
         ex("UPDATE device_creds SET last_test=?, last_result=?, last_ok=1 WHERE asset_id=? AND method=?", (now(), json.dumps(info)[:500], aid, method))
         audit(u, f"agentless {vendor}/{method} saved for asset {aid} (creds encrypted)")
+        if method == "api" and not verify: audit(u, f"SECURITY: TLS certificate verification DISABLED for {vendor} API monitoring of asset {aid} (per-device opt-out)")
         return go(f"/assets/{aid}", f"Agentless {method.upper()} monitoring saved. Credentials encrypted at rest.")
     audit(u, f"agentless test {vendor}/{method} {host}: {'ok' if ok else 'fail'}")
     msg = ("✅ Connected: " + ", ".join(f"{k}={v}" for k, v in info.items() if v)[:300]) if ok else f"❌ Test failed: {info}"

@@ -59,11 +59,17 @@ with sync_playwright() as pwr:
     def tabn(k): return int(page.locator(f".al-tab[data-tab={k}] .al-n").inner_text())
 
     # ---- /alerts
-    page.goto(f"/alerts?q={tag}"); o0 = tabn("open"); assert o0 == 4, o0
+    # The shared full-run server keeps its background ticks running, and they can raise a real alert on the seeded
+    # down firewall / agents mid-run (seen as 5 instead of 4). Count only what this test controls: every seeded alert
+    # must be Open, and any extra open alert matching the tag is reported and treated as a fixed offset.
+    page.goto(f"/alerts?q={tag}"); o0 = tabn("open")
+    X = o0 - 4
+    assert X >= 0 and all(page.locator(f"tr[data-alert='{a}']").count() == 1 for a in A), o0
+    if X: print("NOTE: %d background alert(s) matched the tag; counts offset by %d" % (X, X))
     assert page.locator(f"tr[data-alert='{A[0]}']").count() == 1 and page.locator(".al-tab.on").inner_text().startswith("Open")
     shot("01-alerts-dark.png")
     jcn(page.locator(f"tr[data-alert='{A[0]}'] button[value=ack]")); page.wait_for_load_state("networkidle")
-    assert "acknowledged" in page.content() and tabn("open") == 3 and tabn("acked") == 1
+    assert "acknowledged" in page.content() and tabn("open") == 3 + X and tabn("acked") == 1
     ok("/alerts: tabs with counts; Acknowledge moves the alert to Acknowledged")
     page.goto(f"/alerts?q={tag}&tab=acked"); row = page.locator(f"tr[data-alert='{A[0]}']")
     jc(row.locator("details.al-more summary")); row.locator("select[name=assignee]").select_option("admin"); jcn(row.locator("form:has(input[value=assign]) button")); page.wait_for_load_state("networkidle")
@@ -78,7 +84,7 @@ with sync_playwright() as pwr:
     jc(page.locator(f"tr[data-alert='{A[2]}'] .al-cb")); jc(page.locator(f"tr[data-alert='{A[3]}'] .al-cb"))
     assert page.locator("#al-sel").inner_text() == "2 selected"
     page.click("#al-bulk button[value=ack]"); page.wait_for_load_state("networkidle")
-    assert "2 alert(s) acknowledged" in page.content() and tabn("open") == 0 and tabn("acked") == 3
+    assert "2 alert(s) acknowledged" in page.content() and tabn("open") == 0 + X and tabn("acked") == 3
     ok("Bulk acknowledge with checkboxes")
     page.goto("/"); assert page.locator("a[href='/alerts']", has_text="Alerts inbox").count() == 1; ok("Home 'Latest alerts' links to /alerts")
 

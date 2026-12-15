@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "clock timezone UTC 0\nservice timestamps log datetime"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-NTP",
+  "params": {
+   "min_ntp_servers": 2
+  },
+  "requirement": "Synchronize clocks with at least two authoritative time sources. (synthetic)",
+  "title": "At least two time sources are configured"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "net-ntp-thin",
+ "must_cite": []
+}

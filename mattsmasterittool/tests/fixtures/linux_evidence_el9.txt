@@ -1,0 +1,166 @@
+@@@ crypto_policy_not_overridden check
+DEFAULT
+The configured policy matches the generated policy
+__RC=0
+@@@ crypto_policy_not_overridden backends
+total   
+lrwxrwxrwx. bind.config -> /usr/share/crypto-policies/DEFAULT/bind.txt
+lrwxrwxrwx. gnutls.config -> /usr/share/crypto-policies/DEFAULT/gnutls.txt
+lrwxrwxrwx. java.config -> /usr/share/crypto-policies/DEFAULT/java.txt
+lrwxrwxrwx. javasystem.config -> /usr/share/crypto-policies/DEFAULT/javasystem.txt
+lrwxrwxrwx. krb5.config -> /usr/share/crypto-policies/DEFAULT/krb5.txt
+lrwxrwxrwx. libreswan.config -> /usr/share/crypto-policies/DEFAULT/libreswan.txt
+lrwxrwxrwx. libssh.config -> /usr/share/crypto-policies/DEFAULT/libssh.txt
+-rw-r--r--. nss.config  
+lrwxrwxrwx. openssh.config -> /usr/share/crypto-policies/DEFAULT/openssh.txt
+lrwxrwxrwx. opensshserver.config -> /usr/share/crypto-policies/DEFAULT/opensshserver.txt
+lrwxrwxrwx. opensslcnf.config -> /usr/share/crypto-policies/DEFAULT/opensslcnf.txt
+lrwxrwxrwx. openssl.config -> /usr/share/crypto-policies/DEFAULT/openssl.txt
+lrwxrwxrwx. openssl_fips.config -> /usr/share/crypto-policies/DEFAULT/openssl_fips.txt
+lrwxrwxrwx. rpm-sequoia.config -> /usr/share/crypto-policies/DEFAULT/rpm-sequoia.txt
+__RC=0
+@@@ ssh_keys_passphrase_protected keys
+__SCANNED
+__RC=0
+@@@ security_patches_up_to_date pending
+RLSA-2026:100679 Important/Sec. expat-2.5.0-9.el9_9.8.x86_64
+RLSA-2026:109517 Moderate/Sec.  glib2-2.68.4-29.el9_9.2.x86_64
+RLSA-2026:110819 Important/Sec. glibc-2.34-290.el9_9.2.x86_64
+RLSA-2026:110819 Important/Sec. glibc-all-langpacks-2.34-290.el9_9.2.x86_64
+RLSA-2026:110819 Important/Sec. glibc-common-2.34-290.el9_9.2.x86_64
+RLSA-2026:110819 Important/Sec. glibc-gconv-extra-2.34-290.el9_9.2.x86_64
+RLSA-2026:100662 Important/Sec. kernel-5.14.0-741.24.1.el9_9.x86_64
+RLSA-2026:102590 Important/Sec. kernel-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:102167 Important/Sec. kernel-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:104088 Important/Sec. kernel-5.14.0-741.28.1.el9_9.x86_64
+RLSA-2026:105696 Critical/Sec.  kernel-5.14.0-741.29.1.el9_9.x86_64
+RLSA-2026:109533 Critical/Sec.  kernel-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:110464 Important/Sec. kernel-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:111239 Important/Sec. kernel-5.14.0-741.33.1.el9_9.x86_64
+RLSA-2026:113668 Important/Sec. kernel-5.14.0-741.34.1.el9_9.x86_64
+RLSA-2026:113789 Important/Sec. kernel-5.14.0-741.35.1.el9_9.x86_64
+RLSA-2026:100662 Important/Sec. kernel-core-5.14.0-741.24.1.el9_9.x86_64
+RLSA-2026:102590 Important/Sec. kernel-core-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:102167 Important/Sec. kernel-core-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:104088 Important/Sec. kernel-core-5.14.0-741.28.1.el9_9.x86_64
+RLSA-2026:105696 Critical/Sec.  kernel-core-5.14.0-741.29.1.el9_9.x86_64
+RLSA-2026:109533 Critical/Sec.  kernel-core-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:110464 Important/Sec. kernel-core-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:111239 Important/Sec. kernel-core-5.14.0-741.33.1.el9_9.x86_64
+RLSA-2026:113668 Important/Sec. kernel-core-5.14.0-741.34.1.el9_9.x86_64
+RLSA-2026:113789 Important/Sec. kernel-core-5.14.0-741.35.1.el9_9.x86_64
+RLSA-2026:100662 Important/Sec. kernel-modules-5.14.0-741.24.1.el9_9.x86_64
+RLSA-2026:102590 Important/Sec. kernel-modules-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:102167 Important/Sec. kernel-modules-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:104088 Important/Sec. kernel-modules-5.14.0-741.28.1.el9_9.x86_64
+RLSA-2026:105696 Critical/Sec.  kernel-modules-5.14.0-741.29.1.el9_9.x86_64
+RLSA-2026:109533 Critical/Sec.  kernel-modules-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:110464 Important/Sec. kernel-modules-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:111239 Important/Sec. kernel-modules-5.14.0-741.33.1.el9_9.x86_64
+RLSA-2026:113668 Important/Sec. kernel-modules-5.14.0-741.34.1.el9_9.x86_64
+RLSA-2026:113789 Important/Sec. kernel-modules-5.14.0-741.35.1.el9_9.x86_64
+RLSA-2026:100662 Important/Sec. kernel-modules-core-5.14.0-741.24.1.el9_9.x86_64
+RLSA-2026:102590 Important/Sec. kernel-modules-core-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:102167 Important/Sec. kernel-modules-core-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:104088 Important/Sec. kernel-modules-core-5.14.0-741.28.1.el9_9.x86_64
+RLSA-2026:105696 Critical/Sec.  kernel-modules-core-5.14.0-741.29.1.el9_9.x86_64
+RLSA-2026:109533 Critical/Sec.  kernel-modules-core-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:110464 Important/Sec. kernel-modules-core-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:111239 Important/Sec. kernel-modules-core-5.14.0-741.33.1.el9_9.x86_64
+RLSA-2026:113668 Important/Sec. kernel-modules-core-5.14.0-741.34.1.el9_9.x86_64
+RLSA-2026:113789 Important/Sec. kernel-modules-core-5.14.0-741.35.1.el9_9.x86_64
+RLSA-2026:100662 Important/Sec. kernel-tools-5.14.0-741.24.1.el9_9.x86_64
+RLSA-2026:102590 Important/Sec. kernel-tools-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:102167 Important/Sec. kernel-tools-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:104088 Important/Sec. kernel-tools-5.14.0-741.28.1.el9_9.x86_64
+RLSA-2026:105696 Critical/Sec.  kernel-tools-5.14.0-741.29.1.el9_9.x86_64
+RLSA-2026:109533 Critical/Sec.  kernel-tools-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:110464 Important/Sec. kernel-tools-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:111239 Important/Sec. kernel-tools-5.14.0-741.33.1.el9_9.x86_64
+RLSA-2026:113668 Important/Sec. kernel-tools-5.14.0-741.34.1.el9_9.x86_64
+RLSA-2026:113789 Important/Sec. kernel-tools-5.14.0-741.35.1.el9_9.x86_64
+RLSA-2026:100662 Important/Sec. kernel-tools-libs-5.14.0-741.24.1.el9_9.x86_64
+RLSA-2026:102590 Important/Sec. kernel-tools-libs-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:102167 Important/Sec. kernel-tools-libs-5.14.0-741.27.1.el9_9.x86_64
+RLSA-2026:104088 Important/Sec. kernel-tools-libs-5.14.0-741.28.1.el9_9.x86_64
+RLSA-2026:105696 Critical/Sec.  kernel-tools-libs-5.14.0-741.29.1.el9_9.x86_64
+RLSA-2026:109533 Critical/Sec.  kernel-tools-libs-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:110464 Important/Sec. kernel-tools-libs-5.14.0-741.32.1.el9_9.x86_64
+RLSA-2026:111239 Important/Sec. kernel-tools-libs-5.14.0-741.33.1.el9_9.x86_64
+RLSA-2026:113668 Important/Sec. kernel-tools-libs-5.14.0-741.34.1.el9_9.x86_64
+RLSA-2026:113789 Important/Sec. kernel-tools-libs-5.14.0-741.35.1.el9_9.x86_64
+RLSA-2026:106120 Moderate/Sec.  libmodulemd-2.13.0-3.el9_9.x86_64
+RLSA-2026:109348 Important/Sec. libzstd-1.5.5-1.el9_9.1.x86_64
+RLSA-2026:102191 Moderate/Sec.  openssh-9.9p1-17.el9_9.rocky.0.1.x86_64
+RLSA-2026:102191 Moderate/Sec.  openssh-clients-9.9p1-17.el9_9.rocky.0.1.x86_64
+RLSA-2026:102191 Moderate/Sec.  openssh-server-9.9p1-17.el9_9.rocky.0.1.x86_64
+RLSA-2026:111400 Moderate/Sec.  python3-rpm-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:111400 Moderate/Sec.  rpm-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:111400 Moderate/Sec.  rpm-build-libs-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:111400 Moderate/Sec.  rpm-libs-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:111400 Moderate/Sec.  rpm-plugin-audit-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:111400 Moderate/Sec.  rpm-plugin-selinux-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:111400 Moderate/Sec.  rpm-sign-libs-4.16.1.3-45.el9_9.x86_64
+RLSA-2026:100487 Important/Sec. vim-minimal-2:8.2.2637-44.el9_9.x86_64
+__TOOL=dnf
+__RC=0
+@@@ accounts_user_home_paths_only paths
+/etc/profile:                PATH=$PATH:$1
+/etc/profile:                PATH=$1:$PATH
+/etc/bashrc:                    PATH=$PATH:$1
+/etc/bashrc:                    PATH=$1:$PATH
+/root/.bashrc:    PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+/home/svcadmin/.bashrc:    PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+__SCANNED
+__RC=0
+@@@ configured_firewalld_default_deny state
+state=running
+zone=public
+target=default
+__RC=0
+@@@ libreswan_approved_tunnels tunnels
+package libreswan is not installed
+active=inactive
+__RC=0
+@@@ sssd_has_trust_anchor conf
+package sssd is not installed
+active=inactive
+__RC=0
+@@@ auditd_audispd_configure_sufficiently_large_partition config
+log_file = /var/log/audit/audit.log
+max_log_file = 8
+num_logs = 5
+max_log_file_action = ROTATE
+space_left = 75
+admin_space_left = 50
+__RC=0
+@@@ auditd_audispd_configure_sufficiently_large_partition volume
+logfile=/var/log/audit/audit.log
+/dev/mapper/rlm-root    47173632 5082504  42091128      11% /
+now=1797327688
+/var/log/audit/audit.log 3459244 1797327688 1797109990
+remote=
+__RC=0
+@@@ account_temp_expire_date accounts
+== svcadmin|
+Account expires						: never
+__RC=0
+@@@ configure_firewalld_ports zones
+state=running
+zone=public
+ports=8480/tcp
+services=cockpit dhcpv6-client ssh
+__RC=0
+@@@ encrypt_partitions mounts
+luks_devices=0
+mount / /dev/mapper/rlm-root xfs chain=lvm,part,disk,
+__RC=0
+@@@ encrypt_partitions luks
+NAME         TYPE FSTYPE      MOUNTPOINT
+sda          disk             
+├─sda1       part xfs         /boot
+└─sda2       part LVM2_member 
+  ├─rlm-root lvm  xfs         /
+  └─rlm-swap lvm  swap        [SWAP]
+sr0          rom              
+__RC=0

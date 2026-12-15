@@ -10,7 +10,7 @@ for i in range(25): db.execute("INSERT INTO tickets(title,group_name,priority,st
 db.commit(); ids = [r[0] for r in db.execute("SELECT id FROM tickets WHERE title LIKE 'LV %' ORDER BY id")]
 c = httpx.Client(base_url=B, follow_redirects=True, timeout=60); c.post("/login", data={"username": "admin", "password": pw})
 t = c.get("/tickets", params={"q": "LV item"}).text
-assert "1–20 of 25" in t and "Short description" in t and "Assignment group" in t and "Keywords: LV item" in t and K(ids[0]) in t and K(ids[24]) not in t; ok("list: search + count + crumbs + page 1 of 2")
+assert "1–20 of 25" in t and "Short description" in t and "Assignment group" in t and "Keyword: LV" in t and "Keyword: item" in t and K(ids[0]) in t and K(ids[24]) not in t; ok("list: search + count + crumbs + page 1 of 2")
 t = c.get("/tickets", params={"q": "LV item", "page": "2"}).text; assert "21–25 of 25" in t and "‹ Prev" in t; ok("pagination")
 t = c.get("/tickets", params={"q": "LV item", "sort": "title", "dir": "asc"}).text; assert t.index("LV item 00") < t.index("LV item 01") and "▲" in t; ok("sort asc")
 t = c.get("/tickets", params={"q": "LV item", "f_group_name": "=Network", "f_priority": "P2"}).text

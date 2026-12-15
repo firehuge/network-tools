@@ -306,7 +306,7 @@ def _ca_dir():
 
 
 def _lab_ca(p):
-    """Per-profile Internal Lab CA; key encrypted with the vault key (Fernet) under DATA_DIR/certauto_ca (never in git)."""
+    """Per-profile Internal Lab CA; key encrypted with the vault key ring (cloud.enc) under DATA_DIR/certauto_ca (never in git)."""
     from ..cloud import enc, dec
     from ..certauto import signing
     from .. import certs as mcerts

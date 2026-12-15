@@ -5,7 +5,7 @@ c = httpx.Client(base_url=B, follow_redirects=True, timeout=60)
 r = c.post("/login", data={"username": "admin", "password": pw}); assert "Sign out" in r.text
 pages = ["/", "/assets", "/assets/1", "/assets/3", "/monitoring", "/vulns", "/reports", "/settings", "/ipam", "/ipam/1", "/certs", "/certs/1", "/cloud", "/finance", "/projects", "/projects/1",
          "/scans", "/ports", "/jobs", "/circuits", "/circuits/1", "/vendors", "/cases/new?asset_id=1", "/monitoring/agents", "/monitoring/snmp", "/monitoring/add", "/monitoring/add?vendor=paloalto",
-         "/monitoring/add?vendor=fortinet&method=ssh", "/monitoring/add?vendor=cisco&method=snmp", "/login", "/catalog", "/tickets", "/changes", "/calendar", "/compliance", "/scans", "/findings", "/vault", "/library", "/frameworks", "/monitoring/library", "/monitoring/library?vendor=fortigate", "/catalog/admin", "/catalog/admin/1", "/catalog?open=1", "/tickets/1", "/changes/1", "/isso"]
+         "/monitoring/add?vendor=fortinet&method=ssh", "/monitoring/add?vendor=cisco&method=snmp", "/login", "/catalog", "/tickets", "/changes", "/calendar", "/compliance", "/compliance/workspace", "/compliance/coverage", "/scans", "/findings", "/vault", "/library", "/frameworks", "/monitoring/library", "/monitoring/library?vendor=fortigate", "/catalog/admin", "/catalog/admin/1", "/catalog?open=1", "/tickets/1", "/changes/1", "/isso"]
 pages += ["/netcfg/exports", "/netcfg/destinations"]   # 0.33.0 config backup export
 pages += ["/reports/view/" + n for n in re.findall(r'/reports/view/(\w+)"', c.get("/reports").text)]
 # was a hard-coded "/changes/43": that id only existed if earlier suites created exactly that many changes. Crawl real ones.

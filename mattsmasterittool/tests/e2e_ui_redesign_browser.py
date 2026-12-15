@@ -73,31 +73,33 @@ with sync_playwright() as pwr:
     shot("03-netpatch-dark.png"); ok(f"/netpatch: inline filter bar ({int(fb['height'])}px), {len(pills)} status pills")
     # ---- CMDB
     page.goto("/assets"); page.wait_for_load_state("networkidle")
-    cf = page.locator("table.cmdb tr.cf input"); assert cf.count() >= 10, cf.count()
-    rows = page.locator("table.cmdb tbody tr:not(.lt-hide)").count()
-    name0 = page.locator("table.cmdb tbody tr td:nth-child(2) a").first.inner_text().strip() if rows else ""
+    cf = page.locator("table.dense tr.lv-f input, table.dense tr.lv-f select"); assert cf.count() >= 10, cf.count()
+    rows = page.locator("table.dense tbody tr:not(.lt-hide)").count()
+    name0 = page.locator("table.dense tbody tr td:nth-child(2) a").first.inner_text().strip() if rows else ""
     if name0:
-        page.locator("table.cmdb tr.cf input[aria-label='Filter Name']").fill(name0)
-        assert 1 <= page.locator("table.cmdb tbody tr:not(.lt-hide)").count() <= rows
-        page.locator("table.cmdb tr.cf input[aria-label='Filter Name']").fill("")
-    page.locator(".ph .xmenu summary").click(); xs = page.locator(".ph .xmenu .menu a").all_inner_texts(); assert xs[:4] == ["CSV", "Excel (XLSX)", "JSON", "PDF"], xs
+        page.locator("table.dense tr.lv-f input[aria-label='Filter Name']").fill(name0)
+        assert 1 <= page.locator("table.dense tbody tr:not(.lt-hide)").count() <= rows
+        page.locator("table.dense tr.lv-f input[aria-label='Filter Name']").fill("")
+    page.locator(".lv-xbar .xmenu summary, .ph .xmenu summary").click(); xs = page.locator(".lv-xbar .xmenu .menu a, .ph .xmenu .menu a").all_inner_texts(); assert xs[:4] == ["CSV", "Excel (XLSX)", "JSON", "PDF"], xs
     for f in ("csv", "xlsx"):
         r = ctx.request.get(f"/export/assets?fmt={f}"); assert r.status == 200 and len(r.body()) > 20, f
     r = ctx.request.get("/api/assets"); assert r.status == 200 and isinstance(r.json(), list)
-    page.locator(".ph .xmenu summary").click()
+    page.locator(".lv-xbar .xmenu summary, .ph .xmenu summary").click()
     page.locator(".density button[data-d=compact]").click(); assert "compact" in page.locator("body").get_attribute("class")
     page.locator(".density button[data-d=comfortable]").click()
-    hdr_pos = page.locator("table.cmdb th").first.evaluate("e => getComputedStyle(e).position"); assert hdr_pos == "sticky"
-    hs = page.locator("table.cmdb tbody tr:not(.lt-hide)").evaluate_all("rs => rs.map(r => r.getBoundingClientRect().height)")
+    hdr_pos = page.locator("table.dense th").first.evaluate("e => getComputedStyle(e).position"); assert hdr_pos == "sticky"
+    hs = page.locator("table.dense tbody tr:not(.lt-hide)").evaluate_all("rs => rs.map(r => r.getBoundingClientRect().height)")
     assert hs and max(hs) < 44, hs; ok(f"CMDB rows are single-line (tallest {max(hs):.0f}px, badges inline)")
     shot("04-cmdb-assets-dark.png"); ok(f"CMDB: per-column filters ({cf.count()}), Export menu CSV/XLSX/JSON/PDF downloads, density toggle, sticky header")
     # ---- Reports
     theme("light"); page.goto("/reports"); page.wait_for_load_state("networkidle")
-    prim = page.locator("table a.btn:not(.sec)").count(); n = page.locator("table tbody tr").count()
-    assert prim == n and page.locator("table a.btn.green").count() == 0 and page.locator("table details.xmenu").count() == n
+    # B-12 report catalogue: each report row opens from its title link (no Open button) and has one Export menu
+    n = page.locator("table tbody tr").count()
+    prim = page.locator("table tbody tr td:first-child b a").count(); nob = page.locator("table tbody tr").filter(has_not=page.locator("td:first-child b a")).count()
+    assert prim + nob == n and page.locator("table a.btn").count() == 0 and page.locator("table a.btn.green").count() == 0 and page.locator("table details.xmenu").count() == n, (prim, nob, n)
     page.locator("table details.xmenu summary").first.click(); assert page.locator("table details.xmenu[open] .menu a", has_text="JSON").count() == 1
     page.locator("table details.xmenu summary").first.click()
-    shot("05-reports-light.png"); ok(f"Reports: one primary Open per row ({n}), downloads in a menu")
+    shot("05-reports-light.png"); ok(f"Reports: title link opens each report ({prim} of {n} rows; the rest have no page), downloads in a menu")
     theme("dark"); page.goto("/about"); page.wait_for_load_state("networkidle"); assert page.locator("h1").count() >= 1 and page.locator(".facts #about-version").count() == 1 and page.locator("#upd-tracker").count() == 1; shot("07-about-dark.png"); ok("/about renders")
     theme("system")
     br.close()

@@ -24,7 +24,7 @@ def collapse(who="system"):
         cols = {r[1] for r in c.execute("PRAGMA table_info(alerts)")}
         if not {"org_id", "resolved_ts"} <= cols: return 0, 0, {}
         touched = [x for x in ("ticket_id", "acked_by", "assigned_to") if x in cols]
-        keep = _ids(c, "SELECT alert_id FROM tickets") | _ids(c, "SELECT alert_id FROM changes") | _ids(c, "SELECT mon_alert_id FROM certs")
+        keep = _ids(c, "SELECT alert_id FROM tickets") | _ids(c, "SELECT alert_id FROM changes") | _ids(c, "SELECT mon_alert_id FROM certs") | _ids(c, "SELECT local_id FROM sn_links WHERE kind='incident'")
         groups = c.execute(
             "SELECT kind, message, IFNULL(org_id, ?) AS o, MIN(id), COUNT(*), MIN(ts), MAX(ts) FROM alerts WHERE resolved_ts IS NULL "
             f"AND kind NOT IN ({','.join('?' * len(STATEFUL))}) GROUP BY kind, message, o HAVING COUNT(*) > 1",

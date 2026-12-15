@@ -34,7 +34,7 @@ h = adm.get("/audit/head").json()
 pub = load_pem_public_key(h["public_key_pem"].encode()); pub.verify(base64.b64decode(h["sig"]), f"MMIT-AUDIT-HEAD|{h['last_id']}|{h['head_hash']}|{h['ts']}".encode())
 ok("signed head verifies with the published Ed25519 key")
 t = adm.get("/audit").text; assert "Log intact" in t and "Fingerprint" in t; ok("audit log page shows status and fingerprints")
-assert adm.get("/audit.csv").text.startswith("id,ts,who,action,prev_hash,hash"); ok("CSV export includes the hash chain")
+assert adm.get("/audit.csv").text.startswith("id,ts,who,event_type,outcome,src_ip,target,action,prev_hash,hash"); ok("CSV export includes the hash chain")
 # Auditor accounts
 for n in ("A", "B"): adm.post("/orgs/new", data={"name": f"AL {n}"})
 O = {n: db.execute("SELECT id FROM orgs WHERE name=?", (f"AL {n}",)).fetchone()[0] for n in ("A", "B")}

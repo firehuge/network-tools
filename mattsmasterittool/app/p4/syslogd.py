@@ -89,7 +89,7 @@ def _forward(batch):
         try:
             body = "\n".join(json.dumps({"time": time.mktime(dt.datetime.fromisoformat(r["ts"]).timetuple()), "host": r["host"], "source": f"syslog:{r['app'] or 'unknown'}",
                                          "sourcetype": "syslog", "event": r["msg"], "fields": {"severity": SEVS[r["severity"]], "facility": r["facility"], "src_ip": r["src_ip"]}}) for r in batch)
-            httpx.post(url, content=body, headers={"Authorization": f"Splunk {tok}"}, timeout=5, verify=setting("syslog_fwd_hec_verify", "0") == "1").raise_for_status()
+            httpx.post(url, content=body, headers={"Authorization": f"Splunk {tok}"}, timeout=5, verify=setting("syslog_fwd_hec_verify", "1") != "0").raise_for_status()
             STATS["fwd_hec"] += len(batch)
         except Exception as e: STATS["fwd_err"] += 1; log.warning("HEC forward failed: %s", e)
     if fh:

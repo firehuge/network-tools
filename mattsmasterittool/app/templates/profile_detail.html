@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}{{p.name}}{% endblock %}{% block body %}
+<p><a href="/settings/profiles">&larr; Compliance profiles</a></p><h1>{{p.name}} <small>{{p.version}}</small></h1>
+<p>{{p.description}}</p><p class="small">For: {{p.intended_for}}{% if p.extends %} · extends <a href="/settings/profiles/{{p.extends}}">{{p.extends}}</a>{% endif %}</p>
+{% if reviewed %}<span class="pill green">Reviewed: every value has a verified source</span>{% else %}<span class="pill yellow">{% if p.stub %}Stub profile{% else %}Contains unverified values{% endif %}: {{unverified|join(', ') or 'none listed'}}</span>{% endif %}
+{% for n in p.notes %}<p class="small">{{n}}</p>{% endfor %}
+<table><caption class="small">Settings this profile sets</caption><tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">Availability</th><th scope="col">Sources</th><th scope="col">Conflicts</th></tr>
+{% for v in vals %}<tr><th scope="row">{{v.k}}</th><td>{{fmt(v.e.value)}}{% if v.meta.unit %} {{v.meta.unit}}{% endif %}{% if v.e.rationale %}<br><small class="muted">{{v.e.rationale}}</small>{% endif %}</td>
+<td>{% if v.meta.assert_only %}Asserted only (needs {{v.meta.requires}}){% elif v.meta.available %}Available{% else %}Pending ({{v.meta.requires}}){% endif %}</td>
+<td>{% for s in v.e.sources %}<span class="pill">{{s.framework}}</span> <small>{{s.ref}}</small> {% if s.verified %}<small class="muted">verified {{s.verified}}</small>{% else %}<span class="pill yellow">Verify against the source</span>{% endif %}<br>{% endfor %}</td>
+<td>{% for c in v.conflicts %}<details><summary class="small">{{c.topic}}</summary>{% for s in c.positions %}<p class="small"><b>{{s.source}}</b>: {{s.value}}</p>{% endfor %}<p class="small">MMIT handling: {{c.handling}}</p></details>{% endfor %}</td></tr>{% endfor %}</table>
+<table><caption class="small">Assessment thresholds</caption><tr><th scope="col">Threshold</th><th scope="col">Value</th><th scope="col">Sources</th><th scope="col">Conflicts</th></tr>
+{% for v in pars %}<tr><th scope="row">{{v.k}}</th><td>{{fmt(v.e.value)}}{% if v.meta.unit %} {{v.meta.unit}}{% endif %}</td><td>{% for s in v.e.sources %}<span class="pill">{{s.framework}}</span> <small>{{s.ref}}</small> {% if not s.verified %}<span class="pill yellow">Verify against the source</span>{% endif %}<br>{% endfor %}</td>
+<td>{% for c in v.conflicts %}<details><summary class="small">{{c.topic}}</summary>{% for s in c.positions %}<p class="small"><b>{{s.source}}</b>: {{s.value}}</p>{% endfor %}<p class="small">MMIT handling: {{c.handling}}</p></details>{% endfor %}</td></tr>{% else %}<tr><td colspan="4" class="muted">None</td></tr>{% endfor %}</table>
+{% if scopes %}<form class="card" method="post" action="/settings/profiles/preview"><h3>Preview applying this profile</h3><input type="hidden" name="profile_id" value="{{p.id}}">
+<label>Scope <select name="scope">{% for k, i, l in scopes %}<option value="{{k}}|{{i}}">{{l}}</option>{% endfor %}</select></label>
+<label>Mode <select name="mode"><option value="apply">Apply settings and thresholds</option><option value="assess_only">Assessment thresholds only</option></select></label> <button class="btn">Preview</button></form>{% endif %}
+{% endblock %}

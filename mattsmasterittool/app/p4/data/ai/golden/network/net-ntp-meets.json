@@ -1,0 +1,21 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "ntp server 192.0.2.10\nntp server 192.0.2.11"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-NTP",
+  "params": {
+   "min_ntp_servers": 2
+  },
+  "requirement": "Synchronize clocks with at least two authoritative time sources. (synthetic)",
+  "title": "At least two time sources are configured"
+ },
+ "expected": "Not_a_Finding",
+ "id": "net-ntp-meets",
+ "must_cite": [
+  "ntp server 192.0.2.11"
+ ]
+}

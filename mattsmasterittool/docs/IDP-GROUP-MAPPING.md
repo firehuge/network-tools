@@ -11,7 +11,7 @@ A mapping can also name the customer (customer-side templates) and the scope (pr
 | Google Workspace (SAML) | Documented, not live-tested |
 | Keycloak (OIDC + SAML) | **Live-tested** (41 checks); LDAP federation to AD not yet tested |
 | Microsoft Entra ID (OIDC / SAML) | Documented, not live-tested |
-| Okta (OIDC / SAML) | Documented, not live-tested |
+| Okta (OIDC) | **Okta (live-tested) 2026-12-15**; SAML documented, not live-tested |
 | Ping Identity (PingOne / PingFederate) | Documented, not live-tested |
 
 ## Active Directory (LDAP / LDAPS)
@@ -43,8 +43,58 @@ A mapping can also name the customer (customer-side templates) and the scope (pr
 - SAML group claim: `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` (set `saml_groups_attr`).
 
 ## Okta
-- OIDC: authorization server -> Claims -> `groups` (ID token, Groups type) with a filter such as "Starts with MMIT-" (tokens carry at most 100 groups). MMIT `oidc_groups_claim` = `groups`.
-- SAML: Group Attribute Statement `groups`, same filter. Values are group names.
+Status: **Okta (live-tested) 2026-12-15**: 27/27 checks passed with a headless browser driving Okta's hosted sign-in (tests/okta_live_oidc.py) against an Okta Integrator Free org, plus 13 unit tests with a mocked Okta-style provider (tests/test_oidc_okta.py). Live: admin-group user signed in and landed on the dashboard with the Admin group from the groups claim (never global administrator: platform_admin stays 0, Settings -> SSO answers 403); viewer-group user got the MSP Read-only / Auditor template and was denied Settings -> SSO and Access & roles; Sign out ended the MMIT session and revoked the cookie (local sign-out only, no RP-initiated logout); a tampered state was rejected (400), a changed nonce was rejected (401 Nonce mismatch), a replayed callback was rejected (400); a user with no mapped group was refused (403) by default, or signed in as a Customer portal user with the portal default on.
+
+### Okta app setup (OIDC)
+1. Okta admin console -> Applications -> Create App Integration -> **OIDC - OpenID Connect** -> **Web Application**.
+2. Grant type: **Authorization Code** only (MMIT always sends PKCE S256; leave Implicit and Client Credentials off). Client authentication: client secret.
+3. Sign-in redirect URI: `https://mmit.example.com/sso/oidc/callback`, exactly the callback shown on Settings -> SSO / SCIM / CAC. It is built from
+   the **Base URL** setting, so set that first. Add one URI per hostname users really type (a lab might use `http://localhost:8091/sso/oidc/callback`).
+   Sign-out redirect URI (optional): `https://mmit.example.com/login`.
+4. **Assignments**: assign the MMIT groups (or users) to the app. Unassigned users get Okta's own page "You are not allowed to access this app" and
+   never reach MMIT. With the custom authorization server, also make sure it has an **access policy** that applies to the app
+   (Security -> API -> Authorization Servers -> default -> Access Policies) with a rule for the Authorization Code grant; with no policy Okta refuses
+   the sign-in the same way ("You are not allowed to access this app"), even for assigned users. The app's authentication policy must also let them in, and it decides whether Okta asks for MFA (MMIT does not see Okta's MFA).
+5. Copy the **Client ID** and **Client secret** into Settings -> SSO / SCIM / CAC. The secret is stored encrypted and never shown again.
+
+### Issuer
+- Custom authorization server (recommended): issuer `https://<your-org>.okta.com/oauth2/default` (or `/oauth2/<server id>`). MMIT reads
+  `<issuer>/.well-known/openid-configuration` and refuses a discovery document whose `issuer` differs, so do not mix the org issuer
+  (`https://<your-org>.okta.com`) with a custom server's issuer.
+- The org authorization server (`https://<your-org>.okta.com`) also works. The groups claim then comes from the app's Sign On tab instead (below).
+
+### Groups claim
+- Custom authorization server: Security -> API -> Authorization Servers -> default -> Claims -> Add Claim: name `groups`, include in **ID Token**
+  (Always), value type **Groups**, filter such as Matches regex `^mmit-.*` (or `.*`). Okta puts at most 100 groups in a token, so filter.
+- Org authorization server: the app's Sign On tab -> OpenID Connect ID Token -> Groups claim type **Filter**, name `groups`, same filter.
+  That app-level setting does not apply to tokens from a custom authorization server.
+- MMIT: `oidc_groups_claim` = `groups`, `oidc_username_claim` = `preferred_username` (Okta sends the user's login, usually an email address;
+  MMIT accepts email-style usernames). Scopes stay `openid profile email`.
+- A missing groups claim counts as "no groups": the user is denied unless the portal default is on (below).
+
+### Group mapping
+- Admin -> Access & roles -> Directory / IdP group table: map each Okta group name to a role template, for example `mmit-viewers` -> **MSP Read-only / Auditor**,
+  `mmit-noc` -> **MSP NOC / Network**, `mmit-custa-users` -> **Customer User** (pick the customer). Names match case-insensitively.
+- The per-protocol map on Settings -> SSO can put the Admin *group* on a user (oidc_group_map maps the Okta admin group to Admin, only with "Allow mapping to Admin" ticked), but the
+  Admin group alone gives no global access: global administrator is users.platform_admin, which no IdP can grant. Seen live: the admin-group user got groups Admin, platform_admin 0 and 403 on Settings -> SSO.
+  A global administrator promotes such a user by hand on Admin -> Access & roles if that is intended.
+- A user whose groups map to nothing is refused with "Your directory groups do not map to any MMIT role" (the default), or becomes a
+  least-privilege Customer portal user with no customer data when Access & roles allows the portal default.
+
+### Okta Integrator Free (developer) org gotchas
+- The free org only lets you add users whose email address uses the **same email domain as the account that created the org**. An org created
+  as `admin@example.com` can add `alice@example.com` but not `alice@example.net`. Plan test-user addresses on that domain.
+- The free plan caps users (10 at the time of testing), so two or three test users are plenty.
+- New orgs default to an authentication policy that requires Okta Verify. For unattended test users, give the MMIT app its own policy
+  (for example password only, lab use only) or a browser test stops at the MFA prompt.
+
+### Sign-out
+- MMIT's Sign out ends the MMIT session, and the signed cookie is revoked server-side too. It does not call Okta's end-session endpoint (no
+  RP-initiated logout yet), so the Okta session stays and clicking the SSO button again signs straight back in until Okta's session ends.
+  On shared machines, also sign out of Okta.
+
+### SAML
+- Group Attribute Statement `groups`, same filter. Values are group names.
 
 ## Ping Identity
 - PingOne: map `memberOfGroupNames` (or `memberOfGroupIDs`) to claim `groups`.

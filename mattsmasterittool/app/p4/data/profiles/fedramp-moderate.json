@@ -1,0 +1,35 @@
+{
+ "id": "fedramp-moderate",
+ "name": "FedRAMP Rev 5 Moderate (stub)",
+ "version": "0.1.0",
+ "extends": "baseline",
+ "stub": true,
+ "description": "A placeholder. Every value is unverified and is filled from the FedRAMP baseline when B-31 imports it.",
+ "intended_for": "FedRAMP Moderate systems",
+ "values": {
+  "sec_lock_threshold_account": {
+   "value": 3,
+   "sources": [
+    {
+     "framework": "FedRAMP Rev 5 Moderate baseline",
+     "ref": "AC-7 unsuccessful logon attempts",
+     "verified": null
+    }
+   ]
+  },
+  "sec_session_idle_minutes": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "FedRAMP Rev 5 Moderate baseline",
+     "ref": "AC-11 device lock",
+     "verified": null
+    }
+   ]
+  }
+ },
+ "params": {},
+ "notes": [
+  "Stub: confirm each value against the FedRAMP baseline before use."
+ ]
+}

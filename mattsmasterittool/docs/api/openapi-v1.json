@@ -1,0 +1,4095 @@
+{
+  "components": {
+    "headers": {
+      "ETag": {
+        "description": "Entity tag; send it as If-None-Match",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-API-Version": {
+        "description": "API major version that answered",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Limit": {
+        "description": "Requests allowed per minute for this API client",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Remaining": {
+        "description": "Requests left in this minute",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Reset": {
+        "description": "Unix time the window resets",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-Request-Id": {
+        "description": "Request id; quote it when reporting a problem",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Malformed request or an unknown filter, sort or parameter (error.code invalid_query, invalid_filter, invalid_parameter, invalid_json)"
+      },
+      "Conflict": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Conflict (already_exists, idempotency_in_progress)"
+      },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Token lacks the scope, or the address is not allowed (error.code insufficient_scope, ip_not_allowed, org_not_allowed)"
+      },
+      "NotFound": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "No such record in this token's customer"
+      },
+      "RateLimited": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Rate limit exceeded; see Retry-After (error.code rate_limited)",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Missing, invalid, expired or revoked token (error.code missing_token, invalid_token)"
+      },
+      "Unprocessable": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Body failed validation (validation_error) or the Idempotency-Key was reused for a different request (idempotency_key_reuse)"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "properties": {
+          "detail": {
+            "description": "Message (older field, kept for v1)"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "description": "Stable machine-readable code",
+                "type": "string"
+              },
+              "details": {
+                "items": {
+                  "properties": {
+                    "loc": {
+                      "items": {},
+                      "type": "array"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "status",
+              "request_id"
+            ],
+            "type": "object"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "error",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "OAuthError": {
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "description": "Personal access token (mmit_pat_...) from the API tokens page, or an OAuth access token",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "oauth2": {
+        "flows": {
+          "clientCredentials": {
+            "scopes": {
+              "assets:read": "List assets",
+              "assets:write": "Create assets",
+              "audit:read": "Audit log entries by this customer's people (with hash chain fields)",
+              "changes:read": "Change records and approvals",
+              "edge:read": "BOD 26-02 end-of-support edge devices",
+              "esign:read": "E-signature chain verification",
+              "finance:read": "Contracts and budgets",
+              "findings:read": "List findings / vulnerabilities",
+              "grc:read": "RMF systems and OSCAL POA&M",
+              "licenses:read": "License use per product for this customer",
+              "software:read": "Software inventory per device",
+              "tickets:read": "Tickets (no notes or attachments)",
+              "tickets:write": "Create tickets",
+              "vulns:read": "Open CVEs with BOD 26-04 due dates"
+            },
+            "tokenUrl": "/oauth/token"
+          }
+        },
+        "type": "oauth2"
+      }
+    }
+  },
+  "info": {
+    "description": "Integrator API for MMIT. Every request is limited to the customer (and the customers below it) that owns the token.\n\n**Authentication.** Send `Authorization: Bearer <token>`. Get a token either from /oauth/token (client credentials, valid one hour) or as a personal access token created on the API tokens page (named, scoped, expiring, optional address allow-list; shown once). Tokens carry scopes; an endpoint needs the scope listed on it.\n\n**Versioning.** The major version is in the URL (/api/v1). Inside v1 changes only add fields, endpoints, optional parameters and scopes. Removing or changing anything needs /api/v2; deprecated endpoints answer with Deprecation and Sunset headers for at least 6 months first. X-API-Version names the version that answered. See docs/api/README.md.\n\n**Errors.** Every /api/v1 error has the status code, the older `detail` field and an `error` object with a stable code, a message, the status and a request_id (also in X-Request-Id). /oauth/token keeps the RFC 6749 body.\n\n**Rate limits.** Per API client per minute. Every answer carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset; a 429 adds Retry-After (seconds). Repeated failed sign-ins from one address are limited separately.\n\n**Lists.** One envelope: items, count, total, next_after_id, next_page. Filter and sort with the same grammar as the web lists (q, f_<column>, sort). An unknown column or a filter the API cannot read is a 400, never ignored. Page with limit and after_id, or limit and page. Older clients that send no limit on assets, findings and systems still receive every row.\n\n**Conditional requests.** Every GET returns an ETag; send it back as If-None-Match to get 304 with no body.\n\n**Idempotency.** Create endpoints require an Idempotency-Key header. Repeating a request with the same key and body returns the first answer and creates nothing.",
+    "title": "MMIT API",
+    "version": "1.2.0",
+    "x-api-major-version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/assets": {
+      "get": {
+        "operationId": "listAssets",
+        "parameters": [
+          {
+            "description": "Page size. Omit to receive every row (v1 compatibility).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page; use with limit, required for a custom sort.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Type (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Model (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_model",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on OS version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_os_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on IP address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ip",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Site (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_site",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last seen (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_last_seen",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "ip": {
+                            "description": "IP address",
+                            "type": "string"
+                          },
+                          "last_seen": {
+                            "description": "Last seen",
+                            "type": "string"
+                          },
+                          "model": {
+                            "description": "Model",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "os_version": {
+                            "description": "OS version",
+                            "type": "string"
+                          },
+                          "site": {
+                            "description": "Site",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Status",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "Type",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Vendor",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List assets",
+        "tags": [
+          "Assets"
+        ]
+      },
+      "post": {
+        "description": "Creates an asset for the token's customer (or a customer below it). An asset with the same name in that customer is a 409. Requires Idempotency-Key.",
+        "operationId": "createAsset",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ip": {
+                    "anyOf": [
+                      {
+                        "maxLength": 45,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "IPv4 or IPv6 address"
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "name": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Customer; defaults to the token's customer"
+                  },
+                  "os_version": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "owner_group": {
+                    "anyOf": [
+                      {
+                        "maxLength": 40,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "serial": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "site": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "maxLength": 60,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "vendor": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "description": "ID",
+                      "type": "integer"
+                    },
+                    "ip": {
+                      "description": "IP address",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen",
+                      "type": "string"
+                    },
+                    "model": {
+                      "description": "Model",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Customer",
+                      "type": "integer"
+                    },
+                    "os_version": {
+                      "description": "OS version",
+                      "type": "string"
+                    },
+                    "site": {
+                      "description": "Site",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Status",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "Type",
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "description": "Vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an asset",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{aid}": {
+      "get": {
+        "operationId": "getAsset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "description": "ID",
+                      "type": "integer"
+                    },
+                    "ip": {
+                      "description": "IP address",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen",
+                      "type": "string"
+                    },
+                    "model": {
+                      "description": "Model",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Customer",
+                      "type": "integer"
+                    },
+                    "os_version": {
+                      "description": "OS version",
+                      "type": "string"
+                    },
+                    "site": {
+                      "description": "Site",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Status",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "Type",
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "description": "Vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one asset",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "description": "Hash-chained audit entries by this customer's people and this API client. Pages with limit and after_id; since and until are dates.",
+        "operationId": "listAudit",
+        "parameters": [
+          {
+            "description": "Only rows on or after this date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only rows on or before this date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 1000,
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "action": {
+                            "type": "string"
+                          },
+                          "hash": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "integer"
+                          },
+                          "prev_hash": {
+                            "type": "string"
+                          },
+                          "ts": {
+                            "type": "string"
+                          },
+                          "who": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "audit:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit log of this customer's people",
+        "tags": [
+          "Audit"
+        ]
+      }
+    },
+    "/api/v1/changes": {
+      "get": {
+        "description": "Each change carries its approvals. since is the older filter for start >= date.",
+        "operationId": "listChanges",
+        "parameters": [
+          {
+            "description": "Only rows on or after this date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 1000,
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page; use with limit, required for a custom sort.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Type (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_change_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Risk (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_risk",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Requester (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_requester",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Start (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_start",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on End (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_end",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Ticket (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_ticket_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "change_type": {
+                            "description": "Type",
+                            "type": "string"
+                          },
+                          "end": {
+                            "description": "End",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "requester": {
+                            "description": "Requester",
+                            "type": "string"
+                          },
+                          "risk": {
+                            "description": "Risk",
+                            "type": "string"
+                          },
+                          "start": {
+                            "description": "Start",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Status",
+                            "type": "string"
+                          },
+                          "ticket_id": {
+                            "description": "Ticket",
+                            "type": "integer"
+                          },
+                          "title": {
+                            "description": "Title",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "changes:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List changes with approvals",
+        "tags": [
+          "Changes"
+        ]
+      }
+    },
+    "/api/v1/edge-eos": {
+      "get": {
+        "operationId": "listEdgeEos",
+        "parameters": [
+          {
+            "description": "Page size. Omit to receive every row.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Type (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Model (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_model",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on OS version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_os_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Why edge (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_edge_why",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on On list (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_on_list",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on End of support (date). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_eos",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on State (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deadline (date). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_deadline",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Rule (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Done (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_done",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "deadline": {
+                            "description": "Deadline",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "done": {
+                            "description": "Done",
+                            "type": "boolean"
+                          },
+                          "edge_why": {
+                            "description": "Why edge",
+                            "type": "string"
+                          },
+                          "eos": {
+                            "description": "End of support",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "model": {
+                            "description": "Model",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Name",
+                            "type": "string"
+                          },
+                          "on_list": {
+                            "description": "On list",
+                            "type": "boolean"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "os_version": {
+                            "description": "OS version",
+                            "type": "string"
+                          },
+                          "rule": {
+                            "description": "Rule",
+                            "type": "string"
+                          },
+                          "state": {
+                            "description": "State",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "Type",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Vendor",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "edge:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "BOD 26-02 end-of-support edge devices",
+        "tags": [
+          "Vulnerabilities"
+        ]
+      }
+    },
+    "/api/v1/esign/verify": {
+      "get": {
+        "operationId": "verifyEsign",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "esign:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify the e-signature chain",
+        "tags": [
+          "GRC"
+        ]
+      }
+    },
+    "/api/v1/finance": {
+      "get": {
+        "description": "Object with contracts and budgets; bounded by the customer, not paged.",
+        "operationId": "getFinance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "finance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Contracts and budgets",
+        "tags": [
+          "Finance"
+        ]
+      }
+    },
+    "/api/v1/findings": {
+      "get": {
+        "description": "status is the older exact-match filter; f_status uses the list grammar.",
+        "operationId": "listFindings",
+        "parameters": [
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size. Omit to receive every row (v1 compatibility).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page; use with limit, required for a custom sort.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Severity (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on First seen (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_first_seen",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Disposition (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_disposition",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset": {
+                            "description": "Asset name",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Asset",
+                            "type": "integer"
+                          },
+                          "disposition": {
+                            "description": "Disposition",
+                            "type": "string"
+                          },
+                          "first_seen": {
+                            "description": "First seen",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Severity",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Status",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Title",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "findings:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List findings",
+        "tags": [
+          "Findings"
+        ]
+      }
+    },
+    "/api/v1/licenses": {
+      "get": {
+        "description": "Items with installs and named users in this customer; bounded, not paged.",
+        "operationId": "getLicenses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "licenses:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "License use per product",
+        "tags": [
+          "Software"
+        ]
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenapi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          }
+        },
+        "security": [],
+        "summary": "This document",
+        "tags": [
+          "Docs"
+        ]
+      }
+    },
+    "/api/v1/software": {
+      "get": {
+        "operationId": "listSoftware",
+        "parameters": [
+          {
+            "description": "Page size.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 1000,
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page; use with limit, required for a custom sort.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Software (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_software",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Seen (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_seen",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset": {
+                            "description": "Asset name",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Asset",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "seen": {
+                            "description": "Seen",
+                            "type": "string"
+                          },
+                          "software": {
+                            "description": "Software",
+                            "type": "string"
+                          },
+                          "source": {
+                            "description": "Source",
+                            "type": "string"
+                          },
+                          "version": {
+                            "description": "Version",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "software:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Software inventory per device",
+        "tags": [
+          "Software"
+        ]
+      }
+    },
+    "/api/v1/systems": {
+      "get": {
+        "operationId": "listSystems",
+        "parameters": [
+          {
+            "description": "Page size. Omit to receive every row (v1 compatibility).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page; use with limit, required for a custom sort.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Kind (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Baseline (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_baseline",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Confidentiality (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_impact_c",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Integrity (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_impact_i",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Availability (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_impact_a",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on eMASS ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_emass_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "baseline": {
+                            "description": "Baseline",
+                            "type": "string"
+                          },
+                          "emass_id": {
+                            "description": "eMASS ID",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "impact_a": {
+                            "description": "Availability",
+                            "type": "string"
+                          },
+                          "impact_c": {
+                            "description": "Confidentiality",
+                            "type": "string"
+                          },
+                          "impact_i": {
+                            "description": "Integrity",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "description": "Kind",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "grc:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List RMF systems",
+        "tags": [
+          "GRC"
+        ]
+      }
+    },
+    "/api/v1/systems/{sid}/poam": {
+      "get": {
+        "description": "An OSCAL plan-of-action-and-milestones document.",
+        "operationId": "getSystemPoam",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "grc:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OSCAL POA&M for a system",
+        "tags": [
+          "GRC"
+        ]
+      }
+    },
+    "/api/v1/tickets": {
+      "get": {
+        "description": "No notes or attachments. status is the older exact-match filter.",
+        "operationId": "listTickets",
+        "parameters": [
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 1000,
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page.",
+            "in": "query",
+            "name": "after_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page; use with limit, required for a custom sort.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Requester (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_requester",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Group (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_group_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Assignee (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_assignee",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Priority (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_created",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Due (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Closed (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_closed",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Change (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_change_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Asset",
+                            "type": "integer"
+                          },
+                          "assignee": {
+                            "description": "Assignee",
+                            "type": "string"
+                          },
+                          "change_id": {
+                            "description": "Change",
+                            "type": "integer"
+                          },
+                          "closed": {
+                            "description": "Closed",
+                            "type": "string"
+                          },
+                          "created": {
+                            "description": "Created",
+                            "type": "string"
+                          },
+                          "due": {
+                            "description": "Due",
+                            "type": "string"
+                          },
+                          "group_name": {
+                            "description": "Group",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "ID",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "description": "Priority",
+                            "type": "string"
+                          },
+                          "requester": {
+                            "description": "Requester",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Status",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Title",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "tickets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List tickets",
+        "tags": [
+          "Tickets"
+        ]
+      },
+      "post": {
+        "description": "Creates a ticket for the token's customer (or a customer below it) as the API client. Requires Idempotency-Key.",
+        "operationId": "createTicket",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "description": {
+                    "default": "",
+                    "maxLength": 20000,
+                    "type": "string"
+                  },
+                  "group_name": {
+                    "anyOf": [
+                      {
+                        "maxLength": 40,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Resolver group; defaults to the asset's owner group, else Network"
+                  },
+                  "impact": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "High",
+                          "Medium",
+                          "Low"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Customer; defaults to the token's customer"
+                  },
+                  "priority": {
+                    "default": "P3",
+                    "enum": [
+                      "P1",
+                      "P2",
+                      "P3",
+                      "P4"
+                    ],
+                    "type": "string"
+                  },
+                  "ticket_type": {
+                    "default": "Incident",
+                    "enum": [
+                      "Incident",
+                      "Service Request"
+                    ],
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "Short description",
+                    "maxLength": 150,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "urgency": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "High",
+                          "Medium",
+                          "Low"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asset_id": {
+                      "description": "Asset",
+                      "type": "integer"
+                    },
+                    "assignee": {
+                      "description": "Assignee",
+                      "type": "string"
+                    },
+                    "change_id": {
+                      "description": "Change",
+                      "type": "integer"
+                    },
+                    "closed": {
+                      "description": "Closed",
+                      "type": "string"
+                    },
+                    "created": {
+                      "description": "Created",
+                      "type": "string"
+                    },
+                    "due": {
+                      "description": "Due",
+                      "type": "string"
+                    },
+                    "group_name": {
+                      "description": "Group",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "ID",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Customer",
+                      "type": "integer"
+                    },
+                    "priority": {
+                      "description": "Priority",
+                      "type": "string"
+                    },
+                    "requester": {
+                      "description": "Requester",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Status",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Title",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "tickets:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a ticket",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{tid}": {
+      "get": {
+        "operationId": "getTicket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asset_id": {
+                      "description": "Asset",
+                      "type": "integer"
+                    },
+                    "assignee": {
+                      "description": "Assignee",
+                      "type": "string"
+                    },
+                    "change_id": {
+                      "description": "Change",
+                      "type": "integer"
+                    },
+                    "closed": {
+                      "description": "Closed",
+                      "type": "string"
+                    },
+                    "created": {
+                      "description": "Created",
+                      "type": "string"
+                    },
+                    "description": {
+                      "description": "Description",
+                      "type": "string"
+                    },
+                    "due": {
+                      "description": "Due",
+                      "type": "string"
+                    },
+                    "group_name": {
+                      "description": "Group",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "ID",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Customer",
+                      "type": "integer"
+                    },
+                    "priority": {
+                      "description": "Priority",
+                      "type": "string"
+                    },
+                    "requester": {
+                      "description": "Requester",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Status",
+                      "type": "string"
+                    },
+                    "ticket_key": {
+                      "description": "Key",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Title",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "tickets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one ticket",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/token": {
+      "get": {
+        "description": "Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit.",
+        "operationId": "getToken",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "allow_ips": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "client_id": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "description": "Seconds left",
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "enum": [
+                        "oauth",
+                        "pat"
+                      ],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "org_id": {
+                      "type": "integer"
+                    },
+                    "rate_limit_per_minute": {
+                      "type": "integer"
+                    },
+                    "scopes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Token details",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Describe the calling token",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/vulns": {
+      "get": {
+        "operationId": "listVulns",
+        "parameters": [
+          {
+            "description": "Page size. Omit to receive every row.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_aname",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on CVE (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cve_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Public (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_public_exposed",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on KEV (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_kev",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on KEV added (date). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_kev_added",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Automatable (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_automatable",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Technical impact (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_tech_impact",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on First seen (date). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_first_seen",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on BOD due (date). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_bod_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on BOD rule (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bod_rule",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Overdue (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_overdue",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "aname": {
+                            "description": "Asset name",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Asset",
+                            "type": "integer"
+                          },
+                          "automatable": {
+                            "description": "Automatable",
+                            "type": "string"
+                          },
+                          "bod_due": {
+                            "description": "BOD due",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "bod_rule": {
+                            "description": "BOD rule",
+                            "type": "string"
+                          },
+                          "cve_id": {
+                            "description": "CVE",
+                            "type": "string"
+                          },
+                          "first_seen": {
+                            "description": "First seen",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "kev": {
+                            "description": "KEV",
+                            "type": "boolean"
+                          },
+                          "kev_added": {
+                            "description": "KEV added",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "overdue": {
+                            "description": "Overdue",
+                            "type": "boolean"
+                          },
+                          "public_exposed": {
+                            "description": "Public",
+                            "type": "boolean"
+                          },
+                          "status": {
+                            "description": "Status",
+                            "type": "string"
+                          },
+                          "tech_impact": {
+                            "description": "Technical impact",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "vulns:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open CVEs with BOD 26-04 due dates",
+        "tags": [
+          "Vulnerabilities"
+        ]
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "description": "Client id and secret may also be sent as HTTP Basic. Errors keep the RFC 6749 body {\"error\": \"invalid_client\"}. For scripts, a personal access token (Authentication) avoids this step.",
+        "operationId": "issueToken",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string"
+                  },
+                  "grant_type": {
+                    "enum": [
+                      "client_credentials"
+                    ],
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "Space separated; default is every scope of the client",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "token_type": {
+                      "const": "Bearer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Token",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            },
+            "description": "unsupported_grant_type or invalid_scope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            },
+            "description": "invalid_client"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [],
+        "summary": "Exchange client credentials for a 1-hour bearer token",
+        "tags": [
+          "Auth"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Assets"
+    },
+    {
+      "name": "Audit"
+    },
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "Changes"
+    },
+    {
+      "name": "Docs"
+    },
+    {
+      "name": "Finance"
+    },
+    {
+      "name": "Findings"
+    },
+    {
+      "name": "GRC"
+    },
+    {
+      "name": "Software"
+    },
+    {
+      "name": "Tickets"
+    },
+    {
+      "name": "Vulnerabilities"
+    }
+  ]
+}

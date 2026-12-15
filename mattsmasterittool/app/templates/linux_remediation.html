@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Remediation</div><h1>Linux fixes (per finding)</h1></div></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p><small>Each failed OpenSCAP rule (and the evidence-plan findings that have a safe fix) has its own fix. Select findings to export a playbook or script for <b>only those rules</b>. Exporting changes nothing on a host. Fixes run only through a change that an administrator creates, the change is approved, and Settings → Ansible live is on.</small></p>
+<form method="post" action="/linux-remediation/export">{% if asset_id %}<input type="hidden" name="asset_id" value="{{asset_id}}">{% endif %}
+<table class="tbl"><tr><th></th><th>Host</th><th>Rule</th><th>Severity</th><th>Fix</th><th>Risk</th></tr>
+{% for r in rows %}<tr><td>{% if r.fx.gate != 'blocked' %}<input type="checkbox" name="fid" value="{{r.id}}">{% endif %}</td><td><a href="/assets/{{r.asset_id}}">{{r.asset}}</a></td>
+<td><a href="/findings/{{r.id}}/fix">{{r.ref}}</a><br><small>{{r.title[:110]}}</small></td><td>{{r.severity}}</td>
+<td>{% if r.fx.gate == 'blocked' %}<span class="pill grey">no automated fix</span>{% else %}{% if r.fx.ansible %}Ansible{% endif %}{% if r.fx.ansible and r.fx.bash %} + {% endif %}{% if r.fx.bash %}bash{% endif %}{% endif %}</td>
+<td><span class="pill {{ {'ok':'green','confirm':'yellow','excluded':'red','blocked':'grey'}[r.fx.gate] }}">{{ {'ok':'low risk','confirm':'confirm: disruptive','excluded':'crypto/FIPS - admin only','blocked':'blocked'}[r.fx.gate] }}</span>
+<small> disruption {{r.fx.disruption}}, reboot {{r.fx.reboot}}</small></td></tr>
+{% else %}<tr><td colspan="6"><small>No open Linux findings with a fix. Run a Linux compliance scan.</small></td></tr>{% endfor %}</table>
+<div class="card"><label><input type="checkbox" name="confirm" value="disruptive"> I have read the risk notes: include disruptive / reboot / lock-out-prone fixes</label><br>
+{% if is_admin %}<label><input type="checkbox" name="confirm" value="crypto"> Include crypto-policy / FIPS changes (administrator, off by default)</label><br>{% endif %}
+Format <select name="kind"><option value="ansible">Ansible playbook</option><option value="bash">bash script</option></select> <button class="btn">Export selected</button>
+{% if is_admin %}<hr><label><input type="checkbox" name="confirm_apply" value="1"> I understand this queues a change that can modify the host (preview now, real run only after approval)</label><br>
+Credential <select name="cred_id"><option value="">(inventory default)</option>{% for c in creds %}<option value="{{c.id}}">{{c.name}} ({{c.kind}})</option>{% endfor %}</select>
+<button class="btn sec" formaction="/linux-remediation/change">Create change for selected</button>{% endif %}</div></form>
+{% endblock %}

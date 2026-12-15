@@ -8,7 +8,10 @@ from .cloud import enc, dec
 SCHEMA7 = """CREATE TABLE IF NOT EXISTS device_creds(id INTEGER PRIMARY KEY, asset_id INTEGER, method TEXT, vendor TEXT, host TEXT, port INTEGER, creds_enc TEXT, verify_tls INTEGER DEFAULT 0,
   enabled INTEGER DEFAULT 1, last_test TEXT, last_result TEXT, last_ok INTEGER, UNIQUE(asset_id, method));"""
 def init7():
-    with conn() as c: c.executescript(SCHEMA7)
+    with conn() as c:
+        c.executescript(SCHEMA7)
+        if "legacy_sha1_kex" not in [r[1] for r in c.execute("PRAGMA table_info(device_creds)")]:
+            c.execute("ALTER TABLE device_creds ADD COLUMN legacy_sha1_kex INTEGER DEFAULT 0")   # opt-in, off by default
 
 APPLIANCE_WORDS = ("palo alto", "fortinet", "fortigate", "f5", "big-ip", "gigamon", "extrahop", "cisco asa", "firepower", "checkpoint", "check point", "juniper", "infoblox", "pfsense", "netgate", "vyos", "mikrotik", "routeros", "bluecoat", "netscout")
 def is_appliance(a):
@@ -174,7 +177,7 @@ def poll_ssh(vendor, host, port, cr):
     except ImportError:
         s = socket.create_connection((host, port or 22), timeout=6); banner = s.recv(200).decode(errors="ignore").strip(); s.close()
         return dict(note=f"SSH port open ({banner[:60]}); install paramiko on the server for read-only command polling")
-    cl = paramiko.SSHClient(); cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    cl = paramiko.SSHClient(); from . import sshpin; sshpin.apply(cl, host, port or 22)
     cl.connect(host, port=port or 22, username=cr["username"], password=cr.get("password"), timeout=8, look_for_keys=False, allow_agent=False)
     try:
         _, o, _ = cl.exec_command(SSH_CMDS.get(vendor, "show version"), timeout=10); txt = o.read().decode(errors="ignore")

@@ -1,0 +1,21 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "== tmp1|temporary contractor\nAccount expires : Mar 01, 2027"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-TEMPACCT",
+  "params": {
+   "temp_account_rx": "^tmp"
+  },
+  "requirement": "Temporary accounts must expire automatically. (synthetic)",
+  "title": "Temporary accounts have an expiration date"
+ },
+ "expected": "Not_a_Finding",
+ "id": "lnx-tempacct-meets",
+ "must_cite": [
+  "Account expires : Mar 01, 2027"
+ ]
+}

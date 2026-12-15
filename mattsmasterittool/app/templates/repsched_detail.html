@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block title %}{{s.name}}{% endblock %}{% block body %}
+<h1>{{s.name}}</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if s.needs_review %}<div class="msg warn"><strong>Needs owner and allow-list review.</strong> {{s.review_note}} {% if can_edit %}<a href="/reports/schedules/{{s.id}}/edit">Review and edit</a>{% else %}The owner or a platform admin must review it.{% endif %}</div>{% endif %}
+<table class="tbl"><tr><th scope="row">Report</th><td>{{s.report_key}} as {{s.fmt|upper}}</td></tr>
+<tr><th scope="row">Saved filter</th><td>{{ s.filters or 'none (all rows you may see)' }}</td></tr>
+<tr><th scope="row">When</th><td>{{s.when}} ({{tz}}) <small>cron <code>{{s.cron}}</code></small></td></tr>
+<tr><th scope="row">Runs as</th><td>{{s.owner_show}}{% if s.org_id %}, organisation #{{s.org_id}}{% endif %}: the owner's permissions are checked at every run.</td></tr>
+<tr><th scope="row">Goes to</th><td>{% if s.to_email %}email: {{s.recipients}}{% if recips_bad %} <span class="pill red">no longer allowed: {{recips_bad|join(', ')}}</span>{% endif %}{% endif %}{% if s.to_email and s.to_archive %}; {% endif %}{% if s.to_archive %}archive, kept {{s.retention_days}} days (at most {{s.keep_max}} runs){% endif %}</td></tr>
+<tr><th scope="row">State</th><td>{% if s.enabled %}<span class="pill green">active</span> next run {{s.next_local}}{% if upcoming %} (then {{upcoming[1:]|join(', ')}}){% endif %}{% else %}<span class="pill yellow">paused</span> {{s.paused_reason or ''}}{% endif %}{% if s.fail_count %} · {{s.fail_count}} failed run(s) in a row{% endif %}</td></tr></table>
+<p class="row">{% if s.enabled %}<form method="post" action="/reports/schedules/{{s.id}}/pause"><button class="btn sm">Pause</button></form>{% else %}<form method="post" action="/reports/schedules/{{s.id}}/resume"><button class="btn sm">Resume</button></form>{% endif %}
+<form method="post" action="/reports/schedules/{{s.id}}/run"><button class="btn sm">Run now</button></form>
+{% if can_edit %}<a class="btn sm" href="/reports/schedules/{{s.id}}/edit">Edit</a>{% endif %}
+<form method="post" action="/reports/schedules/{{s.id}}/delete" onsubmit="return confirm('Delete this schedule and its archived files? The run records stay.')"><button class="btn sm">Delete</button></form></p>
+<table class="tbl"><caption class="small">Run history (newest first)</caption><tr><th scope="col">Started ({{tz}})</th><th scope="col">By</th><th scope="col">Status</th><th scope="col">Rows</th><th scope="col">Size</th><th scope="col">SHA-256</th><th scope="col">Email</th><th scope="col">File</th></tr>
+{% for r in runs %}<tr><td>{{r.started_local}}</td><td>{{r.trigger}}</td><td>{{r.status}}{% if r.error %}<br><small>{{r.error}}</small>{% endif %}{% if r.truncated %}<br><small>truncated: narrow the filter</small>{% endif %}</td><td>{{r.rows if r.rows is not none else ''}}</td><td>{{ ((r.size or 0) / 1024)|round(1) }} KB</td>
+<td><code title="{{r.sha256}}">{{(r.sha256 or '')[:12]}}</code></td><td>{{r.email or ''}}{% if s.to_email and r.path %}<form method="post" action="/reports/schedules/runs/{{r.id}}/resend"><button class="btn sm">Send again</button></form>{% endif %}</td>
+<td>{% if r.path %}<a href="/reports/schedules/runs/{{r.id}}/download">{{r.filename}}</a>{% elif r.purged %}removed by retention{% elif r.archived == 0 and r.status in ('ok','partial') %}not archived{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No runs yet.</td></tr>{% endfor %}</table>
+<p><a href="/reports/schedules">All scheduled reports</a></p>
+{% endblock %}

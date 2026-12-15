@@ -55,7 +55,10 @@ def provision(username, name, email, groups, source, ext_id=None, raw_groups=Non
     return q("SELECT * FROM users WHERE username=?", (username,), one=True)
 
 def start_session(request, u, how):
+    _ack = request.session.get("banner_ack")
     request.session.clear(); request.session["uid"] = u["id"]; request.session["auth"] = how
+    if _ack: request.session["banner_ack"] = _ack
+    from .banner import record_login; record_login(request, u, how)
     from ..main import bind_session; bind_session(request, u["id"]); audit(u, f"login via {how}")
     from .. import nav as _nav
     return RedirectResponse("/catalog" if _nav.is_customer_only(u) and not _nav.has_no_role(u) else "/", 303)
@@ -78,6 +81,9 @@ def discovery():
 
 @router.get("/sso/oidc/login")
 def oidc_login(request: Request):
+    from .banner import gate as _bn_gate
+    _g = _bn_gate(request, "/sso/oidc/login")
+    if _g: return _g
     if cfg("oidc_enabled") != "on": raise HTTPException(404)
     d = discovery(); st, nonce, ver = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     request.session["oidc"] = {"state": st, "nonce": nonce, "ver": ver, "ts": time.time()}
@@ -118,6 +124,9 @@ def saml_meta(request: Request):
 
 @router.get("/sso/saml/login")
 def saml_login(request: Request):
+    from .banner import gate as _bn_gate
+    _g = _bn_gate(request, "/sso/saml/login")
+    if _g: return _g
     if cfg("saml_enabled") != "on": raise HTTPException(404)
     rid = "_" + secrets.token_hex(16); request.session["saml"] = {"id": rid, "ts": time.time()}
     x = (f'<samlp:AuthnRequest xmlns:samlp="{NS["samlp"]}" xmlns:saml="{NS["saml"]}" ID="{rid}" Version="2.0" IssueInstant="{dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}" '
@@ -209,6 +218,9 @@ def cac_identity(dn, cert_pem=""):
 
 @router.get("/sso/cac")
 def cac_login(request: Request):
+    from .banner import gate as _bn_gate
+    _g = _bn_gate(request, "/sso/cac")
+    if _g: return _g
     if cfg("cac_enabled") != "on": raise HTTPException(404)
     h = request.headers
     if not secrets.compare_digest(h.get("x-mmit-proxy-key", ""), cac_key()): raise HTTPException(403, "CAC login must come through the MMIT nginx proxy")

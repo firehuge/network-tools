@@ -31,6 +31,10 @@ Lifecycle: curated multi-vendor EOL tables ship under `app/p4/data/lifecycle_hw.
 
 **Nightly vulnerability scan opt-in (PR #53):** The builtin daily vuln policy is seeded disabled (`next_run` empty). Existing installs run a one-time settings-flagged migration that disables that policy only when it is still `builtin=1`, `who=system`, and schedule daily. Weekly discovery (Sunday 02:00) and weekly compliance+certs (Saturday 03:00) are unchanged. Enable the nightly scan from **Scans** if you want it. Applies to both `install/server` and `install/container` paths.
 
+## Linux compliance scanning (OpenSCAP) prerequisites
+
+`install.sh` installs OpenSCAP, the SCAP Security Guide and ansible on the MMIT server when the distribution has them. Every **scanned Linux host** also needs `openscap-scanner` and, on the RHEL family, `openscap-engine-sce` (otherwise SCE script checks come back *notchecked*), plus root or a sudo rule for the scan account. Package table, the sudo rule limited to `/usr/bin/oscap` and a pre-flight checklist: [docs/LINUX-COMPLIANCE-PREREQUISITES.md](../../docs/LINUX-COMPLIANCE-PREREQUISITES.md). To use a newer SSG release than the OS package, import it offline under **Linux scan profiles -> SCAP Security Guide content**.
+
 ## Tested platforms
 
 Live-tested (alphabetical): Fedora 45, Rocky Linux 9.9 and 10.3 (SELinux enforcing, firewalld on; native `install.sh`, rootless Podman container and the Linux agent), Ubuntu 24.04 and Windows Server 2025. See the [README](../../README.md#tested-platforms) for the full table. On RHEL / Rocky / Alma 9 the installer adds python3.12 because the system Python is 3.9, and it stops with the last service log lines if MMIT does not answer HTTP 200.
@@ -40,9 +44,9 @@ Live-tested (alphabetical): Fedora 45, Rocky Linux 9.9 and 10.3 (SELinux enforci
 See also root [`SECURITY.md`](../../SECURITY.md) for vulnerability reporting.
 
 1. **First admin** — Fresh installs no longer ship a default password. After install, open the UI and complete **/setup/first-admin**. Sample data is **off** by default. To try MMIT with sample data, install with `MMIT_SEED_DEMO=1`: it writes `data/initial_admin_password.txt` (mode 600) with a separate random password for each seeded account (admin and the `*.demo` users). Change them, then delete the file; wipe the sample data from the dashboard when done.
-2. **TLS** — Terminate TLS at nginx (or another reverse proxy). Set `MMIT_COOKIE_HTTPS=1` (or `MMIT_TLS=1`) in the service environment so the session cookie gets the `Secure` flag. HSTS is emitted when the app sees HTTPS / `X-Forwarded-Proto: https`.
+2. **TLS** — Terminate TLS at nginx (or another reverse proxy). The installer's nginx takes its protocol/cipher settings from a profile: `--tls-profile default|fips|cnsa` (an upgrade keeps the one in use; see docs/security/FIPS-BUILD.md and FIPS-AND-KEYS.md). Set `MMIT_COOKIE_HTTPS=1` (or `MMIT_TLS=1`) in the service environment so the session cookie gets the `Secure` flag. HSTS is emitted when the app sees HTTPS / `X-Forwarded-Proto: https`.
 3. **Forwarded headers** — Ensure the proxy sets `X-Forwarded-Proto` and that only trusted proxies can reach the app on the backend port.
-4. **File permissions** — `data/session_secret` and `data/secrets.key` must stay mode `0600` and owned by the MMIT service user. Hardening chmod's them on start; it does **not** rotate keys or invalidate sessions.
+4. **File permissions** — `data/session_secret`, `data/secrets.key` and `data/keyring.json` (or the key directory set by `MMIT_KEY_DIR`) must stay mode `0600` and owned by the MMIT service user. Hardening chmod's them on start; it does **not** rotate keys or invalidate sessions.
 5. **Idle timeout** — Default session idle is 2 hours (`MMIT_SESSION_IDLE_SECS`). Absolute cookie max-age remains 8 hours.
 6. **Uploads** — Default max upload is 32 MiB (`MMIT_MAX_UPLOAD_BYTES`). Prefer authenticated admin-only import paths.
 7. **MFA** — Local accounts can opt in to TOTP under Settings → MFA. Per-tenant `require_mfa` defaults off and is not forced onto existing accounts.

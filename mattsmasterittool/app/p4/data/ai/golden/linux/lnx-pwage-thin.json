@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "UMASK 022\nUSERGROUPS_ENAB yes"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-PWAGE",
+  "params": {
+   "max_days": 60
+  },
+  "requirement": "Enforce a maximum password lifetime of 60 days. (synthetic)",
+  "title": "Passwords expire within 60 days"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "lnx-pwage-thin",
+ "must_cite": []
+}

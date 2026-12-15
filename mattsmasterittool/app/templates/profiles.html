@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% block title %}Compliance profiles{% endblock %}{% block body %}
+<h1>Compliance profiles</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="small">A profile is a named, versioned bundle of setting values and assessment thresholds, with the source of each value. MMIT never silently picks a side between frameworks: you choose, review the preview, and e-sign. Today's behaviour is the <b>baseline</b> profile, applied implicitly.</p>
+<p class="row"><a class="btn {{'' if tab=='profiles' else 'sec'}} sm" href="/settings/profiles">Profiles</a> <a class="btn {{'' if tab=='deviations' else 'sec'}} sm" href="/settings/profiles/deviations">Deviations</a> <a class="btn {{'' if tab=='drift' else 'sec'}} sm" href="/settings/profiles/drift">Drift</a></p>
+{% if problems %}<div class="msg">Disabled profile files: {% for f, why in problems %}{{f}} ({{why}}){% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+{% if tab == 'profiles' %}
+<table><caption class="small">Profiles</caption><tr><th scope="col">Profile</th><th scope="col">Version</th><th scope="col">Values</th><th scope="col">Thresholds</th><th scope="col">Review</th><th scope="col">Conflicts</th></tr>
+{% for p in cat %}<tr><th scope="row"><a href="/settings/profiles/{{p.id}}">{{p.name}}</a><br><small class="muted">{{p.intended_for}}</small></th><td>{{p.version}}</td><td>{{p.n_values}}</td><td>{{p.n_params}}</td>
+<td>{% if p.reviewed %}<span class="pill green">Reviewed</span>{% elif p.stub %}<span class="pill yellow">Stub</span>{% else %}<span class="pill yellow">Contains {{p.unverified}} unverified value(s)</span>{% endif %}</td><td>{{p.n_conflicts}}</td></tr>{% endfor %}</table>
+<form class="row card" method="get" action="/settings/profiles/compare"><b>Compare</b> <label>A <select name="a">{% for p in cat %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label> <label>B <select name="b">{% for p in cat %}<option value="{{p.id}}">{{p.name}}</option>{% endfor %}</select></label> <button class="btn sm">Compare</button></form>
+<table><caption class="small">Active and past assignments you can see</caption><tr><th scope="col">Scope</th><th scope="col">Profile</th><th scope="col">Mode</th><th scope="col">Applied</th><th scope="col">State</th><th scope="col">Pending</th><th scope="col">Revert</th></tr>
+{% for a in assign %}<tr><td>{{a.scope_kind}}{% if a.scope_id %} #{{a.scope_id}}{% endif %}</td><td>{{a.profile_id}}@{{a.profile_version}}</td><td>{{a.mode}}</td><td>{{a.applied_by}} {{a.applied_ts}}</td><td>{{'Active' if a.active else 'Not active'}}</td><td>{{(a.pending_keys or '[]')|replace('"','')|replace('[','')|replace(']','')}}</td>
+<td>{% if a.active and a.mode=='apply' %}<form method="post" action="/settings/profiles/{{a.id}}/revert" class="row"><label>Password <input type="password" name="password" autocomplete="current-password" required></label> <button class="btn sec sm">Revert</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">None. The baseline profile applies implicitly.</td></tr>{% endfor %}</table>
+{% endif %}
+{% if tab == 'deviations' %}
+<table><caption class="small">Documented deviations: a setting that intentionally differs from its profile. At most 365 days; signed by someone other than the proposer.</caption>
+<tr><th scope="col">Setting</th><th scope="col">Scope</th><th scope="col">Profile value</th><th scope="col">Why</th><th scope="col">Risk</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col">Decide</th></tr>
+{% for d in devs %}<tr><th scope="row">{{d.setting_key}}</th><td>{{d.scope_kind}}{% if d.scope_id %} #{{d.scope_id}}{% endif %}</td><td>{{fmt(d.profile_value)}}</td><td>{{d.justification}}<br><small class="muted">by {{d.created_by}}</small></td><td>{{d.risk_note}}</td><td>{{d.expires}}</td><td>{{d.state|capitalize}}</td>
+<td>{% if d.state=='proposed' %}<form method="post" action="/settings/profiles/deviations/{{d.id}}/decide" class="row"><label>Decision <select name="decision"><option value="approved">Approve</option><option value="rejected">Reject</option></select></label> <label>Password <input type="password" name="password" autocomplete="current-password" required></label> <button class="btn sm">Sign</button></form>{% endif %}
+{% if d.state in ('proposed','approved') %}<form method="post" action="/settings/profiles/deviations/{{d.id}}/revoke"><button class="btn sec sm">Revoke</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No deviations.</td></tr>{% endfor %}</table>
+{% if scopes %}<form class="card" method="post" action="/settings/profiles/deviations/new"><h3>Propose a deviation</h3>
+<label>Scope <select name="scope">{% for k, i, l in scopes %}<option value="{{k}}|{{i}}">{{l}}</option>{% endfor %}</select></label>
+<label>Setting or threshold <select name="setting_key">{% for k in reg|sort %}<option>{{k}}</option>{% endfor %}</select></label>
+<label>Justification <input name="justification" required maxlength="1000" style="min-width:260px"></label> <label>Risk note <input name="risk_note" required maxlength="1000"></label> <label>Expires <input type="date" name="expires" required min="{{today}}"></label> <button class="btn">Propose</button></form>{% endif %}
+{% endif %}
+{% if tab == 'drift' %}
+<form method="post" action="/settings/profiles/drift/run" class="row"><button class="btn sm">Run now</button> <a href="/settings/profiles/drift.csv">CSV</a> · <a href="/settings/profiles/drift.json">JSON</a></form>
+{% for r in runs %}<table><caption class="small">{{r.scope_kind}}{% if r.scope_id %} #{{r.scope_id}}{% endif %}: {{r.profile_id}}, run {{r.ts}} ({{r.summary or 'nothing to compare'}})</caption>
+<tr><th scope="col">Setting</th><th scope="col">Expected</th><th scope="col">Actual</th><th scope="col">Status</th></tr>
+{% for x in r.rows %}<tr><th scope="row">{{x.setting_key}}</th><td>{{fmt(x.expected)}}</td><td>{{fmt(x.actual)}}</td><td>{{ {'match':'Match','drift':'Drift','deviation':'Deviation','pending':'Pending','unsupported':'Checked per device at scan time','verify':'Verify'}[x.status] }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No drift runs yet. Apply a profile first.</p>{% endfor %}
+{% endif %}
+{% endblock %}

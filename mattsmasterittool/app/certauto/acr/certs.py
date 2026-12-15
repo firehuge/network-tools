@@ -190,6 +190,10 @@ class Bundle:
             raise ValueError("PKCS#12 cannot carry this key type (ML-DSA); use PEM with an encrypted PKCS#8 key")
         b = serialization.PrivateFormat.PKCS12.encryption_builder()
         if legacy:
+            try:
+                from ...fips import refuse_if_strict
+                refuse_if_strict("legacy PKCS#12 (3DES / SHA-1)")
+            except ImportError: pass   # ACR used outside MMIT
             enc = (b.kdf_rounds(2048).key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
                    .hmac_hash(hashes.SHA1()).build(passphrase.encode()))
         else:

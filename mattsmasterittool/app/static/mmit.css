@@ -314,3 +314,7 @@ aside .subitems{margin-left:27px;border-left:1px solid #ffffff24}
 aside .subitems a{padding-left:12px;border-radius:0 7px 7px 0}
 aside .subitems a.on{box-shadow:inset 2px 0 0 var(--acc)}
 .row.tight{gap:4px}
+.lv-help .lv-helpbox{width:min(46em,90vw);padding:10px;font-size:12.5px;line-height:1.6}.lv-add{font-size:11px;opacity:.6;text-decoration:none}.lv-xbar{gap:6px;align-items:center}
+table.dense th[aria-sort=ascending] a,table.dense th[aria-sort=descending] a{text-decoration:underline}table.dense tr.lv-f select{padding:2px 4px;font-size:12px;width:100%}
+/* one-line rows in the dense list tables (B-13 renamed table.cmdb to table.dense on the CMDB list) */
+table.dense td{white-space:nowrap;vertical-align:middle}table.dense td.nm{display:flex;align-items:center;gap:6px}table.dense td.nm .demo,table.dense td.nm .pill{flex:0 0 auto}

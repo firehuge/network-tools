@@ -18,7 +18,6 @@ from fastapi.responses import JSONResponse, HTMLResponse
 # defined before the app imports below: app.p4.apiread extends these while app.main is still loading (circular import)
 SCOPES = {"assets:read": "List assets", "findings:read": "List findings / vulnerabilities", "grc:read": "RMF systems and OSCAL POA&M",
           "esign:read": "E-signature chain verification"}
-EXTRA_PATHS: dict = {}   # filled by app.p4.apiread
 from .. import db
 from ..db import q, ex, now, hashpw
 from ..main import app, user, require, render, audit
@@ -91,8 +90,8 @@ GLOBAL_ONLY_PREFIXES = (
 MODULE_ACCESS = {
     "/assets": "tenant", "/devices": "tenant", "/tickets": "tenant", "/changes": "tenant", "/findings": "tenant",
     "/vault": "tenant", "/scans": "tenant", "/mir": "tenant", "/ipam": "tenant",
-    "/grc": "tenant", "/poam": "tenant", "/conmon": "tenant", "/certs": "tenant", "/certauto": "tenant", "/compliance": "tenant",
-    "/monitoring": "tenant", "/alerts": "tenant", "/noc": "tenant", "/views": "tenant", "/api/views": "tenant", "/jobs": "tenant", "/orgs": "tenant", "/contacts": "tenant", "/setup": "system_only", "/apidocs": "tenant",
+    "/grc": "tenant", "/poam": "tenant", "/conmon": "tenant", "/certs": "tenant", "/certauto": "tenant", "/compliance": "tenant", "/settings/profiles": "tenant", "/compliance/coverage": "tenant",
+    "/monitoring": "tenant", "/alerts": "tenant", "/noc": "tenant", "/views": "tenant", "/api/views": "tenant", "/jobs": "tenant", "/orgs": "tenant", "/contacts": "tenant", "/setup": "system_only", "/apidocs": "tenant", "/apitokens": "tenant",
     "/dcim": "shared_facility", "/topology": "tenant",
     "/cloud": "tenant", "/kb": "tenant", "/oncall": "tenant", "/m/oncall": "tenant", "/api/oncall": "token_unowned",
     "/sbom": "tenant", "/api/sbom": "tenant", "/flows": "tenant", "/api/flows": "tenant", "/vendors": "tenant", "/cases": "tenant", "/licenses": "tenant",
@@ -100,7 +99,7 @@ MODULE_ACCESS = {
     "/statuspage": "tenant", "/backups": "tenant", "/ipsec": "tenant", "/reports": "tenant", "/posture": "tenant",
     "/stockroom": "tenant", "/services": "tenant", "/itsm": "system_only", "/change": "tenant", "/problems": "tenant", "/portal": "tenant",
     "/proposals": "system_only", "/api/audit": "tenant", "/people": "tenant", "/hr": "tenant", "/api/search": "tenant", "/api/activity": "tenant", "/api/ui": "tenant", "/preview": "system_only",
-    "/settings/time": "system_only", "/settings/backup": "system_only", "/ha": "system_only",
+    "/integrations": "tenant", "/settings/time": "system_only", "/settings/backup": "system_only", "/ha": "system_only",
     "/status": "public", "/health": "public", "/login": "public", "/about": "public", "/legal": "public",
 }
 
@@ -761,7 +760,7 @@ def org_user(oid: int, u=Depends(user), username: str = Form(...), password: str
     if has_exact_group(groups, "Admin") or (role or "").strip().lower() in ("admin", "platform_admin", "global_admin", "global"):
         raise HTTPException(403, "Tenant admins cannot grant global administrator or the Admin group")
     from .. import security as sec
-    err = sec.validate_new_password(password)
+    err = sec.validate_new_password(password, username)
     if err: return go("/orgs", err)
     if q_raw("SELECT 1 FROM users WHERE username=?", (username,)): return go("/orgs", "Username exists")
     r = norm_role(role)
@@ -816,6 +815,9 @@ def platform_admin_set(u=Depends(user), username: str = Form(...), enable: str =
 # ---------------- OAuth2 + API ----------------
 @router.post("/oauth/token")
 async def token(request: Request):
+    from . import apiq
+    try: apiq.fail_guard(request)
+    except HTTPException as e: return JSONResponse({"error": "too_many_requests", "error_description": e.detail}, 429, headers={"Cache-Control": "no-store", "Retry-After": (e.headers or {}).get("Retry-After", "60")})
     form = await request.form(); cid, sec = form.get("client_id"), form.get("client_secret")
     a = request.headers.get("authorization", "")
     if a.lower().startswith("basic "):
@@ -824,39 +826,37 @@ async def token(request: Request):
     err = lambda e, code=400: JSONResponse({"error": e}, code, headers={"Cache-Control": "no-store"})
     if form.get("grant_type") != "client_credentials": return err("unsupported_grant_type")
     c = q_raw("SELECT * FROM api_clients WHERE client_id=? AND disabled=0", (cid or "",))
-    if not c or not db.checkpw(sec or "", c[0]["secret_hash"]): return err("invalid_client", 401)
+    if not c or not db.checkpw(sec or "", c[0]["secret_hash"]): apiq.note_fail(request); return err("invalid_client", 401)
     if c[0]["org_id"] is None: return err("invalid_client", 401)  # platform-wide API clients not issued in v2
     have = c[0]["scopes"].split(); want = (form.get("scope") or "").split() or have
     if set(want) - set(have): return err("invalid_scope")
     tok = secrets.token_urlsafe(32)
     with db.conn() as k:
-        k.execute("DELETE FROM api_tokens WHERE exp<?", (time.time(),))
-        k.execute("INSERT INTO api_tokens VALUES(?,?,?,?,?)", (hashlib.sha256(tok.encode()).hexdigest(), cid, c[0]["org_id"], " ".join(want), time.time() + 3600))
+        k.execute("DELETE FROM api_tokens WHERE exp<? AND COALESCE(kind,'oauth')='oauth'", (time.time(),))
+        k.execute("INSERT INTO api_tokens(token_hash,client_id,org_id,scopes,exp,kind,created) VALUES(?,?,?,?,?,'oauth',?)", (hashlib.sha256(tok.encode()).hexdigest(), cid, c[0]["org_id"], " ".join(want), time.time() + 3600, db.now()))
     return JSONResponse({"access_token": tok, "token_type": "Bearer", "expires_in": 3600, "scope": " ".join(want)}, headers={"Cache-Control": "no-store"})
 
 def api_auth(request: Request, scope: str):
-    a = request.headers.get("authorization", "")
-    if not a.lower().startswith("bearer "): raise HTTPException(401, "Bearer token required", headers={"WWW-Authenticate": "Bearer"})
-    t = q_raw("SELECT * FROM api_tokens WHERE token_hash=? AND exp>?", (hashlib.sha256(a[7:].strip().encode()).hexdigest(), time.time()))
-    if not t: raise HTTPException(401, "Invalid or expired token", headers={"WWW-Authenticate": 'Bearer error="invalid_token"'})
-    if scope not in t[0]["scopes"].split(): raise HTTPException(403, f"Token lacks scope {scope}", headers={"WWW-Authenticate": f'Bearer error="insufficient_scope" scope="{scope}"'})
-    oid = t[0]["org_id"]
-    if oid is None: raise HTTPException(401, "Token has no org scope")
-    request.scope.setdefault("state", {})["api_scope"] = {"allowed": subtree([oid]), "roles": {}, "admin_orgs": set(), "deny": False}
-    return t[0]
+    """Kept for callers; the work (OAuth and personal access tokens, scope, address allow-list, rate limit) is in apiq.authenticate."""
+    from . import apiq
+    return apiq.authenticate(request, scope)
 
 @router.get("/api/v1/assets")
 def api_assets(request: Request):
-    api_auth(request, "assets:read")
-    return {"items": q("SELECT id, name, type, vendor, model, os_version, ip, site, status, last_seen, org_id FROM assets ORDER BY id")}
+    from . import apiq
+    tok = apiq.authenticate(request, "assets:read")
+    return apiq.listing(request, tok, "assets", "SELECT id, name, type, vendor, model, os_version, ip, site, status, last_seen, org_id FROM assets", [], apiq.COLS_ASSETS, legacy_unlimited=True)
 @router.get("/api/v1/findings")
 def api_findings(request: Request, status: str = ""):
-    api_auth(request, "findings:read")
+    from . import apiq
+    tok = apiq.authenticate(request, "findings:read")
     sql = "SELECT f.id, f.asset_id, a.name asset, f.title, f.severity, f.status, f.first_seen, f.disposition FROM findings f JOIN assets a ON a.id=f.asset_id"
-    return {"items": q(sql + (" WHERE f.status=?" if status else "") + " ORDER BY f.id", (status,) if status else ())}
+    return apiq.listing(request, tok, "findings", sql + (" WHERE f.status=?" if status else ""), [status] if status else [], apiq.COLS_FINDINGS, legacy_unlimited=True)
 @router.get("/api/v1/systems")
 def api_systems(request: Request):
-    api_auth(request, "grc:read"); return {"items": q("SELECT id, name, kind, baseline, impact_c, impact_i, impact_a, emass_id, org_id FROM grc_systems ORDER BY id")}
+    from . import apiq
+    tok = apiq.authenticate(request, "grc:read")
+    return apiq.listing(request, tok, "systems", "SELECT id, name, kind, baseline, impact_c, impact_i, impact_a, emass_id, org_id FROM grc_systems", [], apiq.COLS_SYSTEMS, legacy_unlimited=True)
 @router.get("/api/v1/systems/{sid}/poam")
 def api_poam(sid: int, request: Request):
     api_auth(request, "grc:read")
@@ -867,20 +867,8 @@ def api_esign(request: Request):
     api_auth(request, "esign:read"); from . import approvals; return approvals.verify()
 
 def openapi():
-    def op(summary, scope, params=None):
-        return {"get": {"summary": summary, "security": [{"oauth2": [scope]}], "parameters": params or [],
-                        "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}, "401": {"description": "Missing/invalid token"}, "403": {"description": "Insufficient scope"}}}}
-    return {"openapi": "3.1.0", "info": {"title": "MMIT API", "version": "1.1.0", "description": "Read API. Tokens are scoped to the API client's org subtree. Platform-wide clients are not issued. Webhooks: POST JSON with header X-MMIT-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, '<t>.<body>')>."},
-            "servers": [{"url": "/"}],
-            "components": {"securitySchemes": {"oauth2": {"type": "oauth2", "flows": {"clientCredentials": {"tokenUrl": "/oauth/token", "scopes": SCOPES}}}}},
-            "paths": {"/api/v1/assets": op("List assets", "assets:read"),
-                      "/api/v1/findings": op("List findings", "findings:read", [{"name": "status", "in": "query", "schema": {"type": "string"}}]),
-                      "/api/v1/systems": op("List RMF systems", "grc:read"),
-                      "/api/v1/systems/{sid}/poam": op("OSCAL POA&M for a system", "grc:read", [{"name": "sid", "in": "path", "required": True, "schema": {"type": "integer"}}]),
-                      "/api/v1/esign/verify": op("Verify the e-signature chain", "esign:read"),
-                      "/oauth/token": {"post": {"summary": "OAuth2 client-credentials token", "requestBody": {"content": {"application/x-www-form-urlencoded": {"schema": {"type": "object",
-                          "properties": {"grant_type": {"const": "client_credentials"}, "client_id": {"type": "string"}, "client_secret": {"type": "string"}, "scope": {"type": "string"}}, "required": ["grant_type"]}}}},
-                          "responses": {"200": {"description": "Token"}, "400": {"description": "Bad grant/scope"}, "401": {"description": "Bad client"}}}}, **EXTRA_PATHS}}
+    """OpenAPI 3.1 generated from the real routes (app/p4/apispec.py); a static copy per release is in docs/api/."""
+    from . import apispec; return apispec.spec()
 @router.get("/api/v1/openapi.json")
 def openapi_route(): return openapi()
 @router.get("/apidocs", response_class=HTMLResponse)

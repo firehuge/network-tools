@@ -311,7 +311,7 @@ def setup_admin(u=Depends(user), setup_id: str = Form(...), mode: str = Form(...
     un = username.strip()
     if not un or len(un) < 2: return RedirectResponse(f"/setup/customer?id={d['id']}&msg=Username+required", 303)
     from .. import security as sec
-    err = sec.validate_new_password(password)
+    err = sec.validate_new_password(password, un)
     if err:
         from urllib.parse import quote
         return RedirectResponse(f"/setup/customer?id={d['id']}&msg={quote(err)}", 303)

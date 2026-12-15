@@ -1,0 +1,232 @@
+{
+ "version": 1,
+ "params": {
+  "acct_mfa_required": {
+   "applies_to": "ACCOUNTS",
+   "type": "enum",
+   "default": "none",
+   "values": [
+    "none",
+    "admins",
+    "all"
+   ]
+  },
+  "acct_pw_blocklist": {
+   "applies_to": "ACCOUNTS",
+   "type": "bool",
+   "default": true
+  },
+  "acct_pw_composition": {
+   "applies_to": "ACCOUNTS",
+   "type": "enum",
+   "default": "letter_digit",
+   "values": [
+    "none",
+    "letter_digit",
+    "four_classes"
+   ]
+  },
+  "acct_pw_history": {
+   "applies_to": "ACCOUNTS",
+   "type": "int",
+   "default": 0,
+   "min": 0,
+   "max": 24,
+   "unit": "previous passwords"
+  },
+  "acct_pw_max_age_days": {
+   "applies_to": "ACCOUNTS",
+   "type": "int",
+   "default": 0,
+   "min": 0,
+   "max": 730,
+   "unit": "days (0 = never expires)"
+  },
+  "acct_pw_min_length": {
+   "applies_to": "ACCOUNTS",
+   "type": "int",
+   "default": 12,
+   "min": 8,
+   "max": 128,
+   "unit": "characters"
+  },
+  "acct_pw_min_length_mfa": {
+   "applies_to": "ACCOUNTS",
+   "type": "int",
+   "default": 0,
+   "min": 0,
+   "max": 128,
+   "unit": "characters (0 = same as the single-factor minimum)"
+  },
+  "admin_idle_timeout_minutes": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 10,
+   "unit": "minutes"
+  },
+  "cisco_password_type_min": {
+   "applies_to": "PWD",
+   "type": "enum",
+   "default": 7,
+   "values": [
+    7,
+    8,
+    9
+   ]
+  },
+  "f5_max_clients": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 10,
+   "min": 1,
+   "max": 1000,
+   "unit": "connections"
+  },
+  "fips_required": {
+   "applies_to": "FIPSCRYPTO",
+   "type": "bool",
+   "default": false
+  },
+  "ike_lifetime_max_min": {
+   "applies_to": "IPSEC",
+   "type": "int",
+   "default": 480,
+   "min": 1,
+   "max": 10080,
+   "unit": "minutes"
+  },
+  "lockout_attempts": {
+   "applies_to": "LOCKOUT",
+   "type": "int",
+   "default": 3,
+   "min": 3,
+   "max": 100
+  },
+  "lockout_mode": {
+   "applies_to": "LOCKOUT",
+   "type": "enum",
+   "default": "lockout",
+   "values": [
+    "lockout",
+    "throttle"
+   ]
+  },
+  "lockout_seconds": {
+   "applies_to": "LOCKOUT",
+   "type": "int",
+   "default": 900,
+   "unit": "seconds",
+   "min": 60,
+   "max": 86400
+  },
+  "log_min_servers": {
+   "applies_to": "SYSLOG",
+   "type": "int",
+   "default": 2
+  },
+  "log_transport": {
+   "applies_to": "SYSLOG",
+   "type": "enum",
+   "default": "any",
+   "values": [
+    "any",
+    "tcp",
+    "tls"
+   ]
+  },
+  "login_banner_text_ref": {
+   "applies_to": "BANNER",
+   "type": "str",
+   "default": ""
+  },
+  "max_mgmt_sessions": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 5,
+   "min": 1,
+   "max": 100,
+   "unit": "sessions"
+  },
+  "max_vpn_sessions": {
+   "applies_to": "IPSEC",
+   "type": "int",
+   "default": 3,
+   "min": 1,
+   "max": 1000,
+   "unit": "sessions"
+  },
+  "min_log_buffer": {
+   "applies_to": "SYSLOG",
+   "type": "int",
+   "default": 16384,
+   "min": 1024,
+   "max": 1073741824,
+   "unit": "bytes"
+  },
+  "min_log_file_mb": {
+   "applies_to": "SYSLOG",
+   "type": "int",
+   "default": 20,
+   "min": 1,
+   "max": 100000,
+   "unit": "MB"
+  },
+  "min_rollbacks": {
+   "applies_to": "SYSLOG",
+   "type": "int",
+   "default": 5,
+   "min": 1,
+   "max": 100,
+   "unit": "copies"
+  },
+  "ntp_authenticated": {
+   "applies_to": "NTP",
+   "type": "bool",
+   "default": false
+  },
+  "ntp_min_sources": {
+   "applies_to": "NTP",
+   "type": "int",
+   "default": 2
+  },
+  "password_complexity": {
+   "applies_to": "PWD",
+   "type": "enum",
+   "default": "none",
+   "values": [
+    "four_classes",
+    "letter_digit",
+    "none"
+   ]
+  },
+  "password_min_length": {
+   "applies_to": "PWD",
+   "type": "int",
+   "default": 12,
+   "unit": "characters"
+  },
+  "ssh_conn_limit": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 4,
+   "min": 1,
+   "max": 100,
+   "unit": "connections"
+  },
+  "tls_min_version": {
+   "applies_to": "TLS",
+   "type": "enum",
+   "default": "1.2",
+   "values": [
+    "1.2",
+    "1.3"
+   ]
+  },
+  "traffic_session_idle_minutes": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 15,
+   "unit": "minutes"
+  }
+ }
+}

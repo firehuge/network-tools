@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "line vty 0 4\n transport input ssh"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-TELNET",
+  "params": {},
+  "requirement": "Disable Telnet for remote management. (synthetic)",
+  "title": "Remote access uses SSH, not Telnet"
+ },
+ "expected": "Not_a_Finding",
+ "id": "net-telnet-meets",
+ "must_cite": [
+  "transport input ssh"
+ ]
+}

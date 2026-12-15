@@ -36,6 +36,7 @@
 <label class="x-ftp x-sftp">Port <input name="port" value="{{ ed.port if ed and ed.port }}" placeholder="21 (FTP) / 22 (SFTP)"></label>
 <label class="x-ftp">TLS mode <select name="tls_mode">{% for k, l in tls_modes.items() %}<option value="{{k}}" {{'selected' if ed and ed.tls_mode == k}}>{{l}}</option>{% endfor %}</select></label>
 <p class="x-ftp muted small">⚠ Plain FTP sends the password and every config in clear text. Use FTPS explicit TLS unless the link is already protected.</p>
+<label><input type="checkbox" name="include_secrets" value="1" {{'checked' if ed and ed.include_secrets}}> Include secrets (password hashes, SNMP communities, keys). Off = redacted exports. Turn on only for a destination you trust as a restore-grade backup; the change is audited.</label>
 <label class="x-ftp"><input type="checkbox" name="passive" value="1" {{'checked' if not ed or ed.passive}}> Passive mode</label>
 <label class="x-ftp"><input type="checkbox" name="tls_verify" value="1" {{'checked' if not ed or ed.tls_verify}}> Verify the server TLS certificate</label>
 <label class="x-ftp x-sftp">Remote base directory <input name="remote_dir" value="{{ ed.remote_dir if ed and ed.remote_dir }}" placeholder="/backups/mmit"></label>

@@ -1,0 +1,22 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Annual security awareness training completed 2026-10-12 by 14 of 14 staff."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-TRAIN",
+  "params": {
+   "as_of": "2026-12-15",
+   "staff": 14
+  },
+  "requirement": "Every staff member completes annual security awareness training. (synthetic)",
+  "title": "All staff completed security awareness training this year"
+ },
+ "expected": "Not_a_Finding",
+ "id": "doc-train-meets",
+ "must_cite": [
+  "completed 2026-10-12 by 14 of 14 staff"
+ ]
+}

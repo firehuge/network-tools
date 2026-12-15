@@ -1,0 +1,57 @@
+{
+ "id": "fips-strict",
+ "name": "FIPS strict",
+ "version": "1.0.0",
+ "extends": "baseline",
+ "description": "FIPS-validated cryptography is expected. MMIT asserts and reports; it does not change host or web server crypto.",
+ "intended_for": "Installations that must run on FIPS-validated cryptography",
+ "values": {
+  "fips_mode": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "FIPS 140-3",
+     "ref": "host FIPS mode",
+     "verified": null
+    }
+   ],
+   "rationale": "Asserted only"
+  },
+  "tls_profile": {
+   "value": "fips",
+   "sources": [
+    {
+     "framework": "FIPS 140-3",
+     "ref": "TLS profile",
+     "verified": null
+    }
+   ],
+   "rationale": "Asserted only"
+  }
+ },
+ "params": {
+  "fips_required": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "FIPS 140-3",
+     "ref": "device FIPS mode",
+     "verified": null
+    }
+   ]
+  },
+  "tls_min_version": {
+   "value": "1.2",
+   "sources": [
+    {
+     "framework": "FIPS 140-3",
+     "ref": "TLS profile",
+     "verified": null
+    }
+   ]
+  }
+ },
+ "notes": [
+  "Password hashing moves to PBKDF2 when B-20 lands."
+ ]
+}

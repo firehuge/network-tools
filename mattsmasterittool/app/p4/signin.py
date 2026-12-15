@@ -40,7 +40,8 @@ def page(request: Request, u=Depends(user)):
     cfg["sec_require_mfa_admins"] = ag.setting("sec_require_mfa_admins")
     locks = [dict(l, until_s=_fmt(l["until"]), left_min=max(1, l["seconds_left"] // 60)) for l in ag.list_locks()]
     events = [dict(e, ts_s=_fmt(e["ts"])) for e in ag.recent_events(100)]
-    return render(request, "signin_security.html", u, cfg=cfg, int_fields=INT_FIELDS, locks=locks, events=events, summary=ag.summary(24),
+    from . import banner as _bn, profiles as _pf
+    return render(request, "signin_security.html", u, gov={k: _pf.governed(k) for k, *_ in INT_FIELDS if _pf.governed(k)}, bn=_bn.config(), bn_modes=_bn.MODES, bn_presets=_bn.PRESETS, bn_neutral=_bn.NEUTRAL, cfg=cfg, int_fields=INT_FIELDS, locks=locks, events=events, summary=ag.summary(24),
                   my_ip=ag.client_ip(request), msg=request.query_params.get("msg", ""))
 
 @router.post("/settings/security")
@@ -68,6 +69,9 @@ async def save(request: Request, u=Depends(user)):
     _setset("sec_admin_ip_allowlist", ", ".join(str(n) for n in nets))
     _setset("sec_require_mfa_admins", "on" if f.get("sec_require_mfa_admins") else "off")
     ag.flush_cache()
+    try:
+        from . import profiles; [profiles.note_change(k) for k in ("sec_session_idle_minutes",)]
+    except Exception: pass
     audit(u, f"sign-in security settings saved (admin allowlist {'on' if nets else 'off'}, admin MFA {'required' if f.get('sec_require_mfa_admins') else 'optional'})")
     return _go("Saved")
 

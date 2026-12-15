@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% from "_list.html" import listview with context %}{% block body %}
+<div class="ph"><h1>NIST CSF 2.0 crosswalk</h1><p class="sub">SP 800-53 results rolled up into CSF Functions, Categories and Subcategories. Mapping comes from the NIST informative-reference file an administrator imported{% if d.ref %}: <b>{{d.ref}}</b>{% endif %}. <a href="/compliance/csf/profile">Current and target profile</a></p></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if not d.imported %}<div class="card"><b>Crosswalk not imported.</b> NIST publishes the CSF 2.0 informative references as a download. {% if admin %}<a class="btn sm" href="/compliance/csf/import">Import the crosswalk</a>{% else %}Ask a global administrator to import it.{% endif %}</div>
+{% else %}
+<form class="card row" method="get" role="search" aria-label="Scope">
+<label>Function <select name="function" aria-label="Function"><option value="">All</option>{% for k,v in FN|dictsort(by='value') %}<option value="{{k}}" {{'selected' if sc.function==k}}>{{v}}</option>{% endfor %}</select></label>
+<label>Tier <select name="tier" aria-label="Tier"><option value="">All</option>{% for t in TIERS %}<option {{'selected' if sc.tier==t}}>{{t}}</option>{% endfor %}</select></label>
+<label>Asset <select name="asset" aria-label="Asset"><option value="">All</option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if sc.asset==a.id}}>{{a.name}}</option>{% endfor %}</select></label>
+{% if d.docs|length > 1 %}<label>Crosswalk <select name="ref" aria-label="Crosswalk document">{% for x in d.docs %}<option {{'selected' if x==d.ref}}>{{x}}</option>{% endfor %}</select></label>{% endif %}
+{% if orgs %}<label>Customer <select name="org" aria-label="Customer"><option value="">All</option>{% for o in orgs %}<option value="{{o.id}}" {{'selected' if sc.org==o.id|string}}>{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+<button class="btn sm">Apply</button>{% if request.query_params.function or request.query_params.tier or request.query_params.asset or request.query_params.org or request.query_params.ref %}<a class="btn sec sm" href="/compliance/csf">Clear</a>{% endif %}
+{% if admin %}<span style="margin-left:auto"><a class="btn sec sm" href="/compliance/csf/import">Import crosswalk</a></span>{% endif %}</form>
+<h2>Functions</h2>
+<div class="row" style="flex-wrap:wrap;gap:.75rem">
+{% for f in d.funcs %}{% set c = f.counts %}{% set tot = (c['satisfied']+c['partial']+c['not satisfied']+c['unknown']) or 1 %}
+<a class="card" style="min-width:15rem;text-decoration:none" href="/compliance/csf/{{f.id}}" aria-label="{{f.title}}: {{ (f.pct|string ~ '% satisfied') if f.pct is not none else 'no scored subcategories' }}"><b>{{f.title}}</b> <span class="muted">{{f.id}}</span><br>
+<span class="pill {{ {'not satisfied':'red','partial':'yellow','satisfied':'green'}.get(f.status,'grey') }}">{{f.status}}</span> {{ (f.pct|string ~ '%') if f.pct is not none else 'n/a' }}
+<svg width="200" height="10" role="img" aria-label="Status mix for {{f.title}}"><rect x="0" y="0" width="200" height="10" fill="#ddd"/>{% set ns = namespace(x=0) %}{% for k,col in [('satisfied','#2e7d32'),('partial','#f9a825'),('unknown','#9e9e9e'),('not satisfied','#c62828')] %}{% set w = 200*c[k]/tot %}<rect x="{{ns.x}}" y="0" width="{{w}}" height="10" fill="{{col}}"/>{% set ns.x = ns.x + w %}{% endfor %}</svg></a>{% endfor %}</div>
+<table class="dense"><caption class="sr-only">Subcategory status counts per Function</caption><thead><tr><th scope="col">Function</th><th scope="col">Status</th><th scope="col">Satisfied %</th><th scope="col">Satisfied</th><th scope="col">Partial</th><th scope="col">Not satisfied</th><th scope="col">Unknown</th><th scope="col">N/A</th><th scope="col">No mapping</th></tr></thead><tbody>
+{% for f in d.funcs %}<tr><td><a href="/compliance/csf/{{f.id}}">{{f.title}}</a></td><td>{{f.status}}</td><td>{{ (f.pct|string ~ '%') if f.pct is not none else 'n/a' }}</td><td>{{f.counts['satisfied']}}</td><td>{{f.counts['partial']}}</td><td>{{f.counts['not satisfied']}}</td><td>{{f.counts['unknown']}}</td><td>{{f.counts['n/a']}}</td><td>{{f.counts['no mapping']}}</td></tr>{% endfor %}</tbody></table>
+<p class="muted small">Percentages are satisfied out of satisfied, partial, not satisfied and unknown. Subcategories with no 800-53 mapping (often policy outcomes) are counted apart and are filled through the profile, never scored as satisfied. This view reports mapped technical results; it is not a certification or a CSF assessment.</p>
+<h2>Subcategories</h2>
+{% call listview(L, "/compliance/csf", "", "", export="csf_subcategories", export_keep=["function","tier","asset","org","ref"]) %}
+{% for r in L.rows %}<tr><td>{{r.fname}}</td><td>{{r.category}}</td><td><a href="/compliance/csf/{{r.function}}?sub={{r.id}}{{ '&asset=' ~ sc.asset if sc.asset }}">{{r.id}}</a></td><td>{{r.title or r.text[:100]}}</td>
+<td><span class="pill {{ {'not satisfied':'red','partial':'yellow','satisfied':'green'}.get(r.status,'grey') }}">{{r.status}}</span></td><td>{{r.mapped}}</td><td>{{r.passed}}</td><td>{{r.failed}}</td><td>{{r.unknown}}</td><td>{{r.na}}</td><td>{{r.exact}}</td><td>{{r.basem}}</td><td>{{r.current}}</td><td>{{r.target}}</td><td>{{r.tier}}</td><td>{{r.gap}}</td></tr>
+{% else %}<tr><td colspan="15" class="muted">No subcategories match.</td></tr>{% endfor %}{% endcall %}
+<p><a href="/compliance/csf/xref.csv">Download the imported crosswalk (CSV)</a></p>
+{% endif %}
+{% endblock %}

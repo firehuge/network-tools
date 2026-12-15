@@ -1,0 +1,606 @@
+[
+ {
+  "id": "c01",
+  "topic": "Password rotation and composition",
+  "setting_keys": [
+   "pw_blocklist",
+   "pw_composition",
+   "pw_history",
+   "pw_max_age_days",
+   "pw_min_length"
+  ],
+  "param_keys": [
+   "password_complexity",
+   "password_min_length"
+  ],
+  "positions": [
+   {
+    "source": "Older STIG-era and contract clauses",
+    "value": "periodic change, complexity",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "NIST SP 800-63B-4",
+    "value": "no periodic change, no composition rules, blocklist, 15 characters single-factor",
+    "note": "",
+    "verified": null
+   }
+  ],
+  "handling": "Two profiles: identity-63b4 and stig-legacy. Both documented with a one-line rationale on the setting.",
+  "profiles": [
+   "identity-63b4",
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "c02",
+  "topic": "Session idle and absolute time",
+  "setting_keys": [
+   "sec_session_absolute_hours",
+   "sec_session_idle_minutes",
+   "session_concurrent_max"
+  ],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "DISA and DoD norms",
+    "value": "idle lock about 15 minutes; AAL3 inactivity 15 minutes or less",
+    "note": "",
+    "verified": null
+   },
+   {
+    "source": "MMIT defaults",
+    "value": "120 minutes idle, 12 hours absolute",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Profiles carry the values; the default stays configurable.",
+  "profiles": [
+   "baseline",
+   "identity-63b4",
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "c03",
+  "topic": "Audit retention",
+  "setting_keys": [
+   "log_archive_days",
+   "syslog_retention_days"
+  ],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "OMB M-26-14 as cited in the repo docs",
+    "value": "6 months searchable, 1 year retrievable",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "IRS Pub 1075 and some contracts",
+    "value": "longer",
+    "note": "",
+    "verified": null
+   }
+  ],
+  "handling": "Per-profile retention. The longest applicable value wins when several are selected. Read Pub 1075 values from the source.",
+  "profiles": [
+   "baseline",
+   "fti-pub1075"
+  ]
+ },
+ {
+  "id": "c04",
+  "topic": "FIPS versus modern crypto",
+  "setting_keys": [
+   "fips_mode",
+   "tls_profile"
+  ],
+  "param_keys": [
+   "fips_required"
+  ],
+  "positions": [
+   {
+    "source": "FIPS",
+    "value": "no Argon2, ChaCha20 or bcrypt",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Common best practice",
+    "value": "Argon2id, ChaCha20-Poly1305",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "The FIPS profile switches primitives; the non-federal default is unchanged.",
+  "profiles": [
+   "fips-strict",
+   "fti-pub1075"
+  ]
+ },
+ {
+  "id": "c05",
+  "topic": "CIS versus STIG values",
+  "setting_keys": [],
+  "param_keys": [
+   "admin_idle_timeout_minutes",
+   "password_min_length"
+  ],
+  "positions": [
+   {
+    "source": "CIS recommendation",
+    "value": "one value for a setting",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "DISA STIG",
+    "value": "another value for the same setting",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "A device is assessed against one chosen profile at a time; this table lists where they disagree.",
+  "profiles": [
+   "baseline",
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "c06",
+  "topic": "Rev 2 versus Rev 3 of SP 800-171",
+  "setting_keys": [],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "DoD and CMMC enforcement",
+    "value": "Rev 2",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "NIST current",
+    "value": "Rev 3",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Keep both; every report states the revision.",
+  "profiles": []
+ },
+ {
+  "id": "c07",
+  "topic": "TLS versions and ciphers",
+  "setting_keys": [
+   "tls_profile"
+  ],
+  "param_keys": [
+   "tls_min_version"
+  ],
+  "positions": [
+   {
+    "source": "NIST SP 800-52",
+    "value": "allows 1.2 and requires 1.3 support",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "CNSA 2.0 timelines",
+    "value": "stronger suites",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "nginx profile files (default, FIPS, CNSA) ship with the installers. MMIT only asserts.",
+  "profiles": [
+   "fips-strict"
+  ]
+ },
+ {
+  "id": "c08",
+  "topic": "Open data versus restricted content",
+  "setting_keys": [],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "Offline-first",
+    "value": "ship nothing licensed",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Users",
+    "value": "want CIS results",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Import only. AI never sends licensed text to third parties.",
+  "profiles": []
+ },
+ {
+  "id": "c09",
+  "topic": "Monitoring volume versus bandwidth caps",
+  "setting_keys": [
+   "syslog_retention_days"
+  ],
+  "param_keys": [
+   "log_min_servers"
+  ],
+  "positions": [
+   {
+    "source": "More logging for AU controls",
+    "value": "more volume",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Small sites",
+    "value": "limited bandwidth",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Sampling and retention settings by profile; the trade-off is documented.",
+  "profiles": [
+   "baseline"
+  ]
+ },
+ {
+  "id": "l01",
+  "topic": "FIPS-mode SSH algorithm restriction",
+  "setting_keys": [
+   "fips_mode"
+  ],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "FIPS",
+    "value": "restricts SSH algorithms",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Older SSH peers",
+    "value": "need algorithms FIPS removes",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Check the algorithm lists on hosts in FIPS mode; never change them from MMIT.",
+  "profiles": [
+   "fips-strict"
+  ]
+ },
+ {
+  "id": "l02",
+  "topic": "configure_crypto_policy is high impact on a non-FIPS host",
+  "setting_keys": [
+   "fips_mode"
+  ],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "sets crypto policy FIPS",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Non-FIPS host",
+    "value": "the change needs a reboot and breaks older clients",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Never applied by default; shown as high impact with the disruption stated.",
+  "profiles": [
+   "fips-strict"
+  ]
+ },
+ {
+  "id": "l03",
+  "topic": "sshd idle timeout value",
+  "setting_keys": [],
+  "param_keys": [
+   "admin_idle_timeout_minutes"
+  ],
+  "positions": [
+   {
+    "source": "SCAP content",
+    "value": "prose about ClientAliveInterval with no resolved value",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "DISA STIG",
+    "value": "a specific value per profile",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "The profile value is used when a fix is generated.",
+  "profiles": [
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n01",
+  "topic": "Admin idle timeout",
+  "setting_keys": [],
+  "param_keys": [
+   "admin_idle_timeout_minutes",
+   "traffic_session_idle_minutes"
+  ],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "PAN NDM 10 minutes (AO-signed exception allowed), SRX 10, IOS-XE NDM 5 (CAT I)",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "CIS and MMIT checks",
+    "value": "10; Junos check 15; PAN ALG 15 for traffic sessions",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "One value per profile and per rule family; the finding shows the rule family value.",
+  "profiles": [
+   "baseline",
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n02",
+  "topic": "Password minimum length on devices",
+  "setting_keys": [
+   "pw_min_length"
+  ],
+  "param_keys": [
+   "password_min_length"
+  ],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "15 characters on PAN, Cisco, SRX and F5",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "MMIT CIS-derived PAN check",
+    "value": "12",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "NIST 800-63B Rev 4",
+    "value": "no composition rules; length by factor",
+    "note": "",
+    "verified": null
+   }
+  ],
+  "handling": "Profile value. The DISA profile keeps 15 and complexity because the STIG still requires them.",
+  "profiles": [
+   "baseline",
+   "identity-63b4",
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n03",
+  "topic": "Lockout",
+  "setting_keys": [
+   "sec_lock_max_minutes",
+   "sec_lock_threshold_account",
+   "sec_lock_threshold_pair"
+  ],
+  "param_keys": [
+   "lockout_attempts",
+   "lockout_mode",
+   "lockout_seconds"
+  ],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "3 tries and 900 seconds (FortiGate, F5, PAN account of last resort)",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "FortiGate default",
+    "value": "60 seconds",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "NIST 800-63B",
+    "value": "throttling is allowed instead of hard lockout",
+    "note": "",
+    "verified": null
+   }
+  ],
+  "handling": "Check threshold and duration; the profile selects lockout or throttle.",
+  "profiles": [
+   "identity-63b4",
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n04",
+  "topic": "FIPS mode on the device",
+  "setting_keys": [],
+  "param_keys": [
+   "fips_required"
+  ],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "FIPS-CC mode (PAN-09, FGT-07); FIPS-validated crypto on encryption intermediaries",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Vendors",
+    "value": "enabling FIPS-CC on FortiGate wipes the config and removes algorithms older peers need",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "MMIT only reads the flag and algorithm lists and never sets it. The result is N/A with a reason when the profile is not federal.",
+  "profiles": [
+   "fips-strict",
+   "fti-pub1075"
+  ]
+ },
+ {
+  "id": "n05",
+  "topic": "Cleartext management scope",
+  "setting_keys": [],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "no unnecessary or nonsecure services anywhere",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "CIS FortiGate 1.3",
+    "value": "disable on WAN only",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "The stricter STIG scope is used and labelled as STIG scope when CIS is the selected profile.",
+  "profiles": []
+ },
+ {
+  "id": "n06",
+  "topic": "NTP source",
+  "setting_keys": [],
+  "param_keys": [
+   "ntp_authenticated",
+   "ntp_min_sources"
+  ],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "two or more authenticated sources in different regions",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Offline-first sites",
+    "value": "no internet NTP; public servers may be blocked",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Customer time sources are a parameter; MMIT probes with its own SNTP client; no default public host in a fix.",
+  "profiles": [
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n07",
+  "topic": "Central logging transport",
+  "setting_keys": [],
+  "param_keys": [
+   "log_min_servers",
+   "log_transport"
+  ],
+  "positions": [
+   {
+    "source": "F5 TMOS Firewall STIG",
+    "value": "send log records over TCP to two servers; local queue when a server is lost",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Bandwidth-capped sites",
+    "value": "sampling (CM-14)",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Check transport and redundancy; retention and sampling stay a profile value.",
+  "profiles": [
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n08",
+  "topic": "Password storage on Cisco",
+  "setting_keys": [],
+  "param_keys": [
+   "cisco_password_type_min"
+  ],
+  "positions": [
+   {
+    "source": "DISA STIG",
+    "value": "type 7 allowed",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "NIST IA-5(1) and vendor guidance",
+    "value": "type 8 or 9",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Pass the STIG rule and add an advisory line.",
+  "profiles": [
+   "stig-legacy"
+  ]
+ },
+ {
+  "id": "n09",
+  "topic": "Control numbering",
+  "setting_keys": [],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "CCI list",
+    "value": "maps to SP 800-53 Rev 4",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Admin matrix and FedRAMP",
+    "value": "Rev 5; some controls moved or withdrawn",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Store both revisions per rule; import the NIST Rev 4 to Rev 5 mapping.",
+  "profiles": []
+ },
+ {
+  "id": "n10",
+  "topic": "STIG status versus vendor lifecycle",
+  "setting_keys": [],
+  "param_keys": [],
+  "positions": [
+   {
+    "source": "DISA STIG mirror",
+    "value": "a benchmark can show deprecated",
+    "note": "",
+    "verified": "2026-12-15"
+   },
+   {
+    "source": "Customers",
+    "value": "still audited against it",
+    "note": "",
+    "verified": "2026-12-15"
+   }
+  ],
+  "handling": "Keep the mapping and flag \"verify status\" in the UI.",
+  "profiles": []
+ }
+]

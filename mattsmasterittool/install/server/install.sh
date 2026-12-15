@@ -17,13 +17,14 @@
 #   --service NAME          MMIT_SERVICE (mmit)        systemd unit name
 #   --skip-content          MMIT_SKIP_CONTENT=1        do not download compliance content now (fetch later in Compliance > Library)
 #   --standalone            MMIT_STANDALONE=1          app only: no nginx, NTP/update helpers, backup cron or firewall changes
+#   --tls-profile NAME      MMIT_TLS_PROFILE           nginx TLS profile: default | fips | cnsa (install/tls/*.conf). Omitted on an upgrade = keep the one in use
 #   --uninstall                                        remove the service, unit and install folder
 # The web app ALWAYS runs as the non-root system user "mmit". No root unit or sudoers rule points inside the install folder.
 # Idempotent. Never deletes data on install/upgrade. Upgrades an old ITOps One install in /opt/itops -> /opt/mmit.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; SRC="$(cd "$HERE/../.." && pwd)"; STAMP=$(date +%Y%m%d-%H%M%S)
 APP="${MMIT_PREFIX:-/opt/mmit}"; SVC="${MMIT_SERVICE:-mmit}"; PORT="${MMIT_PORT:-8080}"; BIND="${MMIT_BIND:-127.0.0.1}"
-STANDALONE="${MMIT_STANDALONE:-0}"; SKIP_CONTENT="${MMIT_SKIP_CONTENT:-0}"; UNINSTALL=0; PURGE=0
+TLS_PROFILE="${MMIT_TLS_PROFILE:-}"; STANDALONE="${MMIT_STANDALONE:-0}"; SKIP_CONTENT="${MMIT_SKIP_CONTENT:-0}"; UNINSTALL=0; PURGE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --accept-license) export MMIT_ACCEPT_LICENSE=yes ;;
@@ -34,8 +35,9 @@ while [ $# -gt 0 ]; do
     --service) SVC="$2"; shift ;;
     --skip-content) SKIP_CONTENT=1 ;;
     --standalone) STANDALONE=1 ;;
+    --tls-profile) TLS_PROFILE="$2"; shift ;;
     --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)"; exit 1 ;;
   esac; shift
 done
@@ -46,6 +48,7 @@ APP="${APP%/}"; OLD=/opt/itops; UNIT=/etc/systemd/system/$SVC.service
 # Shared system pieces (nginx site, NTP + update helpers, backup cron) belong only to the default full install.
 SHARED=1; { [ "$STANDALONE" = 1 ] || [ "$SVC" != mmit ] || [ "$APP" != /opt/mmit ]; } && SHARED=0
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+case "$TLS_PROFILE" in ""|default|fips|cnsa) ;; *) echo "--tls-profile must be default, fips or cnsa"; exit 1 ;; esac
 
 if [ "$UNINSTALL" = 1 ]; then
   echo "Uninstalling MMIT service '$SVC' from $APP"
@@ -55,7 +58,7 @@ if [ "$UNINSTALL" = 1 ]; then
     systemctl disable --now mmit-ntp.path mmit-update.path mmit-update.timer 2>/dev/null || true
     rm -f /etc/systemd/system/mmit-ntp.* /etc/systemd/system/mmit-update.* /etc/sudoers.d/mmit-ntp /etc/cron.d/mmit-backup
     rm -f /usr/local/sbin/mmit-ntp-apply /usr/local/sbin/mmit-update-apply; rm -rf /usr/local/lib/mmit-update
-    rm -f /etc/nginx/sites-enabled/mmit /etc/nginx/sites-available/mmit /etc/nginx/conf.d/mmit.conf /etc/nginx/mmit-proxy-key.conf /etc/nginx/mmit-cac-ssl.conf
+    rm -f /etc/nginx/sites-enabled/mmit /etc/nginx/sites-available/mmit /etc/nginx/conf.d/mmit.conf /etc/nginx/mmit-proxy-key.conf /etc/nginx/mmit-cac-ssl.conf /etc/nginx/mmit-tls.conf
     command -v nginx >/dev/null && nginx -t 2>/dev/null && systemctl reload nginx 2>/dev/null || true
     systemctl daemon-reload
   fi
@@ -71,6 +74,7 @@ fi
 if command -v apt-get >/dev/null; then PM=apt; elif command -v dnf >/dev/null; then PM=dnf; else echo "Unsupported OS: need apt-get or dnf"; exit 1; fi
 echo "MMIT install: prefix=$APP service=$SVC port=$PORT bind=$BIND standalone=$STANDALONE package-manager=$PM"
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+case "$TLS_PROFILE" in ""|default|fips|cnsa) ;; *) echo "--tls-profile must be default, fips or cnsa"; exit 1 ;; esac
 # ---- legal notice (Apache-2.0 §§ 7–8) ----
 ACCEPT_RECORD_DIR="${ACCEPT_RECORD_DIR:-$APP/data}" MMIT_DATA_DIR="${MMIT_DATA_DIR:-$APP/data}" \
   bash "$HERE/../accept_license.sh" || exit $?
@@ -165,9 +169,22 @@ if command -v restorecon >/dev/null; then restorecon -R "$APP" 2>/dev/null || tr
 if [ "$SHARED" = 1 ]; then
 # ---- TLS + nginx + helpers (default full install only) ----
 mkdir -p /etc/ssl/mmit
-[ -f /etc/ssl/mmit/mmit.crt ] || openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$(hostname -f)" \
-  -addext "subjectAltName=DNS:$(hostname -f),IP:$(hostname -I | awk '{print $1}')" -keyout /etc/ssl/mmit/mmit.key -out /etc/ssl/mmit/mmit.crt
+# TLS profile (B-20): explicit choice > the profile already in use (an upgrade never changes it) > default
+TLSD="$HERE/../tls"
+[ -n "$TLS_PROFILE" ] || TLS_PROFILE="$(sed -n 's/^# mmit-tls-profile: //p' /etc/nginx/mmit-tls.conf 2>/dev/null | head -1)"
+TLS_PROFILE="${TLS_PROFILE:-default}"; [ -f "$TLSD/$TLS_PROFILE.conf" ] || { echo "TLS profile $TLS_PROFILE not found in $TLSD"; exit 1; }
+if [ "$TLS_PROFILE" != default ]; then
+  NGV="$(nginx -v 2>&1 | sed -n 's#.*nginx/\([0-9.]*\).*#\1#p')"
+  [ -n "$NGV" ] && [ "$(printf '%s\n1.19.4\n' "$NGV" | sort -V | head -1)" = 1.19.4 ] || { echo "TLS profile $TLS_PROFILE needs nginx 1.19.4 or newer (found ${NGV:-none}); nothing changed in nginx"; exit 1; }
+fi
+if [ ! -f /etc/ssl/mmit/mmit.crt ]; then
+  KEY="-newkey rsa:3072"; [ "$TLS_PROFILE" = cnsa ] && KEY="-newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384"
+  openssl req -x509 $KEY -nodes -days 825 -subj "/CN=$(hostname -f)" \
+    -addext "subjectAltName=DNS:$(hostname -f),IP:$(hostname -I | awk '{print $1}')" -keyout /etc/ssl/mmit/mmit.key -out /etc/ssl/mmit/mmit.crt
+fi
 chmod 600 /etc/ssl/mmit/mmit.key
+bash "$TLSD/check-cert.sh" "$TLS_PROFILE" /etc/ssl/mmit/mmit.crt || { echo "install a certificate that fits the $TLS_PROFILE profile in /etc/ssl/mmit and run the installer again; nginx was not changed"; exit 1; }
+install -m 0644 "$TLSD/$TLS_PROFILE.conf" /etc/nginx/mmit-tls.conf; echo "nginx TLS profile: $TLS_PROFILE"
 # nginx snippets: proxy key (proves CAC headers came from this nginx) + optional client-cert verification
 [ -f "$APP/data/cac_proxy_key" ] || { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$APP/data/cac_proxy_key"; chown mmit:mmit "$APP/data/cac_proxy_key"; chmod 600 "$APP/data/cac_proxy_key"; }
 printf 'proxy_set_header X-MMIT-Proxy-Key "%s";\n' "$(cat "$APP/data/cac_proxy_key")" > /etc/nginx/mmit-proxy-key.conf; chmod 640 /etc/nginx/mmit-proxy-key.conf; chgrp www-data /etc/nginx/mmit-proxy-key.conf 2>/dev/null || true

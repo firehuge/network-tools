@@ -41,7 +41,7 @@ def _raw(sql, args=()):
 
 # Non-urgent, condition-based reminders re-checked on every scheduler tick: one alert/email per identical message per day
 # (urgent kinds such as P1, DEVICE_DOWN, IPSEC_TUNNEL_DOWN keep the 1-hour window). Milestone schedules (p4/milestones.py, 0.39) replace EOL / RENEWAL / LICENSE expiry here while their schedule is on.
-DAILY_KINDS = {"BUDGET_FORECAST", "BUDGET_OVERRUN", "CERT_WEAK", "EOL", "KEV", "LICENSE", "pam-rotation", "REMINDER_DIGEST", "RENEWAL"}
+DAILY_KINDS = {"BUDGET_FORECAST", "BUDGET_OVERRUN", "CAPTURE_DUE", "CERT_WEAK", "EOL", "EVIDENCE_SIGNOFF_EXPIRED", "EVIDENCE_STALE", "KEV", "LICENSE", "PROFILE_DEVIATION_EXPIRED", "REMINDER_DIGEST", "RENEWAL", "pam-rotation"}
 
 def fire(kind, severity, message, org_id=None, asset_id=None):
     """Record an alert (owned by org_id / owner_org()) and deliver it to the platform-managed MSP-wide
@@ -74,7 +74,7 @@ def _deliver(aid, kind, severity, message, org_id=None):
     if s.get("splunk_hec_url") and s.get("splunk_hec_token"):
         try:
             httpx.post(s["splunk_hec_url"], json={"event": payload, "sourcetype": "itops:alert"},
-                       headers={"Authorization": "Splunk " + s["splunk_hec_token"]}, timeout=5, verify=False); out.append("splunk")
+                       headers={"Authorization": "Splunk " + s["splunk_hec_token"]}, timeout=5, verify=(s.get("splunk_hec_verify") or "1") != "0"); out.append("splunk")   # certificate verification on unless an administrator turned it off (audited)
         except Exception as e: out.append(f"splunk-failed:{type(e).__name__}")
     if s.get("smtp_host") and s.get("alert_emails"):
         try:

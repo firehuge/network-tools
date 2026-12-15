@@ -40,13 +40,13 @@ db.execute("DELETE FROM org_members WHERE username='tn_none'"); db.commit()
 
 adm = S("tn_adm", P); isso = S("tn_isso", P); ro = S("tn_ro", P); none = S("tn_none", P)
 
-t = adm.get("/assets").text
+t = adm.get("/assets?per=200").text
 assert "tn-acme" in t and "tn-east" in t and "tn-globex" not in t and "tn-null" not in t; ok("tenant_admin assets scoped; NULL hidden")
-t = isso.get("/assets").text
+t = isso.get("/assets?per=200").text
 assert "tn-acme" in t and "tn-globex" in t and "tn-initech" not in t; ok("multi ISSO sees A+B not C")
-assert "tn-acme" in ro.get("/assets").text and "tn-globex" not in ro.get("/assets").text; ok("readonly scoped to A")
+assert "tn-acme" in ro.get("/assets?per=200").text and "tn-globex" not in ro.get("/assets?per=200").text; ok("readonly scoped to A")
 # no-member: fail-closed — empty asset list / no cross leak
-nt = none.get("/assets").text
+nt = none.get("/assets?per=200").text
 assert "tn-acme" not in nt and "tn-globex" not in nt and "tn-initech" not in nt; ok("no-member sees no tenant assets")
 
 # guessed IDs
@@ -157,7 +157,7 @@ H = {"Authorization": "Bearer " + tk["access_token"]}
 names = {a["name"] for a in h.get("/api/v1/assets", headers=H).json()["items"]}
 assert "tn-acme" in names and "tn-globex" not in names and "tn-null" not in names; ok("API scoped; NULL excluded")
 
-assert "tn-globex" in c.get("/assets").text and "tn-null" in c.get("/assets").text; ok("platform admin sees all including NULL")
+assert "tn-globex" in c.get("/assets?per=200").text and "tn-null" in c.get("/assets?per=200").text; ok("platform admin sees all including NULL")
 
 # cleanup soft
 db.execute("UPDATE webhooks SET active=0"); db.execute("DELETE FROM assets WHERE name LIKE 'tn-%'"); db.execute("DELETE FROM vault_creds WHERE name LIKE 'tn-%'"); db.execute("DELETE FROM subnets WHERE cidr LIKE '10.66.%'"); db.execute("DELETE FROM mirs WHERE short LIKE 'tn-mir-%'"); db.execute("DELETE FROM dcim_cables"); db.execute("DELETE FROM dcim_mounts WHERE rack_id IN (SELECT id FROM dcim_racks WHERE name LIKE 'E2E%')"); db.execute("DELETE FROM dcim_racks WHERE name LIKE 'E2E%'"); db.execute("DELETE FROM dcim_sites WHERE name LIKE 'E2E%'"); db.commit()

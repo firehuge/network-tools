@@ -58,7 +58,10 @@ def admin_mfa_required(u) -> bool:
 
 def user_needs_mfa_enroll(u) -> bool:
     """Tenant or the administrator policy requires MFA and this account has not opted in yet. Does not flip totp_enabled."""
-    return bool(u) and (tenant_requires_mfa(u) or admin_mfa_required(u)) and not user_has_totp(u)
+    if not u or user_has_totp(u): return False
+    if tenant_requires_mfa(u) or admin_mfa_required(u): return True
+    from . import pwpolicy   # B-06: a profile or organization parameter can also require MFA (break-glass and the last administrator are exempt)
+    return pwpolicy.profile_requires_mfa(u)
 
 def mfa_enroll_path(path: str) -> bool:
     pth = path or "/"
@@ -191,6 +194,9 @@ def mfa_disable(request: Request, u=Depends(user), password: str = Form(...), co
 
 @router.get("/login/mfa", response_class=HTMLResponse)
 def mfa_login_page(request: Request):
+    from .banner import gate as _bn_gate
+    _g = _bn_gate(request, "/login")
+    if _g: return _g
     from .. import authguard as ag
     if not ag.mfa_pending_ok(request.session):
         return RedirectResponse("/login", 303)
@@ -206,6 +212,8 @@ def _mfa_page(request, msg, status):
 
 @router.post("/login/mfa")
 def mfa_login_post(request: Request, code: str = Form(...)):
+    from .banner import needs_ack as _bn_needs
+    if _bn_needs(request): return RedirectResponse("/login", 303)
     from .. import authguard as ag
     uid = request.session.get("mfa_uid")
     if not uid or not ag.mfa_pending_ok(request.session):
@@ -230,4 +238,8 @@ def mfa_login_post(request: Request, code: str = Form(...)):
     sec.touch_session(request.session)
     ag.log_event("LOGIN_OK", request, u["username"], mfa="yes")
     audit(u, "login (mfa)")
+    try:
+        from .banner import record_login; record_login(request, u, "password+mfa")
+    except Exception:
+        pass
     return RedirectResponse("/", 303)

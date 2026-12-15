@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}Sign-in security{% endblock %}{% block body %}
 {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
 <h1>Sign-in security</h1>
+{% if gov %}<div class="msg">Governed by a compliance profile: {% for k, p in gov.items() %}{{k}} ({{p}}){% if not loop.last %}, {% endif %}{% endfor %}. A change here shows as drift on <a href="/settings/profiles/drift">Compliance profiles</a> unless a deviation is approved.</div>{% endif %}
 <p class="muted">Protects the sign-in page and sessions from guessing and stolen-cookie attacks. Failed attempts are counted per address, per account name and per address-and-account pair. Each repeat lockout doubles in length up to the longest lockout below. Alerts are limited to one per day; the details stay on this page. Run MMIT behind a VPN, Cloudflare Access or a TLS reverse proxy as well (see docs/security/DEPLOYMENT-SECURITY.md).</p>
 
 <div class="card"><h3>Last 24 hours</h3>
@@ -27,4 +28,18 @@
 <table><tr><th>Time</th><th>Event</th><th>Address</th><th>Account</th><th>Detail</th></tr>
 {% for e in events %}<tr><td>{{ e.ts_s }}</td><td>{{ e.kind }}</td><td>{{ e.ip }}</td><td>{{ e.username }}</td><td>{{ e.detail }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No activity recorded yet.</td></tr>{% endfor %}</table>
 <p class="muted">Also written to <code>auth.log</code> in the data folder and to the service log, one line per event, for fail2ban (docs/security/fail2ban).</p></div>
+
+<div class="card" id="banner"><h3>Sign-in consent banner</h3>
+<p class="muted">Shows a notice before anyone can sign in (local login, multi-factor step, SSO and CAC, and the customer portal's sign-in). The visitor must tick the box and continue. Each acknowledgement is recorded in the audit log; after a successful sign-in it is recorded again with the user, the time and the source address. Changing the text asks everyone again. This is separate from the login banner on network devices.</p>
+<form method="post" action="/settings/security/banner">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<fieldset style="border:0;padding:0"><legend><b>Banner</b></legend>
+{% for k, l in bn_modes.items() %}<label style="display:block"><input type="radio" name="signin_banner_mode" value="{{ k }}" {{ 'checked' if bn.mode == k }}> {{ l }}</label>{% endfor %}</fieldset>
+<label for="bn_custom">Custom text (used when "Custom text" is selected; plain text, up to 8000 characters)</label>
+<textarea id="bn_custom" name="signin_banner_custom" rows="6" style="width:100%">{{ bn.custom or bn_neutral }}</textarea>
+<p><label><input type="checkbox" name="signin_banner_after_login" value="1" {{ 'checked' if bn.after }}> Also show the banner again after sign-in (once per session)</label></p>
+<p><button class="btn">Save banner</button></p>
+</form>
+<details><summary>Standard federal text (DoD and DoW variants)</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ bn_presets.dod }}</pre><p class="muted">The DoW variant is identical except that the title says "DoW".</p></details>
+</div>
 {% endblock %}

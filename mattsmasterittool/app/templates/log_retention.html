@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block body %}
 <h1>Log retention</h1>
+{% if gov %}<div class="msg">Governed by compliance profile {{gov}}. A change here shows as drift on <a href="/settings/profiles/drift">Compliance profiles</a> unless a deviation is approved.</div>{% endif %}
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">OMB <b>M-26-14</b> (May 22, 2026) replaced M-21-31. It asks agencies to keep logs <b>searchable for 6 months</b> and <b>retrievable for 1 year</b>.
 MMIT keeps recent logs in search, then moves each older day into a compressed archive file with a SHA-256 fingerprint, and deletes archives after the archive period.</p>

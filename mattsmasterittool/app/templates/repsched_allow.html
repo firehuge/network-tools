@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Allowed report recipients{% endblock %}{% block body %}
+<h1>Allowed email recipients for scheduled reports</h1>
+<p class="small">A scheduled report can be emailed only to its owner's own address or to an address or domain listed here for the schedule's organisation (or listed for all organisations by a platform admin). The list is checked when a schedule is saved and again when each email is sent.</p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<table class="tbl"><tr><th scope="col">Organisation</th><th scope="col">Address or domain</th><th scope="col">Added by</th><th scope="col">When</th><th scope="col"></th></tr>
+{% for r in rows %}<tr><td>{{ r.org or 'All organisations' }}</td><td><code>{{r.pattern}}</code></td><td>{{r.added_by}}</td><td>{{r.ts}}</td><td><form method="post" action="/reports/schedules/allowlist"><input type="hidden" name="action" value="delete"><input type="hidden" name="aid" value="{{r.id}}"><button class="btn sm">Remove</button></form></td></tr>
+{% else %}<tr><td colspan="5" class="muted">Nothing listed: only each owner's own address can receive scheduled email.</td></tr>{% endfor %}</table>
+<form method="post" action="/reports/schedules/allowlist" class="row"><input type="hidden" name="action" value="add">
+<label>Organisation <select name="org_id">{% if admin %}<option value="">All organisations</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Address or domain <input name="pattern" required maxlength="260" placeholder="name@example.com or @example.com"></label> <button class="btn sm">Add</button></form>
+<p><a href="/reports/schedules">Scheduled reports</a></p>
+{% endblock %}

@@ -451,9 +451,10 @@ def check_side(asset, peer_ip, names):
             return G.parse_forti_ipsec(r.json(), peer_ip, names)
         if v == "ftd": return "Unknown", "FDM REST has no read-only VPN status call; see FDM Monitoring > Site-to-Site VPN or 'show crypto ikev2 sa'"
         cmds = {"vyos": [P.VYOS_W + "show vpn ipsec sa"], "mikrotik": ["/ip ipsec active-peers print detail without-paging", "/ip ipsec peer print terse"],
-                "pfsense": [G.PFSENSE_SWANCTL], "cisco": ["show crypto ikev2 sa", "show crypto isakmp sa"]}.get(v)
+                "pfsense": [G.PFSENSE_SWANCTL], "cisco": ["show crypto ikev2 sa", "show crypto isakmp sa"], "juniper": list(G.JUNOS_CMDS)}.get(v)
         if not cmds: return "Unknown", f"status check not supported for {v}"
         out, _ = topo.ssh_run(cn, cmds)
+        if v == "juniper": return G.parse_junos_sa(out.get(cmds[0]), out.get(cmds[1]), out.get(cmds[2]), peer_ip)
         if v == "vyos": return G.parse_vyos_sa(out.get(cmds[0]), peer_ip)
         if v == "mikrotik": return G.parse_ros_peers(out.get(cmds[0]), out.get(cmds[1]), peer_ip)
         if v == "pfsense":

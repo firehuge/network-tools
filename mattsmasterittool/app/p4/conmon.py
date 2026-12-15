@@ -100,7 +100,7 @@ def open_at(f, day):
 def summary(sid, month):
     start, end = month_bounds(month); _, pend = month_bounds(prev_month(month)); F = boundary_findings(sid)
     S = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True) or {}
-    sev = lambda s: "High" if s in ("Critical", "High") else "Moderate" if s in ("Medium", "Moderate") else "Low"
+    sev = lambda s: "High" if s in ("Critical", "High") else "Moderate" if s in ("Medium", "Moderate", "Unknown") else "Low"
     out = {"month": month, "by_sev": {k: {"open": 0, "new": 0, "closed": 0, "overdue": 0} for k in ("High", "Moderate", "Low")}}
     now_open, prev_open, overdue = [], [], []
     for f in F:

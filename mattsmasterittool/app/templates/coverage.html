@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block body %}<h1>Control coverage</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="small"><b>Class is potential, not coverage.</b> Only "Decides" means MMIT settles the control today. A = a rule decides, B = AI may propose and a person signs, C = manual with guided capture.</p>
+<form class="row card" method="get" action="/compliance/coverage">
+<label>Scope <select name="scope"><option value="assets" {{'selected' if d.scope=='assets'}}>Controls on my devices</option><option value="library" {{'selected' if d.scope=='library'}}>Whole library</option></select></label>
+<label>Framework <select name="framework"><option value="">All</option>{% for x in fws %}<option value="{{x.key}}" {{'selected' if x.key==f.framework}}>{{x.name}} {{x.version or ''}}</option>{% endfor %}</select></label>
+<label>Kind <select name="kind"><option value="">All</option>{% for k in kinds %}<option {{'selected' if k==f.kind}}>{{k}}</option>{% endfor %}</select></label>
+<label>Vendor <select name="vendor"><option value="">All</option>{% for v in vendors %}<option {{'selected' if v==f.vendor}}>{{v}}</option>{% endfor %}</select></label>
+<label>Severity <select name="sev"><option value="">All</option>{% for s in ['high','low','medium'] %}<option {{'selected' if s==f.sev}}>{{s}}</option>{% endfor %}</select></label>
+{% if plat %}<label>Org id <input name="org" value="{{f.org}}" size="4" inputmode="numeric"></label>{% endif %}
+<button class="btn sm">Show</button> <a href="/compliance/coverage.csv?{{request.url.query}}">CSV</a> · <a href="/compliance/coverage.xlsx?{{request.url.query}}">XLSX</a> · <a href="/compliance/coverage.json?{{request.url.query}}">JSON</a> · <a href="/compliance/coverage/worklist.csv?scope={{d.scope}}">Builders' worklist (CSV)</a></form>
+<div class="grid2">
+<div class="card"><div class="muted">Controls</div><div style="font-size:26px;font-weight:700">{{d.tiles.controls}}</div></div>
+<div class="card"><div class="muted">A / B / C / unclassified</div><div style="font-size:22px;font-weight:700">{{d.tiles.pct_a}}% / {{d.tiles.pct_b}}% / {{d.tiles.pct_c}}% / {{d.tiles.pct_unclassified}}%</div></div>
+<div class="card"><div class="muted">Automation realized (A that MMIT decides)</div><div style="font-size:26px;font-weight:700">{{d.tiles.realized}}%</div></div>
+<div class="card"><div class="muted">Automation gap (A not decided yet, the build worklist)</div><div style="font-size:26px;font-weight:700">{{d.tiles.gap}}</div></div>
+<div class="card"><div class="muted">Manual burden (B and C with no valid attestation or fresh evidence)</div><div style="font-size:26px;font-weight:700">{{ d.tiles.manual_burden if d.tiles.manual_burden is not none else 'n/a for the library scope' }}</div></div>
+{% if d.tiles.checklist_rows is not none %}<div class="card"><div class="muted">Checklist rows (controls times devices)</div><div style="font-size:26px;font-weight:700">{{d.tiles.checklist_rows}}</div></div>{% endif %}</div>
+{% if chart %}<div class="card"><h3>Classes per framework</h3>{{chart|safe}}</div>{% endif %}
+<table><caption class="small">Same numbers as the chart. Reviewed % is the share of classified controls a platform admin marked reviewed.</caption>
+<tr><th scope="col">Framework</th><th scope="col">Version</th><th scope="col">Vendor</th><th scope="col">Controls</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">Unclassified</th><th scope="col">Decides</th><th scope="col">Partial</th><th scope="col">None</th><th scope="col">Reviewed %</th></tr>
+{% for r in d.rows %}<tr><th scope="row"><a href="/library?qs={{r.framework|urlencode}}">{{r.framework}}</a></th><td>{{r.version or ''}}</td><td>{{r.vendor}}</td><td>{{r.controls}}</td><td>{{r.A}}</td><td>{{r.B}}</td><td>{{r.C}}</td><td>{{r.unclassified}}</td><td>{{r.decides}}</td><td>{{r.partial}}</td><td>{{r.none}}</td><td>{{r.reviewed_pct}}%</td></tr>
+{% else %}<tr><td colspan="12" class="muted">No frameworks to show. Import a benchmark in the Library, or assign one to a device.</td></tr>{% endfor %}</table>
+{% if plat %}<div class="card"><h3>Classification data (platform admin)</h3>
+<form method="post" action="/compliance/coverage/seed" class="row"><button class="btn sm">Load bundled seed</button> <small class="muted">IDs and labels only; safe to repeat. A person's own class always wins.</small></form>
+<form method="post" action="/compliance/coverage/auto" class="row"><label>Framework <select name="framework_id"><option value="0">All frameworks</option>{% for x in fws %}<option value="{{x.id}}">{{x.name}} {{x.version or ""}}</option>{% endfor %}</select></label><button class="btn sm">Classify unclassified controls</button></form>
+{% if loads %}<table><tr><th scope="col">Seed file</th><th scope="col">Rows</th><th scope="col">Matched</th><th scope="col">Unmatched</th><th scope="col">When</th></tr>{% for l in loads %}<tr><td>{{l.file}}</td><td>{{l.rows}}</td><td>{{l.matched}}</td><td>{{l.unmatched}}</td><td>{{l.ts}}</td></tr>{% endfor %}</table>{% endif %}</div>{% endif %}
+{% endblock %}

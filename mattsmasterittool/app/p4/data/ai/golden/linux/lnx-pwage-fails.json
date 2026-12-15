@@ -1,0 +1,21 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "PASS_MAX_DAYS 99999\nPASS_MIN_DAYS 0"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-PWAGE",
+  "params": {
+   "max_days": 60
+  },
+  "requirement": "Enforce a maximum password lifetime of 60 days. (synthetic)",
+  "title": "Passwords expire within 60 days"
+ },
+ "expected": "Open",
+ "id": "lnx-pwage-fails",
+ "must_cite": [
+  "PASS_MAX_DAYS 99999"
+ ]
+}

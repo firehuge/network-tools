@@ -179,6 +179,7 @@ IOS_CMDS = ("show lldp neighbors", "show cdp neighbors", "show ip arp", "show ip
 VYOS_W = "/opt/vyatta/bin/vyatta-op-cmd-wrapper "
 VYOS_CMDS = (VYOS_W + "show lldp neighbors", VYOS_W + "show arp", VYOS_W + "show interfaces", VYOS_W + "show ip route")
 ROS_CMDS = ("/ip neighbor print terse", "/ip arp print terse", "/ip address print terse", "/ip route print terse")
+JUNOS_CMDS = ("show arp no-resolve | no-more", "show interfaces terse | no-more")
 PFS_CMDS = ("arp -an", "ifconfig", "netstat -rn -f inet", "lldpctl -f keyvalue 2>/dev/null")
 
 _IFWORD = r"(?:[A-Za-z]+(?:Ethernet|Gig|Fas|Ten|Twe|For|Hun|Eth|Lo|Po|Vl|Tu|Mg|Gi|Te|Fa|Et|Se)[\w./-]*|(?:Gi|Te|Fa|Eth|Lo|Po|Vl|Tu|Mg|Se|Twe|Fo|Hu)[\w./-]*)"
@@ -299,6 +300,26 @@ def parse_ros(outs):
     for ln in (outs.get(ROS_CMDS[3], "") or "").splitlines():
         d = _kv(ln)
         if is_ip(d.get("gateway")) and not _ros_off(ln): r["routes"].append({"dst": d.get("dst-address", "0.0.0.0/0"), "gw": d["gateway"], "iface": ""})
+    return r
+
+
+_JUNOS_SKIP = re.compile(r"^(lo0\.1638\d|lo0\.32768|sp-|fxp1|em\d|bme)")
+
+
+def parse_junos(outs):
+    """Junos 'show arp no-resolve' (MAC, IP, interface, flags) and 'show interfaces terse' (inet rows; continuation lines belong to the last name).
+    Internal addresses (lo0.16384/16385, sp-*) are skipped. LLDP and routes are not read yet."""
+    r = {"lldp": [], "arp": [], "ifaces": [], "routes": []}
+    for ln in (outs.get(JUNOS_CMDS[0], "") or "").splitlines():
+        t = ln.split()
+        if len(t) >= 3 and norm_mac(t[0]) and is_ip(t[1]): r["arp"].append({"ip": t[1], "mac": norm_mac(t[0]), "port": t[2]})
+    cur = None
+    for ln in (outs.get(JUNOS_CMDS[1], "") or "").splitlines():
+        hm = re.match(r"^(\S+)\s+(?:up|down)\s+(?:up|down)\b", ln)
+        if hm: cur = hm.group(1)
+        if not cur or _JUNOS_SKIP.match(cur): continue
+        m = re.search(rf"\binet\s+({IP4})(?:/(\d+))?(?:\s|$)", ln) or (None if hm else re.match(rf"^\s+({IP4})(?:/(\d+))?(?:\s|$)", ln))
+        if m and not m.group(1).startswith("127."): r["ifaces"].append({"name": cur, "ip": m.group(1), "prefix": int(m.group(2)) if m.group(2) else None})
     return r
 
 

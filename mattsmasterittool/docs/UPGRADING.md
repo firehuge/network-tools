@@ -93,3 +93,20 @@ If you need to go back manually after a successful upgrade:
 - Publish GitHub Releases by itself (`scripts/release.sh` builds a signed release; a maintainer attaches it).
 - Bypass Cloudflare, change tokens/passwords, remap tenants, or push config to devices.
 - Email or schedule notifications.
+
+## Master keys and key escrow (CR-02, after the key-ring release)
+
+* On first start the server adopts `data/secrets.key` into `data/keyring.json`. Both files stay; neither goes into MMIT self-backups any more.
+* Right after the upgrade, open **Admin > Crypto & keys** and **export a key escrow**. Keep it offline, apart from the backups, with a passphrase that differs
+  from the backup passphrase. A restore on a new server needs it (import the escrow first, then restore).
+* The upgrade script's own pre-upgrade backup is local and unaffected.
+* Rolling back to an earlier MMIT: the old code reads only `secrets.key`. That works while no key rotation has run and the vault cipher is Fernet
+  (the default on a non-FIPS host). After a rotation or a switch to AES-256-GCM, do not roll back past this release.
+* Details: `docs/security/FIPS-AND-KEYS.md`.
+
+## FIPS build items (B-20)
+
+* **HA pair:** upgrade the standby first (or both together). New backups and HA snapshots use the MMITBK2 format, which an older node cannot read; to keep an older standby syncing during the change set Backup cipher = legacy on the primary (Crypto & keys), then switch back.
+* **Passwords:** nothing changes on a non-FIPS host (bcrypt stays the default). On a FIPS host, or after choosing PBKDF2 / FIPS-strict, hashes convert as users sign in. Do not roll back past this release after that without resetting those users' passwords.
+* **Sessions:** nobody is signed out at the upgrade; old cookies work for 8 hours (set `MMIT_SESSION_LEGACY=0` to force everyone to sign in again right away).
+* **nginx:** re-running the installer keeps the TLS profile already in use. Choose `fips` / `cnsa` explicitly with `--tls-profile` and check the certificate first (`install/tls/check-cert.sh fips /etc/ssl/mmit/mmit.crt`).

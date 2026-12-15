@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "logging host 192.0.2.50\nlogging trap informational"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-LOG",
+  "params": {},
+  "requirement": "Send audit records to a central log server. (synthetic)",
+  "title": "Logs are sent to a central log server"
+ },
+ "expected": "Not_a_Finding",
+ "id": "net-log-meets",
+ "must_cite": [
+  "logging host 192.0.2.50"
+ ]
+}

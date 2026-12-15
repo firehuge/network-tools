@@ -127,13 +127,18 @@ def _path(name):
     if not os.path.isfile(p): raise HTTPException(404)
     return p
 
+def _gov():
+    try:
+        from . import profiles; return profiles.governed("syslog_retention_days")
+    except Exception: return None
+
 @router.get("/logs/retention", response_class=HTMLResponse)
 def page(request: Request, msg: str = "", u=Depends(user)):
     require(u, *VIEW)
     s, a = days(); st = storage()
     oldest = (ten.q_raw("SELECT MIN(rx) m FROM logs")[0] or {}).get("m")
     return render(request, "log_retention.html", u, s=s, a=a, st=st, human=human, files=_files()[:400], oldest=oldest, ok=compliant(), msg=msg,
-                  fwd=setting("syslog_fwd_hec") == "1" or bool(setting("syslog_fwd_host")), M_S=M2614_SEARCH, M_A=M2614_ARCHIVE)
+                  fwd=setting("syslog_fwd_hec") == "1" or bool(setting("syslog_fwd_host")), M_S=M2614_SEARCH, M_A=M2614_ARCHIVE, gov=_gov())
 
 @router.post("/logs/retention")
 def save(u=Depends(user), searchable_days: str = Form(...), archive_days: str = Form(...)):
@@ -143,6 +148,9 @@ def save(u=Depends(user), searchable_days: str = Form(...), archive_days: str = 
     if s < 1 or s > 3650 or a < 0 or a > 3650: raise HTTPException(400, "Days must be 1-3650 (archive 0 = off)")
     if a and a <= s: raise HTTPException(400, "Archive period must be longer than the searchable period (or 0 for no archive)")
     for k, v in (("syslog_retention_days", s), ("log_archive_days", a)): ex("INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)", (k, str(v)))
+    try:
+        from . import profiles; profiles.note_change("syslog_retention_days")
+    except Exception: pass
     audit(u, f"log retention: searchable {s} days, archive {a} days" + ("" if s >= M2614_SEARCH and a >= M2614_ARCHIVE else " (below M-26-14)"))
     return go("/logs/retention", "Saved." + ("" if s >= M2614_SEARCH and a >= M2614_ARCHIVE else " Note: this is shorter than M-26-14 (6 months searchable, 1 year retrievable)."))
 

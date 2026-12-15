@@ -69,7 +69,7 @@ def _ssh_exec(host, port, user, password, command, timeout=15):
         raise RuntimeError("refusing non-allowlisted SSH command shape")
     import paramiko
     cl = paramiko.SSHClient()
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    from .. import sshpin; sshpin.apply(cl, host, port or 22)
     cl.connect(host, port=port or 22, username=user, password=password, timeout=min(timeout, 20),
                look_for_keys=False, allow_agent=False)
     try:

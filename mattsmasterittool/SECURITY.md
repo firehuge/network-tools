@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.39.x (beta) | Yes |
-| 0.38.x (beta) | Until 0.39 is installed |
+| 0.40.x (beta) | Yes |
+| 0.39.x (beta) | Until 0.40 is installed |
 | < 0.38  | No (upgrade recommended) |
 
 Security fixes ship on the current minor line. Upgrade with `install/server/upgrade.sh` (see `docs/UPGRADING.md`).

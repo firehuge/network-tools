@@ -1,0 +1,268 @@
+{
+ "id": "stig-legacy",
+ "name": "STIG legacy (older DISA-style settings)",
+ "version": "1.0.0",
+ "extends": "baseline",
+ "description": "Stricter, older DISA-style values: 15 character passwords with four character classes, short idle time, three-attempt lockout and a sign-in banner.",
+ "intended_for": "Systems still assessed against DISA STIG values",
+ "values": {
+  "pw_min_length": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "password length 15 characters",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "pw_composition": {
+   "value": "four_classes",
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "password composition",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "pw_max_age_days": {
+   "value": 60,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "maximum password age (differs per STIG)",
+     "verified": null
+    }
+   ],
+   "rationale": "Differs per STIG: confirm for the product in scope"
+  },
+  "sec_session_idle_minutes": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "session lock after 15 minutes",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_threshold_account": {
+   "value": 3,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "three consecutive invalid attempts",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_threshold_pair": {
+   "value": 3,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "three consecutive invalid attempts",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_max_minutes": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "lockout duration 900 seconds (15 minutes)",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "login_banner_enabled": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "use notification banner",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_require_mfa_admins": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "multifactor authentication for privileged accounts",
+     "verified": "2026-12-15"
+    }
+   ]
+  }
+ },
+ "params": {
+  "admin_idle_timeout_minutes": {
+   "value": 10,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "management session idle timeout, network devices",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "traffic_session_idle_minutes": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "application gateway session idle timeout",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "password_min_length": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "password length 15 characters",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "password_complexity": {
+   "value": "four_classes",
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "password composition",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "lockout_attempts": {
+   "value": 3,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "three consecutive invalid attempts",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "lockout_seconds": {
+   "value": 900,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "lockout duration 900 seconds",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "lockout_mode": {
+   "value": "lockout",
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "hard lockout",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "ntp_min_sources": {
+   "value": 2,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "two or more time sources",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "ntp_authenticated": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "authenticated time sources",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "log_transport": {
+   "value": "tcp",
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "send log records over TCP",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "log_min_servers": {
+   "value": 2,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "two central log servers",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "cisco_password_type_min": {
+   "value": 7,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "Cisco password storage (type 7 allowed by the STIG)",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "Advisory: type 8 or 9 is better"
+  },
+  "acct_pw_min_length": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "password length 15 characters",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "acct_pw_composition": {
+   "value": "four_classes",
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "password composition",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "acct_pw_max_age_days": {
+   "value": 60,
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "maximum password age (differs per STIG)",
+     "verified": null
+    }
+   ],
+   "rationale": "Differs per STIG: confirm for the product in scope"
+  },
+  "acct_mfa_required": {
+   "value": "admins",
+   "sources": [
+    {
+     "framework": "DISA STIG (general guidance, per product)",
+     "ref": "multifactor authentication for privileged accounts",
+     "verified": "2026-12-15"
+    }
+   ]
+  }
+ },
+ "notes": [
+  "The 63B-4 identity guidance disagrees on rotation and composition; see conflict c01."
+ ]
+}

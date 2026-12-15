@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Port 22\nAddressFamily inet"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-ROOTSSH",
+  "params": {},
+  "requirement": "Do not permit direct root login over SSH. (synthetic)",
+  "title": "Direct root login over SSH is disabled"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "lnx-rootssh-thin",
+ "must_cite": []
+}

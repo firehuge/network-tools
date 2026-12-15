@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}
+<div class="ph"><h1>Compliance workspace</h1><p class="sub">Framework tiles with coverage numbers. Every tile links to the page that owns the data; nothing here is computed twice. <a href="/compliance/hub">Compliance Hub</a> has the POA&amp;M, CAPA and calendar KPIs.</p></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<form class="card row" method="get" role="search" aria-label="Workspace scope">
+<label>Counts <select name="scope" aria-label="Scope"><option value="assets" {{'selected' if scope=='assets'}}>For my assets</option><option value="library" {{'selected' if scope=='library'}}>Imported library only</option></select></label>
+{% if orgs %}<label>Customer <select name="org" aria-label="Customer"><option value="">All</option>{% for o in orgs %}<option value="{{o.id}}" {{'selected' if org==o.id|string}}>{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+<button class="btn sm">Apply</button>
+<label style="margin-left:auto">Filter tiles <input type="search" id="ws-filter" placeholder="Type to filter" aria-label="Filter tiles by title or link" autocomplete="off"></label></form>
+<div id="ws-tiles" class="row" style="flex-wrap:wrap;gap:.75rem;align-items:stretch">
+{% for t in tiles %}<section class="card ws-tile" style="min-width:18rem;flex:1 1 18rem" id="tile-{{t.id}}" aria-labelledby="h-{{t.id}}" data-text="{{ (t.title ~ ' ' ~ t.status ~ ' ' ~ (t.links|map(attribute=1)|join(' ')))|lower }}">
+<h2 id="h-{{t.id}}" style="margin-top:0">{{t.title}}</h2>
+<p><span class="pill {{ {'Ready':'green','Needs attention':'red','No data':'grey','Not imported':'grey'}.get(t.status,'grey') }}">{{t.status}}</span></p>
+{% if t.numbers %}<dl class="kv">{% for n in t.numbers %}<dt>{{n[0]}}</dt><dd>{% if n[2] %}<a href="{{n[2]}}">{{n[1]}}</a>{% else %}{{n[1]}}{% endif %}</dd>{% endfor %}</dl>{% endif %}
+{% if t.note %}<p class="muted small">{{t.note}}</p>{% endif %}
+{% if t.coverage %}{% set c = t.coverage %}{% set tot = c.controls or 1 %}
+<svg width="220" height="10" role="img" aria-label="Control classes: A {{c.A}}, B {{c.B}}, C {{c.C}}, unclassified {{c.unclassified}}"><rect width="220" height="10" fill="#ddd"/>{% set ns = namespace(x=0) %}{% for k,col in [('A','#2e7d32'),('B','#f9a825'),('C','#1565c0'),('unclassified','#9e9e9e')] %}{% set w = 220*c[k]/tot %}<rect x="{{ns.x}}" width="{{w}}" height="10" fill="{{col}}"/>{% set ns.x = ns.x + w %}{% endfor %}</svg>
+<table class="dense"><caption class="sr-only">Control classes for {{t.title}}</caption><thead><tr><th scope="col">Class</th><th scope="col">Controls</th></tr></thead><tbody><tr><td>A (MMIT decides)</td><td>{{c.A}}</td></tr><tr><td>B (partly)</td><td>{{c.B}}</td></tr><tr><td>C (manual)</td><td>{{c.C}}</td></tr><tr><td>Unclassified</td><td>{{c.unclassified}}</td></tr></tbody></table>{% endif %}
+{% if t.links %}<ul class="plain">{% for l in t.links %}<li><a href="{{l[0]}}">{{l[1]}}</a></li>{% endfor %}</ul>{% endif %}
+</section>{% endfor %}</div>
+<p id="ws-none" class="muted" hidden>No tile matches.</p>
+{% if runs or can_snap %}<div class="card"><h2 style="margin-top:0">CIS roll-up snapshots</h2>
+{% if can_snap %}<form method="post" action="/compliance/workspace/snapshot" class="row"><input type="hidden" name="org" value="{{org}}"><button class="btn sec sm">Save a snapshot now</button> <span class="muted small">Records today's CIS Controls pass percentage so the change over time is visible.</span></form>{% endif %}
+{% if runs %}<table class="dense"><caption class="sr-only">Saved snapshots</caption><thead><tr><th scope="col">Saved</th><th scope="col">By</th><th scope="col">Pass %</th><th scope="col">Change</th></tr></thead><tbody>{% for r in runs %}<tr><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{ (r.pct|string ~ '%') if r.pct is not none else 'n/a' }}</td><td>{{ ('%+.1f points' % r.delta) if r.delta is not none else '' }}</td></tr>{% endfor %}</tbody></table>{% endif %}</div>{% endif %}
+{% if strip %}<p class="row" aria-label="Related pages"><b>Related pages:</b> {% for h,l in strip %}<a href="{{h}}">{{l}}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<div class="card"><h2 style="margin-top:0">Next 30 days</h2><table id="hub-next"><tr><th>Date</th><th>Type</th><th>Item</th></tr>{% for e in nxt %}<tr><td>{{e.date}}{% if e.overdue %} <span class="pill red">overdue</span>{% endif %}</td><td>{{e.kind}}</td><td><a href="{{e.href}}">{{e.title}}</a></td></tr>{% else %}<tr><td colspan="3" class="muted">Nothing due. <a href="/compliance/calendar">Open the audit calendar</a></td></tr>{% endfor %}</table></div>
+<script src="/static/workspace.js?v={{ asset_v }}" defer></script>
+{% endblock %}

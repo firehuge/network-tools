@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% block title %}ServiceNow{% endblock %}{% block body %}
+{% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
+<div class="lv-head"><h1>ServiceNow <span class="pill yellow">Beta</span></h1>
+{% if orgs|length > 1 %}<form method="get" class="row"><label>Customer <select name="org">{% for oid, name in orgs %}<option value="{{oid}}" {{'selected' if oid==org}}>{{name}}</option>{% endfor %}</select></label><button class="btn sm sec">Open</button></form>{% endif %}</div>
+<p class="muted">Optional and off by default. Opens ServiceNow incidents from urgent MMIT alerts and resolves them when the alert clears, files ServiceNow change requests for MMIT changes, and pushes MMIT assets to the ServiceNow CMDB after a dry run. Settings belong to the selected customer; only its tenant admins and global admins can change them. The password and client secret are encrypted and never shown again.</p>
+{% set c0 = c or {} %}
+<div class="grid2">
+<form method="post" action="/integrations/servicenow/save" class="card" id="sn-conn"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}">
+<h2>Connection</h2>
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if c0.enabled}}> Connection on (nothing is sent while off)</label>
+<label>Instance URL <input name="instance_url" value="{{c0.instance_url or ''}}" placeholder="https://your-instance.service-now.com" required autocomplete="off"></label>
+{% if not any_host %}<p class="muted small">ServiceNow-hosted instances only (*.service-now.com). A global admin can set a custom host.</p>{% endif %}
+<label>Authentication <select name="auth_type">{% for k, l in auth_types %}<option value="{{k}}" {{'selected' if (c0.auth_type or 'basic')==k}}>{{l}}</option>{% endfor %}</select></label>
+<div class="row"><label>User name <input name="username" value="{{c0.username or ''}}" autocomplete="off"></label>
+<label>Password <input type="password" name="password" value="" autocomplete="new-password" placeholder="{{'saved (leave blank to keep)' if c0.has_password else ''}}"></label></div>
+<details><summary class="small">OAuth client credentials (optional)</summary><div class="row"><label>Client ID <input name="client_id" value="{{c0.client_id or ''}}" autocomplete="off"></label>
+<label>Client secret <input type="password" name="client_secret" value="" autocomplete="new-password" placeholder="{{'saved (leave blank to keep)' if c0.has_client_secret else ''}}"></label></div>
+<p class="muted small">Needs an OAuth application registry entry with the client credentials grant enabled on the instance.</p></details>
+<h3>What to sync</h3>
+<label><input type="checkbox" name="incidents_on" value="1" {{'checked' if c0.incidents_on}}> Incidents from urgent alerts</label>
+<div class="row"><span class="small">Urgent severities:</span>{% for s in sevs %}<label class="small"><input type="checkbox" name="urgent_sevs" value="{{s}}" {{'checked' if (s in (c0.sevs if c else ['critical','high']))}}> {{s|capitalize}}</label>{% endfor %}</div>
+<div class="row"><label>Assignment group <input name="assignment_group" value="{{c0.assignment_group or ''}}" placeholder="optional (sys_id or name)"></label>
+<label>Caller <input name="caller_id" value="{{c0.caller_id or ''}}" placeholder="optional (sys_id or user ID)"></label></div>
+<label>Resolution code <input name="close_code" value="{{c0.close_code or 'Solution provided'}}"></label>
+<p class="muted small">Sent when MMIT resolves an incident. If it isn't a resolution code on your instance (the list differs between releases), MMIT uses a valid one instead and says so in the Status card after the connection is tested.</p>
+<label><input type="checkbox" name="changes_on" value="1" {{'checked' if c0.changes_on}}> Change requests for new MMIT changes (once they leave Draft)</label>
+<div class="row"><label>CMDB class <input name="cmdb_class" value="{{c0.cmdb_class or 'cmdb_ci'}}" pattern="(cmdb_ci[a-z0-9_]*|u_[a-z0-9_]+)"></label>
+<label>Read state back every <select name="poll_minutes">{% for p in polls %}<option value="{{p}}" {{'selected' if (c0.poll_minutes or 15)==p}}>{{p}} min</option>{% endfor %}</select></label></div>
+<p class="muted small">Only alerts raised and changes filed after you turn incidents or change requests on are sent.</p>
+<p><button class="btn green">Save</button></p></form>
+<div>
+<div class="card"><h2>Status</h2>
+{% if c %}<p>{% if c.enabled %}<span class="pill green">On</span>{% else %}<span class="pill grey">Off</span>{% endif %}
+{% if c.last_test_ts %} Last test {{c.last_test_ts}}: {% if c.last_test_ok %}<span class="pill green">passed</span>{% else %}<span class="pill red">failed</span>{% endif %} <span class="small">{{c.last_test_msg}}</span>{% endif %}</p>
+<p class="small">Linked: {{counts.incident or 0}} incident(s) ({{counts.open_incidents or 0}} open), {{counts.change or 0}} change request(s), {{counts.ci or 0}} CI(s).
+{% if c.last_sync_ts %}Last sync {{c.last_sync_ts}}.{% endif %} {% if c.last_poll_ts %}States read back {{c.last_poll_ts}}.{% endif %}</p>
+<div class="row">
+<form method="post" action="/integrations/servicenow/test"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Test connection</button></form>
+{% if c.enabled %}<form method="post" action="/integrations/servicenow/sync"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Sync now</button></form>{% endif %}
+<form method="post" action="/integrations/servicenow/delete" data-confirm="Turn the integration off and erase the saved password / secret?"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm ghost">Disconnect</button></form>
+</div>{% else %}<p class="muted">Not set up for this customer yet.</p>{% endif %}</div>
+{% if c and c.enabled %}<div class="card"><h2>CMDB push</h2>
+<p class="muted small">One way, MMIT to ServiceNow, into <b>{{c.cmdb_class}}</b>. Each asset is matched on a stable correlation ID, so pushing twice never makes duplicates. Always a dry run first.</p>
+<div class="row"><form method="post" action="/integrations/servicenow/cmdb/preview"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Preview (dry run)</button></form>
+{% if preview %}<form method="post" action="/integrations/servicenow/cmdb/push"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm green" {{'disabled' if not (preview.summary['create'] or preview.summary['update'])}}>Push {{preview.summary['create'] + preview.summary['update']}} change(s)</button></form>{% endif %}</div>
+{% if preview %}<p class="small">Create {{preview.summary['create']}} · Update {{preview.summary['update']}} · Unchanged {{preview.summary['unchanged']}}</p>
+<div class="mon-wrap" style="max-height:320px;overflow:auto"><table class="dense"><thead><tr><th scope="col">Asset</th><th scope="col">Action</th><th scope="col">Fields</th></tr></thead><tbody>
+{% for p in preview.rows %}<tr><td><a href="/assets/{{p.asset_id}}">{{p.name}}</a></td><td><span class="pill {{'green' if p.action=='create' else 'yellow' if p.action=='update' else 'grey'}}">{{p.action}}</span></td><td class="small">{{p.changes|join('; ')}}</td></tr>{% else %}<tr><td colspan="3" class="muted">No assets for this customer.</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</div>{% endif %}
+</div></div>
+{% if acts %}<div class="card"><h2>Recent activity</h2><table class="dense"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Record</th><th scope="col">Result</th></tr></thead><tbody>
+{% for a in acts %}<tr><td class="small muted">{{a.ts}}</td><td>{{a.who}}</td><td>{{a.action}}</td><td class="small">{{a.ref}}</td><td class="small">{% if a.ok %}<span class="pill green">ok</span>{% else %}<span class="pill red">failed{% if a.status %} {{a.status}}{% endif %}</span>{% endif %} {{a.message}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

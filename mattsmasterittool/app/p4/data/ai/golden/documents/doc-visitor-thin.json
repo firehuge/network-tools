@@ -1,0 +1,20 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Visitor access policy (draft, no review date)"
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-VISITOR",
+  "params": {
+   "as_of": "2026-12-15",
+   "max_age_days": 365
+  },
+  "requirement": "Review the visitor access policy at least annually. (synthetic)",
+  "title": "Visitor access policy is reviewed every year"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "doc-visitor-thin",
+ "must_cite": []
+}

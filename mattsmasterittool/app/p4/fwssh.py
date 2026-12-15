@@ -70,9 +70,7 @@ def open_and_run(host, port, user, pw, command, accept_banner=False):
     """Real transport: same paramiko connection/host-key behaviour as scanner._ssh_shell (unchanged)."""
     import os, paramiko
     from ..scanner import DATA_DIR
-    cl = paramiko.SSHClient(); kh = os.path.join(DATA_DIR, "known_hosts")
-    if os.path.exists(kh): cl.load_host_keys(kh)
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    cl = paramiko.SSHClient(); from .. import sshpin; sshpin.apply(cl, host, port)
     cl.connect(host, port=port, username=user, password=pw, timeout=15, allow_agent=False, look_for_keys=False)
     try:
         ch = cl.invoke_shell(width=250); ch.settimeout(30)

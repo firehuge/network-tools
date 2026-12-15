@@ -254,9 +254,10 @@ def me_password(request: Request, msg: str = "", u=Depends(user)):
 def me_password_save(request: Request, u=Depends(user), password: str = Form(...), confirm: str = Form(...)):
     from .. import security as sec
     if password != confirm: return go("/me/password", "The two passwords do not match")
-    err = sec.validate_new_password(password)
+    from . import pwpolicy
+    err = sec.validate_new_password(password, u["username"], u) or pwpolicy.check_history(u["id"], password)
     if err: return go("/me/password", err)
-    ex("UPDATE users SET pw_hash=?, must_change_pw=0 WHERE id=?", (hashpw(password), u["id"])); audit(u, "changed own password")
+    pwpolicy.set_password(u["id"], password); audit(u, "changed own password")
     return go("/", "Password changed")
 
 # ---------------- emailed one-time reset links + optional "Forgot password?" ----------------
@@ -371,11 +372,13 @@ def reset_post(request: Request, tok: str, password: str = Form(...), confirm: s
     row = _token_row(tok)
     if not row: return _page(request, "invalid", "This reset link is invalid, expired or already used. Ask for a new one.", 400)
     if password != confirm: return _page(request, "reset", tok, 400)
-    err = sec.validate_new_password(password)
+    from . import pwpolicy
+    urow = db.q("SELECT * FROM users WHERE id=?", (row["user_id"],), one=True) or {}
+    err = sec.validate_new_password(password, urow.get("username", ""), urow) or pwpolicy.check_history(row["user_id"], password)
     if err: return _page(request, "reset", tok, 400)
     with db.conn() as c:
         c.execute("UPDATE pw_reset_tokens SET used=1 WHERE token_hash=?", (row["token_hash"],))
-        c.execute("UPDATE users SET pw_hash=?, must_change_pw=0, sess_epoch=COALESCE(sess_epoch,0)+1 WHERE id=?", (hashpw(password), row["user_id"]))
+    pwpolicy.set_password(row["user_id"], password, bump_epoch=True)
     un = (ten.q_raw("SELECT username FROM users WHERE id=?", (row["user_id"],)) or [{"username": "?"}])[0]["username"]
     audit(None, f"Password reset completed via emailed link for {un}")
     return RedirectResponse("/login", 303)

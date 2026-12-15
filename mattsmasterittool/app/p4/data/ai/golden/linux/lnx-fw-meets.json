@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "state=running\nzone=public\nports=22/tcp"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-FW",
+  "params": {},
+  "requirement": "A host-based firewall must be active. (synthetic)",
+  "title": "The host firewall is running"
+ },
+ "expected": "Not_a_Finding",
+ "id": "lnx-fw-meets",
+ "must_cite": [
+  "state=running"
+ ]
+}

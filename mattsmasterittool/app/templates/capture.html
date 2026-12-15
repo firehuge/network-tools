@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Evidence requests{% endblock %}{% block body %}
+<h1>Evidence requests</h1>
+{% if msg %}<p class="flash" role="status">{{ msg }}</p>{% endif %}
+<p class="small">Requests for evidence that a person has to supply. <a href="/capture/plans">Plans</a> · <a href="/evidence/stale">Stale evidence</a> · <a href="/ocr">Evidence OCR</a></p>
+<table class="tbl"><tr><th scope="col">Task</th><th scope="col">Asset</th><th scope="col">Control</th><th scope="col">Assignee</th><th scope="col">Due</th><th scope="col">State</th></tr>
+{% for r in rows %}<tr><td><a href="/capture/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.asset }}</td><td>{{ r.ctrl_id }}</td><td>{{ r.assignee }}</td><td>{{ r.due }}</td><td>{{ r.state }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No evidence requests.</td></tr>{% endfor %}</table>
+{% if admin %}<h2>Request evidence</h2>
+<form method="post" action="/capture/new" class="card">
+
+<label>Asset <select name="asset_id" required>{% for a in assets %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
+<label>Plan <select name="plan_id"><option value="">None (write my own)</option>{% for p in plans %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></label>
+<label>Control <input name="ctrl_id" maxlength="80" placeholder="control id (taken from the plan if empty)"></label>
+<label>Assignee <select name="assignee" required>{% for n in users %}<option>{{ n }}</option>{% endfor %}</select></label>
+<label>Due <input type="date" name="due" required></label>
+<label>Title <input name="title" maxlength="200"></label>
+<label>Instructions <textarea name="instructions" rows="3" maxlength="2000"></textarea></label>
+<button class="btn" type="submit">Request evidence</button></form>{% endif %}{% endblock %}

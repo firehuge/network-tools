@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "ip ssh version 1\nip ssh time-out 60"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-SSHV2",
+  "params": {},
+  "requirement": "Use only SSH version 2 for remote management. (synthetic)",
+  "title": "Management uses SSH version 2 only"
+ },
+ "expected": "Open",
+ "id": "net-sshv2-fails",
+ "must_cite": [
+  "ip ssh version 1"
+ ]
+}

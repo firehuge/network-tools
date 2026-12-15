@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "auditd.service - Security Auditing Service\n   Active: inactive (dead)"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-AUDITD",
+  "params": {},
+  "requirement": "The audit daemon must be active. (synthetic)",
+  "title": "The audit service is running"
+ },
+ "expected": "Open",
+ "id": "lnx-auditd-fails",
+ "must_cite": [
+  "Active: inactive (dead)"
+ ]
+}

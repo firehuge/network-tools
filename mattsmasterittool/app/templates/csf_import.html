@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<div class="ph"><h1>Import the NIST CSF 2.0 crosswalk</h1><p class="sub">Download NIST's CSF 2.0 informative-reference file (JSON, CSV or XLSX; a ZIP of them is fine) and upload it here. Nothing is fetched from the internet. Columns are matched by header name and shown for you to confirm before anything is stored. <a href="/compliance/csf">Back</a></p></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if pv %}<div class="card"><h2>Preview: {{pv.name}} <span class="muted small">sha256 {{pv.sha}}</span></h2>
+{% if pv.seen %}<p class="pill yellow">This exact file was already imported; committing again changes nothing.</p>{% endif %}
+{% for p in pv.problems %}<p class="pill yellow">{{p}}</p>{% endfor %}{% for p in pv.res.notes %}<p class="pill yellow">{{p}}</p>{% endfor %}
+<p>Functions: <b>{{pv.res.functions}}</b>, Categories: <b>{{pv.res.categories}}</b>, Subcategories: <b>{{pv.res.subcategories}}</b>, References: <b>{{pv.res.refs}}</b>, Skipped identifiers: <b>{{pv.res.skipped|length}}</b></p>
+{% if pv.res.docs %}<table class="dense"><caption class="sr-only">References per document</caption><thead><tr><th scope="col">Reference document</th><th scope="col">References</th></tr></thead><tbody>{% for k,v in pv.res.docs.items() %}<tr><td>{{k}}</td><td>{{v}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if pv.res.skipped %}<p class="muted small">Skipped (not valid CSF 2.0 or 800-53 ids, never guessed): {{pv.res.skipped[:30]|join(', ')}}{% if pv.res.skipped|length > 30 %} and more{% endif %}</p>{% endif %}
+<form method="get" action="/compliance/csf/import" id="pvf"><input type="hidden" name="tok" value="{{pv.tok}}">
+{% for f in FIELDS %}<label>{{ {'csf':'CSF element column','ref':'Reference element column','doc':'Reference document column','rel':'Relationship column','text':'CSF text column','title':'CSF title column'}[f] }}
+<select name="c_{{f}}" aria-label="{{f}} column"><option value="">{{ 'auto: ' ~ pv.det[f] if pv.det[f] is defined else 'none' }}</option>{% for h in pv.heads %}<option {{'selected' if pv.over[f]==h}}>{{h}}</option>{% endfor %}</select></label> {% endfor %}
+<label>Reference document name (used when the file has no document column) <input name="docname" value="{{pv.docname}}" placeholder="NIST SP 800-53 Rev 5.2.0 (as named in your file)" size="40"></label>
+<button class="btn sec sm">Update preview</button>
+<button class="btn" type="submit" formmethod="post" formaction="/compliance/csf/import/commit">Commit import</button></form></div>{% endif %}
+<form class="card" method="post" action="/compliance/csf/import" enctype="multipart/form-data"><h2>Choose a file</h2><input type="file" name="file" accept=".json,.csv,.xlsx,.zip" aria-label="Crosswalk file" required> <button class="btn">Preview</button>
+<p class="muted small">Limit 32 MiB. Only SP 800-53 references are scored; other documents in the file are stored and exported but not rolled up. Re-importing the same file changes nothing.</p></form>
+{% endblock %}

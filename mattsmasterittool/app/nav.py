@@ -80,6 +80,8 @@ NAV = [
         ("/checklists/manual", "CIS manual checks", ("ISSO", "Network", "Server", "Auditor", "PM")),
         ("/compliance", "Compliance", None),
         ("/compliance/hub", "Compliance Hub", None),
+        ("/compliance/coverage", "Control coverage", ("ISSO", "Network", "Server", "Auditor")),
+        ("/compliance/workspace", "Compliance workspace", ("ISSO", "Auditor", "Network", "Server")),
         ("/conmon", "ConMon & SPRS", ("ISSO", "Auditor")),
         ("/library", "Control libraries", None),
         ("/vault", "Credential vault", ("ISSO", "Server", "Network")),
@@ -118,14 +120,19 @@ NAV = [
         ("/auditors", "Auditor accounts", "tenant_admin"),
         ("/settings/backup", "Backup & HA", "platform"),
         ("/setup/customer", "Customer setup", "platform"),
+        ("/admin/crypto", "Crypto & keys (FIPS)", "platform"),
         ("/settings/access", "Access & roles", "platform"),
         ("/admin/users", "Users & access", "tenant_admin"),
         ("/orgs", "Customers & API", "platform"),
         ("/diagnostics", "Diagnostics", "platform"),
         ("/setup/checklist", "First-run checklist", "platform"),
         ("/legal", "Legal", None),
+        ("/integrations/servicenow", "ServiceNow (beta)", "tenant_admin"),
         ("/settings", "Settings", "platform"),
+        ("/settings/profiles", "Compliance profiles", ("Auditor", "ISSO", "Network", "Server", "tenant_admin")),
         ("/settings/security", "Sign-in security", "platform"),
+        ("/settings/password-policy", "Password policy", "platform"),
+        ("/settings/sessions", "Session controls", "platform"),
         ("/settings/sso", "SSO / SCIM / CAC", "platform"),
         ("/settings/time", "Time / NTP", "platform"),
         ("/itsm/sla", "SLA policies", "platform"),
@@ -146,7 +153,7 @@ SUBS = {
             ("Finance", {"/finance/capital", "/finance/tbm", "/finance", "/finance/procurement"}),
             ("Projects", {"/projects/templates", "/projects"})],
     "sec": [("Vulnerabilities", {"/posture/cve", "/vulns", "/vulnscan", "/fim", "/findings", "/fwrules", "/isso", "/scans/imports", "/scans", "/vuln-due"}),
-            ("Compliance & Audit", {"/approvals", "/evidence-package", "/audit", "/checklists/attestations", "/checklists/manual", "/compliance", "/compliance/hub",
+            ("Compliance & Audit", {"/approvals", "/evidence-package", "/audit", "/checklists/attestations", "/checklists/manual", "/compliance", "/compliance/coverage", "/compliance/hub", "/compliance/workspace",
                                     "/conmon", "/library", "/frameworks", "/grc", "/sbom"}),
             ("Access", {"/vault", "/pam"})],
 }
@@ -163,7 +170,7 @@ CUSTOMER_MENU = {"/portal", "/tickets", "/catalog", "/kb", "/changes", "/calenda
 # Server-side allow-list for customer accounts (users whose only role is Customer).
 # Everything else is IT-staff only and answers with the friendly 403, whatever the method.
 CUSTOMER_ALLOW = ("/", "/portal", "/search", "/tickets", "/catalog", "/kb", "/changes", "/calendar", "/statuspage", "/contacts",
-                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/me/timezone", "/me/password", "/status", "/status.json", "/page", "/contacts.csv",
+                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/banner", "/me/timezone", "/me/password", "/me/sessions", "/lock", "/status", "/status.json", "/page", "/contacts.csv",
                   "/api/search/quick", "/api/ui", "/api/activity", "/preview/exit")
 CUSTOMER_TENANT_ADMIN_ALLOW = ("/reports/customer", "/orgs", "/admin/users")
 
@@ -198,6 +205,7 @@ def can_see(u, groups):
     if groups is None: return True
     if groups == "platform": return False
     if groups == "tenant_admin": return bool(u.get("tenant_admin_orgs") or u.get("is_tenant_admin"))
+    if "tenant_admin" in groups and _tenant_admin(u): return True
     return bool(set(groups) & set(u.get("group_list") or []))
 
 def _tenant_admin(u):
@@ -234,8 +242,8 @@ HUBS = {
     "finance": [("/finance/capital", "Capital budget"), ("/finance/tbm", "Cost showback (TBM)"), ("/finance", "Finance"),
                 ("/finance/procurement", "Procurement"), ("/vendors", "Vendors & cases")],
     "compliance": [("/compliance/access-reviews", "Access reviews"), ("/compliance/calendar", "Audit calendar"), ("/compliance/capa", "CAPA register"),
-                   ("/compliance/cdrl", "CDRL deliverables"), ("/compliance/hub", "Compliance Hub"), ("/compliance/dr", "DR & continuity"), ("/reports/iso", "ISO/ITIL evidence"), ("/poam", "Legacy POA&M"),
-                   ("/compliance/poam", "POA&M & risks"), ("/compliance/policies", "Policies & training"), ("/reports/qbr", "QBR report")],
+                   ("/compliance/cdrl", "CDRL deliverables"), ("/compliance/cis-controls", "CIS Controls roll-up"), ("/compliance/hub", "Compliance Hub"), ("/compliance/workspace", "Compliance workspace"), ("/compliance/dr", "DR & continuity"), ("/reports/iso", "ISO/ITIL evidence"), ("/poam", "Legacy POA&M"),
+                   ("/compliance/csf", "NIST CSF 2.0"), ("/compliance/poam", "POA&M & risks"), ("/compliance/policies", "Policies & training"), ("/reports/qbr", "QBR report")],
     "people": [("/hr", "HR requests"), ("/people/org-chart", "Org chart"), ("/people", "People directory")],
     "projects": [("/projects/templates", "Project templates"), ("/projects", "Projects"), ("/proposals", "Proposals & pipeline")],
     "itsm": [("/change/cab", "CAB agenda"), ("/changes", "Changes"), ("/kb", "Knowledge base"), ("/problems", "Problems"), ("/services", "Service catalogue"), ("/tickets", "Tickets")],
@@ -259,7 +267,8 @@ def menu_for(u, path="/"):
     tab = None
     for th, tl in HUBS["compliance"]:   # Compliance Hub pages (and the legacy /poam tracker) light up one menu entry; the breadcrumb keeps the real tab
         if (path == th or path.startswith(th + "/")) and (tab is None or len(th) > len(tab[0])): tab = (th, tl)
-    if tab and tab[0] != "/compliance/hub": path = "/compliance/hub"
+    if tab and tab[0] == "/compliance/workspace": tab = None   # has its own menu entry
+    elif tab and tab[0] != "/compliance/hub": path = "/compliance/hub"
     elif tab: tab = None
     cust = is_customer_only(uu)
     for name, key, items in NAV:
@@ -291,8 +300,8 @@ def all_items():
 
 # Extra pages linked from inside other pages (not in the menu) with their own role checks.
 _CMP_ALL = ("ISSO", "Auditor", "Network", "Server", "Help Desk", "Finance", "PM", "HR")
-EXTRA = {"/compliance/access-reviews": ("ISSO", "Auditor"), "/compliance/calendar": None, "/compliance/capa": None, "/compliance/cdrl": ("ISSO", "Auditor", "PM", "Finance"),
-         "/compliance/dr": None, "/compliance/poam": None, "/compliance/policies": None, "/reports/iso": None, "/reports/qbr": ("ISSO", "Auditor", "PM", "Finance"),
+EXTRA = {"/compliance/access-reviews": ("ISSO", "Auditor"), "/compliance/calendar": None, "/compliance/capa": None, "/compliance/cdrl": ("ISSO", "Auditor", "PM", "Finance"), "/compliance/cis-controls": ("ISSO", "Auditor", "Network", "Server"), "/compliance/csf": ("ISSO", "Auditor", "Network", "Server"),
+         "/compliance/dr": None, "/compliance/poam": None, "/compliance/policies": None, "/reports/iso": None, "/reports/schedules": None, "/reports/schedules/new": None, "/reports/qbr": ("ISSO", "Auditor", "PM", "Finance"),
          "/poam": ("ISSO", "Network", "Server", "Finance"), "/people/org-chart": None, "/projects/templates": None, "/netcfg/destinations": ("Network", "ISSO"), "/mir/settings": "platform", "/approvals/verify": ("ISSO", "Auditor")}
 
 def can_open(u, href):

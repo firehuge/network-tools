@@ -21,7 +21,7 @@ def test_compliance_pack():
     from app import nav
     CP.migrate(); CP.migrate(); PE.migrate()
     assert q("SELECT COUNT(*) n FROM cmp_policies", one=True)["n"] == 4; ok("migrations idempotent (run twice): 4 starter policies seeded once")
-    labels = [l for _h, l in nav.HUBS["compliance"]]; assert labels == sorted(labels, key=str.lower) and len(labels) == 11; ok("Compliance Hub tab bar alphabetical (11 tabs incl. Legacy POA&M)")
+    labels = [l for _h, l in nav.HUBS["compliance"]]; assert labels == sorted(labels, key=str.lower) and len(labels) == 14; ok("Compliance Hub tab bar alphabetical (14 tabs: the 11 original plus CIS Controls, NIST CSF and the workspace)")
     oa = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('CP Org A', NULL, '2026-01-01')"); ob = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('CP Org B', NULL, '2026-01-01')")
     for un, grp, plat in (("cp_adm", "Admin", 1), ("cp_isso", "ISSO", 0), ("cp_net", "Network", 0), ("cp_hd", "Help Desk", 0), ("cp_cust", "Customer", 0), ("cp_custb", "Customer", 0), ("cp_old", "Server", 0)):
         ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,?)", (un, hashpw(PW), un, un + "@x.invalid", grp, plat))

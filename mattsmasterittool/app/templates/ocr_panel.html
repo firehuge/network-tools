@@ -1,0 +1,16 @@
+{% set ocr = ocr_info(it.id) %}{% if ocr %}
+<div class="card" id="ocr"><h3>{{ 'OCR text of the original' if ocr.role == 'source' else 'Text extracted by OCR' }}</h3>
+<table class="tbl">
+<tr><th scope="row">{{ 'Original' if ocr.role == 'text' else 'Extracted text' }}</th><td>{% if ocr.role == 'text' %}<a href="/evidence/{{ocr.src_id}}">#{{ocr.src_id}}</a>{% elif ocr.derived_id %}<a href="/evidence/{{ocr.derived_id}}">#{{ocr.derived_id}}</a>{% else %}none{% endif %}</td></tr>
+<tr><th scope="row">State</th><td>{{ocr.state}}{% if ocr.reason %}: {{ocr.reason}}{% endif %}</td></tr>
+<tr><th scope="row">Read with</th><td>{{ocr.engine or ''}} {{ocr.engine_version or ''}} ({{ocr.method or ''}}{% if ocr.lang %}, {{ocr.lang}}{% endif %}), {{ocr.pages or 0}} page(s), {{ocr.chars or 0}} characters{% if ocr.mean_conf is not none %}, average confidence {{ocr.mean_conf|round|int}}%{% endif %}</td></tr>
+<tr><th scope="row">Original SHA-256</th><td><code>{{ocr.source_sha256}}</code></td></tr>
+{% if ocr.text_sha256 %}<tr><th scope="row">Text SHA-256</th><td><code>{{ocr.text_sha256}}</code></td></tr>{% endif %}
+{% if ocr.pii %}<tr><th scope="row">Warning</th><td>The text looks like it contains personal data ({{ocr.pii}}). MMIT does not store SSNs or card numbers: remove the evidence if it should not be kept.</td></tr>{% endif %}
+</table>
+<p class="small">OCR can misread characters. Check the text against the original before relying on it. {% if ocr.mean_conf is not none and ocr.mean_conf < 70 %}<b>Low confidence.</b>{% endif %}</p>
+{% if ocr.role == 'source' and ocr.previewable %}<p><img src="/ocr/item/{{it.id}}/preview" alt="Uploaded evidence image" style="max-width:100%;max-height:50vh;border:1px solid var(--border,#888)"></p>{% endif %}
+<p class="row"><a class="btn sec sm" href="/ocr/result/{{it.result_id}}">Control view</a>
+<form method="post" action="/ocr/item/{{it.id}}/run" style="display:inline"><button class="btn sec sm">Read again</button></form>
+<form method="post" action="/ocr/item/{{it.id}}/verify" style="display:inline"><button class="btn sm">Verify OCR hashes</button></form></p>
+</div>{% endif %}

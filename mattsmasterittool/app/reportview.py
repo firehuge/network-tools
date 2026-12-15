@@ -138,32 +138,8 @@ def svg_trend(trend):
             f'<text x="40" y="{H - 4}" class="cl">{trend[0][0]}</text><text x="{W - 10}" y="{H - 4}" text-anchor="end" class="cl">{trend[-1][0]}</text>'
             f'<text x="2" y="14" class="cl">{mx:,.0f}</text><line x1="40" x2="{W - 10}" y1="{H - 20}" y2="{H - 20}" class="axis"/></svg>')
 
-def due(s, today=None):
-    t = today or dt.datetime.now()
-    if not s["last_sent"]: return True
-    last = dt.datetime.fromisoformat(s["last_sent"])
-    return (t - last) >= {"daily": dt.timedelta(hours=23), "weekly": dt.timedelta(days=6, hours=23), "monthly": dt.timedelta(days=28)}.get(s["freq"], dt.timedelta(days=7))
-
 def send_scheduled(force_id=None):
-    """Emails due saved views (as attachment) via the SMTP settings. Returns list of (schedule id, result)."""
-    import smtplib
-    from email.message import EmailMessage
-    from .alerts import get_settings
-    s = get_settings(); out = []
-    rows = q("SELECT s.*, v.name vname, v.report, v.params FROM report_schedules s JOIN report_views v ON v.id=s.view_id WHERE s.enabled=1" + (" AND s.id=?" if force_id else ""), (force_id,) if force_id else ())
-    for r in rows:
-        if not force_id and not due(r): continue
-        if not s.get("smtp_host"): out.append((r["id"], "SMTP not configured (Settings)")); continue
-        d = apply(r["report"], json.loads(r["params"])); body, _, _ = exports.export(r["report"], r["fmt"], data=view_rows(d), title=r["vname"], raw=True)
-        m = EmailMessage(); m["Subject"] = f"Matt's Master IT Tool report: {r['vname']} ({len(d['rows'])} rows)"; m["From"] = s.get("smtp_from") or "itops@localhost"; m["To"] = r["emails"]
-        m.set_content(f"Saved report view '{r['vname']}' - {len(d['rows'])} rows. Attached as {r['fmt'].upper()}.")
-        mt = {"csv": ("text", "csv"), "xlsx": ("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet"), "pdf": ("application", "pdf")}[r["fmt"]]
-        m.add_attachment(body, maintype=mt[0], subtype=mt[1], filename=f"{r['report']}.{r['fmt']}")
-        try:
-            with smtplib.SMTP(s["smtp_host"], int(s.get("smtp_port") or 25), timeout=15) as sm:
-                if s.get("smtp_tls") == "on": sm.starttls()
-                if s.get("smtp_user"): sm.login(s["smtp_user"], s.get("smtp_pass", ""))
-                sm.send_message(m)
-            ex("UPDATE report_schedules SET last_sent=? WHERE id=?", (now(), r["id"])); out.append((r["id"], "sent"))
-        except Exception as e: out.append((r["id"], f"{type(e).__name__}: {str(e)[:100]}"))
-    return out
+    """RETIRED (B-33 follow-up). Old saved-view email schedules sent with no tenant scope, no check of the owner's permissions and no recipient list, so they are now
+    migrated, paused and marked "needs review" onto the scheduled-reports engine (app/p4/repsched.py), which runs as the owner with their permissions, inside their tenant
+    scope, and only to allow-listed recipients. This stub stays so old imports keep working; it sends nothing."""
+    return []

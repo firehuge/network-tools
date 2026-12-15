@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Photo too blurry to read."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-CAGE",
+  "params": {},
+  "requirement": "Every cage access is logged with a badge and signature. (synthetic)",
+  "title": "Cage access log entries are complete and signed"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "doc-cage-thin",
+ "must_cite": []
+}

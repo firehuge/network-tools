@@ -15,5 +15,7 @@ sqlite                   standalone  # DB CLI / backups
 ansible-core             optional    # STIG/CIS remediation, agentless collection
 nmap                     optional    # discovery / -sV scans
 openscap-scanner         optional    # SCAP scans
+openscap-utils           optional    # oscap-ssh (scans over SSH)
+openscap-engine-sce      optional    # SCE script checks; also install on every scanned Linux host (docs/LINUX-COMPLIANCE-PREREQUISITES.md)
 scap-security-guide      optional    # SCAP Security Guide content
 sshpass                  optional    # Ansible password SSH

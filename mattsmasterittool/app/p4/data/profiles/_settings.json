@@ -1,0 +1,277 @@
+{
+ "version": 1,
+ "settings": {
+  "evidence_max_age_days_high": {
+   "type": "int",
+   "min": 1,
+   "max": 730,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/evidence.py"
+  },
+  "evidence_max_age_days_low": {
+   "type": "int",
+   "min": 1,
+   "max": 730,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/evidence.py"
+  },
+  "evidence_max_age_days_medium": {
+   "type": "int",
+   "min": 1,
+   "max": 730,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/evidence.py"
+  },
+  "fips_mode": {
+   "type": "bool",
+   "scope": [
+    "platform"
+   ],
+   "available": false,
+   "requires": "B-20",
+   "assert_only": true
+  },
+  "log_archive_days": {
+   "type": "int",
+   "min": 0,
+   "max": 3650,
+   "unit": "days",
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/logretention.py",
+   "available": true
+  },
+  "login_banner_enabled": {
+   "type": "bool",
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/banner.py",
+   "available": true
+  },
+  "org.require_mfa": {
+   "type": "bool",
+   "scope": [
+    "org"
+   ],
+   "owner": "app/p4/mfa.py",
+   "available": true
+  },
+  "pw_blocklist": {
+   "type": "bool",
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/pwpolicy.py"
+  },
+  "pw_composition": {
+   "type": "enum",
+   "values": [
+    "none",
+    "letter_digit",
+    "four_classes"
+   ],
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/pwpolicy.py",
+   "available": true
+  },
+  "pw_history": {
+   "type": "int",
+   "min": 0,
+   "max": 24,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/pwpolicy.py"
+  },
+  "pw_max_age_days": {
+   "type": "int",
+   "min": 0,
+   "max": 730,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/pwpolicy.py"
+  },
+  "pw_min_length": {
+   "type": "int",
+   "min": 8,
+   "max": 128,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/pwpolicy.py",
+   "available": true
+  },
+  "pw_min_length_mfa": {
+   "type": "int",
+   "min": 0,
+   "max": 128,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/pwpolicy.py",
+   "available": true
+  },
+  "sec_lock_max_minutes": {
+   "type": "int",
+   "min": 1,
+   "max": 1440,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "sec_lock_threshold_account": {
+   "type": "int",
+   "min": 3,
+   "max": 100,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "sec_lock_threshold_address": {
+   "type": "int",
+   "min": 5,
+   "max": 500,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "sec_lock_threshold_pair": {
+   "type": "int",
+   "min": 3,
+   "max": 50,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "sec_require_mfa_admins": {
+   "type": "bool",
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "sec_session_absolute_hours": {
+   "type": "int",
+   "min": 1,
+   "max": 72,
+   "unit": "hours",
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "sec_session_idle_minutes": {
+   "type": "int",
+   "min": 5,
+   "max": 1440,
+   "unit": "minutes",
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/signin.py",
+   "available": true
+  },
+  "session_concurrent_max": {
+   "type": "int",
+   "min": 0,
+   "max": 20,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
+  },
+  "session_limit_admin": {
+   "type": "int",
+   "min": 0,
+   "max": 20,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/sessions.py",
+   "available": true
+  },
+  "session_limit_tenant_admin": {
+   "type": "int",
+   "min": 0,
+   "max": 20,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/sessions.py",
+   "available": true
+  },
+  "session_limit_user": {
+   "type": "int",
+   "min": 0,
+   "max": 20,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/sessions.py",
+   "available": true
+  },
+  "session_lock_minutes": {
+   "type": "int",
+   "min": 0,
+   "max": 1440,
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/sessions.py",
+   "available": true
+  },
+  "syslog_retention_days": {
+   "type": "int",
+   "min": 7,
+   "max": 3650,
+   "unit": "days",
+   "scope": [
+    "platform"
+   ],
+   "owner": "app/p4/logretention.py",
+   "available": true
+  },
+  "tls_profile": {
+   "type": "enum",
+   "values": [
+    "cnsa",
+    "default",
+    "fips"
+   ],
+   "scope": [
+    "platform"
+   ],
+   "available": false,
+   "requires": "B-20",
+   "assert_only": true
+  }
+ }
+}

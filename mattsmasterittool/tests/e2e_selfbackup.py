@@ -16,7 +16,9 @@ a = C(); a.post("/login", data={"username": "admin", "password": pw})
 def msg(r): return httpx.URL(r.headers.get("location", "")).params.get("msg", "")
 sv("sbtest", "A"); r = a.post("/settings/backup/run"); assert "Backup created" in msg(r), msg(r); n1 = msg(r).split(": ")[1]
 raw = open(os.path.join(BD, n1), "rb").read(); t = tarfile.open(fileobj=io.BytesIO(raw)); names = t.getnames()
-assert "itops.db" in names and "manifest.json" in names and "files/secrets.key" in names and not any("mmit-backups" in x or "-wal" in x for x in names); ok("backup = consistent DB snapshot + keys + manifest")
+assert "itops.db" in names and "manifest.json" in names and not any("mmit-backups" in x or "-wal" in x for x in names); ok("backup = consistent DB snapshot + files + manifest")
+assert not any(x.split("/")[-1] in ("secrets.key", "keyring.json", "cfgredact.key") for x in names); _man = json.loads(t.extractfile("manifest.json").read())
+assert _man["keys_included"] is False and _man["key_ids"]; ok("CR-02: backup excludes the master key ring; manifest lists the key ids it needs")
 assert oct(os.stat(os.path.join(BD, n1)).st_mode & 0o777) == "0o600"; ok("backup files are 0600")
 sv("sbtest", "B")
 r = a.post(f"/settings/backup/restore/{n1}", data={"password": "wrong", "confirm": "RESTORE"}); assert r.status_code == 403; ok("restore needs password re-entry")
@@ -45,8 +47,13 @@ assert sv("sbtest") == "A"
 # encryption
 a.post("/settings/backup/settings", data={"hours": "0", "keep": "14", "passphrase_new": "correct horse battery"})
 assert "correct horse" not in (sv("sb_pass_enc") or ""); n2 = msg(a.post("/settings/backup/run")).split(": ")[1]; assert n2.endswith(".mmitbk")
-e = open(os.path.join(BD, n2), "rb").read(); assert e.startswith(b"MMITBK1\n") and b"SQLite format" not in e and b"manifest" not in e; ok("passphrase-encrypted backup (scrypt + Fernet)")
+e = open(os.path.join(BD, n2), "rb").read(); assert e.startswith(b"MMITBK2\n") and b"SQLite format" not in e and b"manifest" not in e; ok("passphrase-encrypted backup (PBKDF2-SHA256 + AES-256-GCM)")
+from cryptography.fernet import Fernet as _F   # a pre-B-20 backup: MMITBK1 + scrypt(n=2^15,r=8,p=1) + Fernet
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as _S
+_salt = os.urandom(16); _leg = b"MMITBK1\n" + _salt + _F(__import__("base64").urlsafe_b64encode(_S(salt=_salt, length=32, n=2 ** 15, r=8, p=1).derive(b"correct horse battery"))).encrypt(raw)
 assert "wrong passphrase" in up(e, "nope"); sv("sbtest", "C"); assert "Restored" in up(e, "correct horse battery") and sv("sbtest") == "A"; ok("encrypted restore: wrong passphrase refused, right one works")
+sv("sbtest", "C"); assert "Restored" in up(_leg, "correct horse battery") and sv("sbtest") == "A"; ok("old scrypt + Fernet backup (MMITBK1) still restores")
+_bad = bytearray(e); _bad[-3] ^= 1; assert "wrong passphrase or damaged" in up(bytes(_bad), "correct horse battery"); ok("modified MMITBK2 backup is rejected (GCM tag)")
 a.post("/settings/backup/settings", data={"hours": "0", "keep": "14", "clear_pass": "1"})
 # download admin only + audited
 r = a.get(f"/settings/backup/download/{n1}"); assert r.status_code == 200 and r.content == raw
@@ -91,7 +98,9 @@ try:
     r = s.post("/settings/backup/ha/sync"); assert "Synced" in msg(r), msg(r)
     sdb = sqlite3.connect(SB + "/itops.db"); assert sdb.execute("SELECT v FROM settings WHERE k='sbtest'").fetchone()[0] == "A"
     assert sdb.execute("SELECT v FROM settings WHERE k='ha_role'").fetchone()[0] == "standby"; ok("standby pulled primary snapshot, kept its own HA role")
-    assert open(SB + "/secrets.key", "rb").read() == open(os.path.dirname(DB) + "/secrets.key", "rb").read(); ok("standby has primary's keys (encrypted creds usable after failover)")
+    _ids = lambda d: {k["id"] for k in json.load(open(d + "/keyring.json"))["keys"]}
+    assert open(SB + "/cfgredact.key", "rb").read() == open(os.path.dirname(DB) + "/cfgredact.key", "rb").read(); ok("standby adopted the primary's config-redaction key (same redaction markers after failover)")
+    assert _ids(os.path.dirname(DB)) <= _ids(SB); ok("standby holds primary's keys (HA snapshot carries the key ring; encrypted creds usable after failover)")
     s2 = C("http://127.0.0.1:8812"); assert s2.post("/login", data={"username": "admin", "password": pw}).status_code in (302, 303); ok("primary's accounts work on standby")
     time.sleep(6); _r = s2.post("/settings/backup/run"); assert _r.status_code == 503, (_r.status_code, _r.text[:300]); ok("standby is read-only (503 on changes)")
     assert httpx.get("http://127.0.0.1:8812/ha/health", timeout=30).status_code == 503 and httpx.get(B + "/ha/health", timeout=30).status_code == 200; ok("/ha/health: 200 primary, 503 standby")

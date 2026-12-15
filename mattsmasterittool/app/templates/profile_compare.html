@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Compare profiles{% endblock %}{% block body %}
+<p><a href="/settings/profiles">&larr; Compliance profiles</a></p><h1>{{pa.name}} and {{pb.name}}</h1>
+<table><caption class="small">Differing rows first. Where a conflict is documented, the sources and MMIT's handling are shown.</caption><tr><th scope="col">Setting</th><th scope="col">{{pa.name}}</th><th scope="col">{{pb.name}}</th><th scope="col">Difference</th><th scope="col">Conflict</th></tr>
+{% for r in rows %}<tr><th scope="row">{{r.key}}</th><td>{{fmt(r.a) if r.a is not none else 'not set'}}</td><td>{{fmt(r.b) if r.b is not none else 'not set'}}</td><td>{{'Differs' if r.differs else 'Same'}}</td>
+<td>{% for c in r.conflicts %}<details><summary class="small">{{c.topic}}</summary>{% for s in c.positions %}<p class="small"><b>{{s.source}}</b>: {{s.value}}</p>{% endfor %}<p class="small">MMIT handling: {{c.handling}}</p></details>{% endfor %}</td></tr>{% endfor %}</table>{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block title %}Evidence OCR: {{r.rule}}{% endblock %}{% block body %}
+<p><a href="{{page}}?asset_id={{r.asset_id}}">&larr; Evidence</a> · <a href="/ocr">Evidence OCR</a></p>
+<h1>{{r.plan_id}} {{r.rule}}: {{r.title}}</h1>
+<p class="small">Asset {{a.name}} · result: {{r.verdict}}{% if label %} · <b>{{label}}</b>{% endif %}</p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if fresh_note %}<div class="msg">OCR is turned off; new uploads are stored and hashed but not read.</div>{% elif not eng.ocr_ready %}<div class="msg">No OCR engine is installed on this server, so images and scanned PDFs are stored and hashed but not read yet ({{ eng.notes|join(' ') }}). Text files and PDFs with a text layer still work.</div>{% endif %}
+<h2>Evidence and the text read from it</h2>
+{% for i in items %}<div class="card"><h3><a href="/evidence/{{i.id}}">#{{i.id}} {{i.op[11:]}}</a></h3>
+<p class="small">SHA-256 <code>{{i.sha256}}</code> · {{i.size}} bytes · uploaded {{i.ts}}</p>
+{% if i.ocr %}<p class="small">OCR: {{i.ocr.state}}{% if i.ocr.reason %} ({{i.ocr.reason}}){% endif %}{% if i.ocr.engine %} · {{i.ocr.engine}} {{i.ocr.engine_version or ''}}{% endif %}{% if i.ocr.mean_conf is not none %} · confidence {{i.ocr.mean_conf|round|int}}%{% endif %}{% if i.ocr.text_sha256 %} · text SHA-256 <code>{{i.ocr.text_sha256[:16]}}</code>{% endif %}</p>{% else %}<p class="small">Not read by OCR (not an image, PDF or text file, or OCR was off when it was uploaded).</p>{% endif %}
+<div class="row" style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start">
+{% if i.ocr and i.ocr.previewable %}<div style="flex:1 1 20rem"><img src="/ocr/item/{{i.id}}/preview" alt="Uploaded evidence image" style="max-width:100%;border:1px solid var(--border,#888)"></div>{% endif %}
+{% if i.ocr and i.ocr.text %}<pre style="flex:1 1 20rem;white-space:pre-wrap;max-height:40vh;overflow:auto" tabindex="0">{{i.ocr.text[:6000]}}{% if i.ocr.text|length > 6000 %}
+[shortened here; <a href="/evidence/{{i.ocr.derived_id or i.id}}">open the full text</a>]{% endif %}</pre>{% endif %}</div></div>
+{% else %}<p class="muted">No uploaded files on this control yet.</p>{% endfor %}
+{% if can_write %}<form method="post" action="/ocr/result/{{r.id}}/upload" enctype="multipart/form-data" class="row"><label>Add a screenshot, scan or document <input type="file" name="file" accept=".png,.jpg,.jpeg,.gif,.bmp,.tif,.tiff,.webp,.pdf,.txt,.log,.csv,.json,.md,.cfg,.conf,.ini,.yaml,.yml,.xml" required></label> <button class="btn sm">Upload</button></form>{% endif %}
+<h2>Does the evidence support this control?</h2>
+<p class="small">A suggestion from the extracted text only. A person decides and signs below. Absence of text is never treated as a failure.</p>
+<table class="tbl"><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Where</th></tr>
+{% for c in sup.checks %}<tr><td>{{c.label}}{% if c.required %} <small>(required)</small>{% endif %}</td><td>{{ 'found' if c.found else 'not found' }}<br><small>{{c.detail}}</small></td>
+<td>{% if c.hit %}<a href="/evidence/{{c.hit.item_id}}?hl={{c.hit.start}}-{{c.hit.end}}#quote">#{{c.hit.item_id}}</a> <small>"{{c.hit.snippet}}"</small>{% endif %}</td></tr>
+{% else %}<tr><td colspan="3" class="muted">No extracted text to check.</td></tr>{% endfor %}</table>
+<p>Summary: <b>{{ {'supported':'Supported by the evidence','partial':'Partly supported','not_found':'Not found in the evidence','no_text':'No readable text yet'}[sup.verdict] }}</b></p>
+{% if prop %}<div class="card"><h3>AI review (optional, proposed only)</h3><p><b>AI-proposed, not approved:</b> {{prop.result}} · {{prop.proposed_by}}</p><p>{{prop.reasoning}}</p>
+{% for c in cites %}<blockquote class="small">"{{c.quote}}" <a href="/evidence/{{c.artifact_id}}?hl={{c.start}}-{{c.end}}#quote">artifact #{{c.artifact_id}}, line {{c.line}}</a> ({{c.supports}})</blockquote>{% endfor %}
+{% if run %}<p class="small"><a href="/ai/runs/{{run.id}}">Run #{{run.id}}</a> · {{run.model}} · template {{run.template_version}}</p>{% endif %}</div>{% endif %}
+{% if ai_on and can_write %}<form method="post" action="/ai/propose/{{r.id}}"><button class="btn sec sm">Ask the AI to propose a result from this evidence</button> <small>Goes only to the endpoint your administrator configured.</small></form>{% endif %}
+{% if can_write %}<div class="card"><h3>Sign off</h3><p class="small">Uses the shared e-signed sign-off. The note is pre-filled from the OCR check: edit it, and choose the verdict yourself.</p>
+<form method="post" action="{{page}}/{{r.id}}/signoff" enctype="multipart/form-data">
+<p><label><input type="radio" name="decision" value="pass" {{ 'checked' if sup.suggested_verdict == 'pass' }}> Pass</label> <label><input type="radio" name="decision" value="fail"> Fail</label> <label><input type="radio" name="decision" value="na"> Not applicable</label></p>
+<p><label>Note <textarea name="note" rows="4" cols="70" maxlength="900" required>{{sup.note}}</textarea></label></p>
+<p><label>Your password <input type="password" name="password" autocomplete="current-password" required></label> <button class="btn">Sign</button></p></form></div>{% endif %}
+{% endblock %}

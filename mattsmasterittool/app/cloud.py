@@ -1,20 +1,14 @@
 """Cloud accounts & FinOps: AWS (commercial + GovCloud), Azure (commercial + Government), GCP. Read-only creds encrypted at rest (Fernet).
 Live public pricing: Azure Retail Prices API (no auth). AWS Pricing API needs creds (boto3). FOCUS 1.x CSV import for offline/air-gapped."""
 import os, io, csv, json, datetime as dt, httpx
-from cryptography.fernet import Fernet
 from .db import q, ex, now, DATA_DIR
 from . import alerts
 
-def _fernet():
-    p = os.path.join(DATA_DIR, "secrets.key")
-    if not os.path.exists(p):
-        open(p, "wb").write(Fernet.generate_key()); os.chmod(p, 0o600)
-    else:
-        try: os.chmod(p, 0o600)  # harden perms; never rotate existing key
-        except OSError: pass
-    return Fernet(open(p, "rb").read())
-def enc(d): return _fernet().encrypt(json.dumps(d).encode()).decode()
-def dec(s): return json.loads(_fernet().decrypt(s.encode())) if s else {}
+# Secrets at rest go through the key ring (app/keyvault.py: rotation, versioned Fernet / AES-256-GCM ciphertext, FIPS-strict).
+def enc(d):
+    from . import keyvault; return keyvault.encrypt_bytes(json.dumps(d).encode())
+def dec(s):
+    from . import keyvault; return json.loads(keyvault.decrypt_bytes(s)) if s else {}
 
 IAM_DOCS = {
  "aws": "IAM role/user with AWS managed policy ReadOnlyAccess (or ViewOnlyAccess) + inline: ce:GetCostAndUsage, ce:GetCostForecast, pricing:GetProducts, cloudwatch:GetMetricStatistics. GovCloud: create in the aws-us-gov partition; Cost Explorer for GovCloud lives in the linked commercial payer account.",

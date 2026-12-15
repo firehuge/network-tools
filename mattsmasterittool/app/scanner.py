@@ -1,10 +1,11 @@
 """MMIT Scan engine: Discovery (nmap), Vulnerability (nmap -sV/CPE -> NVD/KEV, authenticated package inventory + distro OVAL via oscap),
 Compliance (OpenSCAP + SSG over SSH, Windows PowerShell via WinRM, network config rules for PAN-OS/FortiGate/Cisco), Certificate (TLS), Full.
 Background worker with a job queue, schedules, progress, live log, cancel. Unified findings with auto-close."""
-import os, re, json, time, shlex, shutil, ipaddress, subprocess, threading, logging, datetime as dt, xml.etree.ElementTree as ET
+import socket, ssl, os, re, json, time, shlex, shutil, ipaddress, subprocess, threading, logging, datetime as dt, xml.etree.ElementTree as ET
 import httpx
 from .db import q, ex, now, conn, DATA_DIR
 from . import alerts, content
+from .compliance import linux_evidence, linux_remediation, linux_scans
 log = logging.getLogger("scanner")
 SCAN_DIR = os.path.join(DATA_DIR, "scans"); SSG_DIRS = [os.path.join(DATA_DIR, "ssg"), "/usr/share/xml/scap/ssg/content"]
 TYPES = {"discovery": "🔎 Discovery", "vuln": "🐞 Vulnerability", "compliance": "✅ Compliance", "cert": "🔐 Certificate", "full": "⭐ Full (all)"}
@@ -30,7 +31,7 @@ FIND_COLS = {"kind": "TEXT", "fkey": "TEXT", "first_seen": "TEXT", "last_seen": 
              "remed": "TEXT", "fixed_ts": "TEXT", "ticket_id": "INTEGER", "change_id": "INTEGER", "case_id": "INTEGER", "status_note": "TEXT"}
 def init9():
     with conn() as c:
-        c.executescript(SCHEMA9)
+        c.executescript(SCHEMA9); c.executescript(linux_evidence.SCHEMA); c.executescript(linux_remediation.SCHEMA); c.executescript(linux_scans.SCHEMA)
         cols = [r[1] for r in c.execute("PRAGMA table_info(findings)")]
         for k, t in FIND_COLS.items():
             if k not in cols: c.execute(f"ALTER TABLE findings ADD COLUMN {k} {t}")
@@ -271,7 +272,7 @@ def ensure_asset(a):
     return q("SELECT * FROM assets WHERE id=?", (aid,), one=True)
 
 # ---------------- findings ----------------
-SEV_ORDER = {"Critical": 0, "CAT I": 0, "High": 1, "Medium": 2, "CAT II": 2, "Low": 3, "CAT III": 3, "Info": 4}
+SEV_ORDER = {"Critical": 0, "CAT I": 0, "High": 1, "Medium": 2, "CAT II": 2, "Unknown": 2, "Low": 3, "CAT III": 3, "Info": 4}
 def upsert_finding(asset_id, kind, source, ref, title, severity, job_id, port=None, cve=None, solution=None, evidence=None, remed=None):
     key = f"{asset_id}|{kind}|{source}|{ref}|{port or ''}"
     row = q("SELECT id, status FROM findings WHERE fkey=?", (key,), one=True)
@@ -474,22 +475,20 @@ def vuln_network(job, a):
 # --- SSH helpers (TOFU host keys persisted in data/known_hosts) ---
 def _pkey(paramiko, pem):
     import io as _io
-    for K in (paramiko.Ed25519Key, paramiko.RSAKey, paramiko.ECDSAKey):
+    from . import fips
+    for K in fips.ssh_key_classes(paramiko, (paramiko.Ed25519Key, paramiko.RSAKey, paramiko.ECDSAKey)):
         try: return K.from_private_key(_io.StringIO(pem))
         except Exception: pass
+    fips.refuse_ed25519_ssh_key(paramiko, pem)
     raise ValueError("unsupported private key format")
 
 def ssh_exec(host, cred, cmd, timeout=300):
     import paramiko
-    cl = paramiko.SSHClient(); kh = os.path.join(DATA_DIR, "known_hosts")
-    if os.path.exists(kh): cl.load_host_keys(kh)
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    cl = paramiko.SSHClient(); from . import sshpin; sshpin.apply(cl, host, cred.get("port") or 22)
     kw = dict(hostname=host, port=cred.get("port") or 22, username=cred["username"], timeout=15, allow_agent=False, look_for_keys=False)
     if cred["kind"] == "ssh_key": kw["pkey"] = _pkey(paramiko, cred["secret"])
     else: kw["password"] = cred["secret"]
     cl.connect(**kw)
-    try: cl.save_host_keys(kh); os.chmod(kh, 0o600)
-    except Exception: pass
     try:
         _, o, e = cl.exec_command(cmd, timeout=timeout)
         out = o.read().decode(errors="replace"); err = e.read().decode(errors="replace")
@@ -507,19 +506,44 @@ def host_exec(job, a, cmd, cred=None, timeout=300):
     if not cred: raise RuntimeError("no SSH credential selected for this scan")
     return ssh_exec(a["ip"], cred, cmd, timeout)
 
+KEY_TTL_S = 6 * 3600   # a decrypted key file older than this is a leftover (crash, kill) and is swept
+
+def _sweep_tmp_keys(kd):
+    """Remove leftover decrypted key files (also the old fixed-name k<id> files written by earlier versions)."""
+    try:
+        for n in os.listdir(kd):
+            p = os.path.join(kd, n)
+            if os.path.isfile(p) and time.time() - os.path.getmtime(p) > KEY_TTL_S: os.unlink(p)
+    except OSError: pass
+
 def _oscap_ssh_env(cred):
+    """-> (env, command prefix, key file to delete or None). The decrypted key exists only in a 0600 file made with mkstemp in a 0700 directory;
+    the caller removes it in a finally block."""
     kh = os.path.join(DATA_DIR, "known_hosts")
     opts = f"-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={kh}"
     if cred["kind"] == "ssh_key":
-        kd = os.path.join(DATA_DIR, "tmp_keys"); os.makedirs(kd, mode=0o700, exist_ok=True)
-        p = os.path.join(kd, f"k{cred['id']}"); open(p, "w").write(cred["secret"].strip() + "\n"); os.chmod(p, 0o600)
-        return {"SSH_ADDITIONAL_OPTIONS": opts + f" -i {p}"}, []
-    return {"SSH_ADDITIONAL_OPTIONS": opts, "SSHPASS": cred["secret"]}, ["sshpass", "-e"]
+        import tempfile
+        kd = os.path.join(DATA_DIR, "tmp_keys"); os.makedirs(kd, mode=0o700, exist_ok=True); os.chmod(kd, 0o700); _sweep_tmp_keys(kd)
+        fd, p = tempfile.mkstemp(prefix="k", dir=kd)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as fh: fh.write(cred["secret"].strip() + "\n")
+        except Exception:
+            try: os.unlink(p)
+            except OSError: pass
+            raise
+        return {"SSH_ADDITIONAL_OPTIONS": opts + f" -i {p}"}, [], p
+    return {"SSH_ADDITIONAL_OPTIONS": opts, "SSHPASS": cred["secret"]}, ["sshpass", "-e"], None
 
 def oscap_cmd(job, a, cred, args, timeout):
     if is_local(a["ip"]): return job.run(["oscap"] + args, timeout=timeout)
-    env, pre = _oscap_ssh_env(cred)
-    return job.run(pre + ["oscap-ssh"] + (["--sudo"] if cred.get("sudo") else []) + [f"{cred['username']}@{a['ip']}", str(cred.get("port") or 22)] + args, timeout=timeout, env=env)
+    env, pre, keyfile = _oscap_ssh_env(cred)
+    try:
+        return job.run(pre + ["oscap-ssh"] + (["--sudo"] if cred.get("sudo") else []) + [f"{cred['username']}@{a['ip']}", str(cred.get("port") or 22)] + args, timeout=timeout, env=env)
+    finally:
+        if keyfile:
+            try: os.unlink(keyfile)
+            except OSError: pass
 
 OSREL = "cat /etc/os-release 2>/dev/null; echo ---; (dpkg-query -W -f='${Package}\\t${Version}\\n' 2>/dev/null || rpm -qa --qf '%{NAME}\\t%{VERSION}-%{RELEASE}\\n' 2>/dev/null) | head -20000; echo ---; command -v oscap || true"
 def parse_osrel(t): return dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', t, re.M))
@@ -620,19 +644,67 @@ def vuln_windows(job, a, cred):
     return True
 
 # ---------------- compliance: OpenSCAP + SCAP Security Guide ----------------
-SSG_NAMES = {"ubuntu": lambda v: f"ubuntu{v.replace('.', '')}", "debian": lambda v: f"debian{v.split('.')[0]}", "rhel": lambda v: f"rhel{v.split('.')[0]}",
-             "rocky": lambda v: f"rhel{v.split('.')[0]}", "almalinux": lambda v: f"almalinux{v.split('.')[0]}", "ol": lambda v: f"ol{v.split('.')[0]}",
-             "centos": lambda v: f"cs{v.split('.')[0]}", "sles": lambda v: f"sle{v.split('.')[0]}", "fedora": lambda v: "fedora", "amzn": lambda v: "al2023"}
-def ssg_datastream(info):
-    f = SSG_NAMES.get(info.get("ID", ""))
-    if not f: return None
-    fn = f"ssg-{f(info.get('VERSION_ID', ''))}-ds.xml"
+def _maj(v): return (v or "").split(".")[0]
+SSG_NAMES = {"ubuntu": lambda v: [f"ubuntu{v.replace('.', '')}"], "debian": lambda v: [f"debian{_maj(v)}"], "rhel": lambda v: [f"rhel{_maj(v)}"],
+             "rocky": lambda v: [f"rl{_maj(v)}", f"rhel{_maj(v)}"], "almalinux": lambda v: [f"almalinux{_maj(v)}", f"rhel{_maj(v)}"],
+             "ol": lambda v: [f"ol{_maj(v)}", f"rhel{_maj(v)}"], "centos": lambda v: [f"cs{_maj(v)}", f"centos{_maj(v)}", f"rhel{_maj(v)}"],
+             "sles": lambda v: [f"sle{_maj(v)}"], "fedora": lambda v: ["fedora"], "amzn": lambda v: ["al2023"]}
+CLONE_CPE = {"rocky": "cpe:/o:rocky:rocky:", "almalinux": "cpe:/o:almalinux:almalinux:", "ol": "cpe:/o:oracle:linux:", "centos": "cpe:/o:centos:centos:"}   # + major version
+def _ssg_find(fn):
     for d in SSG_DIRS:
         if os.path.exists(os.path.join(d, fn)): return os.path.join(d, fn)
         if os.path.isdir(d):
             for sub in sorted(os.listdir(d), reverse=True):
                 if os.path.exists(os.path.join(d, sub, fn)): return os.path.join(d, sub, fn)
     return None
+
+def ssg_candidates(info):
+    """Datastream basenames to try, best first: the distro's own SSG content, then the RHEL content of the same major for RHEL clones."""
+    i = (info.get("ID") or "").lower(); like = (info.get("ID_LIKE") or "").lower().split(); v = info.get("VERSION_ID", "")
+    f = SSG_NAMES.get(i)
+    if f: return [f"ssg-{n}-ds.xml" for n in f(v)]
+    if "rhel" in like or "centos" in like:
+        return [f"ssg-rhel{_maj(v)}-ds.xml"] if _maj(v).isdigit() else []
+    return []
+
+def ssg_datastream(info):
+    for fn in ssg_candidates(info):
+        p = _ssg_find(fn)
+        if p: return p
+    return None
+
+def _ds_platforms(ds):
+    """CPE platform names the benchmark declares (e.g. cpe:/o:redhat:enterprise_linux:9)."""
+    try:
+        with open(ds, "rb") as f: head = f.read(4_000_000).decode("utf-8", "replace")
+    except OSError: return set()
+    return set(re.findall(r'<(?:[\w.-]+:)?platform\s+idref="(cpe:/[^"]+)"', head))
+
+def clone_needs_relax(ds, info):
+    """True when a RHEL clone is scanned with content whose benchmark platform does not list that clone (upstream RHEL datastreams
+    only list RHEL, so every rule comes back notapplicable on Rocky). The Rocky-built rl9/rl10 content lists the Rocky CPE and needs nothing."""
+    i = (info.get("ID") or "").lower(); v = _maj(info.get("VERSION_ID", ""))
+    if i not in CLONE_CPE or not v.isdigit() or not os.path.basename(ds).startswith("ssg-rhel"): return False
+    plats = _ds_platforms(ds)
+    return bool(plats) and (CLONE_CPE[i] + v) not in plats and any(p.startswith("cpe:/o:redhat:enterprise_linux:") for p in plats)
+
+def relax_clone_platform(ds, info):
+    """Copy of a RHEL datastream with the benchmark-level RHEL platform restriction removed, cached under DATA_DIR/ssg/clone.
+    Rule-level applicability (packages, kernel, mounts ...) is untouched. Returns the copy path, or ds unchanged if nothing to relax."""
+    if not clone_needs_relax(ds, info): return ds
+    d = os.path.join(DATA_DIR, "ssg", "clone"); os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, os.path.basename(ds)[:-7] + f"-{(info.get('ID') or '').lower()}{_maj(info.get('VERSION_ID', ''))}-ds.xml")
+    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(ds): return out
+    with open(ds, encoding="utf-8") as f: txt = f.read()
+    new, n = re.subn(r'<(?:[\w.-]+:)?platform\s+idref="cpe:/o:redhat:enterprise_linux:[\d.]+"\s*/>', "", txt, count=1)
+    if not n: return ds
+    tmp = out + ".tmp"; open(tmp, "w", encoding="utf-8").write(new); os.replace(tmp, out); return out
+
+def mostly_not_applicable(results, threshold=0.9):
+    """(flag, notapplicable, selected). Flag when >= threshold of the selected rules are notapplicable: wrong content/platform, not a real result."""
+    sel = [r for _, r, _ in results if r != "notselected"]
+    na = sum(1 for r in sel if r == "notapplicable")
+    return (len(sel) > 0 and na / len(sel) >= threshold), na, len(sel)
 
 def ssg_profiles(ds):
     out = subprocess.run(["oscap", "info", "--profiles", ds], capture_output=True, text=True, timeout=180).stdout
@@ -656,9 +728,10 @@ def ssg_rules(ds):
     for r in root.iter("Rule"):
         refs = r.findall("reference")
         stig = sorted({x.text.strip() for x in refs if x.text and re.match(r"^[A-Z]{2,8}-\d{2}-\d{6}$", x.text.strip())})
+        stig_v = sorted({x.text.strip() for x in refs if x.text and re.match(r"^V-\d+$", x.text.strip())})   # DISA vuln IDs: current SSG content carries these instead of RHEL-09-... STIG ids
         nist = sorted({n.strip() for x in refs if x.text and "800-53" in (x.get("href") or "") for n in x.text.split(",")})
         ccis = sorted({c.strip() for x in refs if x.text and "cci" in (x.get("href") or "").lower() for c in x.text.split(",")} | {i.text for i in r.findall("ident") if (i.text or "").startswith("CCI-")})
-        rules[r.get("id")] = dict(title=(r.findtext("title") or "").strip(), stig=stig, ccis=[c for c in ccis if c.startswith("CCI-")], nist=",".join(nist)[:300],
+        rules[r.get("id")] = dict(title=(r.findtext("title") or "").strip(), stig=stig, stig_v=stig_v, ccis=[c for c in ccis if c.startswith("CCI-")], nist=",".join(nist)[:300],
                                   fix=re.sub(r"<[^>]+>", "", r.findtext("description") or "")[:1500])
     _BENCH[ds] = rules; return rules
 
@@ -668,27 +741,85 @@ def parse_xccdf_results(path):
     if tr is None: return []
     return [(r.get("idref"), r.findtext("result"), r.get("severity")) for r in tr.findall("rule-result")]
 
+def parse_xccdf_score(path):
+    """OpenSCAP's own benchmark score (XCCDF default scoring model: rule weights, notchecked/notselected excluded) from the TestResult, or None."""
+    tr = next(content._strip_ns(ET.parse(path).getroot()).iter("TestResult"), None)
+    if tr is None: return None
+    scores = tr.findall("score"); sc = next((x for x in scores if "default" in (x.get("system") or "")), scores[0] if scores else None)
+    try: return round(float(sc.text), 2) if sc is not None and sc.text else None
+    except ValueError: return None
+
+XCCDF_SEV = {"high": "High", "medium": "Medium", "low": "Low", "info": "Info"}
+def xccdf_sev(sev):
+    """XCCDF severity -> MMIT label. A rule with no/unknown severity keeps its own 'Unknown' label (it used to be forced to Medium, which hid that nobody rated it)."""
+    return XCCDF_SEV.get((sev or "").lower(), "Unknown")
+
 def compliance_linux(job, a, cred):
+    """OpenSCAP compliance for a Linux host. One job may scan several profiles (job.opts 'profiles': STIG + CIS L1 ...); each profile keeps its own
+    result row (linux_scans), the checklists/findings are filled per profile, and the evidence plans / FIPS check run once for the union."""
     rc, out, err = host_exec(job, a, "cat /etc/os-release; echo ---; command -v oscap || true", cred)
     osr, osc = (out.split("\n---\n") + [""])[:2]; info = parse_osrel(osr)
     if not osc.strip():
         upsert_finding(a["id"], "config", "mmit", "oscap-missing", "OpenSCAP not installed on target — install openscap-scanner for STIG/CIS scans", "Low", job.id); return False
     ds = ssg_datastream(info)
     if not ds: job.log(f"  no SCAP Security Guide content for {info.get('PRETTY_NAME')} — Compliance → Content library → Update SSG"); return False
-    pid, ptitle = pick_profile(ds, job.opts.get("profile"))
+    ds_eval = relax_clone_platform(ds, info)
+    if ds_eval != ds: job.log(f"  {info.get('PRETTY_NAME')}: {os.path.basename(ds)} only lists the RHEL platform — using a copy without the benchmark platform restriction so the clone is evaluated")
+    sce = linux_evidence.sce_state(lambda c: host_exec(job, a, c, cred, 60))
+    picked = []
+    for want in linux_scans.wanted_profiles(job.opts):
+        pid, ptitle = pick_profile(ds, want)
+        if not pid: job.log(f"  no SSG profile matches '{want}' in {os.path.basename(ds)}"); continue
+        if pid not in [p for p, _ in picked]: picked.append((pid, ptitle))
+    if not picked: return False
+    rules = ssg_rules(ds); runs = []
+    for pid, ptitle in picked:
+        r = _linux_profile_scan(job, a, cred, info, ds, ds_eval, rules, pid, ptitle)
+        if r: runs.append(r)
+    if not runs: return False
+    nc = {}
+    for r in runs:
+        for k, v in r["nc"].items(): nc.setdefault(k, v)
+    if sce == "missing":   # SCE script checks (crypto policy, SSH key passphrases, ...) silently come back notchecked without the engine plugin
+        w = f"openscap-engine-sce is not installed on the target: {len(nc)} rule(s) came back notchecked (SCE script checks cannot run)"; job.log("  WARNING " + w)
+        upsert_finding(a["id"], "config", "oscap", "oscap-sce-missing", w, "Low", job.id, solution="Install the engine on the target (dnf install openscap-engine-sce) and scan again; MMIT's Linux evidence plans cover those rules in the meantime.")
+    runner = lambda c: host_exec(job, a, c, cred, 120); ev = {}; done = set()
+    for r in runs:   # a rule notchecked in several profiles is collected once; the verdict is mirrored into the other profiles' checklist
+        todo = {k: v for k, v in r["nc"].items() if k not in done}
+        if todo:
+            for k, n in linux_evidence.run_scan(job, a, cred, todo, runner, r["fid"]).items(): ev[k] = ev.get(k, 0) + n
+        for k in r["nc"]:
+            if k in done: linux_evidence.mirror_result(a["id"], job.id, k, r["fid"])
+        done |= set(todo)
+    fips_v, fips_why = linux_evidence.run_fips(job, a, cred, runner, runs[0]["fid"], rules)   # LS-04: every Linux compliance scan, whatever the profile
+    p0 = runs[0]; summary = p0["summary"] + (f"; {len(nc)} notchecked → evidence: " + ", ".join(f"{n} {k}" for k, n in sorted(ev.items())) if ev else "")
+    if len(runs) > 1: summary += "; other profiles: " + ", ".join(f"{r['ptitle']} {r['passed']} pass / {r['failed']} fail" for r in runs[1:])
+    summary += ("; openscap-engine-sce missing" if sce == "missing" else "") + f"; FIPS {'ON' if fips_v == 'pass' else 'OFF' if fips_v == 'fail' else 'unknown'}"
+    ex("INSERT OR REPLACE INTO asset_scan(asset_id,last_scan,last_job,os,profile,report,score,summary) VALUES(?,?,?,?,?,?,?,?)",
+       (a["id"], now(), job.id, info.get("PRETTY_NAME"), ", ".join(r["ptitle"] for r in runs), p0["rep"], p0["sc"], summary))
+    job.bump("findings", sum(r["nf"] for r in runs)); return True
+
+def _linux_profile_scan(job, a, cred, info, ds, ds_eval, rules, pid, ptitle):
+    """Evaluate one SSG profile on the host and file its results (checklist rows, findings, DISA STIG rows, per-profile result row). Returns a summary dict or None."""
+    short = pid.split("_profile_")[-1]
     job.log(f"  {a['name']}: {info.get('PRETTY_NAME')} → {os.path.basename(ds)} profile '{ptitle}'")
-    res = os.path.join(job.dir, f"xccdf-{a['id']}.xml"); rep = os.path.join(job.dir, f"report-{a['id']}.html")
-    rc, out, err = oscap_cmd(job, a, cred, ["xccdf", "eval", "--profile", pid, "--results", res, "--report", rep, ds], 7200)
-    if not os.path.exists(res): job.log(f"  oscap failed rc={rc}: {(err or out)[-500:]}"); return False
-    results = parse_xccdf_results(res); rules = ssg_rules(ds)
-    fix = os.path.join(job.dir, f"fix-{a['id']}.yml")   # Ansible remediation for the FAILED rules only
+    res = os.path.join(job.dir, f"xccdf-{a['id']}-{short}.xml"); rep = os.path.join(job.dir, f"report-{a['id']}-{short}.html")
+    rc, out, err = oscap_cmd(job, a, cred, ["xccdf", "eval", "--profile", pid, "--results", res, "--report", rep, ds_eval], 7200)
+    if not os.path.exists(res): job.log(f"  oscap failed rc={rc}: {(err or out)[-500:]}"); return None
+    results = parse_xccdf_results(res)
+    fix = os.path.join(job.dir, f"fix-{a['id']}-{short}.yml")   # Ansible remediation for the FAILED rules only
     subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "ansible", "--output", fix, "--result-id", "", res], capture_output=True, timeout=900)
     if not (os.path.exists(fix) and os.path.getsize(fix) > 50):
         tr = next(content._strip_ns(ET.parse(res).getroot()).iter("TestResult"), None)
         if tr is not None: subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "ansible", "--output", fix, "--result-id", tr.get("id"), res], capture_output=True, timeout=900)
     has_fix = os.path.exists(fix) and os.path.getsize(fix) > 50
-    is_cis = "cis" in pid.lower(); short = pid.split("_profile_")[-1]
-    frows = [dict(ctrl_id=rid.split("_rule_")[-1], vuln_id=",".join(rules.get(rid, {}).get("stig", [])), rule_id=rid, title=rules.get(rid, {}).get("title", rid), severity=(sev or "medium").title(),
+    sh = os.path.join(job.dir, f"fix-{a['id']}-{short}.sh")   # bash flavour; both are split per rule below (LS-03) - the whole-scan files are kept only as scan artifacts
+    subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "bash", "--output", sh, "--result-id", "", res], capture_output=True, timeout=900)
+    rd = lambda p: open(p, errors="replace").read() if os.path.exists(p) else ""
+    perfix = linux_remediation.store_scan(a["id"], job.id, [rid.split("_rule_")[-1] for rid, r, _ in results if r == "fail"], rd(fix) if has_fix else "", rd(sh))
+    fixes = {k: linux_remediation.fix_text(linux_remediation.fix_for(a["id"], k), ptitle) for k in perfix}   # LS-09: real fix text for the failed rules
+    is_cis = "cis" in pid.lower()
+    frows = [dict(ctrl_id=rid.split("_rule_")[-1], vuln_id=",".join(rules.get(rid, {}).get("stig", [])), rule_id=rid, title=rules.get(rid, {}).get("title", rid), severity=xccdf_sev(sev),
                   check_text="Automated by OpenSCAP", fix_text=rules.get(rid, {}).get("fix", ""), discussion="", ccis=",".join(rules.get(rid, {}).get("ccis", [])),
                   nist=rules.get(rid, {}).get("nist", ""), automated="oscap") for rid, r, sev in results if r != "notselected"]
     fid, _ = content.save_framework(f"{'cis' if is_cis else 'ssg'}:{os.path.basename(ds)[4:-7]}:{short}", f"SSG: {ptitle}", os.path.basename(ds), "cis" if is_cis else "ssg", frows,
@@ -702,18 +833,28 @@ def compliance_linux(job, a, cred):
         if not st: continue
         k = rid.split("_rule_")[-1]; inf = rules.get(rid, {})
         if k in pks: content.set_status(a["id"], pks[k], st, "oscap", "auto", details=f"oscap: {r} ({ptitle}) job #{job.id}")
-        for s in inf.get("stig", []): stig_res.append(dict(ctrl_id=s, status=st, details=f"SSG rule {k}: {r}"))
+        ids = inf.get("stig") or inf.get("stig_v") or []
+        for s in ids: stig_res.append(dict(ctrl_id=s, **({} if inf.get("stig") else {"vuln_id": s}), status=st, details=f"SSG rule {k}: {r}", fw_kind="stig"))
         if r == "fail":
-            refs = ",".join(inf.get("stig", []))
-            upsert_finding(a["id"], "compliance", "oscap", k, inf.get("title", rid) + (f" [{refs}]" if refs else ""), {"high": "High", "low": "Low"}.get(sev or "", "Medium"), job.id,
-                           solution=inf.get("fix", "")[:1000], evidence=f"{ptitle}; NIST {inf.get('nist', '')}", remed=fix if has_fix else None); nf += 1
+            refs = ",".join(ids)
+            upsert_finding(a["id"], "compliance", "oscap", k, inf.get("title", rid) + (f" [{refs}]" if refs else ""), xccdf_sev(sev), job.id,
+                           solution=(fixes.get(k) or (linux_remediation.NO_FIX + "\n\n" + inf.get("fix", "")))[:4000], evidence=f"{ptitle}; NIST {inf.get('nist', '')}", remed=perfix.get(k)); nf += 1
     n_stig = content.auto_fill(a["id"], stig_res, "oscap")
+    nc = {rid.split("_rule_")[-1]: (rules.get(rid, {}).get("title", rid), xccdf_sev(sev), rules.get(rid, {}).get("stig") or rules.get(rid, {}).get("stig_v") or [])
+          for rid, r, sev in results if r == "notchecked"}
     passed = sum(1 for _, r, _ in results if r == "pass"); failed = sum(1 for _, r, _ in results if r == "fail")
     sc = round(100 * passed / (passed + failed)) if passed + failed else None
-    ex("INSERT OR REPLACE INTO asset_scan(asset_id,last_scan,last_job,os,profile,report,score,summary) VALUES(?,?,?,?,?,?,?,?)",
-       (a["id"], now(), job.id, info.get("PRETTY_NAME"), ptitle, rep, sc, f"{passed} pass / {failed} fail; {n_stig} DISA STIG checklist rows auto-filled"))
-    job.log(f"  oscap: {passed} pass, {failed} fail (score {sc}%), {n_stig} DISA STIG rows auto-filled, Ansible remediation {'generated' if has_fix else 'n/a'}")
-    job.bump("findings", nf); return True
+    bad, na, nsel = mostly_not_applicable(results); summary = f"{passed} pass / {failed} fail; {n_stig} DISA STIG checklist rows auto-filled"
+    if bad:   # wrong content / platform: never present this as a clean 0 pass / 0 fail result
+        sc = None; warn = f"SCAN NOT VALID: {na} of {nsel} selected rules are not applicable ({os.path.basename(ds)} on {info.get('PRETTY_NAME') or 'this host'}) — wrong SCAP content or platform, results cannot be trusted"
+        summary = warn + "; " + summary; job.log("  WARNING " + warn)
+        upsert_finding(a["id"], "compliance", "oscap", "scap-not-applicable", warn, "High", job.id,
+                       solution="Install the SCAP Security Guide content built for this distribution (e.g. the Rocky Linux scap-security-guide package provides ssg-rl9/ssg-rl10) or upload it under Compliance → Content library, then scan again.")
+    bench = parse_xccdf_score(res)   # LS-08: OpenSCAP weighted benchmark score, shown next to the MMIT score
+    linux_scans.store_artifacts(a["id"], job.id, pid, ds, {"xccdf": res, "html": rep})   # LS-07: results XML + HTML report kept per scan with SHA-256
+    linux_scans.record(a["id"], job.id, pid, ptitle, os.path.basename(ds), passed, failed, len(nc), sc, [rid.split("_rule_")[-1] for rid, r, _ in results if r == "fail"], summary, linux_scans.ssg_meta(ds), bench)
+    job.log(f"  oscap {ptitle}: {passed} pass, {failed} fail (score {sc}%), {n_stig} DISA STIG rows auto-filled, Ansible remediation {'generated' if has_fix else 'n/a'}")
+    return dict(pid=pid, ptitle=ptitle, fid=fid, rep=rep, sc=sc, passed=passed, failed=failed, nc=nc, nf=nf, summary=summary)
 
 # ---------------- compliance: Windows via WinRM ----------------
 WIN_CHECKS = [  # id, title, PowerShell -> $true when compliant, DISA STIG rule-title regex, severity
@@ -757,29 +898,29 @@ NET_RULES = {  # vendor: (id, title, CAT, must_regex, must_not_regex, STIG rule-
  "paloalto": [
   ("PAN-01", "Telnet disabled on management interface", "CAT I", None, r"<disable-telnet>no</disable-telnet>", r"nonsecure|unencrypted|telnet", None),
   ("PAN-02", "HTTP (cleartext) disabled on management interface", "CAT I", None, r"<disable-http>no</disable-http>", r"\bHTTP\b|nonsecure", None),
-  ("PAN-03", "Login banner configured", "CAT II", r"<login-banner>\s*\S", None, r"Standard Mandatory DoD Notice", None),
+  ("PAN-03", "Login banner configured", "CAT II", r"<login-banner>\s*\S", None, r"Standard Mandatory Do[DW] Notice", None),
   ("PAN-04", "Idle timeout <= 10 minutes", "CAT II", r"<idle-timeout>([1-9]|10)</idle-timeout>", None, r"inactivity|idle", None),
   ("PAN-05", "Syslog server configured", "CAT II", r"<syslog>.*?<server>", None, r"syslog|central audit", None),
-  ("PAN-06", "NTP servers configured", "CAT II", r"<ntp-servers>", None, r"\bNTP\b|authoritative time|synchroniz", None),
+  ("PAN-06", "Primary and secondary NTP servers configured", "CAT II", r"<primary-ntp-server>\s*<ntp-server-address>\s*[^<\s][^<]*</ntp-server-address>[\s\S]*?<secondary-ntp-server>\s*<ntp-server-address>\s*[^<\s][^<]*</ntp-server-address>", None, r"\bNTP\b|authoritative time|synchroniz", None),
   ("PAN-07", "SNMP v2c communities not used", "CAT I", None, r"<v2c>", r"\bSNMP\b", "FIPS-05"),
   ("PAN-08", "Password complexity enabled", "CAT II", r"<password-complexity>\s*<enabled>yes", None, r"password.*(complex|uppercase|lowercase|numeric|special)", None),
-  ("PAN-09", "FIPS-CC mode", "CAT I", r"fips-mode|<fips>|cc-mode", None, r"\bFIPS\b", "FIPS-01"),
+  ("PAN-09", "FIPS-CC mode", "CAT I", r"fips-mode|<fips>|cc-mode|<operational-mode>\s*(?:fips-cc|fips|cc)\s*</operational-mode>|(?m:^\s*operational-mode:\s*(?:fips-cc|fips|cc)\b)", None, r"\bFIPS\b", "FIPS-01"),
   ("PAN-10", "Permitted IPs restrict management access", "CAT II", r"<permitted-ip>", None, r"(restrict|limit).*(management|administrative).*(address|IP)", None)],
  "fortinet": [
   ("FGT-01", "Telnet/HTTP not allowed on interfaces", "CAT I", None, r"set allowaccess[^\n]*\b(telnet|http)\b(?!s)", r"nonsecure|unencrypted|telnet", None),
-  ("FGT-02", "Pre-login banner enabled", "CAT II", r"set pre-login-banner enable", None, r"Standard Mandatory DoD Notice", None),
+  ("FGT-02", "Pre-login banner enabled", "CAT II", r"set pre-login-banner enable", None, r"Standard Mandatory Do[DW] Notice", None),
   ("FGT-03", "Admin idle timeout <= 10", "CAT II", r"set admintimeout ([1-9]|10)\b", None, r"inactivity|idle", None),
   ("FGT-04", "Remote syslog enabled", "CAT II", r"config log syslogd setting\s+set status enable", None, r"syslog|central", None),
   ("FGT-05", "NTP sync enabled", "CAT II", r"set ntpsync enable", None, r"\bNTP\b|authoritative time", None),
   ("FGT-06", "Strong crypto enabled", "CAT I", r"set strong-crypto enable", None, r"\bFIPS\b|cryptographic", "FIPS-03"),
   ("FGT-07", "FIPS-CC mode enabled", "CAT I", r"set fips-cc enable|set fips-ciphers enable|config system fips-cc\s*\n\s*set status enable", None, r"\bFIPS\b", "FIPS-01"),
-  ("FGT-08", "Admin lockout threshold set", "CAT II", r"set admin-lockout-threshold [1-3]\b", None, r"consecutive invalid logon", None),
+  ("FGT-08", "Admin lockout threshold <= 3 and duration >= 900 seconds", "CAT II", r"(?=[\s\S]*set admin-lockout-threshold [1-3]\b)(?=[\s\S]*set admin-lockout-duration (?:9\d\d|[1-9]\d{3,})\b)", None, r"consecutive invalid logon", None),
   ("FGT-09", "SNMP v1/v2c communities not configured", "CAT I", None, r"config system snmp community\s+edit", r"\bSNMP\b", "FIPS-05")],
  "cisco": [
   ("IOS-01", "Telnet not allowed on VTY lines", "CAT I", None, r"transport input (telnet|all)", r"nonsecure|telnet", None),
   ("IOS-02", "SSH version 2", "CAT II", r"ip ssh version 2", None, r"\bSSH\b", "FIPS-02"),
-  ("IOS-03", "Login banner configured", "CAT II", r"banner (login|motd)", None, r"Standard Mandatory DoD Notice", None),
-  ("IOS-04", "Exec timeout <= 10 minutes", "CAT II", r"exec-timeout ([1-9]|10) ", None, r"inactivity|idle", None),
+  ("IOS-03", "Login banner configured", "CAT II", r"banner (login|motd)", None, r"Standard Mandatory Do[DW] Notice", None),
+  ("IOS-04", "Exec timeout <= 5 minutes", "CAT II", r"(?m)^[ \t]*exec-timeout (?:[1-5](?:[ \t]+\d+)?[ \t]*$|0[ \t]+[1-9]\d*)", None, r"inactivity|idle", None),
   ("IOS-05", "Logging to syslog host", "CAT II", r"logging (host )?\d+\.\d+\.\d+\.\d+", None, r"syslog|central", None),
   ("IOS-06", "NTP servers configured", "CAT II", r"ntp server", None, r"\bNTP\b|authoritative time", None),
   ("IOS-07", "HTTP server disabled", "CAT I", None, r"^ip http server", r"\bHTTP\b", None),
@@ -803,7 +944,7 @@ NET_RULES = {  # vendor: (id, title, CAT, must_regex, must_not_regex, STIG rule-
  # VyOS: `show configuration commands` (set lines). Defaults are not printed, so checks look for explicit settings.
  "vyos": [
   ("VYOS-01", "Telnet service not enabled", "CAT I", None, r"^set service telnet\b", r"nonsecure|unencrypted|telnet", None),
-  ("VYOS-02", "Login banner configured", "CAT II", r"^set system login banner (pre|post)-login \S", None, r"Standard Mandatory DoD Notice", None),
+  ("VYOS-02", "Login banner configured", "CAT II", r"^set system login banner (pre|post)-login \S", None, r"Standard Mandatory Do[DW] Notice", None),
   ("VYOS-03", "Remote syslog server configured", "CAT II", r"^set system syslog (host|remote) \S", None, r"syslog|central", None),
   ("VYOS-04", "NTP servers configured", "CAT II", r"^set service ntp server \S", None, r"\bNTP\b|authoritative time", None),
   ("VYOS-05", "SNMP v1/v2c communities not configured", "CAT I", None, r"^set service snmp community \S", r"\bSNMP\b", "FIPS-05"),
@@ -826,7 +967,7 @@ NET_RULES = {  # vendor: (id, title, CAT, must_regex, must_not_regex, STIG rule-
   ("ROS-10", "Remote syslog action configured", "CAT II", r"^/system logging action set [^\n]*remote=(?!0\.0\.0\.0\b)\d[^\n]*target=remote", None, r"syslog|central", None),
   ("ROS-11", "SNMP service disabled", "CAT I", None, r"^/snmp set [^\n]*enabled=yes", r"\bSNMP\b", "FIPS-05"),
   ("ROS-12", "Default 'admin' user removed or renamed", "CAT II", None, r"^/user add [^\n]*name=admin\b", r"default (account|password)", None),
-  ("ROS-13", "Login banner (system note at login)", "CAT II", r'^/system note set note=("[^"]+"|[^"\s]+) [^\n]*show-at-login=yes', None, r"Standard Mandatory DoD Notice", None),
+  ("ROS-13", "Login banner (system note at login)", "CAT II", r'^/system note set note=("[^"]+"|[^"\s]+) [^\n]*show-at-login=yes', None, r"Standard Mandatory Do[DW] Notice", None),
   ("ROS-14", "SSH strong crypto enabled", "CAT II", r"^/ip ssh set [^\n]*strong-crypto=yes", None, r"\bSSH\b|cryptographic", "FIPS-02"),
   ("ROS-15", "Minimum password length >= 15", "CAT II", r"^/user settings set [^\n]*minimum-password-length=(1[5-9]|[2-9]\d)\b", None, r"minimum.*length|15.character", None),
   ("ROS-16", "Input chain has a drop rule", "CAT I", r"^/ip firewall filter add (?![^\n]*disabled=yes)[^\n]*action=drop[^\n]*chain=input", None, r"deny.*by default|default.*deny", None)],
@@ -843,8 +984,8 @@ NET_RULES = {  # vendor: (id, title, CAT, must_regex, must_not_regex, STIG rule-
   ("PFS-09", "WebGUI login autocomplete disabled", "CAT III", None, r"<loginautocomplete\b", r"cache|autocomplete", None),
   ("PFS-10", "Built-in 'admin' account disabled", "CAT II", r"<user>\s*<name>admin</name>(?:(?!</user>).)*?<disabled\b", None, r"default (account|password)", None)],
  "f5": [
-  ("F5-01", "GUI login banner configured", "CAT II", _F5B("sys global-settings") + r"gui-security-banner-text \"?\S", _F5B("sys global-settings") + r"gui-security-banner disabled", r"Standard Mandatory DoD Notice", None),
-  ("F5-02", "SSH login banner configured", "CAT II", _F5B("sys sshd") + r"banner enabled", None, r"Standard Mandatory DoD Notice", None),
+  ("F5-01", "GUI login banner configured", "CAT II", _F5B("sys global-settings") + r"gui-security-banner-text \"?\S", _F5B("sys global-settings") + r"gui-security-banner disabled", r"Standard Mandatory Do[DW] Notice", None),
+  ("F5-02", "SSH login banner configured", "CAT II", _F5B("sys sshd") + r"banner enabled", None, r"Standard Mandatory Do[DW] Notice", None),
   ("F5-03", "GUI/REST idle timeout <= 10 minutes", "CAT II", _F5B("sys httpd") + r"auth-pam-idle-timeout ([1-9]\d?|[1-5]\d\d|600)\b", None, r"inactivity|idle", None),
   ("F5-04", "SSH idle timeout <= 10 minutes", "CAT II", _F5B("sys sshd") + r"inactivity-timeout ([1-9]\d?|[1-5]\d\d|600)\b", None, r"inactivity|idle", None),
   ("F5-05", "Remote syslog server configured", "CAT II", _F5B("sys syslog") + r"remote-servers \{\s*\S+ \{", None, r"syslog|central", None),
@@ -873,10 +1014,8 @@ def _ssh_shell(host, port, user, pw, cmds, done=None):
     output, e.g. Cisco show run's final `end`), quiet periods up to 20 s are tolerated until it appears (devices pause
     before large configs: 'Building configuration...' with many crypto certs took >4 s on a live C8000V)."""
     import paramiko
-    cl = paramiko.SSHClient(); kh = os.path.join(DATA_DIR, "known_hosts")
-    if os.path.exists(kh): cl.load_host_keys(kh)
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    cl.connect(host, port=port, username=user, password=pw, timeout=15, allow_agent=False, look_for_keys=False)
+    cl = paramiko.SSHClient(); from . import sshpin; sshpin.apply(cl, host, port)
+    sshpin.connect(cl, host, port, username=user, password=pw, timeout=15, allow_agent=False, look_for_keys=False)
     try:
         ch = cl.invoke_shell(width=250); ch.settimeout(60); out = b""; ch.send(cmds); t0 = last = time.time()
         while time.time() - t0 < 90:
@@ -889,7 +1028,7 @@ def _ssh_shell(host, port, user, pw, cmds, done=None):
         return out.decode(errors="replace")
     finally: cl.close()
 
-SHOW_RUN = {"cisco": "terminal length 0\nshow running-config\n", "paloalto": "set cli pager off\nshow config running\n", "fortinet": "show full-configuration\n"}
+SHOW_RUN = {"cisco": "terminal length 0\nshow running-config\n", "paloalto": "set cli pager off\nshow config running\nshow system info\n", "fortinet": "show full-configuration\n"}
 SHOW_RUN_DONE = {"cisco": r"(?m)^end\s*$"}
 CONFIG_FETCH = None  # tests may inject function(asset)->text
 def _backup_conn_config(job, a, vendor):
@@ -973,6 +1112,8 @@ def fetch_config(job, a, vendor):
             body, mode, src = panos.running_config(get)
             if body and "<config" in body and 'status="error"' not in body[:400]:
                 job.log(f"  {a.get('name')}: PAN-OS {mode}; config source: {src}")
+                try: body += panos.fips_supplement(get(panos.OPS["info"]))   # PAN-09: FIPS-CC lives in show system info, not the config
+                except Exception: pass
                 if mode == "panorama": body = panos.panorama_own(body)   # Panorama's own settings, not its templates/device groups
                 if mode == "managed" and src.startswith("local running only"): return body   # pushed settings missing -> not a full source
                 try:   # license list for license-aware CIS checks; read-only op, skipped when the role refuses it
@@ -1013,7 +1154,9 @@ def fetch_config(job, a, vendor):
             if vendor == "fortinet" and body and "config system" in body:
                 return "# MMIT_SOURCE mode=full_cli\n" + body
             if vendor == "paloalto" and body and "<config" in body:
-                return "# MMIT_SOURCE mode=full_xml\n" + body
+                from .p4 import panos as _panos
+                info = _ssh_shell(dc["host"], dc["port"] or 22, cr.get("username"), cr.get("password"), "show system info\n")
+                return "# MMIT_SOURCE mode=full_xml\n" + body + _panos.fips_supplement(info or "")
             return body
     if vendor not in SHOW_RUN: return None
     for c in creds_for(job, ("ssh_password",)):
@@ -1047,7 +1190,7 @@ CIS_ONLY = {
     ("FGT-18", "Admin HTTPS TLS 1.2+", "CAT II", r"set admin-https-ssl-versions[^\n]*(tlsv1-2|tlsv1-3)", None),
   ],
   "paloalto": [
-    ("PAN-11", "Min password length >= 12", "CAT II", r"<minimum-length>(1[2-9]|[2-9]\d+)</minimum-length>", None),
+    ("PAN-11", "Min password length >= 15 (STIG value; CIS PAN-OS allows 12)", "CAT II", r"<minimum-length>(1[5-9]|[2-9]\d+)</minimum-length>", None),
     ("PAN-12", "Min uppercase letters >= 1", "CAT II", r"<minimum-uppercase-letters>[1-9]\d*</minimum-uppercase-letters>", None),
     ("PAN-13", "Min lowercase letters >= 1", "CAT II", r"<minimum-lowercase-letters>[1-9]\d*</minimum-lowercase-letters>", None),
     ("PAN-14", "Min numeric letters >= 1", "CAT II", r"<minimum-numeric-letters>[1-9]\d*</minimum-numeric-letters>", None),
@@ -1073,6 +1216,9 @@ def compliance_network(job, a):
     cfg = fetch_config(job, a, vendor)
     if not cfg: job.log(f"  {a['name']}: no API/SSH credential to pull the running config (Monitoring → Add Device, or pick an SSH credential)"); return False
     open(os.path.join(job.dir, f"config-{a['id']}.txt"), "w").write(cfg)
+    try:   # B-10: network STIG proofs from the freshly fetched config (read-only, evidence artifacts)
+        from .compliance import net_proofs; net_proofs.run_asset(a["id"], cfg, None, job.id, f"scan job #{job.id}")
+    except Exception as e: job.log(f"  network proofs skipped: {type(e).__name__}")
     from .compliance.evaluate import evaluate_vendor_config
     eres = evaluate_vendor_config(vendor, cfg)
     fills = []
@@ -1099,6 +1245,7 @@ def compliance_network(job, a):
         if r.id == "CONFIG":
             continue
         # MATCH → NotAFinding; MISMATCH/MISSING → Open; never treat insufficient as pass
+        if r.result in ("REVIEW", "NA"): continue   # needs review / not applicable: never auto-filled as Open or NotAFinding
         st = "NotAFinding" if r.result == "MATCH" else "Open"
         det = f"MMIT config rule {r.id}: {r.title} → {r.result}"
         bound = False
@@ -1189,6 +1336,14 @@ def cert_scan(job, a):
         job.log(f"  {a['ip']}:{p} {ch[0].get('cn')} expires in {d} days{' — WEAK' if w else ''}")
         if d is not None and d < 30:
             upsert_finding(a["id"], "cert", "cert-scan", f"expiry:{p}", f"Certificate on port {p} ({ch[0].get('cn')}) " + ("EXPIRED" if d < 0 else f"expires in {d} days"), "High" if d < 7 else "Medium", job.id, port=p, solution="Renew from Certificates (internal CA or ACME).")
+        try:   # chain trust against MMIT's trust store (the probe itself does not verify)
+            _v = ssl.create_default_context()
+            with socket.create_connection((a["ip"], p), timeout=5) as _s, _v.wrap_socket(_s, server_hostname=a["ip"]): pass
+            _untrusted = None
+        except ssl.SSLCertVerificationError as e: _untrusted = e.verify_message or str(e)[:120]
+        except Exception: _untrusted = None
+        if _untrusted:
+            upsert_finding(a["id"], "cert", "cert-scan", f"untrusted:{p}", f"Certificate on port {p} ({ch[0].get('cn')}) is not trusted: {_untrusted}", "Medium", job.id, port=p, solution="Install the full chain from a CA that clients trust, or add the issuing CA to the trust store.")
         if w: upsert_finding(a["id"], "cert", "cert-scan", f"weak:{p}", f"Weak certificate on port {p}: {w}", "Medium", job.id, port=p, solution="Re-issue with RSA ≥ 2048 / ECDSA P-256+ and SHA-256+.")
         content.auto_fill(a["id"], [dict(ctrl_id="FIPS-04", status="Open" if w else "NotAFinding", details=f"port {p}: {c['key_type']} {c['key_size']} {c['sig_alg']}")], "cert-scan")
         job.bump("certs")
@@ -1240,7 +1395,7 @@ def _run_job_body(job, jid, r):
                     if is_win and win:
                         if _safe(job, "Windows checks", compliance_windows, job, a, win[0]): auto_close(a["id"], ["winrm-check"], jid)
                     elif not is_win and (ssh or is_local(a["ip"])):
-                        if _safe(job, "OpenSCAP", compliance_linux, job, a, ssh[0] if ssh else None): auto_close(a["id"], ["oscap"], jid)
+                        if _safe(job, "OpenSCAP", compliance_linux, job, a, ssh[0] if ssh else None): (auto_close(a["id"], ["linux-evidence"], jid), linux_scans.close_stale(a["id"], jid))
                     else: job.log(f"  {a['name']}: no credential for compliance — pick one from the Credential Vault")
                 done += 1; job.step(done)
             if "cert" in host_types:

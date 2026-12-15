@@ -1,0 +1,62 @@
+{
+ "_note": "Word patterns for the offline auto-classifier (app/p4/ctrlclass.py). Case-insensitive regular expressions, applied to title + check text + discussion. Lowest-precedence source; a person or the seed always wins.",
+ "A": [
+  "organization-defined (value|number|period|interval|frequency)",
+  "\\bset to\\b",
+  "\\bconfigured to\\b",
+  "must be (enabled|disabled)",
+  "banner (text|must display)",
+  "\\bversion\\b",
+  "fips[- ]validated"
+ ],
+ "B": [
+  "\\breview(ed)?\\b",
+  "authorized (list|ports|services|users|personnel)",
+  "justif(y|ication|ied)",
+  "\\bexception",
+  "approved by",
+  "\\bdocumented\\b",
+  "\\b(isso|issm|ao)\\b",
+  "\\bppsm\\b",
+  "\\bdiagram",
+  "\\broster\\b",
+  "least privilege",
+  "organization-defined",
+  "\\bplan\\b"
+ ],
+ "B_image": [
+  "\\bdiagram",
+  "screenshot",
+  "\\bimage\\b"
+ ],
+ "C": [
+  "\\bphysical",
+  "\\bvisitor",
+  "\\bbadge",
+  "\\bcage\\b",
+  "\\btamper",
+  "background check",
+  "\\bscreening\\b",
+  "\\bpersonnel\\b",
+  "training (is )?completed",
+  "\\binterview",
+  "\\btabletop",
+  "sign(ed)? (agreement|statement)",
+  "\\bfacilit(y|ies)\\b"
+ ],
+ "C_personnel": [
+  "background check",
+  "\\bscreening\\b",
+  "\\bpersonnel\\b",
+  "training (is )?completed",
+  "\\binterview",
+  "sign(ed)? (agreement|statement)"
+ ],
+ "stanza": [
+  "^\\s*(show|display|get|execute|config|set|grep|cat|ls|sudo|\\$|#|/)\\b",
+  "\\b(show|display|get) [a-z]",
+  "\\bgrep\\b",
+  "\\bconfig (system|firewall|router)\\b",
+  "^\\s*(ip|no|hostname|aaa|logging|snmp-server|crypto|interface)\\s"
+ ]
+}

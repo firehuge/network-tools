@@ -8,3 +8,7 @@ cis-samples/
 *.cis.pdf
 dist/
 /out/
+
+# lab credentials for opt-in live tests live OUTSIDE the repo; never commit them
+lab-secrets/
+servicenow-pdi.env

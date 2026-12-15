@@ -1,0 +1,209 @@
+{
+ "id": "identity-63b4",
+ "name": "Identity guidance (NIST SP 800-63B Rev 4)",
+ "version": "1.0.0",
+ "extends": "baseline",
+ "description": "Password and session practice from current NIST digital identity guidance: long passwords, no composition rules, no periodic change, a blocklist, and MFA for administrators.",
+ "intended_for": "Federal and commercial users who want current NIST password and session practice",
+ "values": {
+  "pw_min_length": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, minimum length",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "15 when the password is the only factor; 8 is allowed when MFA is also required"
+  },
+  "pw_composition": {
+   "value": "none",
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, composition rules",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "Composition rules are not recommended"
+  },
+  "pw_blocklist": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, blocklist",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "pw_max_age_days": {
+   "value": 0,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, periodic change",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "No periodic change without evidence of compromise"
+  },
+  "pw_history": {
+   "value": 0,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, periodic change",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_require_mfa_admins": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "authenticator assurance level 2",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "Administrators sign in with a second factor"
+  },
+  "sec_session_idle_minutes": {
+   "value": 60,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "reauthentication, AAL2 inactivity",
+     "verified": null
+    }
+   ],
+   "rationale": "Check against the 63B-4 AAL2 reauthentication text before use"
+  },
+  "sec_session_absolute_hours": {
+   "value": 24,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "reauthentication, AAL2 overall timeout",
+     "verified": null
+    }
+   ],
+   "rationale": "Check against the 63B-4 AAL2 reauthentication text before use"
+  },
+  "pw_min_length_mfa": {
+   "value": 8,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, minimum length",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "8 is allowed when the account also uses MFA (SP 800-63B-4)"
+  }
+ },
+ "params": {
+  "lockout_mode": {
+   "value": "throttle",
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "throttling failed authentication attempts",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "63B-4 allows throttling instead of a hard lockout"
+  },
+  "password_min_length": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, minimum length",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "acct_pw_min_length": {
+   "value": 15,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, minimum length",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "15 when the password is the only factor; 8 is allowed when MFA is also required"
+  },
+  "acct_pw_composition": {
+   "value": "none",
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, composition rules",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "Composition rules are not recommended"
+  },
+  "acct_pw_history": {
+   "value": 0,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, periodic change",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "acct_pw_max_age_days": {
+   "value": 0,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, periodic change",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "No periodic change without evidence of compromise"
+  },
+  "acct_pw_blocklist": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, blocklist",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "acct_pw_min_length_mfa": {
+   "value": 8,
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "password verifiers, minimum length",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "8 is allowed when the account also uses MFA (SP 800-63B-4)"
+  },
+  "acct_mfa_required": {
+   "value": "admins",
+   "sources": [
+    {
+     "framework": "NIST SP 800-63B-4",
+     "ref": "authenticator assurance level 2",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "Administrators sign in with a second factor"
+  }
+ },
+ "notes": [
+  "Session values carry no verified date: read them against the 63B-4 text.",
+  "The STIG-style rotation and composition rules conflict with this profile; see conflict c01."
+ ]
+}

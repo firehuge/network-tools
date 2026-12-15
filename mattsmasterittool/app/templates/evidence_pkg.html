@@ -6,6 +6,8 @@
 <label>Customer <select name="org_id" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
 <label>RMF system <select name="system_id"><option value="">None (no OSCAL/eMASS files)</option>{% for s in systems %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select></label>
 <label>From <input type="date" name="since"></label><label>To <input type="date" name="until"></label>
+<label>Evidence artifacts <select name="include_artifacts"><option value="1">Include files</option><option value="0">Hashes only</option></select></label>
+<label>Compare with <select name="against"><option value="">No earlier package</option>{% for p in pk %}<option value="{{p.id}}">#{{p.id}} {{p.ts}}</option>{% endfor %}</select></label>
 <button class="btn">Build package</button></form>
 <table><tr><th>#</th><th>Built</th><th>By</th><th>Customer</th><th>Period</th><th>Files</th><th>Zip SHA-256</th><th></th></tr>
 {% for p in pk %}<tr><td>{{p.id}}</td><td>{{p.ts}}</td><td>{{p.requester}}</td><td>{{p.org_id}}</td><td>{{p.period_from or 'start'}} to {{p.period_to or 'build date'}}</td><td>{{p.files}}</td>

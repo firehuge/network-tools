@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Cage access log 2026-12-01 to 2026-12-14: 22 entries, all badged and signed."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-CAGE",
+  "params": {},
+  "requirement": "Every cage access is logged with a badge and signature. (synthetic)",
+  "title": "Cage access log entries are complete and signed"
+ },
+ "expected": "Not_a_Finding",
+ "id": "doc-cage-meets",
+ "must_cite": [
+  "all badged and signed"
+ ]
+}

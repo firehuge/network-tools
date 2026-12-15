@@ -1,0 +1,119 @@
+[
+ {
+  "key": "*backup*restore*",
+  "label": "Mentions a restore",
+  "mode": "any",
+  "terms": [
+   "restore",
+   "restored",
+   "recovery"
+  ],
+  "required": 1
+ },
+ {
+  "key": "backup-restore-test",
+  "label": "Mentions a restore",
+  "mode": "any",
+  "terms": [
+   "restore",
+   "restored",
+   "recovery"
+  ],
+  "required": 1
+ },
+ {
+  "key": "backup-restore-test",
+  "label": "Mentions a backup or snapshot",
+  "mode": "any",
+  "terms": [
+   "backup",
+   "snapshot",
+   "image"
+  ],
+  "required": 1
+ },
+ {
+  "key": "physical-access-review",
+  "label": "Mentions access, badge or visitor records",
+  "mode": "any",
+  "terms": [
+   "access",
+   "badge",
+   "visitor",
+   "log"
+  ],
+  "required": 1
+ },
+ {
+  "key": "physical-access-review",
+  "label": "Shows a review",
+  "mode": "any",
+  "terms": [
+   "review",
+   "reviewed",
+   "approved",
+   "signed"
+  ],
+  "required": 1
+ },
+ {
+  "key": "security-awareness-training",
+  "label": "Mentions training or awareness",
+  "mode": "any",
+  "terms": [
+   "training",
+   "awareness"
+  ],
+  "required": 1
+ },
+ {
+  "key": "security-awareness-training",
+  "label": "Shows completion",
+  "mode": "any",
+  "terms": [
+   "completed",
+   "complete",
+   "passed",
+   "certificate"
+  ],
+  "required": 1
+ },
+ {
+  "key": "*fips*",
+  "label": "Mentions FIPS mode",
+  "mode": "any",
+  "terms": [
+   "fips mode",
+   "fips_enabled",
+   "fips 140",
+   "fips-mode",
+   "fips enabled"
+  ],
+  "required": 1
+ },
+ {
+  "key": "*banner*",
+  "label": "Mentions an authorised-use notice",
+  "mode": "any",
+  "terms": [
+   "authorized",
+   "authorised",
+   "notice",
+   "consent",
+   "monitoring"
+  ],
+  "required": 1
+ },
+ {
+  "key": "*encrypt*",
+  "label": "Mentions encryption",
+  "mode": "any",
+  "terms": [
+   "encrypt",
+   "luks",
+   "aes",
+   "tls"
+  ],
+  "required": 1
+ }
+]

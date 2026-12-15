@@ -39,7 +39,7 @@ def enabled_sources():
 
 
 API_VENDORS = ("paloalto", "fortinet", "f5", "ftd")
-SSH_VENDORS = ("cisco", "vyos", "mikrotik", "pfsense")
+SSH_VENDORS = ("cisco", "juniper", "mikrotik", "pfsense", "vyos")
 PROTOS = ("lldp", "cdp", "mndp")
 STRONG = ("lldp", "cdp", "mndp", "cable", "l3-subnet", "ipsec")   # a direct adjacency: weaker evidence between the same two assets is not drawn again
 
@@ -148,7 +148,7 @@ def plan(a, creds=True):
     want = "api" if vendor in API_VENDORS else "ssh"
     c = next((c for c in cands if c["method"] == want and c["vendor"] == vendor), None)
     if not c: return None, f"no saved {want.upper()} connection", None
-    bad = fwretrieve.check(a, c)[0]
+    bad = (fwretrieve.check(a, c) if vendor in fwretrieve.SUPPORTED else fwretrieve.authorize(a, c))[0]   # Junos: status and neighbor tables only, no rule retrieval
     if bad: return None, f"connection not authorized ({bad})", None
     if not creds: return want, vendor, None
     cr = netcfg._creds({**c, "asset_id": a["id"]}) or {}
@@ -207,16 +207,14 @@ def _api_ftd(cn):
 
 
 API_COLLECTORS = {"paloalto": _api_panos, "fortinet": _api_fortigate, "f5": _api_f5, "ftd": _api_ftd}
-SSH_SETS = {"cisco": (P.IOS_CMDS, P.parse_iosxe), "vyos": (P.VYOS_CMDS, P.parse_vyos), "mikrotik": (P.ROS_CMDS, P.parse_ros), "pfsense": (P.PFS_CMDS, P.parse_pfsense)}
+SSH_SETS = {"cisco": (P.IOS_CMDS, P.parse_iosxe), "juniper": (P.JUNOS_CMDS, P.parse_junos), "mikrotik": (P.ROS_CMDS, P.parse_ros), "pfsense": (P.PFS_CMDS, P.parse_pfsense), "vyos": (P.VYOS_CMDS, P.parse_vyos)}
 
 
 def ssh_run(cn, cmds, timeout=10):
     """One read-only exec channel per command, short timeouts; a failing command does not stop the rest. -> ({cmd: text}, [notes])"""
     import paramiko
     from ..db import DATA_DIR
-    cl = paramiko.SSHClient(); kh = os.path.join(DATA_DIR, "known_hosts")
-    if os.path.exists(kh): cl.load_host_keys(kh)
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    cl = paramiko.SSHClient(); from .. import sshpin; sshpin.apply(cl, cn["host"], cn["port"] or 22)
     cl.connect(cn["host"], port=cn["port"] or 22, username=cn["cr"]["username"], password=cn["cr"]["password"], timeout=8, banner_timeout=10,
                auth_timeout=10, allow_agent=False, look_for_keys=False)
     out, notes = {}, []

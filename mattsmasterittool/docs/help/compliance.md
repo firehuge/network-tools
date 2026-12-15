@@ -30,6 +30,10 @@ Optional: create an item **from a finding** (and link an asset). From a device c
 | Empty export | Wrong plan id / out of tenant scope |
 | ISSO picker empty | Create an ISSO-group user and add them to the customer |
 
+## Linux STIG / CIS scans (OpenSCAP)
+
+Scan several profiles per host (scan option **profiles**, for example `stig, cis_server_l1`), compare MMIT's score with OpenSCAP's own score, download the stored XCCDF/HTML artifacts, and manage the SCAP Security Guide content on **Linux scan profiles** (`/linux-scans`). Host and server prerequisites (packages, `openscap-engine-sce`, sudo): [LINUX-COMPLIANCE-PREREQUISITES](../LINUX-COMPLIANCE-PREREQUISITES.md).
+
 ## Related
 
 - [Tickets, changes, MIR](tickets-changes.md)

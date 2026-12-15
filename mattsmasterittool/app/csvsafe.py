@@ -36,3 +36,18 @@ def writer(*a, **kw):
 def install():
     if csv.writer is not writer:
         csv.writer = writer
+
+
+_orig_append = None
+def install_xlsx():
+    """Same guard for Excel: openpyxl turns any string that starts with = into a live formula cell. Wrap Worksheet.append so every sheet any
+    module builds (reports, POA&M, checklists, project plans) stores such text as text with a leading apostrophe. Idempotent."""
+    global _orig_append
+    from openpyxl.worksheet.worksheet import Worksheet
+    if _orig_append is not None: return
+    _orig_append = Worksheet.append
+    def append(self, iterable):
+        if isinstance(iterable, (list, tuple)): iterable = [safe_cell(c) for c in iterable]
+        elif isinstance(iterable, dict): iterable = {k: safe_cell(c) for k, c in iterable.items()}
+        return _orig_append(self, iterable)
+    Worksheet.append = append

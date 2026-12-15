@@ -13,15 +13,21 @@ from fastapi import HTTPException
 log = logging.getLogger("mmit.security")
 
 # ---- Password policy (NEW passwords only; checkpw unchanged) ----
-PW_MIN = 12
-def validate_new_password(pw: str) -> str | None:
-    """Return error message or None if OK. Does not apply to login of existing hashes."""
+PW_MIN = 12   # built-in default; the live rules come from app/p4/pwpolicy.py (setting, then profile parameter, then this default)
+def validate_new_password(pw: str, username: str = "", user=None) -> str | None:
+    """Return error message or None if OK. Does not apply to login of existing hashes. user = the account row when it exists (its MFA state picks the minimum length)."""
     if pw is None or pw == "":
         return "Password required"
+    try:
+        from .p4 import pwpolicy
+        return pwpolicy.validate(pw, username, user)
+    except ImportError:
+        pass
     if len(pw) < PW_MIN:
         return f"Password must be at least {PW_MIN} characters"
-    if len(pw.encode()) > 72:
-        return "Password too long for bcrypt (72 byte limit)"
+    from . import pwhash
+    if len(pw.encode()) > pwhash.max_password_bytes():
+        return f"Password too long ({pwhash.max_password_bytes()} byte limit)"
     if not re.search(r"[A-Za-z]", pw) or not re.search(r"[0-9]", pw):
         return "Password must include at least one letter and one digit"
     return None
@@ -202,13 +208,19 @@ class SessionIdleMiddleware(BaseHTTPMiddleware):
         if sess.get("mfa_uid") and not authguard.mfa_pending_ok(sess):
             sess.pop("mfa_uid", None); sess.pop("mfa_ts", None)
         if sess.get("uid") and not public and authguard.session_problem(sess):
-            sess.clear()
+            from urllib.parse import quote
+            from .p4 import sessions as _ss
+            why = _ss.ended_message(sess.get(authguard.SID_KEY)); sess.clear()
             from fastapi.responses import RedirectResponse
-            return RedirectResponse("/login?msg=Please%20sign%20in%20again", 303)
+            return RedirectResponse("/login?msg=" + quote(why), 303)
         if not public and sess.get("uid") and session_idle_expired(sess):
             sess.clear()
             from fastapi.responses import RedirectResponse
             return RedirectResponse("/login?msg=Session%20expired%20due%20to%20inactivity", 303)
+        if sess.get("uid") and not public:   # B-27: an idle session is locked (password to continue) before it is signed out
+            from .p4 import sessions as _ss
+            locked = _ss.gate(request, sess, path)
+            if locked is not None: return locked
         if sess.get("uid") and authguard.allowlist_nets():
             from .db import conn
             try:
@@ -219,8 +231,9 @@ class SessionIdleMiddleware(BaseHTTPMiddleware):
             if r and not authguard.admin_ip_ok(request, {"platform_admin": r[0], "groups": r[1]}):
                 authguard.log_event("ADMIN_IP_BLOCKED", request, str(sess.get("uid")), path=path)
                 return _html_403("Administrator access is limited to approved networks.")
-        if sess.get("uid") and not public:
+        if sess.get("uid") and not public and not sess.get("_locked"):
             touch_session(sess)
+            from .p4 import sessions as _ss; _ss.touch(sess)
         return await call_next(request)
 
 class SecureCookieMiddleware:
@@ -315,7 +328,7 @@ class RedirectGuardMiddleware:
 def _attach_csrf_cookie(response: Response, tok: str) -> Response:
     """Readable cookie so browser JS / e2e clients can send X-CSRF-Token (double-submit with session)."""
     if hasattr(response, "set_cookie"):
-        response.set_cookie("csrf_token", tok, httponly=False, samesite="lax", path="/", max_age=8 * 3600)
+        response.set_cookie("csrf_token", tok, httponly=False, samesite="lax", path="/", max_age=72 * 3600)
     return response
 
 def _csrf_cookie_send(send, tok: str):

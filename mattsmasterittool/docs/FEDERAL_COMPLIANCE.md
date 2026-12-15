@@ -58,7 +58,7 @@ M-26-14 (May 22, 2026) rescinded M-21-31. It asks for logs searchable for 6 mont
 
 - Every row in `audit` gets `prev_hash` and `hash = sha256(prev_hash|id|ts|who|action)` within seconds (background sealer).
 - Triggers refuse UPDATE of audit content, DELETE, and re-sealing; `audit_anchors` (signed heads) are append-only too.
-- Every hour (and on `/audit/head`) the chain head is signed with the server Ed25519 key (`/approvals/pubkey.pem`), message
+- Every hour (and on `/audit/head`) the chain head is signed with the server e-sign key (Ed25519, or ECDSA P-384 / SHA-384 in FIPS mode; `/approvals/pubkey.pem`), message
   `MMIT-AUDIT-HEAD|<last_id>|<head_hash>|<ts>`.
 - `/audit/verify` recomputes the chain and every signed head; it reports the first changed entry, a missing entry id, or a bad
   checkpoint. Keep a copy of `/audit/head` outside MMIT (for example in the audit file) so a later check proves nothing before it changed.

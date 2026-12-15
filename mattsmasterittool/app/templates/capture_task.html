@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Evidence request {{ t.id }}{% endblock %}{% block body %}
+<p><a href="/capture">&larr; Evidence requests</a></p>
+<h1>{{ t.title }}</h1>
+{% if msg %}<p class="flash" role="status">{{ msg }}</p>{% endif %}
+<p>Asset <b>{{ asset }}</b> · control <b>{{ t.ctrl_id }}</b> · assignee <b>{{ t.assignee }}</b> · due <b>{{ t.due }}</b> · state <b>{{ t.state }}</b>{% if t.renew_of %} · renewal of #{{ t.renew_of }}{% endif %}</p>
+{% if t.instructions %}<h2>Instructions</h2><p style="white-space:pre-wrap">{{ t.instructions }}</p>{% endif %}
+{% if items %}<h2>Submitted files</h2><table class="tbl"><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">SHA-256</th><th scope="col">Source</th></tr>
+{% for i in items %}<tr><td><a href="/evidence/{{ i.id }}">{{ i.op }}</a></td><td>{{ i.size }}</td><td><code>{{ i.sha256 }}</code></td><td>{{ i.derivation or i.collector }}</td></tr>{% endfor %}</table>
+{% if t.state == 'submitted' and admin %}<p><a href="/linux-evidence?asset_id={{ t.asset_id }}">Review and sign off</a> (you cannot sign evidence you supplied).</p>{% endif %}{% endif %}
+{% if t.state == 'open' and mine %}<h2>Submit evidence</h2>
+<form method="post" action="/capture/{{ t.id }}" enctype="multipart/form-data" class="card">
+<input type="hidden" name="action" value="submit">
+{% for x in t.req %}<label><input type="checkbox" name="ticked" value="{{ x }}"> {{ x }}</label><br>{% endfor %}
+<label>Files <input type="file" name="files" multiple required></label>
+{% if sources %}<label>Also attach a snapshot of <select name="source"><option value="">Nothing</option>{% for s in sources %}<option>{{ s }}</option>{% endfor %}</select></label>{% endif %}
+<label>Note <input name="note" maxlength="300"></label>
+<button class="btn" type="submit">Submit</button></form>{% endif %}
+{% if t.state == 'open' and admin %}<form method="post" action="/capture/{{ t.id }}"><input type="hidden" name="action" value="cancel"><button class="btn" type="submit">Cancel request</button></form>{% endif %}{% endblock %}

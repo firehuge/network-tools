@@ -325,10 +325,10 @@ def commit(tok, choices):
         recs = p["recs"] if p["kind"] in ("pdf", "bench") else table_recs(p["rows"], ch.get("mapping") or p["mapping"])
         prod, ver = ch.get("product") or p.get("product") or p["fname"], ch.get("version") or p.get("version") or "1"
         key = f"cis:{slug(prod)}:{slug(ver)}"; rows = to_rows(recs)
-        old = {r["ctrl_id"]: hashlib.sha1(json.dumps([r["title"], r["check_text"], r["fix_text"], r["discussion"]]).encode()).hexdigest()
+        old = {r["ctrl_id"]: hashlib.sha256(json.dumps([r["title"], r["check_text"], r["fix_text"], r["discussion"]]).encode()).hexdigest()
                for r in q("SELECT c.* FROM fw_controls c JOIN frameworks f ON f.id=c.framework_id WHERE f.key=?", (key,))}
         new = sum(r["ctrl_id"] not in old for r in rows)
-        same = sum(old.get(r["ctrl_id"]) == hashlib.sha1(json.dumps([r["title"], r["check_text"], r["fix_text"], r["discussion"]]).encode()).hexdigest() for r in rows)
+        same = sum(old.get(r["ctrl_id"]) == hashlib.sha256(json.dumps([r["title"], r["check_text"], r["fix_text"], r["discussion"]]).encode()).hexdigest() for r in rows)
         name = ch.get("name") or p.get("name") or f"CIS {prod} Benchmark"
         fid, n = content.save_framework(key, name, ver, "cis", rows, f"upload:{p['fname']}", ch["device_type"] if ch.get("device_type") is not None else p.get("device_type", ""),
                                         "Licensed CIS Benchmark content uploaded by this organisation — do not redistribute.")

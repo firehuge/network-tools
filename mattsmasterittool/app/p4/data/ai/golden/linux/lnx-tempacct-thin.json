@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "== "
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-TEMPACCT",
+  "params": {
+   "temp_account_rx": "^tmp"
+  },
+  "requirement": "Temporary accounts must expire automatically. (synthetic)",
+  "title": "Temporary accounts have an expiration date"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "lnx-tempacct-thin",
+ "must_cite": []
+}

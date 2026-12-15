@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<div class="ph"><h1>CIS Controls: upload mapping or identifiers</h1><p class="sub">Use a file you obtained under your own CIS account. MMIT keeps identifiers (like 1.1), your mappings and, only if the file has them, your titles. Nothing is bundled. <a href="/compliance/cis-controls">Back to the roll-up</a></p></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if preview %}<div class="card"><h2>Preview</h2>
+{% if preview.kind %}<p>Kind: <b>{{ 'mapping (benchmark recommendation to safeguard)' if preview.kind=='mapping' else 'identifier list (safeguard and Implementation Groups)' }}</b>. Rows read: <b>{{preview.n}}</b>. With titles: {{preview.titles}}. {% if preview.kind=='mapping' %}Recommendations not found in your imports: {{preview.missing}}. {% endif %}File SHA-256 starts {{preview.sha}}.</p>{% endif %}
+{% for p in preview.problems %}<p class="pill yellow">{{p}}</p>{% endfor %}
+{% if preview.kind and preview.n %}<form method="post" action="/compliance/cis-controls/mapping/commit"><input type="hidden" name="tok" value="{{preview.tok}}"><button class="btn">Commit these rows</button> <a class="btn sec" href="/compliance/cis-controls/mapping">Cancel</a></form>{% endif %}</div>{% endif %}
+<form class="card" method="post" action="/compliance/cis-controls/mapping/preview" enctype="multipart/form-data"><h2>Choose a CSV file</h2>
+<p class="muted">Mapping: <code>framework_key, ctrl_id, safeguard[, title]</code>. Identifier list: <code>safeguard, ig1, ig2, ig3[, title]</code> (a cell is yes, 1, x or true). Safeguards look like <code>1.1</code>.</p>
+<input type="file" name="file" accept=".csv,.txt" aria-label="CSV file" required> <button class="btn">Preview</button></form>
+{% endblock %}

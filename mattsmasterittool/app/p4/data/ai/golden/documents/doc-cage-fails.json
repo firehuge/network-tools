@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Cage access log 2026-12-01 to 2026-12-14: 4 entries missing signatures."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-CAGE",
+  "params": {},
+  "requirement": "Every cage access is logged with a badge and signature. (synthetic)",
+  "title": "Cage access log entries are complete and signed"
+ },
+ "expected": "Open",
+ "id": "doc-cage-fails",
+ "must_cite": [
+  "4 entries missing signatures"
+ ]
+}

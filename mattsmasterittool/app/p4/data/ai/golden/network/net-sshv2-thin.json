@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "hostname edge-b\nclock timezone UTC 0"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-SSHV2",
+  "params": {},
+  "requirement": "Use only SSH version 2 for remote management. (synthetic)",
+  "title": "Management uses SSH version 2 only"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "net-sshv2-thin",
+ "must_cite": []
+}

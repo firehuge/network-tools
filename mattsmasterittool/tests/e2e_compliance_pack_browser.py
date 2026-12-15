@@ -42,7 +42,7 @@ with sync_playwright() as pwr:
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); a.screenshot(path=os.path.join(SHOTS, name), full_page=full)
     def go(a, path): a.goto(B + path); a.wait_for_load_state("networkidle")
     a = ctx("admin", pw)
-    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert labels == sorted(labels, key=str.lower) and len(labels) == 11 and "Compliance Hub" in labels and "Legacy POA&M" in labels, labels
+    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert labels == sorted(labels, key=str.lower) and len(labels) == 14 and "Compliance Hub" in labels and "Legacy POA&M" in labels, labels
     assert a.locator("nav.side a.on, .side a[aria-current=page]").count() >= 0
     ok("Compliance Hub: 11 alphabetical hub tabs (incl. Legacy POA&M); overview KPIs render")
     # POA&M

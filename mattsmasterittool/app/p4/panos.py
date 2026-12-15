@@ -34,6 +34,24 @@ def mode_from(info_xml, pstatus_xml):
     return "standalone"
 
 
+FIPS_SUPPLEMENT = "# MMIT_SUPPLEMENT pan-operational-mode"
+
+
+def operational_mode(text):
+    """Crypto operational mode from show system info: XML <operational-mode>x</operational-mode> (API) or the CLI line
+    'operational-mode: x'. -> lower-case value ('normal', 'fips-cc', ...) or '' when absent. The running config itself
+    never carries the mode (live PA-VM 11.1.6-h7 in FIPS-CC: no fips/cc-mode element in show config running)."""
+    m = re.search(r"<operational-mode>\s*([\w-]+)\s*</operational-mode>", text or "") or \
+        re.search(r"(?m)^\s*operational-mode:\s*([\w-]+)", text or "")
+    return m.group(1).lower() if m else ""
+
+
+def fips_supplement(text):
+    """Labelled block appended to a collected PAN-OS config so PAN-09 scores the real mode. '' if the mode is unknown."""
+    mode = operational_mode(text)
+    return f"\n{FIPS_SUPPLEMENT}\n<operational-mode>{mode}</operational-mode>\n" if mode else ""
+
+
 def running_config(get):
     """get(cmd_xml) -> response text (raises on transport errors). Returns (config_text, mode, source_label).
     Managed firewalls: effective-running (falls back to local running with a label if the device refuses it)."""

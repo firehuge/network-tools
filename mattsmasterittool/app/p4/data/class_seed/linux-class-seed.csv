@@ -1,0 +1,12 @@
+framework_family,rule_short_name,class,basis,state,note
+ssg:rhel-clone-stig-and-cis,crypto_policy_not_overridden,A,command,none,SCE check passes after openscap-engine-sce; or update-crypto-policies --check
+ssg:rhel-clone-stig-and-cis,encrypt_partitions,A,command,none,lsblk/crypttab shows LUKS; exception list is a profile parameter
+ssg:rhel-clone-stig-and-cis,security_patches_up_to_date,A,command,none,dnf updateinfo / needs-restarting from agent inventory
+ssg:rhel-clone-stig-and-cis,account_temp_expire_date,B,text_review,none,which accounts are temporary is organizational knowledge; chage data is evidence
+ssg:rhel-clone-stig-and-cis,accounts_user_home_paths_only,A,command,none,passwd home paths vs allowed prefix
+ssg:rhel-clone-stig-and-cis,configure_firewalld_ports,B,text_review,none,compare open ports to user-supplied authorized list
+ssg:rhel-clone-stig-and-cis,configured_firewalld_default_deny,A,command,none,firewall-cmd default zone target
+ssg:rhel-clone-stig-and-cis,libreswan_approved_tunnels,B,text_review,none,compare tunnels to approved list
+ssg:rhel-clone-stig-and-cis,ssh_keys_passphrase_protected,A,command,none,SCE check passes after openscap-engine-sce
+ssg:rhel-clone-stig-and-cis,sssd_has_trust_anchor,A,command,none,sssd config and trust anchor files
+ssg:rhel-clone-stig-and-cis,auditd_audispd_configure_sufficiently_large_partition,B,text_review,none,size adequacy vs log volume is a judgment; df and audit.log rate are evidence

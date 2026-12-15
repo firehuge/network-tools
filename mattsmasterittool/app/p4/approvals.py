@@ -4,13 +4,16 @@ Every approval decision (CAB change step, risk acceptance / POA&M approval, ISSO
   * re-authentication: the signer types their password again, which is checked against the stored hash (failures are audited and
     5 failures in 15 minutes lock e-signing for that user);
   * a signature record: UTC timestamp, signer + full name, meaning, decision, SHA-256 of the object snapshot, prev_hash -> hash chain,
-    and an Ed25519 signature over the hash (server key kept Fernet-encrypted; public key published at /approvals/pubkey.pem).
-GET /approvals/verify re-walks the whole chain and every signature."""
+    and a signature over the hash with the server's e-sign key: Ed25519, or ECDSA P-384 / SHA-384 in FIPS-strict mode or when the FIPS
+    provider does not offer Ed25519 (keys kept encrypted in settings; public keys at /approvals/pubkey.pem[?alg=...]). Each record stores its algorithm.
+GET /approvals/verify re-walks the whole chain and every signature. An old Ed25519 signature that this host's crypto provider cannot
+check (OpenSSL FIPS provider without EdDSA) is reported as "unverifiable in FIPS mode", never as a failure or a crash."""
 import os, json, hashlib, base64, datetime as dt
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import Response, JSONResponse
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import serialization, hashes
 from ..db import q, ex, now, checkpw
 from ..main import user, require, render, audit
 from ..main_p2 import go, setting
@@ -33,6 +36,8 @@ _ORG_SQL = {   # kind -> SQL returning the owning customer for ref (None/NULL = 
     "pmaccept": "SELECT p.org_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
     "cdrl": "SELECT org_id FROM cmp_cdrl WHERE id=?", "accessreview": "SELECT org_id FROM cmp_ar_campaigns WHERE id=?",
     "policyack": "SELECT org_id FROM cmp_policies WHERE id=?",
+    "profile": "SELECT org_id FROM profile_assignment WHERE id=?", "profiledev": "SELECT org_id FROM profile_deviation WHERE id=?",
+    "evidsign": "SELECT a.org_id FROM linux_evid_results r JOIN assets a ON a.id=r.asset_id WHERE r.id=?",
 }   # chgmodel / bidnobid stay NULL: MSP-internal
 
 def _raw(sql, args=()):
@@ -52,8 +57,11 @@ def migrate():
     """Idempotent: add esign.org_id and backfill it from the signed object. org_id is NOT part of the signed hash body, so the chain is untouched."""
     from .. import db
     with db.conn() as c:
-        if "org_id" not in {r[1] for r in c.execute("PRAGMA table_info(esign)").fetchall()}: c.execute("ALTER TABLE esign ADD COLUMN org_id INTEGER")
+        cols = {r[1] for r in c.execute("PRAGMA table_info(esign)").fetchall()}
+        if "org_id" not in cols: c.execute("ALTER TABLE esign ADD COLUMN org_id INTEGER")
+        if "alg" not in cols: c.execute("ALTER TABLE esign ADD COLUMN alg TEXT")   # NULL = Ed25519 (every record written before the P-384 fallback)
         rows = c.execute("SELECT id, kind, ref FROM esign WHERE org_id IS NULL").fetchall()
+    _cache_ed_pub()
     for r in rows:
         o = owner_org(r[1], r[2])
         if o is not None:
@@ -63,6 +71,7 @@ MEANING = {"change": "I approve / reject this change as a CAB member", "risk": "
            "poam": "I approve / reject this POA&M item and its milestone", "isso": "I certify the remediation has been verified / rejected",
            "dr": "I approve / reject this deviation request",
            "cisattest": "I attest / reject this CIS benchmark item based on the evidence attached to it",
+           "evidsign": "I sign off this control result based on the evidence attached to it",
            "chgmodel": "I approve this standard change model as pre-authorized (or retire it) as change manager",
            "finreq": "I approve / reject this purchase request as a spending approver",
            "finpo": "I approve issuing this purchase order on behalf of Finance",
@@ -70,18 +79,101 @@ MEANING = {"change": "I approve / reject this change as a CAB member", "risk": "
            "pmaccept": "I accept / reject this project deliverable on behalf of the customer",
            "bidnobid": "I approve this bid / no-bid decision on behalf of the business",
            "cdrl": "I accept this contract deliverable on behalf of the customer", "accessreview": "I certify this access review is complete and every decision is correct",
-           "policyack": "I have read, understand and agree to follow this policy / training"}
+           "policyack": "I have read, understand and agree to follow this policy / training",
+           "profile": "I apply this compliance profile to the scope shown, and I understand it changes live settings",
+           "profiledev": "I approve / reject this documented deviation from the compliance profile"}
 
 def enforced(): return setting("approvals_enforce", "on") == "on"
 
-def _key():
+# ---------------- e-sign keys: Ed25519, or ECDSA P-384 / SHA-384 under FIPS ----------------
+ALG_ED25519 = "Ed25519"
+ALG_P384 = "ECDSA-P384-SHA384"
+ALGS = (ALG_ED25519, ALG_P384)
+UNVERIFIABLE = "unverifiable in FIPS mode"
+_ED = {"ok": None}
+
+def ed25519_available():
+    """True when this process's crypto provider can create and check Ed25519 signatures (false under an OpenSSL FIPS provider without EdDSA)."""
+    if _ED["ok"] is None:
+        try:
+            k = Ed25519PrivateKey.generate(); k.public_key().verify(k.sign(b"mmit"), b"mmit"); _ED["ok"] = True
+        except Exception: _ED["ok"] = False
+    return _ED["ok"]
+
+def active_alg():
+    """Algorithm for NEW signatures: ECDSA P-384 in FIPS-strict mode or when Ed25519 is unavailable, else Ed25519 (unchanged default)."""
+    from .. import fips
+    return ALG_P384 if (fips.strict_enabled() or not ed25519_available()) else ALG_ED25519
+
+def _ed_key():
+    """Ed25519 private key (created on first use). Raises when the provider has no Ed25519."""
     row = q("SELECT v FROM settings WHERE k='esign_key'", one=True)
     if row: return Ed25519PrivateKey.from_private_bytes(base64.b64decode(cloud.dec(row["v"])["k"]))
     k = Ed25519PrivateKey.generate()
     raw = k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
     ex("INSERT OR IGNORE INTO settings(k,v) VALUES('esign_key',?)", (cloud.enc({"k": base64.b64encode(raw).decode()}),))
-    return _key()
-def pubkey_pem(): return _key().public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    _cache_ed_pub()
+    return _ed_key()
+
+def _p384_key():
+    """ECDSA P-384 private key (created on first use, stored encrypted like the Ed25519 key)."""
+    row = q("SELECT v FROM settings WHERE k='esign_key_p384'", one=True)
+    if row: return serialization.load_pem_private_key(cloud.dec(row["v"])["pem"].encode(), password=None)
+    k = ec.generate_private_key(ec.SECP384R1())
+    pem = k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    ex("INSERT OR IGNORE INTO settings(k,v) VALUES('esign_key_p384',?)", (cloud.enc({"pem": pem}),))
+    return _p384_key()
+
+def _cache_ed_pub():
+    """Remember the Ed25519 public key (PEM) while the provider can derive it, so it stays publishable on a FIPS host."""
+    if q("SELECT 1 FROM settings WHERE k='esign_pub_ed25519'", one=True) or not q("SELECT 1 FROM settings WHERE k='esign_key'", one=True): return
+    try: pem = _ed_key().public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    except Exception: return
+    ex("INSERT OR IGNORE INTO settings(k,v) VALUES('esign_pub_ed25519',?)", (pem,))
+
+def _pub(alg):
+    """Public key object for alg, or None when the provider cannot load it (Ed25519 under FIPS)."""
+    try:
+        if alg == ALG_P384: return _p384_key().public_key()
+        row = q("SELECT v FROM settings WHERE k='esign_pub_ed25519'", one=True)
+        if row: return serialization.load_pem_public_key(row["v"].encode())
+        if not q("SELECT 1 FROM settings WHERE k='esign_key'", one=True) and not ed25519_available(): return None
+        return _ed_key().public_key()
+    except Exception: return None
+
+def sign_bytes(data: bytes, alg=None):
+    """(alg, base64 signature) with the active (or given) algorithm."""
+    alg = alg or active_alg()
+    sig = _p384_key().sign(data, ec.ECDSA(hashes.SHA384())) if alg == ALG_P384 else _ed_key().sign(data)
+    return alg, base64.b64encode(sig).decode()
+
+def verify_bytes(data: bytes, sig_b64: str, alg=None):
+    """'ok' | 'bad' | UNVERIFIABLE. alg None/'' means Ed25519 (records written before algorithms were stored)."""
+    alg = alg or ALG_ED25519
+    if alg not in ALGS: return "bad"
+    if alg == ALG_ED25519 and not ed25519_available(): return UNVERIFIABLE
+    pub = _pub(alg)
+    if pub is None: return UNVERIFIABLE
+    try:
+        sig = base64.b64decode(sig_b64 or "")
+        pub.verify(sig, data, ec.ECDSA(hashes.SHA384())) if alg == ALG_P384 else pub.verify(sig, data)
+        return "ok"
+    except Exception as e:
+        from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+        if isinstance(e, UnsupportedAlgorithm): return UNVERIFIABLE
+        return "bad"
+
+def pubkey_pem(alg=None):
+    """PEM of the active (or given) algorithm's public key; b'' when it is not available on this host."""
+    pub = _pub(alg or active_alg())
+    return pub.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo) if pub else b""
+
+def public_keys():
+    """{alg: PEM} for every algorithm this server has signed with (and the active one)."""
+    algs = {active_alg()} | {r["alg"] or ALG_ED25519 for r in _raw("SELECT DISTINCT alg FROM esign")}
+    try: algs |= {r["alg"] or ALG_ED25519 for r in _raw("SELECT DISTINCT alg FROM audit_anchors")}
+    except Exception: pass
+    return {a: (pubkey_pem(a).decode() or UNVERIFIABLE) for a in sorted(algs)}
 
 def canon(d): return json.dumps(d, sort_keys=True, separators=(",", ":"), default=str)
 def _body(r): return canon({k: r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash")})
@@ -91,10 +183,14 @@ def snapshot(kind, ref):
         from . import pm; return pm.snapshot(kind, ref)
     if kind in ("cdrl", "accessreview", "policyack"):
         from . import cmppack; return cmppack.snapshot(kind, ref)
+    if kind == "evidsign":
+        from . import evidence; return evidence.snapshot(ref)
     if kind == "bidnobid":
         from . import proposals; return proposals.snapshot(kind, ref)
     if kind in ("finreq", "finpo"):
         from . import finproc; return finproc.snapshot(kind, ref)
+    if kind in ("profile", "profiledev"):
+        from . import profiles; return profiles.snapshot(kind, ref)
     if kind == "change":
         o = q("SELECT * FROM changes WHERE id=?", (ref,), one=True); o = dict(o or {}); o["approvals"] = [dict(a) for a in q("SELECT step,group_name,decision,approver FROM change_approvals WHERE change_id=? ORDER BY step", (ref,))]
     elif kind == "dr": o = dict(q("SELECT * FROM conmon_dr WHERE id=?", (ref,), one=True) or {})
@@ -105,7 +201,10 @@ def snapshot(kind, ref):
 
 def requester(kind, obj):
     if kind == "chgmodel": return obj.get("created_by")
+    if kind == "profiledev": return obj.get("created_by")
+    if kind == "profile": return None
     if kind == "finreq": return obj.get("requester")
+    if kind == "evidsign": return obj.get("requested_by")   # whoever asked for the AI proposal cannot approve it
     if kind in ("finpo", "pmgate", "pmaccept", "bidnobid", "cdrl", "accessreview", "policyack"): return None
     return obj.get("requester") if kind == "change" else obj.get("requested_by") if kind == "dr" else obj.get("proposed_by") if kind == "cisattest" else obj.get("disp_by")
 
@@ -146,33 +245,39 @@ def sign(u, password, kind, ref, decision, comment="", force=False):
          "kind": kind, "ref": str(ref), "decision": decision, "meaning": MEANING.get(kind, "I sign this decision"), "comment": comment or "",
          "obj_hash": hashlib.sha256(canon(obj).encode()).hexdigest(), "prev_hash": prev}
     r["hash"] = hashlib.sha256(_body(r).encode()).hexdigest()
-    r["sig"] = base64.b64encode(_key().sign(r["hash"].encode())).decode()
-    r["id"] = ex("INSERT INTO esign(ts,signer,signer_name,kind,ref,decision,meaning,comment,obj_hash,prev_hash,hash,sig,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                 tuple(r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash", "hash", "sig")) + (owner_org(kind, ref),))
-    audit(u, f"e-signed {kind} {ref}: {decision} (#{r['id']} {r['hash'][:12]})")
+    r["alg"], r["sig"] = sign_bytes(r["hash"].encode())
+    r["id"] = ex("INSERT INTO esign(ts,signer,signer_name,kind,ref,decision,meaning,comment,obj_hash,prev_hash,hash,sig,org_id,alg) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 tuple(r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash", "hash", "sig")) + (owner_org(kind, ref), r["alg"]))
+    audit(u, f"e-signed {kind} {ref}: {decision} (#{r['id']} {r['hash'][:12]}, {r['alg']})")
     try:
         from . import tenancy; tenancy.emit("esign.created", {k: r[k] for k in ("id", "ts", "signer", "kind", "ref", "decision", "hash")})
     except Exception: pass
     return r, None
 
 def verify():
-    pub, prev, bad = _key().public_key(), GENESIS, []
+    """Walk the chain. Hash links are always checked; each signature with its recorded algorithm. A signature the provider cannot check
+    (Ed25519 under a FIPS provider) is listed in 'unverifiable' and does not make ok False; a wrong signature does."""
+    prev, bad, unv, algs = GENESIS, [], [], {}
     rows = _raw("SELECT * FROM esign ORDER BY id")   # integrity is checked over the whole chain, whoever asks
     for r in rows:
-        r = dict(r)
+        r = dict(r); alg = r.get("alg") or ALG_ED25519; algs[alg] = algs.get(alg, 0) + 1
         if r["prev_hash"] != prev: bad.append((r["id"], "prev_hash does not match the previous record"))
         if hashlib.sha256(_body(r).encode()).hexdigest() != r["hash"]: bad.append((r["id"], "record content was altered (hash mismatch)"))
-        try: pub.verify(base64.b64decode(r["sig"]), r["hash"].encode())
-        except Exception: bad.append((r["id"], "signature invalid"))
+        st = verify_bytes(r["hash"].encode(), r["sig"], alg)
+        if st == "bad": bad.append((r["id"], f"signature invalid ({alg})"))
+        elif st == UNVERIFIABLE: unv.append(r["id"])
         prev = r["hash"]
-    return {"records": len(rows), "ok": not bad, "problems": [{"id": i, "problem": p} for i, p in bad], "head": prev}
+    return {"records": len(rows), "ok": not bad, "problems": [{"id": i, "problem": p} for i, p in bad], "head": prev, "algorithms": algs,
+            "unverifiable": unv, "unverifiable_note": (f"{len(unv)} Ed25519 signature(s) are {UNVERIFIABLE}: this host's crypto provider has no Ed25519. "
+            "Their hash links were checked; check the signatures on a non-FIPS host with the Ed25519 public key from the ledger.") if unv else "",
+            "active_alg": active_alg()}
 
 def verify_for(u):
     """verify() shaped for the viewer: tenants get their own record count and only the problems that concern records they can see."""
     v = verify()
     if u.get("is_platform_admin"): return v
     mine = {r["id"] for r in q("SELECT id FROM esign")}
-    v = dict(v); v["records"] = len(mine); v["problems"] = [p for p in v["problems"] if p["id"] in mine]; v["head"] = ""
+    v = dict(v); v["records"] = len(mine); v["problems"] = [p for p in v["problems"] if p["id"] in mine]; v["head"] = ""; v["unverifiable"] = [i for i in v.get("unverifiable", []) if i in mine]
     return v
 
 def open_request(kind, ref, title, u): audit(u, f"approval requested: {kind} {ref} {title}")
@@ -213,11 +318,15 @@ def verify_route(request: Request, u=Depends(user)):
 @router.get("/approvals/ledger.json")
 def ledger(u=Depends(user)):
     require(u, "ISSO", "Auditor"); audit(u, "exported e-signature ledger")
-    return Response(json.dumps({"public_key_pem": pubkey_pem().decode(), "verify": verify_for(u), "records": [dict(r) for r in q("SELECT * FROM esign ORDER BY id")]}, indent=1),
+    return Response(json.dumps({"public_key_pem": pubkey_pem().decode(), "public_keys": public_keys(), "verify": verify_for(u), "records": [dict(r) for r in q("SELECT * FROM esign ORDER BY id")]}, indent=1),
                     media_type="application/json", headers={"Content-Disposition": "attachment; filename=esign-ledger.json"})
 
 @router.get("/approvals/pubkey.pem")
-def pub(u=Depends(user)): return Response(pubkey_pem(), media_type="application/x-pem-file")
+def pub(alg: str = "", u=Depends(user)):
+    if alg and alg not in ALGS: raise HTTPException(404, "unknown algorithm")
+    pem = pubkey_pem(alg or None)
+    if not pem: raise HTTPException(404, f"{alg or 'Ed25519'} public key is {UNVERIFIABLE} on this host")
+    return Response(pem, media_type="application/x-pem-file", headers={"X-MMIT-Signature-Alg": alg or active_alg()})
 
 @router.post("/approvals/policy")
 def policy(u=Depends(user), enforce: str = Form("on")):

@@ -7,9 +7,10 @@
 <div class="tile {{c if cnt[k] else ''}}"><div class="n">{{cnt[k]}}</div><div class="l">{{l}}</div></div>{% endfor %}
 </div>
 <p class="small"><a href="/devices/{{asset.id}}/checklist?fwk=cis">Full checklist</a> · <a href="/devices/{{asset.id}}/checklist/evidence">Evidence hashes</a> · <a href="/checklists/manual">All devices</a></p>
-<table><tr><th>Control</th><th>What to check</th><th>Evidence to attach</th><th>Evidence</th><th>State</th><th>POA&amp;M</th></tr>
+<table><tr><th>Control</th><th>Class</th><th>What to check</th><th>Evidence to attach</th><th>Evidence</th><th>State</th><th>POA&amp;M</th></tr>
 {% for i in items %}<tr>
 <td><a href="/devices/{{asset.id}}/checklist?pk={{i.id}}&fwk=cis">{{i.ctrl_id}}</a> <small class="muted">{{i.lvl}}</small><br><small class="muted">{{ {'semi':'Device facts + person','human':'Person only','manual':'Manual'}[i.mode] }}</small></td>
+<td>{% if i.cls %}<span class="pill {{'green' if i.cls=='A' else 'blue' if i.cls=='B' else 'grey'}}">{{i.cls}}</span><br><small class="muted">{{i.basis}}{% if i.recipe %} · {{i.recipe}}{% endif %}</small>{% else %}<small class="muted">not classified</small>{% endif %}</td>
 <td>{{i.title}}{% if i.plan %}<br><small class="muted">Read-only plan: {{i.plan.title}}</small>{% endif %}</td>
 <td><small>{{i.evidence or 'Screenshot or export showing the setting, and who checked it'}}</small></td>
 <td>{% if i.n_ev %}{{i.n_ev}} item{{'s' if i.n_ev != 1}}{% else %}<span class="pill yellow">None yet</span>{% endif %}</td>

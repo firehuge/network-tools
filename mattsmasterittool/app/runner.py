@@ -85,8 +85,7 @@ def finance_alerts():
 def sweep():
     from . import certs
     run_pending()
-    from .reportview import send_scheduled
-    for f in (certs.sweep, finance_alerts, send_scheduled):
+    for f in (certs.sweep, finance_alerts):   # the old report email sender was retired: see p4/repsched.py
         try: f()
         except Exception as e: log.exception("sweep: %s", e)
 

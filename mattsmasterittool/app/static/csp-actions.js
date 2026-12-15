@@ -16,6 +16,7 @@ A.toggleNav=function(){document.body.classList.toggle('navopen')};
 A.checkAll=function(ev,sel){setAll(sel,this.checked)};
 A.checkAllInForm=function(ev,sel){setAll(sel,this.checked,this.closest('form'))};
 A.copyElementText=function(ev,id){navigator.clipboard.writeText(byId(id).innerText)};
+A.copyLink=function(){var u=location.href;if(navigator.clipboard)navigator.clipboard.writeText(u);this.textContent='Copied'};
 A.openDetails=function(ev,id){byId(id).open=true};
 A.joinChecked=function(ev,sel,target,sep){byId(target).value=all(sel).map(function(x){return x.value}).join(sep)};
 A.joinCheckedInForm=function(ev,sel,field,sep){this.form[field].value=all(sel,this.form).map(function(x){return x.value}).join(sep)};

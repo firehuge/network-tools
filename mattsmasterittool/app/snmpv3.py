@@ -2,7 +2,7 @@
 
 v2c communities are never used for polling, discovery, topology, or port walks.
 Existing plaintext communities are flagged, then nulled. Passphrases are
-encrypted at rest with secrets.key (cloud.enc) and never rendered back.
+encrypted at rest with the key ring (cloud.enc -> keyvault) and never rendered back.
 """
 from __future__ import annotations
 
@@ -97,6 +97,13 @@ def needs_v3_assets():
         "FROM assets WHERE COALESCE(snmp_needs_v3,0)=1 ORDER BY name"
     ) or []
 
+def _strict_auth(a):
+    """FIPS-strict: SHA-1 SNMPv3 authentication is refused (a security use of SHA-1)."""
+    if a == "SHA":
+        from . import fips
+        fips.refuse_if_strict("SNMPv3 SHA-1 authentication (use SHA-256 or SHA-512)")
+    return a
+
 def canon_auth(v: str | None) -> str | None:
     if not v:
         return None
@@ -109,9 +116,9 @@ def canon_auth(v: str | None) -> str | None:
         key = s.replace("-", "")
         for src, dst in AUTH_CANON.items():
             if src.replace("-", "") == key:
-                return dst
+                return _strict_auth(dst)
         raise ValueError(f"Unsupported auth protocol {v!r}. Use SHA-256, SHA-512, or SHA-1 (legacy).")
-    return AUTH_CANON[key]
+    return _strict_auth(AUTH_CANON[key])
 
 def canon_priv(v: str | None) -> str | None:
     if not v:

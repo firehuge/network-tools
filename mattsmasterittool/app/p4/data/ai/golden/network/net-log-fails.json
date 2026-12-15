@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "no logging on\nlogging buffered 4096"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-LOG",
+  "params": {},
+  "requirement": "Send audit records to a central log server. (synthetic)",
+  "title": "Logs are sent to a central log server"
+ },
+ "expected": "Open",
+ "id": "net-log-fails",
+ "must_cite": [
+  "no logging on"
+ ]
+}

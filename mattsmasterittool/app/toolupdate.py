@@ -183,10 +183,18 @@ def ed25519_verify(pub: bytes, msg: bytes, sig: bytes) -> bool:
     except ImportError:
         return ed25519_verify_pure(pub, msg, sig)
     try:
+        from cryptography.exceptions import UnsupportedAlgorithm
+    except ImportError:  # pragma: no cover
+        UnsupportedAlgorithm = ValueError
+    try:
         Ed25519PublicKey.from_public_bytes(pub).verify(sig, msg)
         return True
     except (InvalidSignature, ValueError):
         return False
+    except UnsupportedAlgorithm:
+        # OpenSSL FIPS provider without EdDSA: the release key is Ed25519, so check with the pure-Python verifier
+        # (outside the validated module; see docs/security/FIPS-AND-KEYS.md) rather than crash the update check.
+        return ed25519_verify_pure(pub, msg, sig)
 
 
 def trusted_keys(spec: ToolSpec) -> dict:

@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}Capture plans{% endblock %}{% block body %}
+<p><a href="/capture">&larr; Evidence requests</a></p><h1>Capture plans</h1>
+{% if msg %}<p class="flash" role="status">{{ msg }}</p>{% endif %}
+<table class="tbl"><tr><th scope="col">Title</th><th scope="col">Framework</th><th scope="col">Control</th><th scope="col">Required items</th><th scope="col">Renew (days before expiry)</th></tr>
+{% for p in plans %}<tr><td>{{ p.title }}</td><td>{{ p.framework_key }}</td><td>{{ p.ctrl_id }}</td><td>{{ p.req | join(', ') }}</td><td>{{ p.renew_days }}</td></tr>{% endfor %}</table>
+{% if can_edit %}<h2>Add or update a plan</h2><form method="post" action="/capture/plans" class="card">
+<label>Framework <input name="framework_key" required maxlength="60"></label><label>Control <input name="ctrl_id" required maxlength="80"></label><label>Title <input name="title" required maxlength="200"></label>
+<label>Instructions <textarea name="instructions" rows="3" maxlength="2000"></textarea></label><label>Required items (one per line) <textarea name="required" rows="3"></textarea></label>
+<label>Who <input name="who_role" maxlength="40"></label><label>Renew days <input name="renew_days" value="14" size="4"></label><button class="btn" type="submit">Save</button></form>{% endif %}{% endblock %}

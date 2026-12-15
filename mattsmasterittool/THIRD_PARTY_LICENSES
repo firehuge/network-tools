@@ -21,6 +21,7 @@ binaries that bundle OS packages.
 | httpx | BSD-3-Clause | OK |
 | openpyxl | MIT | OK |
 | reportlab | BSD | OK |
+| DejaVu Sans (font, bundled for PDF exports; app/static/fonts/DEJAVU-LICENSE.txt) | Bitstream Vera / public domain changes | OK |
 | pysnmp | BSD-style (project) | OK |
 | cryptography | Apache-2.0 OR BSD-3-Clause | OK |
 | acme | Apache-2.0 | OK |

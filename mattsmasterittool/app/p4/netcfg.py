@@ -38,6 +38,8 @@ NET_ROLES = ("Network", "ISSO")
 def migrate():
     from ..db import conn
     with conn() as c:
+        if "legacy_sha1_kex" not in [r[1] for r in c.execute("PRAGMA table_info(cfg_targets)")]:
+            c.execute("ALTER TABLE cfg_targets ADD COLUMN legacy_sha1_kex INTEGER DEFAULT 0")   # opt-in, off by default
         if "accept_banner" not in [r[1] for r in c.execute("PRAGMA table_info(cfg_targets)")]:
             c.execute("ALTER TABLE cfg_targets ADD COLUMN accept_banner INTEGER DEFAULT 0")   # opt-in, off by default
         tc = [r[1] for r in c.execute("PRAGMA table_info(cfg_targets)")]
@@ -84,7 +86,8 @@ def open_change_for(aid):
 # RouterOS `/export` omits defaults, so the hardening-relevant menus are also exported `verbose` (defaults visible).
 ROS_VERBOSE = ("/ip service", "/ip ssh", "/user settings", "/system ntp client", "/snmp", "/snmp community", "/ip neighbor discovery-settings",
                "/tool mac-server", "/tool mac-server mac-winbox", "/tool bandwidth-server", "/system logging action", "/system note", "/ip dns", "/ip proxy", "/ip socks")
-EXEC_CMDS = {"vyos": ("/opt/vyatta/bin/vyatta-op-cmd-wrapper show configuration commands",),
+EXEC_CMDS = {"juniper": ("show configuration | display set | no-more",),   # set-form: one line per statement, easy to diff and to check (Junos hardening checks read it)
+             "vyos": ("/opt/vyatta/bin/vyatta-op-cmd-wrapper show configuration commands",),
              "mikrotik": ("/export terse",) + tuple(f"{m} export verbose terse" for m in ROS_VERBOSE),
              "pfsense": ("cat /conf/config.xml",)}
 
@@ -92,10 +95,8 @@ def ssh_exec_many(host, port, user, pw, cmds, timeout=90):
     """Run read-only commands over separate SSH exec channels; output joined under `# MMIT_CMD <cmd>` headers."""
     import paramiko
     from ..db import DATA_DIR
-    cl = paramiko.SSHClient(); kh = os.path.join(DATA_DIR, "known_hosts")
-    if os.path.exists(kh): cl.load_host_keys(kh)
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    cl.connect(host, port=port or 22, username=user, password=pw, timeout=15, allow_agent=False, look_for_keys=False)
+    cl = paramiko.SSHClient(); from .. import sshpin; sshpin.apply(cl, host, port or 22)
+    from .. import sshpin as _sp; _sp.connect(cl, host, port, username=user, password=pw, timeout=15, allow_agent=False, look_for_keys=False)
     try:
         out = []
         for c in cmds:
@@ -171,6 +172,9 @@ def _store(aid, text, source, who, note=""):
     ex("UPDATE cfg_targets SET last_pull=?, last_status=? WHERE asset_id=?", (now(), f"new version #{vid}", aid))
     try:   # signed CIS attestations whose device facts changed go back to Not Reviewed
         from . import cisattest; cisattest.after_config_change(aid, body, f"config version #{vid}")
+    except Exception: pass
+    try:   # network STIG proofs (B-10): evaluate the new version, store evidence artifacts
+        from ..compliance import net_proofs; net_proofs.on_config(aid, body, vid, "config version")
     except Exception: pass
     b = baseline(aid)
     if not b:  # first config becomes the baseline until someone approves another
@@ -336,7 +340,9 @@ def netcfg_add(u=Depends(user), asset_id: int = Form(...), vendor: str = Form(..
           interval_hours=excluded.interval_hours, verify_tls=excluded.verify_tls""",
        (asset_id, vendor, method, int(cred_id) if cred_id.isdigit() else None, host.strip() or None, int(port) if port.isdigit() else None, max(1, interval_hours),
         1 if verify_tls else 0, u["username"], now() if method != "manual" else "9999", NEW_KEEP))
-    audit(u, f"config backup target asset #{asset_id} {vendor}/{method} every {interval_hours}h"); return go(f"/netcfg/{asset_id}", "Backup target saved")
+    audit(u, f"config backup target asset #{asset_id} {vendor}/{method} every {interval_hours}h")
+    if method == "api" and not verify_tls: audit(u, f"SECURITY: TLS certificate verification DISABLED for config backup of asset #{asset_id} (per-device opt-out)")
+    return go(f"/netcfg/{asset_id}", "Backup target saved")
 
 def _target_guard(request, u, aid):
     """Edit/delete guard: role, visible device (404), write on its org (403), same-origin."""
@@ -422,7 +428,30 @@ def netcfg_asset(request: Request, aid: int, msg: str = "", u=Depends(user)):
     cur_dest = (t or {}).get("dest_id") if t else None
     return render(request, "netcfg_asset.html", u, a=a, t=tv, can_edit=ce, ecreds=q("SELECT id, name, kind, username FROM vault_creds WHERE org_id IS ? ORDER BY name", (a["org_id"],)) if ce else [], vs=vs, b=baseline(aid),
                   drift=q("SELECT * FROM cfg_drift WHERE asset_id=? ORDER BY id DESC LIMIT 30", (aid,)), och=open_change_for(aid), vendors=VENDORS, methods=METHODS, msg=msg,
-                  creds=q("SELECT id, name, kind FROM vault_creds ORDER BY name"), dests=dests, cur_dest=cur_dest, copies=copies)
+                  creds=q("SELECT id, name, kind FROM vault_creds ORDER BY name"), dests=dests, cur_dest=cur_dest, copies=copies, raw_ok=raw_allowed(u, a.get("org_id")),
+                  hk=(__import__("app.sshpin", fromlist=["x"]).get(t["host"] or a["ip"], t["port"] or 22) if t and t["method"] == "ssh" else None))
+
+def _hostkey_target(u, aid):
+    """Administrator guard for host-key actions: platform admin or tenant admin of the device's org (same role as raw config), device in scope, same-origin."""
+    from . import fwretrieve
+    a = _asset_guard(u, aid, write=True)
+    if not raw_allowed(u, a.get("org_id")): raise HTTPException(403, "Accepting an SSH host key is for administrators")
+    t = q("SELECT host, port, method FROM cfg_targets WHERE asset_id=?", (aid,), one=True)
+    return a, ((t or {}).get("host") or a.get("ip")), int((t or {}).get("port") or 22)
+
+@router.post("/netcfg/{aid:int}/hostkey/accept")
+def netcfg_hostkey_accept(request: Request, aid: int, u=Depends(user)):
+    from .. import sshpin, security
+    a, host, port = _hostkey_target(u, aid)
+    ok_, msg = sshpin.accept_pending(host, port, u["username"])
+    return go(f"/netcfg/{aid}", msg)
+
+@router.post("/netcfg/{aid:int}/hostkey/forget")
+def netcfg_hostkey_forget(request: Request, aid: int, u=Depends(user)):
+    from .. import sshpin
+    a, host, port = _hostkey_target(u, aid)
+    done = sshpin.forget(host, port, u["username"])
+    return go(f"/netcfg/{aid}", "SSH host key pin removed: the next connection pins the key the device presents" if done else "No pinned SSH host key for this device")
 
 @router.post("/netcfg/{aid:int}/pull")
 def netcfg_pull(aid: int, u=Depends(user)):
@@ -442,11 +471,28 @@ async def netcfg_upload(aid: int, u=Depends(user), file: UploadFile = File(None)
     vid, ch, did = store(aid, body, "upload", u["username"], note); audit(u, f"uploaded config for asset #{aid} -> version #{vid}")
     return go(f"/netcfg/{aid}", (f"Version #{vid} saved" if ch else f"Identical to version #{vid}") + (f" — DRIFT #{did}" if did else ""))
 
-@router.get("/netcfg/version/{vid}", response_class=PlainTextResponse)
-def netcfg_raw(vid: int, u=Depends(user)):
-    v, a = _version_guard(u, vid, write=False)
+def raw_allowed(u, org_id):
+    """Un-redacted config text (password hashes, SNMP communities, keys) is for administrators only: global admins and the tenant administrators of the device's own organization."""
+    from . import tenancy as ten
+    if u.get("is_platform_admin"): return True
+    return org_id is not None and int(org_id) in ten.admin_orgs(u)
+
+def shown_body(vid, a, u, raw, what):
+    """-> (text, label). Redacted unless an administrator asked for raw; every raw read is audited, a refused attempt too."""
+    from .cfgredact import redact
     body = (q("SELECT body FROM cfg_versions WHERE id=?", (vid,), one=True) or {}).get("body") or ""
-    audit(u, f"viewed config version #{vid}"); return PlainTextResponse(body, headers={"Content-Disposition": f'inline; filename="asset{a["id"]}-v{vid}.cfg"'})
+    if raw:
+        if not raw_allowed(u, a.get("org_id")):
+            audit(u, f"DENIED raw config {what} version #{vid} asset #{a['id']}: administrator role required"); raise HTTPException(403, "Un-redacted configuration is for administrators only")
+        audit(u, f"RAW (un-redacted) config {what} version #{vid} asset #{a['id']}"); return body, "raw"
+    t = q("SELECT vendor FROM cfg_targets WHERE asset_id=?", (a["id"],), one=True)
+    audit(u, f"{what} config version #{vid} (secrets redacted)"); return redact(body, (t or {}).get("vendor")), "redacted"
+
+@router.get("/netcfg/version/{vid}", response_class=PlainTextResponse)
+def netcfg_raw(vid: int, raw: int = 0, u=Depends(user)):
+    v, a = _version_guard(u, vid, write=False)
+    body, lab = shown_body(vid, a, u, raw, "viewed")
+    return PlainTextResponse(body, headers={"Content-Disposition": f'inline; filename="asset{a["id"]}-v{vid}{"-redacted" if lab == "redacted" else ""}.cfg"', "Cache-Control": "no-store"})
 
 def _version_guard(u, vid, write):
     """Version in caller's scope (404 otherwise; SCOPE_HOOK filters cfg_versions through assets) + org role.
@@ -462,14 +508,13 @@ def _version_guard(u, vid, write):
     return v, a
 
 @router.get("/netcfg/version/{vid}/download")
-def netcfg_download(vid: int, u=Depends(user)):
-    """Download the stored (normalized) config text. Sensitive: Network/ISSO role and a non-read-only role in the device's org."""
+def netcfg_download(vid: int, raw: int = 0, u=Depends(user)):
+    """Download the stored (normalized) config text, secrets redacted. Network/ISSO role and a non-read-only role in the device's org; ?raw=1 additionally needs an administrator role."""
     from fastapi.responses import Response
     v, a = _version_guard(u, vid, write=True)
-    body = (q("SELECT body FROM cfg_versions WHERE id=?", (vid,), one=True) or {}).get("body") or ""
-    audit(u, f"downloaded config version #{vid} asset #{a['id']}")
+    body, lab = shown_body(vid, a, u, raw, "downloaded")
     return Response(body.encode("utf-8"), media_type="text/plain; charset=utf-8", headers={
-        "Content-Disposition": f'attachment; filename="asset{a["id"]}-v{vid}-{v["sha"][:8]}.cfg"',
+        "Content-Disposition": f'attachment; filename="asset{a["id"]}-v{vid}-{v["sha"][:8]}{"-redacted" if lab == "redacted" else ""}.cfg"',
         "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 @router.post("/netcfg/version/{vid}/pin")
@@ -515,6 +560,9 @@ def netcfg_diff(request: Request, aid: int, a: int = 0, b: int = 0, mode: str = 
     va = q("SELECT * FROM cfg_versions WHERE id=? AND asset_id=?", (a, aid), one=True) if a else baseline(aid)
     vb = q("SELECT * FROM cfg_versions WHERE id=? AND asset_id=?", (b, aid), one=True) if b else latest(aid)
     if not va or not vb: return go(f"/netcfg/{aid}", "Need two versions to compare")
+    from .cfgredact import redact   # diffs always use redacted text (a changed secret still shows as a changed marker)
+    _t = q("SELECT vendor FROM cfg_targets WHERE asset_id=?", (aid,), one=True); _vn = (_t or {}).get("vendor")
+    va, vb = dict(va, body=redact(va["body"], _vn)), dict(vb, body=redact(vb["body"], _vn))
     la, lb = va["body"].splitlines(), vb["body"].splitlines(); add, rem = diff_counts(va["body"], vb["body"])
     uni = list(difflib.unified_diff(la, lb, f"version #{va['id']} ({va['ts']})", f"version #{vb['id']} ({vb['ts']})", lineterm="", n=3))
     side = difflib.HtmlDiff(wrapcolumn=90).make_table(la, lb, f"#{va['id']} {va['ts']}", f"#{vb['id']} {vb['ts']}", context=True, numlines=3) if mode == "side" else ""

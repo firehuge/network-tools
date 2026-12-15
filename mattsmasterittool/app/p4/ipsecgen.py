@@ -517,6 +517,87 @@ def parse_ios_sa(txt, peer_ip):
     return "Down", "IKE SA present but not ready: " + rows[0].strip()[:80]
 
 
+# ---- Juniper Junos (SRX / vSRX) read-only status. Commands run over SSH (or NETCONF with the same RPC names); '| display xml' is the
+# same reply NETCONF returns (get-ike-security-associations-information / get-security-associations-information), so one parser covers both.
+# Plain-text 'show' output is parsed too, as a fallback. All three commands are 'show' only.
+JUNOS_IKE = "show security ike security-associations | display xml | no-more"
+JUNOS_IPSEC = "show security ipsec security-associations | display xml | no-more"
+JUNOS_GW = "show configuration security ike | display set | match address | no-more"   # 'set security ike gateway <name> address <ip>' lines
+JUNOS_CMDS = (JUNOS_IKE, JUNOS_IPSEC, JUNOS_GW)
+_JX = re.compile(r"<rpc-reply\b.*?</rpc-reply>", re.S)
+_JERR = re.compile(r"(?im)^\s*(error:|syntax error|permission denied|.*unknown command|.*not authorized)")
+_IPV4 = r"(?:\d{1,3}\.){3}\d{1,3}"
+
+
+def _junos_xml(txt):
+    """The <rpc-reply> element of a Junos reply (SSH '| display xml' or NETCONF), tags without namespaces; None when there is none."""
+    import xml.etree.ElementTree as ET
+    m = _JX.search(txt or "")
+    if not m: return None
+    try: root = ET.fromstring(m.group(0))
+    except ET.ParseError: return None
+    for e in root.iter(): e.tag = e.tag.rsplit("}", 1)[-1]
+    return root
+
+
+def junos_ike_rows(txt):
+    """IKE SAs as [(state, remote_ip)]; [] = read, none present; None = the output could not be read."""
+    root = _junos_xml(txt)
+    if root is not None:
+        info = next((e for e in root.iter() if e.tag == "ike-security-associations-information"), None)
+        if info is None: return None
+        return [((e.findtext("ike-sa-state") or "").strip().upper(), (e.findtext("ike-sa-remote-address") or "").strip())
+                for e in info.iter("ike-security-associations") if e.findtext("ike-sa-remote-address")]
+    t = txt or ""
+    if _JERR.search(t) or not t.strip(): return None
+    rows = [(m.group(1).upper(), m.group(2)) for m in re.finditer(rf"(?m)^\s*\d+\s+(UP|DOWN)\b.*?\s({_IPV4})\s*$", t, re.I)]
+    return rows if rows or "Remote Address" in t else None
+
+
+def junos_ipsec_rows(txt):
+    """IPsec (ESP/AH) SAs as [(tunnel_index, remote_gateway)], one per direction; [] = read, none present; None = unreadable."""
+    root = _junos_xml(txt)
+    if root is not None:
+        info = next((e for e in root.iter() if e.tag == "ipsec-security-associations-information"), None)
+        if info is None: return None
+        return [((e.findtext("sa-tunnel-index") or "").strip(), (e.findtext("sa-remote-gateway") or "").strip())
+                for blk in info.iter("ipsec-security-associations-block") if (blk.findtext("sa-block-state") or "").strip().lower() == "up"
+                for e in blk.iter("ipsec-security-associations") if e.findtext("sa-remote-gateway")]
+    t = txt or ""
+    if _JERR.search(t) or not t.strip(): return None
+    rows = []
+    for ln in t.splitlines():
+        tk = ln.split()
+        if len(tk) >= 3 and tk[0][0] in "<>" and tk[0][1:].isdigit() and re.fullmatch(_IPV4, tk[-1]): rows.append((tk[0][1:], tk[-1]))
+    return rows if rows or "Total active tunnels" in t else None
+
+
+def junos_gateways(txt):
+    """Peer addresses of the configured IKE gateways, from 'set security ike gateway <name> address <ip>' lines."""
+    return set(re.findall(rf"(?m)^set security ike gateway \S+ address ({_IPV4})\s*$", txt or ""))
+
+
+def parse_junos_sa(ike_out, ipsec_out, cfg_out, peer_ip):
+    """Junos SRX / vSRX tunnel status for one peer address. Up = an IKE SA is UP and an IPsec SA is installed for the peer (a duplicate
+    IKE SA after a simultaneous initiate or rekey still counts as one Up tunnel); Down = SA lists were read and the peer has no usable SA
+    (IKE up without IPsec SA, IKE not UP, or no SA for a configured gateway); Unknown = output unreadable, or no IKE gateway to this peer."""
+    ike, sas = junos_ike_rows(ike_out), junos_ipsec_rows(ipsec_out)
+    if ike is None and sas is None:
+        err = next((l.strip() for l in ((ike_out or "") + "\n" + (ipsec_out or "")).splitlines() if _JERR.search(l)), "")
+        return "Unknown", ("device refused or could not run the SA commands: " + err[:120]) if err else "no readable output from the device (SA state unknown, not down)"
+    ike, sas = ike or [], sas or []
+    states = [s for s, r in ike if r == peer_ip]
+    up = [s for s in states if s == "UP"]
+    tun = sorted({i for i, r in sas if r == peer_ip})
+    if up and tun: return "Up", f"IKE SA up ({len(up)} IKE SA{'s' if len(up) != 1 else ''}), IPsec SA installed (tunnel index {', '.join(tun)})"
+    if tun: return "Up", f"IPsec SA installed (tunnel index {', '.join(tun)}); no IKE SA listed"
+    if up: return "Down", "IKE SA up but no IPsec SA installed for this peer"
+    if states: return "Down", "IKE SA present but not UP (" + ", ".join(sorted(set(states))) + ")"
+    gws = junos_gateways(cfg_out)
+    if gws and peer_ip not in gws: return "Unknown", f"no IKE gateway to {peer_ip or '?'} configured on the device"
+    return "Down", f"no SA to {peer_ip or '?'}: the SA lists were read and this peer has none"
+
+
 def overall(results):
     """Per-side results [(status, detail)] -> one status: Down wins, then Up, else Unknown."""
     sts = [r[0] for r in results]

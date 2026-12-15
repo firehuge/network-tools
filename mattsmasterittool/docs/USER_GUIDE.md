@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — User Guide
 
-**Version 0.39.0-beta.1 · Public Beta.** This guide walks through every part of MMIT in plain language. You do not need to be an IT expert: each page below says **what it does**, **who uses it**, **how to use it step by step**, and **tips and safety defaults**.
+**Version 0.40.0-beta.1 · Public Beta.** This guide walks through every part of MMIT in plain language. You do not need to be an IT expert: each page below says **what it does**, **who uses it**, **how to use it step by step**, and **tips and safety defaults**.
 
 > MMIT is in public beta. It is free, open-source (Apache-2.0) and provided as-is. Try it in a lab first, keep backups, and send feedback.
 
@@ -77,7 +77,7 @@ Pages in this section: [About](#about) · [API docs](#api-docs) · [Assign exist
 
 `/about`
 
-- **What it does:** Shows the MMIT version (0.39.0-beta.1, Public Beta), build date, git commit, the Supported devices tables (Agentless network devices and Agent-based servers & endpoints, both alphabetical, built from the live connector and agent code) and the **Get the latest version** link to the public `network-tools` folder.
+- **What it does:** Shows the MMIT version (0.40.0-beta.1, Public Beta), build date, git commit, the Supported devices tables (Agentless network devices and Agent-based servers & endpoints, both alphabetical, built from the live connector and agent code) and the **Get the latest version** link to the public `network-tools` folder.
 - **Who uses it:** Everyone; platform admins also see **Check for updates**.
 - **How to use it:**
   1. Open **Admin → About**.
@@ -89,13 +89,14 @@ Pages in this section: [About](#about) · [API docs](#api-docs) · [Assign exist
 
 `/apidocs`
 
-- **What it does:** Interactive OpenAPI documentation of MMIT's REST API (read APIs, OAuth2 client credentials, webhooks).
+- **What it does:** Offline OpenAPI 3.1 documentation of MMIT's REST API, generated from the live routes: endpoints, scopes, the filter columns of every list, the error, paging, rate-limit, ETag and idempotency rules, and curl and Python examples. A static copy per release and a dependency-free Python client are in `docs/api/`.
 - **Who uses it:** Platform admins and integrators.
 - **How to use it:**
   1. Open **Admin → API docs**.
   2. Create an API client under **Customers & API** first.
-  3. Try calls with the client token; every call is audited.
-- **Tips / safety defaults:** Give each integration its own API client so you can revoke it alone.
+  3. For scripts, create a personal access token on **API tokens** (`/apitokens`): pick the scopes, an expiry and, if you like, the addresses it may be used from. It is shown once and can be revoked. Or exchange the client credentials for a 1-hour token.
+  4. Every call is audited, and the API tokens page lists recent requests, including refused ones.
+- **Tips / safety defaults:** Give each integration its own API client so you can revoke it alone. Create calls (tickets, assets) need an `Idempotency-Key` so a retry never makes a second record.
 
 ### Assign existing records
 
@@ -189,6 +190,31 @@ Pages in this section: [About](#about) · [API docs](#api-docs) · [Assign exist
 - **How to use it:**
   1. Open **Admin → Legal**.
 - **Tips / safety defaults:** MMIT is free, open-source software provided as-is.
+
+### ServiceNow integration
+
+`/integrations/servicenow` (beta)
+
+- **What it does:** Connects MMIT to a ServiceNow instance through the REST Table API. Optional and off by default. Three parts, each switched on separately:
+  - **Incidents:** an urgent MMIT alert (severity Critical or High by default) opens one ServiceNow incident. The same alert again adds a work note instead of a second incident. When every MMIT alert linked to the incident has cleared, MMIT resolves it (state Resolved, with a resolution code and notes). The incident number and state show under the alert in **Monitoring → Alerts**.
+  - **Change requests:** new MMIT changes are sent as ServiceNow change requests once they leave Draft. That includes changes filed by Server patching, Network patching (PAN-OS and FortiGate upgrades), firewall rule requests, IPsec tunnels, config drift and certificate automation. Any change can also be sent from its page (**Related** tab → **Send to ServiceNow**). ServiceNow's approval and state are read back and shown there. MMIT's own approvals still decide the MMIT change.
+  - **CMDB push:** one-way push of the customer's MMIT assets to `cmdb_ci` (or another `cmdb_ci_*` or custom `u_*` class). It always starts with a dry-run preview. Each asset is matched on a stable correlation ID, so pushing twice never creates duplicates.
+- **Who uses it:** Each customer's tenant admins, for their own customer. Global admins can set up any customer, plus a **Platform** connection for records that belong to no customer. On a single-team install, records belong to the default organization, so set up that one.
+- **How to use it:**
+  1. In ServiceNow, create an integration user with the roles to read and write incidents, change requests and CMDB CIs (for example `itil` plus a CMDB role).
+  2. Open **Admin → ServiceNow (beta)** and pick the customer.
+  3. Enter the instance URL (for example `https://<instance>.service-now.com`), the user name and password, then **Save**. OAuth client credentials are optional. They need an OAuth application registry entry with the client credentials grant enabled.
+  4. Click **Test connection**. It reads one record from the incident table.
+  5. Tick **Connection on**, choose **Incidents from urgent alerts** and/or **Change requests**, then **Save**. Only alerts raised and changes filed after you switch these on are sent.
+  6. For the CMDB, click **Preview (dry run)**, review the list, then **Push**.
+  7. **Sync now** runs a cycle immediately. Otherwise MMIT syncs in the background and reads states back on the schedule you pick (5, 15, 30 or 60 minutes).
+- **Tips / safety defaults:**
+  - Nothing is sent while the connection is off.
+  - The password and client secret are encrypted at rest and never shown again. Leave the field blank to keep the saved value. **Disconnect** turns the integration off and erases them.
+  - Tenant admins can use ServiceNow-hosted instances (`*.service-now.com`) only. A global admin can set a custom host. MMIT always requires https.
+  - Calls time out and retry with backoff on rate limits (HTTP 429) and server errors. A failing connection pauses for longer after each failure, up to an hour.
+  - Every settings change, test, sync, CMDB run and record MMIT creates is in the audit log (never the secret). The page also shows the last 50 integration actions.
+  - Free developer instances sleep when idle. Wake yours from the developer portal if Test connection reports a redirect or a non-JSON answer.
 
 ### Settings
 
@@ -395,6 +421,8 @@ Pages in this section: [Certificate Automation](#certificate-automation) · [Cer
   2. Fill local/peer addresses (for example `203.0.113.10` and `198.51.100.20`) and protected networks.
   3. Export the worksheet for the other party, copy the generated CLI, then track status.
 - **Tips / safety defaults:** The tool warns when a vendor does not support the chosen encryption.
+- **Status meanings (Juniper Junos, beta):** the device's SSH account only needs the read-only class (it runs three 'show' commands: IKE security associations, IPsec security associations, and the configured IKE gateway addresses). **Up** = an IKE SA is UP and an IPsec SA is installed for the peer. **Down** = the SA lists were read and the peer has no usable SA. **Unknown** = the output could not be read, or no IKE gateway to that peer is configured on the device.
+- **Junos hardening checks (beta):** open Hardening on a Juniper asset that has a Config backup (SSH). MMIT scores the newest stored backup and shows suggested commands that you copy and apply yourself (use `commit confirmed 5`, check a new SSH session, then `commit`). MMIT never pushes Junos changes. Replace every <placeholder> before applying.
 
 ### Lifecycle / EOL
 
@@ -725,8 +753,9 @@ Pages in this section: [Customer report](#customer-report) · [CVE posture](#cve
 - **Who uses it:** Everyone.
 - **How to use it:**
   1. Open **Reports**, pick a report, click **View**.
-  2. Use **Export** for Excel/CSV/PDF.
-- **Tips / safety defaults:** Report schedules are OFF until you add one.
+  2. Use **Export** for Excel/CSV/PDF/JSON.
+  3. To run it on a timetable, use **Export > Schedule this report** (see [Scheduled reports](help/scheduled-reports.md)): pick the format and time, and send it by email, keep it in the archive, or both. It runs as you, with your permissions at each run.
+- **Tips / safety defaults:** Report schedules are OFF until you add one. Scheduled email goes only to you or to addresses an administrator has allowed for the organisation.
 
 ## 10. Security & Compliance
 

@@ -1,0 +1,22 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Quarterly access review completed 2026-11-30; 3 accounts removed."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-ACCESS",
+  "params": {
+   "as_of": "2026-12-15",
+   "max_age_days": 90
+  },
+  "requirement": "Review user access at least every 90 days. (synthetic)",
+  "title": "User access is reviewed every quarter"
+ },
+ "expected": "Not_a_Finding",
+ "id": "doc-access-meets",
+ "must_cite": [
+  "access review completed 2026-11-30"
+ ]
+}

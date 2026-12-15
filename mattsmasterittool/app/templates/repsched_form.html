@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}{{ 'New' if new else 'Edit' }} scheduled report{% endblock %}{% block body %}
+<h1>{{ 'New scheduled report' if new else 'Edit scheduled report' }}</h1>
+{% if err %}<div class="msg warn" role="alert">{{err}}</div>{% endif %}{% if info %}<div class="msg">{{info}}</div>{% endif %}
+{% if s and s.needs_review %}<div class="msg warn">This schedule was moved from the old report email feature, which recorded no customer and did not check who the recipients were. It is paused. Check the owner, organisation, filter and recipients below, then save; saving re-checks all of them (including the allowed-recipient list). Then use Resume on the schedule page.<br><small>{{s.review_note}}</small></div>{% endif %}
+<form method="post" action="{{ '/reports/schedules' if new else '/reports/schedules/' ~ s.id ~ '/edit' }}">
+<div class="card"><h3>What</h3>
+<p><label>Name <input name="name" required maxlength="80" value="{{s.name or ''}}"></label></p>
+<p><label>Report <select name="report_key" required>{% for r in reports %}<option value="{{r.key}}" {{ 'selected' if r.key == s.report_key }}>{{r.category}}: {{r.title}}</option>{% endfor %}</select></label>
+<label>Format <select name="fmt">{% for f in formats %}<option value="{{f}}" {{ 'selected' if f == s.fmt }}>{{f|upper}}</option>{% endfor %}</select></label></p>
+<p><label>Saved filter <input name="query" size="70" maxlength="1200" value="{{s.query or ''}}" placeholder="f_status=Open&amp;q=router&amp;sort=-created"></label><br>
+<small>The same filter as the list or export URL (q, f_&lt;column&gt;, sort, cols). Relative dates such as <code>:-7d</code> are worked out on each run. An unknown column is refused here. To start from a list, use its Download menu, then <em>Schedule this report</em>.</small></p>
+{% if admin and not new %}<p><label>Owner (the account the report runs as) <input name="owner" value="{{s.owner or ''}}" maxlength="80"></label> <small>Platform admin only. The report is read with this person's permissions at every run.</small></p>{% endif %}
+<p><label>Organisation <select name="org_id">{% if admin %}<option value="">All organisations I can see (platform)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}" {{ 'selected' if s.org_id == o.id }}>{{o.name}}</option>{% endfor %}</select></label>
+<small>The run is limited to this organisation (and never beyond what you may see).</small></p></div>
+<div class="card"><h3>When ({{tz}})</h3>
+<p><label>Repeat <select name="freq">{% for k, l in (('hourly','Every hour'),('daily','Every day'),('weekdays','Weekdays'),('weekly','Every week'),('monthly','Every month'),('cron','Custom (cron)')) %}<option value="{{k}}" {{ 'selected' if k == s.freq }}>{{l}}</option>{% endfor %}</select></label>
+<label>At (HH:MM; the minute for hourly) <input name="at_time" value="{{s.at_time or '06:00'}}" size="6"></label>
+<label>Weekday (weekly) <select name="dow">{% for i, n in weekdays %}<option value="{{i}}" {{ 'selected' if s.dow == i }}>{{n}}</option>{% endfor %}</select></label>
+<label>Day of month 1-28 (monthly) <input name="dom" value="{{s.dom or 1}}" size="3"></label></p>
+<p><label>Cron (only for Custom) <input name="cron" value="{{ s.cron if s.freq == 'cron' else '' }}" size="24" placeholder="30 6 * * 1-5"></label> <small>minute hour day-of-month month day-of-week. Shortest gap allowed: {{cfg.rs_min_minutes}} minutes. A run missed while the server was off is run once, not repeated.</small></p></div>
+<div class="card"><h3>Where it goes</h3>
+<p><label><input type="checkbox" name="to_archive" {{ 'checked' if s.to_archive }}> Keep in the report archive (with its SHA-256 and row count)</label></p>
+<p><label><input type="checkbox" name="to_email" {{ 'checked' if s.to_email }}> Email it</label>{% if not smtp %} <small>(no SMTP server is set in Settings yet, so email runs will fail)</small>{% endif %}<br>
+<label>Recipients (comma or space separated) <input name="recipients" size="70" maxlength="1000" value="{{s.recipients or ''}}"></label><br>
+<small>Your own address is always allowed. Others must be on the allowed recipient list for the organisation; ask an administrator to add them.</small></p>
+<p><label>Keep archived files (days) <input name="retention_days" value="{{s.retention_days}}" size="5"></label> <label>and at most this many runs <input name="keep_max" value="{{s.keep_max}}" size="4"></label></p></div>
+<button class="btn">{{ 'Create schedule' if new else 'Save' }}</button> <a href="/reports/schedules">Cancel</a></form>
+{% endblock %}

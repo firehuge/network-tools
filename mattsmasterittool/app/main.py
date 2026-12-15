@@ -8,7 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .db import init, q, ex, now, hashpw, checkpw, GROUPS, DATA_DIR, DB_PATH
 from . import monitor, cve, alerts, exports
 from . import security as sec
-from . import csvsafe; csvsafe.install()   # every CSV export neutralises spreadsheet formulas
+from . import csvsafe; csvsafe.install(); csvsafe.install_xlsx()   # every CSV and XLSX export neutralises spreadsheet formulas
 
 app = FastAPI(title="Matt's Master IT Tool (MVP)")
 secret_file = os.path.join(DATA_DIR, "session_secret")
@@ -25,7 +25,8 @@ app.add_middleware(DisplayTZMiddleware)
 app.add_middleware(sec.SecurityHeadersMiddleware)
 app.add_middleware(sec.CSRFMiddleware)
 app.add_middleware(sec.SessionIdleMiddleware)
-app.add_middleware(SessionMiddleware, secret_key=open(secret_file).read().strip(), max_age=8 * 3600,
+from .sessionsign import Sha256SessionMiddleware   # HMAC-SHA-256 cookie signer; old SHA-1 cookies accepted for one session lifetime (B-20)
+app.add_middleware(Sha256SessionMiddleware, secret_key=open(secret_file).read().strip(), data_dir=DATA_DIR, max_age=72 * 3600,
                    same_site="lax", https_only=_https_only)
 app.add_middleware(sec.SecureCookieMiddleware)   # outermost: Secure flag on every cookie served over HTTPS
 app.add_middleware(sec.RequestSizeMiddleware)
@@ -44,6 +45,11 @@ SLA_HOURS = {"P1": 4, "P2": 8, "P3": 24, "P4": 72}
 @app.on_event("startup")
 def _start():
     init()
+    import threading as _t, logging as _lg
+    from . import fips, keyvault   # B-07 / CR-02: FIPS-strict outbound TLS/SSH policy; finish a key rotation a restart interrupted
+    try: fips.apply_policy()
+    except Exception: _lg.getLogger("mmit").exception("FIPS policy")
+    _t.Thread(target=keyvault.resume_pending, daemon=True, name="mmit-key-rotation-resume").start()
     if os.environ.get("ITOPS_POLLER", "1") == "1": monitor.start_background(int(os.environ.get("ITOPS_POLL_SECONDS", "60")))
     if os.environ.get("ITOPS_SCANNER", "1") == "1":
         from . import scanner; scanner.start_background(int(os.environ.get("ITOPS_SCANNER_SECONDS", "10")))
@@ -62,10 +68,21 @@ def bind_session(request, uid):
     """Sign-in: remember the account's session epoch (revocation) and the last sign-in time."""
     r = q("SELECT COALESCE(sess_epoch,0) e FROM users WHERE id=?", (uid,), one=True) or {}
     request.session["ep"] = int(r.get("e") or 0)
+    try: from .p4 import sessions as _ss; _ss.on_sign_in(request, uid)   # B-27: last sign-in shown on the next page, session registry and limit
+    except Exception: __import__("logging").getLogger("mmit").exception("session registry failed")
     try: ex("UPDATE users SET last_login=? WHERE id=?", (now(), uid))
     except Exception: pass
 @app.exception_handler(NeedLogin)
 def _nl(req, exc): return RedirectResponse("/login", 303)
+class NeedBanner(Exception):
+    def __init__(self, nxt="/"): self.nxt = nxt
+@app.exception_handler(NeedBanner)
+def _nb(req, exc):
+    from urllib.parse import quote
+    if req.method != "GET" or req.url.path.startswith("/api/"):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "Acknowledge the sign-in notice to continue"}, status_code=403)
+    return RedirectResponse("/banner/after?next=" + quote(exc.nxt or "/", safe="/?=&"), 303)
 @app.exception_handler(NeedMfaEnroll)
 def _nm(req, exc):
     return RedirectResponse("/settings/mfa?msg=Your%20organization%20requires%20multi-factor%20authentication.%20Set%20it%20up%20to%20continue.", 303)
@@ -74,6 +91,13 @@ def user(request: Request):
     uid = request.session.get("uid")
     u = q("SELECT * FROM users WHERE id=?", (uid,), one=True) if uid else None
     if not u or u.get("active", 1) == 0: raise NeedLogin()
+    try:
+        from .p4 import banner as _bn
+        if _bn.needs_post_ack(request, request.url.path or "/"): raise NeedBanner(request.url.path + ("?" + request.url.query if request.url.query else ""))
+    except NeedBanner:
+        raise
+    except Exception:
+        pass
     if int(u.get("sess_epoch") or 0) != int(request.session.get("ep") or 0):   # Admin -> Users & access: sessions revoked
         request.session.clear(); raise NeedLogin()
     if u.get("must_change_pw") and (request.url.path or "/") not in ("/me/password", "/logout", "/theme"):
@@ -132,14 +156,17 @@ def require(u, *groups):
         return
     raise HTTPException(403, f"Needs one of groups: {', '.join(groups)}")
 
-def audit(u, action): ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), u["username"] if u else "system", action))
+def audit(u, action, **ctx):
+    """Write an audit row (audit records v2). ctx may set event_type, outcome, target, src_ip; source and session come from the request."""
+    from . import auditrec
+    return auditrec.record(u["username"] if u else "system", action, **ctx)
 
 def render(req, tpl, u, **kw):
     th = (q("SELECT v FROM settings WHERE k=?", (f"theme:{u['username']}",), one=True) or {}).get("v") if u else None
     th = th or req.cookies.get("theme") or "system"
     try: csrf = sec.ensure_csrf(req.session)
     except Exception: csrf = ""
-    return T.TemplateResponse(req, tpl, dict(u=u, groups=GROUPS, theme=th if th in ("light", "dark", "system") else "system", now_date=dt.date.today().isoformat(), csrf_token=csrf, **kw))
+    return T.TemplateResponse(req, tpl, dict(u=u, groups=GROUPS, theme=th if th in ("light", "dark", "system") else "system", now_date=dt.date.today().isoformat(), csrf_token=csrf, last_signin=req.session.pop("_prev", None), **kw))
 
 def eol_color(d):
     if not d: return "grey"
@@ -173,6 +200,13 @@ def _scan_schedules():
     from . import scanner; return scanner.schedule_summary()
 T.env.globals["scan_schedules"] = _scan_schedules
 T.env.globals["can_open"] = _nav.can_open
+def _export_qs(request, keep=()):
+    """Active list filters (q, f_<col>, sort, dir, cols) as a query string, so a page's export links export exactly what the page shows."""
+    from urllib.parse import urlencode
+    try: p = request.query_params
+    except Exception: return ""
+    return urlencode([(k, v) for k, v in p.multi_items() if v != "" and (k in ("q", "sort", "dir", "cols") or k.startswith("f_") or k in keep)])
+T.env.globals["export_qs"] = _export_qs
 T.env.globals["is_portal_user"] = _nav.is_customer_only
 def _crumbtail(rest):
     """'/0' -> 'New', '/12' -> '#12', '/12/edit' -> '#12 / edit' for the breadcrumb after the menu item."""
@@ -283,6 +317,9 @@ async def _friendly_form_validation(request: Request, exc: RequestValidationErro
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
+    from .p4 import banner as _bn
+    g = _bn.gate(request, "/login")
+    if g: return g
     if not q("SELECT 1 FROM users LIMIT 1"):
         return RedirectResponse("/setup/first-admin", 303)
     return T.TemplateResponse(request, "login.html", _login_ctx(request))
@@ -290,6 +327,10 @@ def login_page(request: Request):
 @app.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...)):
     from . import authguard as ag
+    from .p4 import banner as _bn
+    if _bn.needs_ack(request):   # a direct POST cannot skip the consent banner
+        return T.TemplateResponse(request, "login.html", _login_ctx(request, "Please read and acknowledge the sign-in notice first."), status_code=403)
+
     un = username.strip()[:128]
     wait = ag.blocked_seconds(request, un)
     if wait:
@@ -299,7 +340,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         return r
     u = q("SELECT * FROM users WHERE username=?", (un,), one=True)
     ok = ag.verify_password(u, password)   # same bcrypt cost whether or not the account exists
-    reason = "bad_credentials"
+    local_ok = bool(ok); reason = "bad_credentials"
     if not ok and q("SELECT v FROM settings WHERE k='ldap_enabled'", one=True) == {"v": "on"}:
         from .ldap_auth import ldap_login
         ok_u = ldap_login(username, password)
@@ -310,6 +351,11 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     if not ok:
         ag.register_failure(request, un, reason)
         return T.TemplateResponse(request, "login.html", _login_ctx(request, "Wrong username or password"), status_code=401)
+    if local_ok:   # B-06: a password that no longer meets an explicit rule (or is past its age) forces a change; never blocks sign-in
+        try:
+            from .p4 import pwpolicy as _pp; _pp.on_login(u, password)
+        except Exception:
+            import logging; logging.getLogger("mmit").exception("password policy check at sign-in failed")
     # TOTP challenge when this account already opted in.
     # Tenant require_mfa (opt-in, default off) forces enrollment; it does not auto-enable TOTP.
     # Failure counters are NOT cleared before the code is accepted, or a stolen password would give unlimited code guesses.
@@ -323,6 +369,10 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     sec.touch_session(request.session)
     ag.log_event("LOGIN_OK", request, un)
     audit(u, "login")
+    try:
+        from .p4.banner import record_login; record_login(request, u, "password")
+    except Exception:
+        pass
     try:
         from .p4 import mfa as _mfa
         if _mfa.user_needs_mfa_enroll(u):
@@ -347,7 +397,7 @@ def first_admin_page(request: Request):
 
 @app.post("/setup/first-admin")
 def first_admin_save(request: Request, username: str = Form(...), name: str = Form(""), email: str = Form(""),
-                     password: str = Form(...), password2: str = Form(...)):
+                     password: str = Form(...), password2: str = Form(...), mfa_optout: str = Form("")):
     if q("SELECT 1 FROM users LIMIT 1"):
         return RedirectResponse("/login", 303)
     un = username.strip()
@@ -357,15 +407,21 @@ def first_admin_save(request: Request, username: str = Form(...), name: str = Fo
     elif password != password2:
         err = "Passwords do not match"
     else:
-        err = sec.validate_new_password(password)
+        err = sec.validate_new_password(password, un)
     if err:
         return T.TemplateResponse(request, "first_admin.html", _login_ctx(request, err), status_code=400)
     uid = ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,1)",
              (un, hashpw(password), name or un, email, "Admin"))
     ex("INSERT OR REPLACE INTO settings(k,v) VALUES('first_admin_done','1')")
+    ex("UPDATE users SET pw_changed_ts=? WHERE id=?", (now(), uid))
+    optout = mfa_optout == "1"   # B-06: MFA for administrators is on from the first run unless the installer acknowledges declining it
+    ex("INSERT OR REPLACE INTO settings(k,v) VALUES('sec_require_mfa_admins',?)", ("off" if optout else "on",))
+    from . import authguard as _ag; _ag.flush_cache()
+    audit({"username": un}, "first-admin: MFA for administrators " + ("declined (installer acknowledged the risk)" if optout else "required (default)"))
     request.session["uid"] = uid; bind_session(request, uid)
     sec.touch_session(request.session)
     audit({"username": un}, "first-admin created (no default password shipped)")
+    if not optout: return RedirectResponse("/settings/mfa?msg=Set%20up%20multi-factor%20authentication%20for%20this%20administrator%20account", 303)
     return RedirectResponse("/?msg=Admin%20account%20created", 303)
 
 @app.get("/logout")
@@ -480,16 +536,22 @@ def _p2_tiles():
 
 # ---------- CMDB ----------
 ASSET_FIELDS = ["name", "type", "vendor", "model", "os_version", "serial", "ip", "site", "owner_group", "eol_date", "cost", "hw_eol_date", "os_eol_date"]
+from .listquery import Col as lq_Col
+ASSET_COLS = [("name", "Name"), lq_Col("type", "Type", "enum"), ("vendor", "Vendor"), ("model", "Model"), ("serial", "Serial"), ("ip", "IP"), ("site", "Site"), lq_Col("owner_group", "Owner", "enum"),
+              lq_Col("status", "Status", sortable=False, filterable=False), ("eol_date", "EOL", "date"), ("cost", "Cost", "money"), ("vulns", "Open CVEs", "int"), ("kev", "KEV", "int")]
 @app.get("/assets", response_class=HTMLResponse)
 def assets(request: Request, s: str = "", msg: str = "", u=Depends(user)):
-    like = f"%{s}%"
-    rows = q("""SELECT a.*, (SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND ac.status='Open') vulns,
-                (SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND c.kev=1 AND ac.status='Open') kev
-                FROM assets a WHERE name LIKE ? OR vendor LIKE ? OR model LIKE ? OR serial LIKE ? OR ip LIKE ? OR site LIKE ? ORDER BY name""", (like,) * 6)
+    if s and "q" not in request.query_params:    # the old ?s= search box is now the shared keyword search
+        qs = dict(request.query_params); qs["q"] = qs.pop("s"); return RedirectResponse("/assets?" + __import__("urllib.parse").parse.urlencode(qs), 303)
+    from . import listview
+    base = ("SELECT a.*, (SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND ac.status='Open') vulns, "
+            "(SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND c.kev=1 AND ac.status='Open') kev FROM assets a")
+    L = listview.build(request, base, [], ASSET_COLS, "name", "asc", me=u["username"])
     from . import snmpv3 as _v3
     from . import monlist as _ml
-    live = {r["id"]: r for r in (_ml.derive(x) for x in q(_ml.SQL))}
-    return render(request, "assets.html", u, rows=rows, s=s, msg=msg, live=live, snmp_needs_v3=_v3.needs_v3_assets(), snmp_v2c_migrated=_v3.migrated_count())
+    ids = [r["id"] for r in L["rows"]]
+    live = {r["id"]: r for r in (_ml.derive(x) for x in q(_ml.SQL + f" WHERE a.id IN ({','.join('?' * len(ids))})", ids))} if ids else {}
+    return render(request, "assets.html", u, L=L, s=s, msg=msg, live=live, snmp_needs_v3=_v3.needs_v3_assets(), snmp_v2c_migrated=_v3.migrated_count())
 
 def _asset_live(aid):
     """Live-check status for one asset, same rules as the Monitoring list (tenant scope applies through assets)."""
@@ -521,7 +583,8 @@ def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lif
                certs_=q("SELECT id,name,not_after FROM certs WHERE asset_id=?", (aid,)), circuits_=q("SELECT id,carrier,circuit_id FROM circuits WHERE asset_id=?", (aid,)))
     if a.get("id"):
         from . import content as _ct
-        ex_.update(scan=q("SELECT * FROM asset_scan WHERE asset_id=?", (aid,), one=True), ports=q("SELECT * FROM asset_ports WHERE asset_id=? ORDER BY port", (aid,)),
+        from .compliance import linux_scans as _ls
+        ex_.update(lprofiles=_ls.profile_rows(aid), scan=q("SELECT * FROM asset_scan WHERE asset_id=?", (aid,), one=True), ports=q("SELECT * FROM asset_ports WHERE asset_id=? ORDER BY port", (aid,)),
                    afind=q("SELECT id,title,severity,kind,status,last_seen FROM findings WHERE asset_id=? AND status='Open' ORDER BY CASE severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 ELSE 2 END LIMIT 25", (aid,)),
                    fcount={r["severity"]: r["n"] for r in q("SELECT severity, COUNT(*) n FROM findings WHERE asset_id=? AND status='Open' GROUP BY severity", (aid,))},
                    fws=[dict(f, sc=_ct.score(aid, f["id"])) for f in q("SELECT f.* FROM frameworks f JOIN asset_frameworks x ON x.framework_id=f.id WHERE x.asset_id=? ORDER BY f.kind, f.name", (aid,))],
@@ -694,11 +757,30 @@ def agent_download(u=Depends(user)):
     return FileResponse(os.path.join(os.path.dirname(__file__), "..", "agent", "mmit_agent.py"), filename="mmit_agent.py")
 
 # ---------- REST API (read) ----------
+_EXPORT_HITS = {}
+def _export_rate(u):
+    """At most 10 exports or API reads per user per minute (429 after that)."""
+    import time as _t, collections
+    now_ = _t.time(); dq = _EXPORT_HITS.setdefault(u["username"], collections.deque())
+    while dq and now_ - dq[0] > 60: dq.popleft()
+    # isolated e2e servers (MMIT_E2E=1, scratch data dir) run many suites back to back as the same admin, so the
+    # 10/min limit only applies there when a test asks for it (MMIT_EXPORT_RATE_E2E=1); production is unchanged
+    lim = 10
+    if os.environ.get("MMIT_E2E") == "1" and os.environ.get("MMIT_EXPORT_RATE_E2E") != "1": lim = 10 ** 6
+    if len(dq) >= lim:
+        audit(u, "report: rate limited"); raise HTTPException(429, "Too many exports: wait a minute and try again")
+    dq.append(now_)
+
 @app.get("/api/{name}")
-def api_list(name: str, u=Depends(user)):
-    if name not in exports.REPORTS: raise HTTPException(404)
-    cols, rows = exports.REPORTS[name]()
-    return JSONResponse([dict(zip(cols, r)) for r in rows])
+def api_list(request: Request, name: str, u=Depends(user)):
+    from . import reportreg
+    reportreg.sync_legacy()
+    if name not in reportreg.REGISTRY: raise HTTPException(404)
+    exports.authorize(name, u)   # same rule as /export/<name>: audit is global-admin only; groups limit a report
+    _export_rate(u)
+    res = reportreg.run(reportreg.REGISTRY[name], {k: v for k, v in request.query_params.items() if k not in exports._FILTER_SKIP}, me=u["username"])
+    audit(u, f"report: api key={name} rows={len(res.rows)}")
+    return JSONResponse([{c.label: r.get(c.key) for c in res.cols} for r in res.rows], headers={"X-Export-Rows": str(len(res.rows)), **({"X-Export-Truncated": "1"} if res.truncated else {})})
 
 # ---------- vulnerabilities ----------
 @app.get("/vulns", response_class=HTMLResponse)
@@ -736,7 +818,7 @@ def vuln_status(u=Depends(user), asset_id: int = Form(...), cve_id: str = Form(.
 
 # ---------- catalog & tickets ----------
 TICKET_STATES = ["New", "In Progress", "Waiting", "Resolved", "Closed"]
-TICKET_COLS = [("number", "Number"), ("ticket_type", "Type"), ("title", "Short description"), ("status", "State"), ("priority", "Priority"), ("group_name", "Assignment group"), ("assignee", "Assigned to"), ("updated", "Updated")]
+TICKET_COLS = [("number", "Number"), ("ticket_type", "Type"), ("title", "Short description"), ("status", "State", "enum"), ("priority", "Priority", "enum", ("P1", "P2", "P3", "P4")), ("group_name", "Assignment group"), ("assignee", "Assigned to"), ("updated", "Updated", "datetime")]
 @app.get("/tickets", response_class=HTMLResponse)
 def tickets(request: Request, group: str = "", view: str = "list", msg: str = "", u=Depends(user)):
     sql, args = "SELECT * FROM tickets WHERE 1=1", []
@@ -751,7 +833,7 @@ def tickets(request: Request, group: str = "", view: str = "list", msg: str = ""
             + sql + ") t")
     if group and not request.query_params.get("f_group_name"):
         return RedirectResponse("/tickets?f_group_name=" + __import__("urllib.parse").parse.quote("=" + group), 303)
-    L = listview.build(request, base, args, TICKET_COLS, "updated")
+    L = listview.build(request, base, args, TICKET_COLS, "updated", me=u["username"])
     return render(request, "tickets_list.html", u, L=L, msg=msg, states=TICKET_STATES, users=_assignable_users(u),
                   staff=not _nav.is_customer_only(u))
 
@@ -842,8 +924,8 @@ def _add_approvals(cid, owner):
     chgctl.set_steps(cid, owner)
 
 CHANGE_STATES = ['Draft', 'Pending Approval', 'Approved', 'Scheduled', 'In Progress', 'Completed', 'Failed - Backed Out', 'Rejected', 'Cancelled']
-CHANGE_COLS = [("number", "Number"), ("title", "Short description"), ("change_type", "Type"), ("status", "State"), ("risk", "Risk"), ("start", "Planned start"),
-               ("end", "Planned end"), ("group_name", "Assignment group"), ("approval", "Approval")]
+CHANGE_COLS = [("number", "Number"), ("title", "Short description"), ("change_type", "Type", "enum"), ("status", "State", "enum"), ("risk", "Risk", "enum"), ("start", "Planned start", "datetime"),
+               ("end", "Planned end", "datetime"), ("group_name", "Assignment group"), ("approval", "Approval")]
 @app.get("/changes", response_class=HTMLResponse)
 def changes(request: Request, view: str = "list", msg: str = "", u=Depends(user)):
     if view == "list":
@@ -852,7 +934,7 @@ def changes(request: Request, view: str = "list", msg: str = "", u=Depends(user)
                 "CASE WHEN c.status='Rejected' THEN 'Rejected' WHEN EXISTS(SELECT 1 FROM change_approvals WHERE change_id=c.id AND decision='Rejected') THEN 'Rejected' "
                 "WHEN EXISTS(SELECT 1 FROM change_approvals WHERE change_id=c.id AND decision='Pending') THEN 'Requested: ' || (SELECT group_name FROM change_approvals WHERE change_id=c.id AND decision='Pending' ORDER BY step LIMIT 1) "
                 "WHEN EXISTS(SELECT 1 FROM change_approvals WHERE change_id=c.id) THEN 'Approved' ELSE 'Not yet requested' END approval FROM changes c")
-        L = listview.build(request, base, [], CHANGE_COLS, "start")
+        L = listview.build(request, base, [], CHANGE_COLS, "start", me=u["username"])
         return render(request, "changes_list.html", u, L=L, msg=msg, states=CHANGE_STATES)
     rows = q("SELECT c.*, (SELECT group_name FROM change_approvals WHERE change_id=c.id AND decision='Pending' ORDER BY step LIMIT 1) waiting FROM changes c ORDER BY COALESCE(start,'9999')")
     return render(request, "changes.html", u, rows=rows)
@@ -1031,12 +1113,26 @@ def remediate(aid: int, pk: int, u=Depends(user)):
 
 # ---------- exports ----------
 @app.get("/export/{name}")
-def export(name: str, fmt: str = "csv", u=Depends(user)):
-    return exports.export(name, fmt)
+def export(request: Request, name: str, fmt: str = "csv", u=Depends(user)):
+    exports.authorize(name, u); _export_rate(u); params = dict(request.query_params)
+    resp = exports.export(name, fmt, params=params, who=u["username"])
+    h = resp.headers
+    audit(u, f"report: export key={name} fmt={fmt} rows={h.get('x-export-rows', '')} truncated={1 if h.get('x-export-truncated') else 0} sha={h.get('x-export-sha256', '')[:12]} filters="
+             + "&".join(f"{k}={v}" for k, v in params.items() if k not in exports._FILTER_SKIP)[:200])
+    return resp
 
 @app.get("/reports", response_class=HTMLResponse)
-def reports(request: Request, u=Depends(user)):
-    return render(request, "reports.html", u, reports=exports.REPORT_INFO, trends=__import__("app.main_p2", fromlist=["x"]).sla_trends())
+def reports(request: Request, rq: str = "", cat: str = "", u=Depends(user)):
+    """Report catalogue: only what this user may open (same rule as /export), alphabetical, searchable, grouped by category."""
+    from . import reportreg
+    allr = reportreg.all_for(u); rq = " ".join(rq.split())[:100]; cat = cat if cat in reportreg.CATEGORIES else ""
+    def hit(d):
+        h = " ".join([d.title, d.key, d.audience, d.category, " ".join(d.tags)]).lower()
+        return all(w in h for w in rq.lower().split())
+    shown = [d for d in allr if (not cat or d.category == cat) and (not rq or hit(d))]
+    groups = [(c, [d for d in shown if d.category == c]) for c in reportreg.CATEGORIES]
+    return render(request, "reports.html", u, bycat=[g for g in groups if g[1]], total=len(allr), shown=len(shown), rq=rq, cat=cat,
+                  cats=[c for c in reportreg.CATEGORIES if any(d.category == c for d in allr)], trends=__import__("app.main_p2", fromlist=["x"]).sla_trends())
 
 # ---------- admin ----------
 @app.get("/settings", response_class=HTMLResponse)
@@ -1047,14 +1143,16 @@ def settings(request: Request, u=Depends(user)):
                   backups=sorted(os.listdir(os.path.join(DATA_DIR, "backups"))) if os.path.isdir(os.path.join(DATA_DIR, "backups")) else [])
 
 SETTING_KEYS = ["smtp_host", "smtp_port", "smtp_user", "smtp_pass", "smtp_from", "smtp_tls", "alert_emails", "webhook_url", "splunk_hec_url", "splunk_hec_token",
-                "nvd_api_key", "ldap_enabled", "ldap_url", "ldap_base_dn", "ldap_user_dn_format", "ldap_group_map", "ldap_ca_file", "ldap_nested"]
+                "nvd_api_key", "splunk_hec_verify", "ldap_enabled", "ldap_url", "ldap_base_dn", "ldap_user_dn_format", "ldap_group_map", "ldap_ca_file", "ldap_nested"]
 @app.post("/settings")
 async def settings_save(request: Request, u=Depends(user)):
     require(u, "Admin"); f = await request.form()
     for k in SETTING_KEYS:
         if k in ("smtp_pass", "splunk_hec_token", "nvd_api_key") and not f.get(k): continue  # blank = keep existing secret
         ex("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, f.get(k, "")))
-    audit(u, "settings saved"); return RedirectResponse("/settings?saved=1", 303)
+    audit(u, "settings saved")
+    if f.get("splunk_hec_verify") == "0": audit(u, "SECURITY: Splunk HEC TLS certificate verification DISABLED (the HEC token can be intercepted on the path)")
+    return RedirectResponse("/settings?saved=1", 303)
 
 @app.post("/settings/test-alert")
 def test_alert(u=Depends(user)):
@@ -1071,12 +1169,12 @@ def user_save(u=Depends(user), username: str = Form(...), name: str = Form(""), 
     if ex_u:
         ex("UPDATE users SET name=?, email=?, groups=? WHERE id=?", (name, email, ",".join(gl), ex_u["id"]))
         if password:
-            err = sec.validate_new_password(password)
+            err = sec.validate_new_password(password, username)
             if err: raise HTTPException(400, err)
-            ex("UPDATE users SET pw_hash=? WHERE id=?", (hashpw(password), ex_u["id"]))
+            from .p4 import pwpolicy; pwpolicy.set_password(ex_u["id"], password)
         # Never flip platform_admin from group edits here — use /orgs/platform-admin.
     else:
-        err = sec.validate_new_password(password)
+        err = sec.validate_new_password(password, username)
         if err: raise HTTPException(400, err)
         ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,0)", (username, hashpw(password), name, email, ",".join(gl)))
     audit(u, f"user saved {username} groups={gl}")

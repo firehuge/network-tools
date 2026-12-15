@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request, Form, UploadFile, File, HTTPException, D
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, PlainTextResponse, JSONResponse, FileResponse
 from .db import q, ex, now, GROUPS, DATA_DIR
 from . import scanner, content, runner, alerts, remed
+from .compliance import linux_scans
 from .main import user, require, render, audit, _add_approvals
 from .main_p2 import go, svg_lines
 from . import security as sec
@@ -11,7 +12,7 @@ from . import nav as _nav
 
 router = APIRouter()
 SCAN_ROLES = ("ISSO", "Server", "Network")
-SEV_COLOR = {"Critical": "red", "CAT I": "red", "High": "red", "Medium": "yellow", "CAT II": "yellow", "Low": "grey", "CAT III": "grey", "Info": "grey"}
+SEV_COLOR = {"Critical": "red", "CAT I": "red", "High": "red", "Medium": "yellow", "CAT II": "yellow", "Low": "grey", "CAT III": "grey", "Info": "grey", "Unknown": "yellow"}
 SEV_SQL = "CASE f.severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 WHEN 'CAT II' THEN 2 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 WHEN 'CAT III' THEN 3 ELSE 4 END"
 F_STATUSES = ["Open", "Pending Verification", "Fixed", "Accepted Risk", "False Positive"]
 F_DONE = ("Fixed", "Accepted Risk", "False Positive")
@@ -21,7 +22,10 @@ def _targets_from_form(f):
     return {"subnets": f.getlist("subnets"), "assets": f.getlist("assets"), "groups": f.getlist("groups"), "tags": [t.strip() for t in (f.get("tags") or "").split(",") if t.strip()],
             "ranges": (f.get("ranges") or "").strip()}
 def _target_label(t):
-    t = json.loads(t) if isinstance(t, str) else (t or {}); parts = []
+    if isinstance(t, str):   # jobs created outside the form (compliance imports) may store '' or a plain label
+        try: t = json.loads(t) if t.strip() else {}
+        except ValueError: return t[:80] or "—"
+    t = t if isinstance(t, dict) else {}; parts = []
     for k in ("subnets", "assets", "groups", "tags"):
         v = t.get(k) or []
         if v: parts.append(f"{k}: {'all' if 'all' in v else len(v)}" if k in ("subnets", "assets") else f"{k}: {', '.join(v)}")
@@ -56,7 +60,7 @@ async def scan_run(request: Request, u=Depends(user)):
     from .p4 import tenancy as _ten
     tg = _ten.filter_job_targets(u, tg)
     if not any(v for v in tg.values() if v): return go("/scans", "Pick at least one in-scope target (asset ids for tenants; subnets/tags are platform-admin only for now).")
-    opts = {k: f.get(k) for k in ("ports", "profile") if f.get(k)}
+    opts = {k: f.get(k) for k in ("ports", "profile", "profiles") if f.get(k)}
     if f.get("include_demo"): opts["include_demo"] = True
     oid = None
     if not u.get("is_platform_admin"):
@@ -80,7 +84,7 @@ async def policy_save(request: Request, u=Depends(user)):
     from .p4 import tenancy as _ten
     tg = _ten.filter_job_targets(u, tg)
     vals = (f.get("name") or "Scan policy", ",".join(f.getlist("types") or ["discovery"]), json.dumps(tg), ",".join(f.getlist("creds")), f.get("schedule") or "manual",
-            f.get("at_time") or "02:00", int(f.get("dow") or 6), f.get("cron") or None, 1 if f.get("enabled", "1") else 0, json.dumps({k: f.get(k) for k in ("ports", "profile") if f.get(k)}))
+            f.get("at_time") or "02:00", int(f.get("dow") or 6), f.get("cron") or None, 1 if f.get("enabled", "1") else 0, json.dumps({k: f.get(k) for k in ("ports", "profile", "profiles") if f.get(k)}))
     if f.get("cron") and f.get("schedule") == "cron":
         try: scanner.next_run({"schedule": "cron", "cron": f.get("cron"), "at_time": "00:00", "dow": 0})
         except Exception as e: return go("/scans", f"Bad cron expression: {e}")
@@ -229,7 +233,7 @@ def findings(request: Request, status: str = "Open", kind: str = "", sev: str = 
     for r in q("SELECT day, severity, SUM(n) n FROM findings_daily WHERE day>=? GROUP BY day, severity", (days[0],)): daily.setdefault(r["day"], {})[r["severity"]] = r["n"]
     grp = lambda d, ss: sum(daily.get(d, {}).get(s, 0) for s in ss) if d in daily else None
     chart = svg_lines([d[5:] for d in days], [("Critical/High/CAT I", "#dc2626", [grp(d, ["Critical", "High", "CAT I"]) for d in days]),
-                                             ("Medium/CAT II", "#d97706", [grp(d, ["Medium", "CAT II"]) for d in days]), ("Low/CAT III", "#64748b", [grp(d, ["Low", "CAT III", "Info"]) for d in days])], h=120, ylab="open findings per day")
+                                             ("Medium/CAT II", "#d97706", [grp(d, ["Medium", "CAT II", "Unknown"]) for d in days]), ("Low/CAT III", "#64748b", [grp(d, ["Low", "CAT III", "Info"]) for d in days])], h=120, ylab="open findings per day")
     fixed30 = q("SELECT COUNT(*) n FROM findings WHERE status='Fixed' AND fixed_ts>=?", (days[0],), one=True)["n"]
     return render(request, "findings.html", u, rows=rows, total=total, by=by, bk=bk, fl=fl, chart=chart, fixed30=fixed30, kinds=KINDS, statuses=F_STATUSES, sevc=SEV_COLOR,
                   sources=[r["source"] for r in q("SELECT DISTINCT source FROM findings ORDER BY 1")], assets=q("SELECT DISTINCT a.id, a.name FROM findings f JOIN assets a ON a.id=f.asset_id ORDER BY a.name"),
@@ -254,7 +258,8 @@ def finding_page(fid: int, request: Request, msg: str = "", u=Depends(user)):
     linked_poam = q("SELECT id, item_key, plan_id FROM poam_items WHERE finding_id=? ORDER BY id DESC LIMIT 5", (fid,))
     return render(request, "finding.html", u, life=remed.lifecycle(f), events=q("SELECT * FROM finding_events WHERE finding_id=? ORDER BY id", (fid,)),
                   evid=q("SELECT * FROM finding_evidence WHERE finding_id=? ORDER BY id", (fid,)), dispositions=remed.DISPOSITIONS, can_verify=remed.can_verify(f), ltk=ltk, lch=lch, open_tickets=q("SELECT id, title FROM tickets WHERE status NOT IN ('Resolved','Closed') ORDER BY id DESC LIMIT 200"), f=f, jobs=jobs, sevc=SEV_COLOR, statuses=F_STATUSES, creds=q("SELECT id,name,kind FROM vault_creds ORDER BY name"),
-                  vendors=q("SELECT id,name FROM vendors ORDER BY name"), poam_plans=plans, linked_poam=linked_poam, msg=msg)
+                  vendors=q("SELECT id,name FROM vendors ORDER BY name"), poam_plans=plans, linked_poam=linked_poam, msg=msg,
+                  scan_art=(linux_scans.finding_artifacts(f["asset_id"]) if f["source"] == "oscap" else []))
 
 def _set_fstatus(fid, status, note, u):
     if status not in F_STATUSES: raise HTTPException(400, "bad status")
@@ -334,7 +339,7 @@ def findings_to_change(ids, u):
     _add_approvals(cid, fs[0]["owner_group"] or "Server"); link_findings("change", cid, ids, u); audit(u, f"change #{cid} from {len(ids)} findings")
     return go(f"/changes/{cid}", f"Draft change #{cid} created with {len(ids)} linked finding(s) and their assets as affected items")
 
-SEV_ORDER_P = {"Critical": 0, "CAT I": 0, "High": 1, "Medium": 2, "CAT II": 2, "Low": 3, "CAT III": 3, "Info": 4}
+SEV_ORDER_P = {"Critical": 0, "CAT I": 0, "High": 1, "Medium": 2, "CAT II": 2, "Unknown": 2, "Low": 3, "CAT III": 3, "Info": 4}
 
 @router.post("/{kind}/{oid}/findings/link")
 async def findings_link(kind: str, oid: int, request: Request, u=Depends(user)):
@@ -420,10 +425,24 @@ def finding_patch(fid: int, u=Depends(user), cred_id: str = Form(""), start: str
     audit(u, f"patch change #{cid} for finding #{fid} (preview job #{pj}, run job #{rj} after approval)")
     return go(f"/findings/{fid}", f"Change #{cid} created with {pb}.yml — dry-run preview job #{pj} queued now; job #{rj} runs after approval")
 
+def _linux_fix_gate(f, u, confirm):
+    """Per-rule Linux fixes (LS-03): (fix row or None, problem text). Admin + the rule's explicit confirmations are required; findings from older scans (whole-scan playbook) are refused."""
+    from .compliance import linux_remediation as lr
+    if f["source"] not in ("oscap", "linux-evidence"): return None, ""
+    fx = lr.fix_for_finding(f)
+    if not fx: return None, "this finding has no per-rule fix stored - re-run the Linux compliance scan (MMIT no longer runs the whole-scan playbook for one finding)"
+    if not (u.get("is_platform_admin") or u.get("is_admin")): return fx, "Linux fixes are queued by an administrator only (use Export on the fix page to take the fix elsewhere)"
+    ok, why = lr.check_gate(fx, True, set(confirm)); return fx, ("" if ok else why)
+
 @router.post("/findings/{fid}/remediate")
-def finding_remediate(fid: int, u=Depends(user), cred_id: str = Form("")):
+def finding_remediate(fid: int, u=Depends(user), cred_id: str = Form(""), confirm: list[str] = Form([]), confirm_apply: str = Form("")):
     require(u, *SCAN_ROLES); f = _fget(fid)
     if not f["remed"] or f["remed"] == "patch": return go(f"/findings/{fid}", "No auto-remediation playbook for this finding — use Schedule patch")
+    fx, why = _linux_fix_gate(f, u, confirm)
+    if f["source"] in ("oscap", "linux-evidence"):
+        if why: return go(f"/findings/{fid}", "Not queued: " + why)
+        if not confirm_apply: return go(f"/findings/{fid}", "Not queued: tick 'I understand this queues a change that can modify the host'")
+        audit(u, f"linux per-rule remediation requested for finding #{fid} rule {f['ref']} (confirm: {','.join(sorted(confirm)) or 'none'})")
     pb = f["remed"]
     cid = _new_change(f, f"Auto-remediate {f['aname']}: {f['ref']}", _fdesc(f) + f"\n\nOpenSCAP-generated Ansible remediation: {os.path.basename(pb)} (failed rules from scan job #{f['last_job']}).", u,
                       backout="Revert with the pre-change backup; the playbook is idempotent and re-running a compliance scan verifies the result.")
@@ -496,6 +515,9 @@ async def library_upload(u=Depends(user), what: str = Form(...), file: UploadFil
             out, errs = content.import_stig_zip(data, fn, only or None, p); return f"{len(out)} STIG benchmarks, {sum(n for _, n in out)} rules from {fn}; {len(errs)} errors {errs[:3]}"
     elif what == "cis":
         f = lambda p: f"CIS import: {[(t, n) for _, n, t in content.import_cis_upload(data, fn)]}"
+    elif what == "csf":   # B-22: NIST CSF 2.0 informative references, previewed before anything is stored
+        from .p4 import csf as _csf
+        return RedirectResponse("/compliance/csf/import?tok=" + _csf.stage(u, data, fn), 303)
     elif what == "cci": f = lambda p: f"CCI mappings: {content.import_cci(data)}"
     elif what == "ssg": f = lambda p: content.update_ssg(data, p)
     elif what in ("800-53", "LOW", "MODERATE", "HIGH", "800-171r3"):
@@ -505,15 +527,18 @@ async def library_upload(u=Depends(user), what: str = Form(...), file: UploadFil
     tid = _bg(f"Upload import ({what}): {fn}", f, u["username"]); return go("/library", f"Importing {fn} in background (task #{tid})")
 
 @router.get("/library/{fid}", response_class=HTMLResponse)
-def framework_page(fid: int, request: Request, qs: str = "", sev: str = "", msg: str = "", u=Depends(user)):
+def framework_page(fid: int, request: Request, qs: str = "", sev: str = "", msg: str = "", cls: str = "", state: str = "", u=Depends(user)):
     f = q("SELECT * FROM frameworks WHERE id=?", (fid,), one=True)
     if not f: raise HTTPException(404)
     sql, args = "SELECT * FROM fw_controls WHERE framework_id=?", [fid]
     if qs: sql += " AND (ctrl_id LIKE ? OR title LIKE ? OR ccis LIKE ? OR nist LIKE ? OR vuln_id LIKE ? OR rule_id LIKE ?)"; args += [f"%{qs}%"] * 6
     if sev: sql += " AND (severity=? OR baselines LIKE ?)"; args += [sev, f"%{sev}%"]
+    if cls in ("A", "B", "C"): sql += " AND ctrl_id IN (SELECT ctrl_id FROM control_class WHERE framework_key=? AND class=?)"; args += [f["key"], cls]
+    if state in ("decides", "partial", "none"): sql += " AND ctrl_id IN (SELECT ctrl_id FROM control_class WHERE framework_key=? AND state=?)"; args += [f["key"], state]
+    from .p4 import ctrlclass
     ctr = q(sql + " ORDER BY id LIMIT 1500", args)
     assigned = q("SELECT a.id, a.name, a.type, a.ip FROM asset_frameworks x JOIN assets a ON a.id=x.asset_id WHERE x.framework_id=? ORDER BY a.name", (fid,))
-    return render(request, "framework.html", u, f=f, ctr=ctr, assigned=[dict(a, sc=content.score(a["id"], fid)) for a in assigned], qs=qs, sev=sev, msg=msg,
+    return render(request, "framework.html", u, f=f, ctr=ctr, assigned=[dict(a, sc=content.score(a["id"], fid)) for a in assigned], qs=qs, sev=sev, msg=msg, cc=ctrlclass.class_map(fid), cls=cls, state=state, plat=bool(u.get("is_platform_admin")), class_labels=ctrlclass.LABEL, bases=ctrlclass.BASES,
                   assets=q("SELECT id,name,type,ip FROM assets ORDER BY name"), sites=[r["site"] for r in q("SELECT DISTINCT site FROM assets WHERE site IS NOT NULL AND site!=''")],
                   atypes=[r["type"] for r in q("SELECT DISTINCT type FROM assets WHERE type IS NOT NULL")])
 
@@ -997,6 +1022,10 @@ def app_save(u=Depends(user), name: str = Form(...), owner_group: str = Form("")
 def _queue_fix(cid, f, cred_id, u):
     """Fix job for one finding: OpenSCAP-generated playbook or patch playbook; --check preview now, real run after approval."""
     if not f["remed"]: return None
+    if f["source"] in ("oscap", "linux-evidence"):   # bulk path carries no confirmations: only low-risk per-rule fixes, queued by an administrator
+        fx, why = _linux_fix_gate(f, u, [])
+        if why or fx["gate"] != "ok":
+            remed.event(f["id"], u["username"], "Change", "fix not queued from the ticket: " + (why or "needs the explicit confirmation on the finding's fix page")); return None
     win = "windows" in (f["os_version"] or "").lower()
     pb = (("patch_windows" if win else "patch_linux") if f["remed"] == "patch" else f["remed"])
     job = {"ip": f["aip"], "host": f["aip"], "cred_id": cred_id or None, "finding_id": f["id"], "packages": [], "reboot": False}

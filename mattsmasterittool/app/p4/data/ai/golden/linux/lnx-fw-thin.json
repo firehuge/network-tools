@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "zone=public"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-FW",
+  "params": {},
+  "requirement": "A host-based firewall must be active. (synthetic)",
+  "title": "The host firewall is running"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "lnx-fw-thin",
+ "must_cite": []
+}

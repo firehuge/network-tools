@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "interface Gi0/2\n shutdown"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-LOG",
+  "params": {},
+  "requirement": "Send audit records to a central log server. (synthetic)",
+  "title": "Logs are sent to a central log server"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "net-log-thin",
+ "must_cite": []
+}

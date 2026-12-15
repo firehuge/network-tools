@@ -1,0 +1,127 @@
+{
+ "id": "baseline",
+ "name": "Baseline (MMIT defaults)",
+ "version": "1.0.0",
+ "extends": null,
+ "description": "Today's MMIT behaviour. Applied implicitly until an administrator picks another profile.",
+ "intended_for": "Installations that have not chosen a compliance profile",
+ "values": {
+  "log_archive_days": {
+   "value": 365,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "log retention default (OMB M-26-14 retrievable period)",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_max_minutes": {
+   "value": 60,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_threshold_account": {
+   "value": 10,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_threshold_address": {
+   "value": 30,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_lock_threshold_pair": {
+   "value": 5,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_require_mfa_admins": {
+   "value": false,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_session_absolute_hours": {
+   "value": 12,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "sec_session_idle_minutes": {
+   "value": 120,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "sign-in security defaults",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "syslog_retention_days": {
+   "value": 183,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "log retention default (OMB M-26-14 searchable period)",
+     "verified": "2026-12-15"
+    }
+   ]
+  }
+ },
+ "params": {
+  "admin_idle_timeout_minutes": {
+   "value": 10,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "CIS-derived device checks",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "MMIT checks use 10 minutes"
+  },
+  "password_min_length": {
+   "value": 12,
+   "sources": [
+    {
+     "framework": "MMIT defaults",
+     "ref": "CIS-derived device checks",
+     "verified": "2026-12-15"
+    }
+   ],
+   "rationale": "MMIT CIS-derived PAN check uses 12"
+  }
+ },
+ "notes": [
+  "Applying this profile writes the defaults back, which is the way to return to baseline."
+ ]
+}

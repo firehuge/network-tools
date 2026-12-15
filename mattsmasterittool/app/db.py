@@ -1,4 +1,4 @@
-import sqlite3, os, secrets, bcrypt, datetime as dt, json
+import sqlite3, os, secrets, datetime as dt, json
 DB_PATH = os.environ.get("ITOPS_DB", os.path.join(os.path.dirname(__file__), "..", "data", "itops.db"))
 DATA_DIR = os.path.dirname(os.path.abspath(DB_PATH))
 from .isolation import guard_app_data_dir
@@ -92,8 +92,9 @@ def ex(sql, args=()):
         if s and s[2] and cur.lastrowid: c.execute(f"UPDATE {s[2]} SET org_id=? WHERE id=? AND org_id IS NULL", (s[3], cur.lastrowid))
         return cur.lastrowid
 
-def hashpw(p): return bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()
-def checkpw(p, h): return bool(h) and len(p.encode()) <= 72 and bcrypt.checkpw(p.encode(), h.encode())
+from . import pwhash   # bcrypt (legacy) and PBKDF2-HMAC-SHA256 (FIPS) password hashes; see app/pwhash.py
+def hashpw(p): return pwhash.hashpw(p)
+def checkpw(p, h): return bool(h) and pwhash.checkpw(p, h)
 
 def init():
     os.makedirs(DATA_DIR, exist_ok=True)

@@ -18,12 +18,16 @@ class SSH:
         pkey = None
         if pkey_pem:
             import io
-            for cls in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+            try: from ....fips import ssh_key_classes, refuse_ed25519_ssh_key
+            except ImportError:  # ACR used outside MMIT
+                ssh_key_classes = lambda p: (p.Ed25519Key, p.ECDSAKey, p.RSAKey); refuse_ed25519_ssh_key = lambda *a: None
+            for cls in ssh_key_classes(paramiko):
                 try:
                     pkey = cls.from_private_key(io.StringIO(pkey_pem))
                     break
                 except Exception:
                     continue
+            if pkey is None: refuse_ed25519_ssh_key(paramiko, pkey_pem)
         self.c.connect(host, port=port or 22, username=username, password=password, pkey=pkey, timeout=timeout,
                        allow_agent=False, look_for_keys=False, banner_timeout=timeout, auth_timeout=timeout)
         k = self.c.get_transport().get_remote_server_key()

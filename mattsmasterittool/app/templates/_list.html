@@ -1,18 +1,31 @@
-{# ServiceNow-style list. L = listview.build() result; base = record URL prefix; bulk = macro output for bulk actions #}
-{% macro listview(L, base, bulk_action="", bulk="") %}
+{# Enterprise list (B-13). L = listview.build() result; base = record URL prefix; bulk = macro output for bulk actions. Everything is a plain GET form, so a filtered
+   page is a link, and /export/<name> with the same query string returns exactly the rows listed here. #}
+{% macro listview(L, base, bulk_action="", bulk="", export="", export_extra=[], export_keep=[]) %}
 <div class="lv">
-<div class="lv-bar"><form method="get" class="row lv-search">{% for k,v in L.keep.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}{% for h in L.hdr %}{% if h.val %}<input type="hidden" name="f_{{h.key}}" value="{{h.val}}">{% endif %}{% endfor %}
-<input name="q" value="{{L.q}}" placeholder="Search all columns" aria-label="Search"><button class="btn sm">Search</button></form>
-<span class="lv-count">{{L.first}}–{{L.last}} of {{L.total}}</span>
-<span class="lv-pg">{% if L.prev %}<a class="btn sec sm" href="{{L.prev}}">‹ Prev</a>{% endif %} Page {{L.page}}/{{L.pages}} {% if L.next %}<a class="btn sec sm" href="{{L.next}}">Next ›</a>{% endif %}
-<form method="get" style="display:inline">{% for k,v in L.keep.items() if k!='per' %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}<select name="per" data-autosubmit aria-label="Rows per page">{% for n in [20,50,100] %}<option {{'selected' if n==L.per}}>{{n}}</option>{% endfor %}</select></form></span></div>
-<div class="lv-crumbs"><a href="{{L.clear}}">All</a>{% for c in L.crumbs %} <span class="sep">›</span> <span class="chip">{{c.label}} <a href="{{c.drop}}" title="Remove filter">×</a></span>{% endfor %}</div>
+<div class="lv-bar"><form method="get" class="row lv-search" role="search">{% for k,v in L.keep.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}{% for h in L.hdr %}{% if h.val %}<input type="hidden" name="f_{{h.key}}" value="{{h.val}}">{% endif %}{% endfor %}
+<input name="q" value="{{L.q}}" placeholder="Search all columns" aria-label="Search all columns" maxlength="200"><button class="btn sm">Search</button></form>
+<details class="rel lv-help"><summary class="btn sec sm" aria-label="Filter syntax help">?</summary><div class="menu lv-helpbox">
+<b>Search box</b>: words are ANDed; <code>"exact phrase"</code>; <code>-word</code> excludes.<br>
+<b>Column filters</b>: text = contains · <code>=x</code> exact · <code>!=x</code> not · <code>=a|b</code> one of · <code>^x</code> starts · <code>$x</code> ends · <code>:null</code> / <code>:notnull</code> empty or not.<br>
+Numbers and dates: <code>&gt;10</code> <code>&lt;=5</code> <code>1..9</code> <code>2026-01-01..2026-03-31</code>; relative dates <code>:today</code> <code>:-7d</code> <code>:+30d</code> <code>:-3m</code> <code>:-1y</code>. <code>:me</code> = you.<br>
+Sort: click a header; <code>+</code> adds a secondary sort (up to three). Everything you set is in the page address: copy it to share the view.</div></details>
+<span class="lv-count" aria-live="polite">{{L.first}}–{{L.last}} of {{L.total}}</span>
+<span class="density" role="group" aria-label="Row density"><button type="button" data-d="comfortable">Comfortable</button><button type="button" data-d="compact">Compact</button></span>
+{% if export %}{{ export_bar(L, export, export_extra, export_keep) }}{% endif %}
+<span class="lv-pg">{% if L.prev %}<a class="btn sec sm" href="{{L.prev}}" rel="prev">‹ Prev</a>{% endif %} Page {{L.page}}/{{L.pages}} {% if L.next %}<a class="btn sec sm" href="{{L.next}}" rel="next">Next ›</a>{% endif %}
+<form method="get" style="display:inline">{% for k,v in L.keep.items() if k!='per' %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}{% for h in L.hdr %}{% if h.val %}<input type="hidden" name="f_{{h.key}}" value="{{h.val}}">{% endif %}{% endfor %}{% if L.q %}<input type="hidden" name="q" value="{{L.q}}">{% endif %}<select name="per" data-autosubmit aria-label="Rows per page">{% for n in L.per_choices %}<option {{'selected' if n==L.per}}>{{n}}</option>{% endfor %}</select></form></span></div>
+<div class="lv-crumbs"><a href="{{L["clear"]}}">All</a>{% for c in L.crumbs %} <span class="sep">›</span> <span class="chip">{{c.label}}{% if c.drop %} <a href="{{c.drop}}" title="Remove filter" aria-label="Remove filter {{c.label}}">×</a>{% endif %}</span>{% endfor %}</div>
 <form method="post" action="{{bulk_action}}" id="lvbulk">
 {% if bulk %}<div class="lv-bulk row">{{bulk}}</div>{% endif %}
-<table class="dense"><thead><tr>{% if bulk %}<th style="width:28px"><input type="checkbox" data-onclick="checkAll" data-args='["#lvbulk input[name=ids]"]' aria-label="Select all"></th>{% endif %}
-{% for h in L.hdr %}<th><a href="{{h.url}}">{{h.label}}{% if h.sorted %} {{'▲' if h.sorted=='asc' else '▼'}}{% endif %}</a></th>{% endfor %}</tr>
-<tr class="lv-f">{% if bulk %}<th></th>{% endif %}{% for h in L.hdr %}<th><input form="lvfilter" name="f_{{h.key}}" value="{{h.val}}" placeholder="filter" aria-label="Filter {{h.label}}"></th>{% endfor %}</tr></thead>
+<table class="dense"><thead><tr>{% if bulk %}<th scope="col" style="width:28px"><input type="checkbox" data-onclick="checkAll" data-args='["#lvbulk input[name=ids]"]' aria-label="Select all"></th>{% endif %}
+{% for h in L.hdr if not h.hidden %}<th scope="col" aria-sort="{{h.aria}}"{% if h.align %} style="text-align:{{h.align}}"{% endif %}>{% if h.sortable %}<a href="{{h.url}}" title="Sort by {{h.label}}">{{h.label}}{% if h.sorted %} <span aria-hidden="true">{{'▲' if h.sorted=='asc' else '▼'}}</span>{% if h.rank %}<sup>{{h.rank}}</sup>{% endif %}{% endif %}</a>{% if h.url_add and not h.sorted %} <a class="lv-add" href="{{h.url_add}}" title="Add {{h.label}} as a secondary sort" aria-label="Add {{h.label}} as a secondary sort">+</a>{% endif %}{% else %}{{h.label}}{% endif %}</th>{% endfor %}</tr>
+<tr class="lv-f">{% if bulk %}<th></th>{% endif %}{% for h in L.hdr if not h.hidden %}<th>{% if not h.filterable %}{% elif h.type == 'enum' and h['values'] %}<select form="lvfilter" name="f_{{h.key}}" data-autosubmit aria-label="Filter {{h.label}}"><option value="">any</option>{% for v in h['values'] %}<option value="={{v}}" {{'selected' if h.val == '=' ~ v}}>{{v}}</option>{% endfor %}</select>
+{% elif h.type == 'bool' %}<select form="lvfilter" name="f_{{h.key}}" data-autosubmit aria-label="Filter {{h.label}}"><option value="">any</option><option value="yes" {{'selected' if h.val=='yes'}}>yes</option><option value="no" {{'selected' if h.val=='no'}}>no</option></select>
+{% else %}<input form="lvfilter" name="f_{{h.key}}" value="{{h.val}}" maxlength="500" placeholder="{{ 'from..to' if h.type in ('date','datetime') else '&gt;n or n..m' if h.type in ('int','num','money') else 'filter' }}" aria-label="Filter {{h.label}}"{% if h.type in ('date','datetime') %} title="Date or range: 2026-01-01..2026-03-31, :-7d, :today"{% endif %}>{% endif %}</th>{% endfor %}</tr></thead>
 <tbody>{{ caller() }}</tbody></table></form>
 <form method="get" id="lvfilter">{% for k,v in L.keep.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}{% if L.q %}<input type="hidden" name="q" value="{{L.q}}">{% endif %}<button style="display:none">go</button></form>
-<p class="muted small">Filters: text = contains, <code>=value</code> exact, <code>!=value</code> not equal. Enter applies.</p></div>
+{% if L.total == 0 %}<p class="muted" role="status">Nothing matches{% if L.filtered %} these filters. <a href="{{L["clear"]}}">Clear all filters</a>{% endif %}.</p>{% endif %}
+<p class="muted small">Press Enter in a filter box to apply. Open the <b>?</b> menu for the full filter syntax.</p></div>
 {% endmacro %}
+{% macro export_bar(L, name, extra=[], keep=[]) %}<span class="lv-xbar row">{% import "_macros.html" as mm with context %}{{ mm.exports(name, extra, keep) }}<button type="button" class="btn sec sm" data-onclick="copyLink" aria-label="Copy a link to this filtered view">Copy link</button>
+<span class="muted small" title="Exports contain every row that matches the filters, not just this page">{{L.total}} row{{'' if L.total==1 else 's'}} to export{% if L.more_than_page %} (all pages){% endif %}</span></span>{% endmacro %}

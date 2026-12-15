@@ -196,8 +196,10 @@ Two tunnel types. **Managed <-> Managed**: Side A and Side B are CMDB firewalls 
 - Route-based or policy-based, IKEv1 / IKEv2, Phase 1 / Phase 2 crypto, DPD, tunnel interface IPs, subnets; statuses Active, Decommissioned, Down, Planning, Waiting on Partner.
 - Generators (alphabetical): Cisco FTD, Cisco IOS-XE, FortiGate, Generic / Other (vendor-neutral sheet for untested platforms), MikroTik, Palo Alto PAN-OS, pfSense, VyOS. Copy-only; never pushed.
 - PSK: 32-character generator, encrypted at rest, masked by default, admin-only reveal (audited); never in on-screen configs, Change Requests, worksheets or audit entries.
-- Create Change Request (both sides + configs, devices linked, Network approval). Check tunnel status: click-only, read-only (PAN-OS, FortiGate, VyOS, MikroTik, pfSense, IOS-XE; FTD reports Unknown).
+- Create Change Request (both sides + configs, devices linked, Network approval). Check tunnel status: click-only, read-only (Juniper Junos SRX / vSRX over SSH, PAN-OS, FortiGate, VyOS, MikroTik, pfSense, IOS-XE; FTD reports Unknown).
 - Tunnels appear on the Topology map: a managed pair is one IPsec link; a partner tunnel links Side A to an external-partner node.
+
+- **Juniper Junos (beta):** SSH exec pulls `show configuration | display set | no-more`. The Hardening page for a Junos asset is read-only: ten public-guidance checks on the newest backup with copy-only suggested commands (root login, SSH v2 and ciphers, retry-options, NTP authentication, remote syslog, banner, idle-timeout, web-management HTTP, SNMPv3 only). Nothing is pushed to the device.
 
 ### Config backup export (/netcfg/exports) (0.33.0)
 - Admin-only off-box export of the latest config of every device to FTP / FTPS (explicit TLS default, Plain FTP with a warning), Git (HTTPS token or SSH deploy key) or SFTP (password or key, optional pinned host key).
@@ -264,8 +266,8 @@ CAB change steps, risk acceptance, POA&M approval, ISSO fix sign-off and ConMon 
 **E-signature:** the signer re-enters their password (checked against the bcrypt hash, or LDAP). Five failures in 15 minutes lock
 e-signing for that user, and every failure is audited.
 **Record:** each record holds a UTC timestamp, the signer's username and full name, the signature meaning, the decision, a SHA-256 of
-the object snapshot, and `prev_hash` → `hash` chaining. The record hash is signed with Ed25519. The server key is Fernet-encrypted in settings,
-and the public key is at `/approvals/pubkey.pem`.
+the object snapshot, and `prev_hash` → `hash` chaining. The record hash is signed with Ed25519, or ECDSA P-384 / SHA-384 in FIPS mode, and the record stores
+its algorithm. The server keys are encrypted in settings, and the public keys are at `/approvals/pubkey.pem` (`?alg=`).
 **Verifying:** `/approvals/verify` re-walks the chain and checks every signature. `/approvals/ledger.json` (ISSO/Auditor only, audited)
 exports the ledger.
 **Admin switch:** an Admin can turn the policy off (audited), but it is on by default.
@@ -340,7 +342,7 @@ All of these are optional, and local password login always stays on.
   - The archive is validated first: only expected paths, matching checksums, `integrity_check`, and at least one local Admin.
   - A pre-restore safety backup is taken, then the data is copied into the live database while the server keeps running.
   - You can also restore from an uploaded file, for DR or a new server.
-- **Downloads:** Admin only and audited. They include the server keys.
+- **Downloads:** Admin only and audited. They do not include the master key ring (CR-02); keep the key escrow file (Admin -> Crypto & keys) separately.
 - **Postgres option:** after each backup, the whole database is mirrored into the PostgreSQL schema `mmit`. It's built in `mmit_new` and swapped in one transaction, for reporting or an off-box copy. SQLite stays the live database.
 - **HA (warm standby):**
   - The primary issues a standby token, stored hashed.
@@ -519,6 +521,8 @@ Operator help under `docs/help/` fleshed for no-MSP-experience readers: getting 
 - E2E: `tests/e2e_cve_posture.py`.
 
 ## Hardening push — `/harden`
+
+- **STIG values (N-01):** the Palo Alto NTP fix sets primary and secondary servers (two required, no public default); the FortiGate lockout fix sets threshold 3 and duration 900 s; checks PAN-06 (two NTP servers), FGT-08 (threshold and 900 s), IOS-04 (exec timeout 5 min or less) and PAN-11 (password length 15) follow the STIG values; banner title matching accepts the DoD and DoW wording.
 Pick failed compliance checks on a device, preview the exact change, confirm, and MMIT applies it with a snapshot, re-checks, and records a run you can revert exactly. Supported: Palo Alto standalone (direct), Panorama-managed firewalls (via the Panorama template, pushed to that one serial, refused unless the template is In Sync), Panorama itself, and FortiGate. Requires a separate write credential (`api_write`) on the device; scans never use it. Already-compliant settings are skipped. Foreign config/commit locks stop the run. Least-privilege write roles: PAN-OS custom admin role with XML API config/op/commit only; FortiGate access profile with System read-write and everything else read, trusted host = the MMIT server.
 
 ## Click-only agent self-update (0.34.0)
@@ -530,3 +534,7 @@ Pick failed compliance checks on a device, preview the exact change, confirm, an
 - **Older agents (< 2.4.0):** these have no self-update handler. Re-run the installer once (same one-line command), and every later update is one click.
 - **Linux service:** User=mmit-agent (never root), ProtectSystem=strict, ReadWritePaths=/etc/mmit-agent /opt/mmit-agent. /opt/mmit-agent is owned by mmit-agent. The optional root patch helper runs a root-owned copy in /usr/local/lib/mmit-agent.
 
+
+## ServiceNow integration (beta)
+
+- Opt-in, off by default, one connection per customer (Admin > ServiceNow): incidents from urgent alerts (one per open condition, work notes on repeat, resolved when the alert clears), change requests from MMIT changes with approval read-back, and a one-way CMDB push after a dry run. REST Table API, Basic auth or OAuth client credentials, secrets encrypted at rest. Details: docs/USER_GUIDE.md "ServiceNow integration"; testing: docs/test-cases/servicenow-integration.md.

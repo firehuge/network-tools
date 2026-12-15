@@ -89,7 +89,7 @@ class StubStore:
         safe = key.replace("..", "_"); path = os.path.join(self.root, safe)
         os.makedirs(os.path.dirname(path), exist_ok=True); return path
     def put(self, key, body: bytes):
-        open(self._p(key), "wb").write(body); return {"etag": hashlib.md5(body).hexdigest()}
+        open(self._p(key), "wb").write(body); return {"etag": hashlib.md5(body, usedforsecurity=False).hexdigest()}   # S3 ETag semantics, not a security use
     def get(self, key):
         p = self._p(key)
         if not os.path.exists(p): raise FileNotFoundError(key)

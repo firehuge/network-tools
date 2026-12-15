@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "collection error: permission denied reading unit state"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-AUDITD",
+  "params": {},
+  "requirement": "The audit daemon must be active. (synthetic)",
+  "title": "The audit service is running"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "lnx-auditd-thin",
+ "must_cite": []
+}

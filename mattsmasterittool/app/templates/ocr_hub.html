@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block title %}Evidence OCR{% endblock %}{% block body %}
+<h1>Evidence OCR and search</h1>
+<p class="small">Screenshots, scanned PDFs and text files uploaded as evidence are read on this server; nothing leaves it. The extracted text is stored as a hashed, derived artifact beside the original, is searchable here, and helps check whether the evidence supports a control. It never signs anything. <a href="/evidence/stale">Stale evidence</a> · <a href="/capture">Capture tasks</a></p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<div class="card"><h3>Engine</h3>
+<table class="tbl"><tr><th scope="row">OCR for images and scans</th><td>{% if eng.ocr_ready %}<span class="pill green">ready</span> Tesseract {{eng.tesseract_version}} ({{eng.languages|join(', ')}}){% else %}<span class="pill red">not available</span> uploads are still stored and hashed; text is read as soon as Tesseract is installed{% endif %}</td></tr>
+<tr><th scope="row">PDF text</th><td>{{ 'poppler pdftotext' if eng.pdftotext else 'built-in reader (simple PDFs only)' }}; scanned pages: {{ 'poppler pdftoppm' if eng.pdftoppm else 'embedded JPEG scans only' }}</td></tr>
+<tr><th scope="row">Search</th><td>{{ 'SQLite full-text index' if fts else 'plain text match (no FTS5 in this SQLite)' }}</td></tr>
+{% for n in eng.notes %}<tr><th scope="row">Note</th><td>{{n}}</td></tr>{% endfor %}</table></div>
+<form method="get" action="/ocr" class="row"><label>Search extracted text <input name="qs" value="{{qs}}" maxlength="120"></label> <button class="btn sm">Search</button></form>
+{% if qs %}<table class="tbl"><caption class="small">{{res|length}} match(es) for "{{qs}}"</caption><tr><th scope="col">Asset</th><th scope="col">Artifact</th><th scope="col">Text</th></tr>
+{% for h in res %}<tr><td>{{h.ocr.asset_id}}</td><td>{% if h.ocr.src_kind == 'item' %}<a href="/evidence/{{h.item_id}}?hl={{h.start}}-{{h.end}}#quote">#{{h.item_id}}</a> · <a href="/ocr/result/{{h.ocr.result_id}}">control view</a>{% else %}<a href="/ocr/stv/{{h.ocr.asset_id}}/{{h.ocr.control_pk}}">checklist file #{{h.ocr.src_id}}</a>{% endif %}</td>
+<td>…{{h.pre}}<mark>{{h.hit}}</mark>{{h.post}}…</td></tr>
+{% else %}<tr><td colspan="3" class="muted">Nothing matches.</td></tr>{% endfor %}</table>{% endif %}
+<table class="tbl"><caption class="small">Recent OCR runs ({% for k, v in counts|dictsort %}{{k}} {{v}}{{ ', ' if not loop.last }}{% else %}none yet{% endfor %})</caption>
+<tr><th scope="col">When (UTC)</th><th scope="col">Asset</th><th scope="col">Source</th><th scope="col">State</th><th scope="col">Engine</th><th scope="col">Confidence</th><th scope="col">Source SHA-256</th></tr>
+{% for r in rows %}<tr><td>{{r.ts}}</td><td>{{r.asset}}</td><td>{% if r.src_kind == 'item' %}<a href="/evidence/{{r.src_id}}">#{{r.src_id}}</a>{% else %}<a href="/ocr/stv/{{r.asset_id}}/{{r.control_pk}}">checklist #{{r.src_id}}</a>{% endif %}</td>
+<td>{{r.state}}{% if r.reason %}<br><small>{{r.reason}}</small>{% endif %}</td><td>{{r.engine or ''}} {{r.engine_version or ''}}</td><td>{{ (r.mean_conf|round|int ~ '%') if r.mean_conf is not none else '' }}</td><td><code title="{{r.source_sha256}}">{{(r.source_sha256 or '')[:12]}}</code></td></tr>
+{% else %}<tr><td colspan="7" class="muted">No OCR runs yet.</td></tr>{% endfor %}</table>
+{% if admin %}<div class="card"><h3>OCR settings (platform admin)</h3>
+<form method="post" action="/ocr/settings"><label><input type="checkbox" name="ocr_enabled" {{ 'checked' if cfg.ocr_enabled != 'off' }}> Read uploads with OCR</label>
+<p><label>Tesseract path (blank = search PATH) <input name="ocr_tesseract_path" value="{{cfg.ocr_tesseract_path}}" maxlength="300"></label>
+<label>Language data folder (blank = default) <input name="ocr_tessdata_dir" value="{{cfg.ocr_tessdata_dir}}" maxlength="300"></label></p>
+<p><label>Languages <input name="ocr_lang" value="{{cfg.ocr_lang}}" size="10" maxlength="40"></label> <label>Page segmentation <input name="ocr_psm" value="{{cfg.ocr_psm}}" size="3"></label> <label>Max PDF pages <input name="ocr_max_pages" value="{{cfg.ocr_max_pages}}" size="4"></label>
+<label>Timeout (s) <input name="ocr_timeout" value="{{cfg.ocr_timeout}}" size="4"></label> <label>Max megapixels <input name="ocr_max_mpix" value="{{cfg.ocr_max_mpix}}" size="4"></label> <label>PDF scan DPI <input name="ocr_dpi" value="{{cfg.ocr_dpi}}" size="4"></label></p>
+<button class="btn sm">Save</button></form></div>
+<div class="card"><h3>What each control's evidence should mention</h3><p class="small">Built-in rules and your own. A rule applies to a control when its key (a pattern such as <code>*fips*</code>) matches the control id, plan id or title. Terms are plain words or phrases (case ignored). They only produce a suggestion.</p>
+<table class="tbl"><tr><th scope="col">Key</th><th scope="col">Label</th><th scope="col">Match</th><th scope="col">Terms</th><th scope="col">Source</th><th scope="col"></th></tr>
+{% for e in builtin %}<tr><td><code>{{e.key}}</code></td><td>{{e.label}}</td><td>{{e.mode}}</td><td>{{e.terms|join(', ')}}</td><td>built-in</td><td></td></tr>{% endfor %}
+{% for e in custom %}<tr><td><code>{{e.key}}</code></td><td>{{e.label}}</td><td>{{e.mode}}</td><td>{{e.terms|join(', ')}}</td><td>{{e.set_by}}</td><td><form method="post" action="/ocr/expectations"><input type="hidden" name="action" value="delete"><input type="hidden" name="eid" value="{{e.id}}"><button class="btn sec sm">Remove</button></form></td></tr>{% endfor %}</table>
+<form method="post" action="/ocr/expectations" class="row"><input type="hidden" name="action" value="add"><label>Key <input name="key" required maxlength="80" placeholder="*backup*"></label> <label>Label <input name="label" required maxlength="120"></label>
+<label>Match <select name="mode"><option value="any">any term</option><option value="all">all terms</option></select></label> <label>Terms (one per line or comma separated) <textarea name="terms" rows="2" required></textarea></label>
+<label><input type="checkbox" name="required" checked> Required</label> <button class="btn sm">Add</button></form></div>{% endif %}
+{% endblock %}

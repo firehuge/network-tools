@@ -21,7 +21,7 @@ db.commit(); ok("org tree + assets")
 c.post("/users/save", data={"username": "tn_adm", "password": P, "name": "Acme Admin", "email": "a@e2e.local", "groups": "Network"})
 c.post(f"/orgs/{acme}/member", data={"username": "tn_adm", "role": "tenant_admin"})
 adm = S("tn_adm", P)
-t = adm.get("/assets").text; assert "tn-acme" in t and "tn-east" in t and "tn-globex" not in t; ok("assets page scoped to org subtree")
+t = adm.get("/assets?per=200").text; assert "tn-acme" in t and "tn-east" in t and "tn-globex" not in t; ok("assets page scoped to org subtree")
 t = adm.get("/findings").text; assert "TNF tn-acme" in t and "TNF tn-globex" not in t; ok("findings page scoped via asset")
 t = adm.get("/export/assets?fmt=csv").text; assert "tn-east" in t and "tn-globex" not in t; ok("CSV export scoped")
 t = adm.get("/export/findings?fmt=csv").text; assert "TNF tn-acme" in t and "TNF tn-globex" not in t; ok("findings export scoped")
@@ -30,12 +30,12 @@ adm.post("/assets/save", data={"id": str(A["tn-globex"]), "name": "tn-hijacked",
 assert db.execute("SELECT name FROM assets WHERE id=?", (A["tn-globex"],)).fetchone()[0] == "tn-globex"; ok("out-of-scope UPDATE blocked")
 adm.post("/assets/save", data={"name": "tn-new-by-adm", "type": "server", "org_id": str(acme)})
 assert db.execute("SELECT org_id FROM assets WHERE name='tn-new-by-adm'").fetchone()[0] == acme; ok("new rows require explicit org_id")
-assert "tn-globex" in c.get("/assets").text; ok("global admin still sees all")
+assert "tn-globex" in c.get("/assets?per=200").text; ok("global admin still sees all")
 # delegated admin
 assert adm.post(f"/orgs/{glob}/user", data={"username": "tn_x", "password": P, "groups": "Network"}).status_code == 403; ok("delegated admin can't manage other org")
 assert adm.post(f"/orgs/{east}/user", data={"username": "tn_x", "password": P, "groups": "Admin"}).status_code == 403; ok("delegated admin can't grant Admin")
 adm.post(f"/orgs/{east}/user", data={"username": "tn_east", "password": P, "name": "East User", "groups": "Network"})
-e = S("tn_east", P); t = e.get("/assets").text; assert "tn-east" in t and "tn-acme" not in t; ok("sub-org user sees only sub-org")
+e = S("tn_east", P); t = e.get("/assets?per=200").text; assert "tn-east" in t and "tn-acme" not in t; ok("sub-org user sees only sub-org")
 assert e.get("/orgs").status_code == 403; ok("plain member can't open org admin")
 t = adm.get("/orgs").text; assert "E2E Acme East" in t and "E2E Globex" not in t; ok("org admin page shows only own subtree")
 # API
@@ -52,7 +52,7 @@ names = {a["name"] for a in h.get("/api/v1/assets", headers=H).json()["items"]};
 assert h.get("/api/v1/findings", headers=H).status_code == 403; ok("missing scope -> 403")
 assert h.get("/api/v1/assets").status_code == 401 and h.get("/api/v1/assets", headers={"Authorization": "Bearer junk"}).status_code == 401; ok("no/invalid token -> 401")
 tk2 = h.post("/oauth/token", data={"grant_type": "client_credentials", "client_id": cid, "client_secret": sec}).json(); assert "access_token" in tk2; ok("client_secret_post works")
-assert "tn-globex" in c.get("/assets").text; ok("API scope doesn't leak into web sessions")
+assert "tn-globex" in c.get("/assets?per=200").text; ok("API scope doesn't leak into web sessions")
 spec = h.get("/api/v1/openapi.json").json(); assert spec["openapi"].startswith("3.1") and spec["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["tokenUrl"] == "/oauth/token" and "/api/v1/assets" in spec["paths"]
 try:
     from openapi_spec_validator import validate; validate(spec); ok("OpenAPI 3.1 spec validates")

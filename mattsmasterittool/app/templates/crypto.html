@@ -1,0 +1,60 @@
+{% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Crypto &amp; keys</h1>
+<p class="muted">FIPS 140 status of this server, the FIPS-strict switch, and the master keys that protect stored secrets (vault passwords, API tokens,
+backup passphrase). Keys are never shown and are never in MMIT backups: export the key escrow and keep it apart from the backups. See docs/security/FIPS-AND-KEYS.md.</p>
+
+<div class="card"><h3>FIPS mode</h3>
+<p><b>{{ {'fips':'FIPS mode','partial':'Partly FIPS','off':'Not in FIPS mode'}[det.level] }}</b> - {{det.why}}</p>
+<table><tr><th>Check</th><th>State</th></tr>
+<tr><td>Kernel (/proc/sys/crypto/fips_enabled)</td><td>{{ det.kernel_fips and 'on' or 'off' }}</td></tr>
+<tr><td>Python ssl / hashlib OpenSSL ({{det.python_openssl}})</td><td>{{ det.hashlib_fips and 'FIPS provider' or 'default provider' }}</td></tr>
+<tr><td>cryptography OpenSSL ({{det.cryptography_openssl}})</td><td>{{ det.cryptography_fips and 'FIPS provider' or 'default provider' }}</td></tr>
+<tr><td>System crypto policy</td><td>{{det.crypto_policy or 'n/a'}}</td></tr>
+<tr><td>Inbound TLS profile (nginx)</td><td>{{ det.tls_profile or 'unknown (no nginx profile file found)' }}</td></tr>
+<tr><td>MMIT FIPS-strict</td><td>{{ det.strict and 'ON' or 'off' }}</td></tr></table>
+<p class="muted">MMIT does not switch the host into FIPS mode. FIPS-strict makes MMIT itself refuse non-approved algorithms: MD5/SHA-1 for security uses
+(SNMPv3 SHA-1, legacy PKCS#12), TLS below 1.2 and non-AES-GCM/CBC-SHA2 suites on its own outbound connections, non-approved SSH algorithms
+(curve25519, ChaCha20, ML-KEM hybrids, Ed25519 host keys) on its own SSH sessions, and the Fernet cipher for new secrets. Sign-in password hashing (bcrypt) is
+reported, not blocked, until B-20.</p>
+<form method="post" action="/admin/crypto/policy"><label><input type="checkbox" name="strict" value="1" {% if det.strict %}checked{% endif %}> FIPS-strict</label>
+<label>Vault cipher for new secrets</label><select name="cipher">{% for c,l in [('aesgcm','AES-256-GCM (FIPS-approved)'),('auto','Automatic (AES-256-GCM on a FIPS host or in strict, else Fernet)'),('fernet','Fernet (AES-128-CBC + HMAC, legacy)')] %}<option value="{{c}}" {% if c==cipher %}selected{% endif %}>{{l}}</option>{% endfor %}</select>
+<label>Password hashing for new and re-hashed passwords</label><select name="pwhash_t">{% for c,l in [('auto','Automatic (PBKDF2-SHA256 on a FIPS host or in strict, else bcrypt)'),('pbkdf2','PBKDF2-HMAC-SHA256 (FIPS-approved)'),('bcrypt','bcrypt (legacy)')] %}<option value="{{c}}" {% if c==pwt %}selected{% endif %}>{{l}}</option>{% endfor %}</select>
+<label>Self-backup encryption</label><select name="backup_cipher">{% for c,l in [('auto','PBKDF2-SHA256 + AES-256-GCM (new format)'),('legacy','scrypt + Fernet (readable by older MMIT versions)')] %}<option value="{{c}}" {% if c==bkc %}selected{% endif %}>{{l}}</option>{% endfor %}</select>
+<label>Your password</label><input type="password" name="password" required autocomplete="current-password"><button>Save</button></form>
+<p class="muted">Existing password hashes keep working and are replaced when the user next signs in. Old backups (scrypt + Fernet) still restore.</p>
+<p class="muted">Outbound policy now: TLS minimum {{pol.tls_min}}, {{pol.tls_ciphers|length}} TLS 1.2 suite(s) offered; SSH ciphers {{ pol.ssh.ciphers|join(', ') }}.</p></div>
+
+<div class="card"><h3>Self-test</h3><p class="muted">Known-answer tests against published vectors, run now through the crypto libraries MMIT uses.</p>
+<table><tr><th>Test</th><th>Result</th><th>Detail</th></tr>{% for n,o,d in tests %}<tr><td>{{n}}</td><td>{{ o and 'PASS' or 'FAIL' }}</td><td>{{d}}</td></tr>{% endfor %}</table>
+<p><a href="/admin/crypto/status.json">status.json</a></p></div>
+
+<div class="card"><h3>Master keys</h3>
+<p>Key directory: <code>{{st.key_dir}}</code>{% if not st.outside_data_dir %} <span class="muted">(inside the data directory; excluded from backups. Set MMIT_KEY_DIR to keep the keys on a separate path or a systemd credential directory.)</span>{% endif %}</p>
+{% if st.legacy_file %}<p class="muted">The pre-rotation key file secrets.key is still present; it is removed when its key is purged.</p>{% endif %}
+<table><tr><th>Key id</th><th>State</th><th>Origin</th><th>Created</th></tr>{% for k in st["keys"] %}<tr><td><code>{{k.id}}</code></td><td>{{ k.id==st.primary and 'primary (new writes)' or 'retired (decrypt only)' }}</td><td>{{k.origin}}</td><td>{{k.created}}</td></tr>{% endfor %}</table>
+<h4>Stored secrets</h4><table><tr><th>Key id</th><th>Key state</th><th>Format</th><th>Count</th></tr>{% for r in inv %}<tr><td><code>{{r.kid}}</code></td><td>{{r.state}}</td><td>{{ r.format=='aesgcm' and 'AES-256-GCM' or 'Fernet' }}</td><td>{{r.n}}</td></tr>{% else %}<tr><td colspan="4" class="muted">No stored secrets yet.</td></tr>{% endfor %}</table>
+{% if busy %}<p><b>A rotation is running.</b> Refresh to see progress.</p>{% endif %}
+<details><summary>Migrate secrets to the primary key and current cipher</summary><form method="post" action="/admin/crypto/rotate"><input type="hidden" name="kind" value="migrate">
+<p class="muted">Re-encrypts every stored secret not already under the primary key and current cipher (for example Fernet to AES-256-GCM). Safe to repeat; resumes after a restart.</p>
+<label>Your password</label><input type="password" name="password" required><button>Migrate</button></form></details>
+<details><summary>Rotate the master key</summary><form method="post" action="/admin/crypto/rotate"><input type="hidden" name="kind" value="rotate">
+<p class="muted">Creates a new primary key and re-encrypts every stored secret with it. The old keys stay as decrypt-only so existing backups still restore, until you purge them.</p>
+<label>Your password</label><input type="password" name="password" required><label>Type ROTATE</label><input name="confirm" required><button>Rotate</button></form></details>
+<details><summary>Purge retired keys</summary><form method="post" action="/admin/crypto/purge">
+<p class="muted">Refused while any secret still needs a retired key. After a purge, backups made earlier restore only with an escrow file that holds those keys.</p>
+<label>Your password</label><input type="password" name="password" required><label>Type PURGE</label><input name="confirm" required><button>Purge</button></form></details></div>
+
+<div class="card"><h3>Key escrow</h3>
+<p class="muted">A passphrase-encrypted copy of all keys (PBKDF2-HMAC-SHA256, 600,000 rounds, AES-256-GCM). Store it offline and apart from the backups, with a passphrase
+different from the backup passphrase. A restore on a new server needs it. Export again after every rotation.</p>
+<form method="post" action="/admin/crypto/escrow/export"><label>Escrow passphrase (min 16 chars)</label><input type="password" name="passphrase" required minlength="16" autocomplete="new-password">
+<label>Repeat</label><input type="password" name="passphrase2" required autocomplete="new-password"><label>Your password</label><input type="password" name="password" required><button>Export escrow</button></form>
+<form method="post" action="/admin/crypto/escrow/import" enctype="multipart/form-data"><label>Escrow file</label><input type="file" name="file" required>
+<label>Escrow passphrase</label><input type="password" name="passphrase" required><label>Your password</label><input type="password" name="password" required><button>Import keys</button></form></div>
+
+<div class="card"><h3>Rotation history</h3><table><tr><th>#</th><th>Kind</th><th>Started</th><th>Finished</th><th>By</th><th>To key</th><th>Cipher</th><th>Status</th><th>Re-encrypted</th><th>Failed</th><th>Note</th></tr>
+{% for r in rot %}<tr><td>{{r.id}}</td><td>{{r.kind}}</td><td>{{r.started}}</td><td>{{r.finished or ''}}</td><td>{{r.who}}</td><td><code>{{r.to_key}}</code></td><td>{{r.to_format}}</td><td>{{r.status}}</td><td>{{r.reencrypted}}</td><td>{{r.failed}}</td><td>{{r.note or ''}}</td></tr>{% else %}<tr><td colspan="11" class="muted">None yet.</td></tr>{% endfor %}</table></div>
+
+<div class="card"><h3>Algorithm inventory</h3><table><tr><th>Use</th><th>Algorithm now</th><th>FIPS status</th><th>Code</th></tr>
+{% for use,alg,ap,where in algos %}<tr><td>{{use}}</td><td>{{alg}}</td><td>{{ap}}</td><td><code>{{where}}</code></td></tr>{% endfor %}</table></div>
+{% endblock %}

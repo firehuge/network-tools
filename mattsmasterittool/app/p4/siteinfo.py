@@ -328,7 +328,7 @@ def build_support_zip() -> bytes:
     # Explicit exclusions note
     exclusions = [
         "vault / device credentials",
-        "encryption keys (secrets.key)",
+        "encryption keys (key ring: keyring.json / secrets.key)",
         "session secrets",
         "raw device config backups (cfg_versions.body)",
         "ticket/change note bodies and customer PII fields",

@@ -15,12 +15,12 @@
 <select name="snooze" aria-label="Bulk snooze for">{% for s in L.snoozes %}<option {{'selected' if s=='1h'}}>{{s}}</option>{% endfor %}</select><button class="btn sm ghost" name="action" value="snooze">Bulk snooze</button></div>{% endif %}
 </form>
 <div class="mon-wrap"><table class="dense al-t"><caption class="sr-only">Alerts</caption><thead><tr>{% if can_act %}<th scope="col"><input type="checkbox" id="al-all" aria-label="Select all"></th>{% endif %}<th scope="col">Severity</th><th scope="col">Alert</th><th scope="col">Device</th><th scope="col">State</th><th scope="col">Assigned</th><th scope="col">Raised</th>{% if can_act %}<th scope="col">Actions</th>{% endif %}</tr></thead><tbody>
-{% for a in L.rows %}<tr data-alert="{{a.id}}" class="st-{{a.state}}">
+{% set SN = sn_alert_refs(L.rows) %}{% for a in L.rows %}<tr data-alert="{{a.id}}" class="st-{{a.state}}">
 {% if can_act %}<td><input type="checkbox" name="ids" value="{{a.id}}" form="al-bulk" class="al-cb" aria-label="Select alert {{a.id}}"></td>{% endif %}
 <td><span class="pill {{'red' if a.severity in ('critical','high') else 'yellow' if a.severity=='warning' else 'blue'}}">{{a.severity or 'info'}}</span></td>
 <td><b>{{a.kind}}</b> <span class="muted small">#{{a.id}} · {{a.org_name}}</span><div class="al-msg">{{a.message}}</div>
 {% if a.note_list %}<details class="al-notes"><summary>{{a.note_list|length}} note(s)</summary>{% for n in a.note_list %}<div class="small"><b>{{n.who}}</b> <span class="muted">{{n.ts}}</span> — {{n.text}}</div>{% endfor %}</details>{% endif %}
-{% if a.ticket_id %}<a class="small" href="/tickets/{{a.ticket_id}}">TKT{{'%07d'|format(a.ticket_id)}}</a>{% endif %}</td>
+{% if a.ticket_id %}<a class="small" href="/tickets/{{a.ticket_id}}">TKT{{'%07d'|format(a.ticket_id)}}</a>{% endif %}{% set sn = SN.get(a.id) %}{% if sn %} <a class="small sn-ref" href="{{sn.url}}" target="_blank" rel="noopener noreferrer" title="ServiceNow incident">{{sn.number}}</a> <span class="small muted">{{sn.state}}</span>{% if sn.error %} <span class="small" title="{{sn.error}}">⚠</span>{% endif %}{% endif %}</td>
 <td>{% if a.asset_id %}<a href="/assets/{{a.asset_id}}">{{a.asset_name or ('asset ' ~ a.asset_id)}}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
 <td><span class="pill {{ {'open':'red','acked':'yellow','snoozed':'grey','resolved':'green'}[a.state] }}">{{ {'open':'Open','acked':'Acknowledged','snoozed':'Snoozed','resolved':'Resolved'}[a.state] }}</span>
 {% if a.state=='snoozed' %}<div class="small muted">until {{a.snooze_until}}</div>{% elif a.acked_by %}<div class="small muted">by {{a.acked_by}}</div>{% endif %}{% if a.resolved_ts %}<div class="small muted">{{a.resolved_ts}}</div>{% endif %}</td>

@@ -43,13 +43,14 @@ PAN_FIXES = {
                                 "steps": [("mgt", "password-complexity", k, v) for k, v in (("enabled", "yes"), ("minimum-length", "15"),
                                           ("minimum-uppercase-letters", "1"), ("minimum-lowercase-letters", "1"), ("minimum-numeric-letters", "1"),
                                           ("minimum-special-characters", "1"), ("password-history-count", "24"))]},
-    "pan-ntp": {"title": "Primary NTP server", "rules": ["PAN-06"], "params": {"ntp": "time.nist.gov"},
-                "steps": [("dev", "deviceconfig/system/ntp-servers/primary-ntp-server", "ntp-server-address", "{ntp}")]},
+    "pan-ntp": {"title": "Primary and secondary NTP servers (two servers; STIG finding if only one)", "rules": ["PAN-06"], "params": {"ntp": "", "ntp2": ""},
+                "steps": [("dev", "deviceconfig/system/ntp-servers/primary-ntp-server", "ntp-server-address", "{ntp}"),
+                          ("dev", "deviceconfig/system/ntp-servers/secondary-ntp-server", "ntp-server-address", "{ntp2}")]},
 }
 # FortiGate: system/global field -> value
 FGT_FIXES = {
     "fgt-admintimeout": {"title": "Admin idle timeout 10 minutes", "rules": ["FGT-03"], "steps": [("system/global", "admintimeout", 10)]},
-    "fgt-admin-lockout": {"title": "Admin lockout after 3 failures", "rules": ["FGT-08"], "steps": [("system/global", "admin-lockout-threshold", 3)]},
+    "fgt-admin-lockout": {"title": "Admin lockout after 3 failures for 900 seconds", "rules": ["FGT-08"], "steps": [("system/global", "admin-lockout-threshold", 3), ("system/global", "admin-lockout-duration", 900)]},
 }
 FIXES = {"paloalto": PAN_FIXES, "fortinet": FGT_FIXES}
 
@@ -202,6 +203,15 @@ def pan_managed_target(pano, serial):
     return dict(stack=None, templates=[tpl.get("name")], template=tpl.get("name"), sync=sync, fw_version=status.get("sw-version"), connected=status.get("connected"), status_fields=status_fields)
 
 
+def ntp_pair(params):
+    """Two NTP servers from the form: 'ntp' may hold "primary, secondary" (comma or space separated), or 'ntp2' the second."""
+    p = dict(params or {})
+    first = str(p.get("ntp") or "").replace(",", " ").split()
+    second = str(p.get("ntp2") or "").replace(",", " ").split()
+    servers = first + second
+    return servers
+
+
 def _render_steps(fix_ids, params):
     steps = []
     for fid in fix_ids:
@@ -211,11 +221,12 @@ def _render_steps(fix_ids, params):
     return steps
 
 
-def pan_apply(write, fix_ids=None, params=None, mode="standalone", template=None, push=None, snapshot=None, log=print):
+def pan_apply(write, fix_ids=None, params=None, mode="standalone", template=None, push=None, snapshot=None, log=print, refused_before_write=None):
     """write: Pan for the device that holds the config (firewall itself, or Panorama). push: dict(stack/template, serial)
     for managed firewalls. snapshot given -> revert to it. Returns snapshot of prior values."""
     admin = _take_locks(write, log)
     try:
+        if refused_before_write: raise Refused(refused_before_write)
         if _own_pending(write, admin): raise Refused(f"admin {admin} already has uncommitted changes on this device — nothing changed")
         if snapshot is None:
             steps = _render_steps(fix_ids, params); snap = []
@@ -323,7 +334,13 @@ def run(asset_id, fix_ids, who, params=None, change_id=None, revert_of=None):
     try:
         det = detect(a); log(f"detected {det.get('vendor')} mode={det.get('mode')} serial={det.get('serial') or '-'} version={det.get('version') or '-'}")
         if not det.get("mode"): raise Refused(det.get("why") or "unsupported")
-        prev = None
+        prev = None; ntp_refusal = None
+        if not revert_of and "pan-ntp" in (fix_ids or []):
+            servers = ntp_pair(params)
+            if len(servers) != 2 or servers[0] == servers[1]:
+                ntp_refusal = "the NTP fix needs two different NTP servers (primary and secondary); the STIG counts a single NTP server as a finding. Enter both, for example 'ntp1.example, ntp2.example'. Nothing changed"
+            else:
+                params = dict(params or {}, ntp=servers[0], ntp2=servers[1])
         if revert_of:
             pr = q("SELECT * FROM harden_runs WHERE id=? AND asset_id=?", (revert_of, asset_id), one=True)
             if not pr or pr["status"] not in ("Applied", "Applied (verify open)"): raise Refused("only an applied run can be reverted")
@@ -355,7 +372,7 @@ def run(asset_id, fix_ids, who, params=None, change_id=None, revert_of=None):
                 target_id = asset_id; d, cr = _dc(asset_id, "api_write")
                 if not d: raise Refused("no write API credential (device credential 'api_write') on this device")
                 w = Pan(d["host"], cr.get("api_key"), bool(d["verify_tls"]), d["port"])
-            snap = pan_apply(w, fix_ids, params, det["mode"], template, push, prev, log)
+            snap = pan_apply(w, fix_ids, params, det["mode"], template, push, prev, log, ntp_refusal)
             for s in snap: s["template"] = template
         status = "Reverted" if revert_of else "Applied"
         verify = recheck(a, fix_ids, det.get("vendor"), log)
@@ -389,6 +406,25 @@ from ..main import user, render, audit
 from ..main_p2 import go
 
 
+def _is_junos(a):
+    """Junos asset: its Config-backup target says juniper, or the CMDB vendor/model/name does. (scanner.device_vendor is left alone: other pages key on it.)"""
+    from . import netcfg
+    t = q("SELECT vendor FROM cfg_targets WHERE asset_id=?", (a["id"],), one=True)
+    return (t["vendor"] if t else "") == "juniper" or netcfg.guess_vendor(dict(a)) == "juniper"
+
+
+def junos_report(aid):
+    """Juniper Junos: read-only check of the newest stored configuration backup (set-form). Nothing is sent to the device and MMIT never
+    applies the suggested commands. -> {results, summary, script, version_id, ts} or None when there is no backup yet."""
+    from . import junos_harden as J, netcfg
+    v = netcfg.latest(aid)
+    if not v: return None
+    from . import profiles
+    lim, prof = profiles.param(aid, "admin_idle_timeout_minutes", J.MAX_IDLE_MINUTES)
+    res = J.assess(v["body"], lim, prof)
+    return {"results": res, "summary": J.summary(res), "script": J.fix_script(res), "version_id": v["id"], "ts": v["ts"]}
+
+
 def _asset_guard(u, aid, write=True):
     from .netcfg import _asset_guard as g   # lazy: netcfg imports main, which registers this module (cycle when a CLI imports netcfg first)
     return g(u, aid, write)
@@ -398,14 +434,15 @@ def _asset_guard(u, aid, write=True):
 def harden_page(request: Request, aid: int, msg: str = "", u=Depends(user)):
     a = _asset_guard(u, aid, write=False)
     from .. import scanner
-    v = scanner.device_vendor(dict(a))
+    v = scanner.device_vendor(dict(a)) or ("juniper" if _is_junos(a) else None)
     runs = [dict(r) for r in q("SELECT * FROM harden_runs WHERE asset_id=? ORDER BY id DESC LIMIT 20", (aid,))]
-    return render(request, "harden.html", u, a=a, vendor=v, fixes=FIXES.get(v, {}), runs=runs, msg=msg,
+    jun = junos_report(aid) if v == "juniper" else None
+    return render(request, "harden.html", u, a=a, vendor=v, fixes=FIXES.get(v, {}), runs=runs, msg=msg, jun=jun,
                   has_write=bool(q("SELECT 1 FROM device_creds WHERE asset_id=? AND method='api_write'", (aid,), one=True)))
 
 
 @router.post("/harden/{aid:int}/run")
-def harden_run(request: Request, aid: int, u=Depends(user), fixes: list[str] = Form([]), banner: str = Form(""), ntp: str = Form(""),
+def harden_run(request: Request, aid: int, u=Depends(user), fixes: list[str] = Form([]), banner: str = Form(""), ntp: str = Form(""), ntp2: str = Form(""),
                change_id: str = Form(""), confirm: str = Form("")):
     from . import fwretrieve
     fwretrieve._same_origin(request)
@@ -414,7 +451,7 @@ def harden_run(request: Request, aid: int, u=Depends(user), fixes: list[str] = F
     v = scanner.device_vendor(dict(a)); fixes = [f for f in fixes if f in FIXES.get(v, {})]
     if not fixes: return go(f"/harden/{aid}", "Pick at least one fix")
     if confirm != "yes": return go(f"/harden/{aid}", "Confirm that this changes the device configuration")
-    rid = run(aid, fixes, u["username"], {"banner": banner.strip(), "ntp": ntp.strip()}, int(change_id) if change_id.isdigit() else None)
+    rid = run(aid, fixes, u["username"], {"banner": banner.strip(), "ntp": ntp.strip(), "ntp2": ntp2.strip()}, int(change_id) if change_id.isdigit() else None)
     r = q("SELECT status FROM harden_runs WHERE id=?", (rid,), one=True)
     audit(u, f"hardening run #{rid} on asset #{aid}: {','.join(fixes)} -> {r['status']}")
     return go(f"/harden/{aid}", f"Run #{rid}: {r['status']}")

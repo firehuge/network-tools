@@ -1,0 +1,19 @@
+@@@ fips_mode_enabled kernel
+fips_enabled=0
+cmdline=BOOT_IMAGE=(hd0,gpt2)/vmlinuz-6.12.0-264.16.1.el10_3.x86_64 root=/dev/mapper/rlm-root ro crashkernel=2G-64G:256M,64G-:512M resume=UUID=00000000-0000-0000-0000-000000000000 rd.lvm.lv=rlm/root rd.lvm.lv=rlm/swap
+kernel=6.12.0-264.16.1.el10_3.x86_64
+system_fips=cat: /etc/system-fips: No such file or directory
+__RC=0
+@@@ fips_mode_enabled policy
+DEFAULT
+fips_mode_setup=absent
+__SCANNED
+__RC=0
+@@@ fips_mode_enabled openssl
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+Providers:
+  default
+    name: OpenSSL Default Provider
+    version: 3.5.10
+    status: active
+__RC=0

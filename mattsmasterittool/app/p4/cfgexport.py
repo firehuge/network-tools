@@ -18,6 +18,7 @@ from ..db import q, ex, now
 from ..main import user, require, render, audit
 from ..main_p2 import go
 from .. import cloud
+from .cfgredact import redact as redact_config
 
 log = logging.getLogger("mmit.cfgexport")
 router = APIRouter()
@@ -42,7 +43,12 @@ DEF_PORT = {"ftp": 21, "sftp": 22}
 _LOCKS = {}; _LG = threading.Lock()
 
 
-def migrate(): pass
+def migrate():
+    """include_secrets: per-destination opt-in (default 0 = redacted exports). Idempotent."""
+    from ..db import conn
+    with conn() as c:
+        if "include_secrets" not in [r[1] for r in c.execute("PRAGMA table_info(cfg_export_dests)")]:
+            c.execute("ALTER TABLE cfg_export_dests ADD COLUMN include_secrets INTEGER DEFAULT 0")
 
 
 def _lock(did):
@@ -159,7 +165,7 @@ def public(d):
     """Safe view: never secret values."""
     keep = ("id", "label", "kind", "enabled", "host", "port", "username", "auth", "tls_mode", "tls_verify", "passive", "remote_dir", "host_fp",
             "repo_url", "branch", "base_prefix", "author_name", "author_email", "sched_enabled", "sched_mode", "sched_hours", "sched_time",
-            "sched_last", "last_test", "last_test_ok", "last_test_msg", "created_by", "ts")
+            "sched_last", "last_test", "last_test_ok", "last_test_msg", "created_by", "ts", "include_secrets")
     o = {k: d.get(k) for k in keep}
     o["has_secret"] = bool(d.get("secret_enc")); o["has_key"] = bool(d.get("key_enc"))
     return o
@@ -263,9 +269,11 @@ class GitSink:
 def load_pkey(text):
     import paramiko
     last = None
-    for cls in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+    from .. import fips
+    for cls in fips.ssh_key_classes(paramiko):
         try: return cls.from_private_key(io.StringIO(text.strip() + "\n"))
         except Exception as e: last = e
+    fips.refuse_ed25519_ssh_key(paramiko, text.strip() + "\n")
     raise ValueError("SSH private key could not be read (unencrypted OpenSSH / PEM Ed25519, ECDSA or RSA keys are supported)") from last
 
 
@@ -444,6 +452,7 @@ def _worker(rid, did, lk):
         for r in items:
             body = r["body"] or ""
             if netcfg.incomplete(r["vendor"], body): skipped += 1; continue
+            if not d.get("include_secrets"): body = redact_config(body, r["vendor"])   # default: no password hashes, communities or keys leave the box
             data = body.encode("utf-8"); sha = hashlib.sha256(data).hexdigest()
             dated, latest = rel_paths(d.get("base_prefix"), r["site"], r["vendor"], r["name"], r["ts"], r["vid"], body)
             if state.get(latest) == sha: unchanged += 1; continue
@@ -536,7 +545,7 @@ def _form_dest(f, old=None):
     if kind not in KINDS: raise ValueError("Pick a destination type: FTP / FTPS, Git or SFTP")
     label = (f.get("label") or "").strip()[:80]
     if not label: raise ValueError("Label is required")
-    v = {"label": label, "kind": kind, "base_prefix": "/".join(prefix_parts(f.get("base_prefix")))}
+    v = {"label": label, "kind": kind, "base_prefix": "/".join(prefix_parts(f.get("base_prefix"))), "include_secrets": 1 if f.get("include_secrets") == "1" else 0}
     auth = (f.get("auth") or AUTHS[kind][-1 if kind == "sftp" else 0]).strip()
     if kind == "ftp": auth = "password"
     if auth not in AUTHS[kind]: raise ValueError("Pick a supported authentication method")
@@ -579,7 +588,7 @@ async def create(request: Request, u=Depends(user)):
     except ValueError as e: return go("/netcfg/exports", str(e))
     v.update(created_by=u["username"], ts=now(), enabled=1, sched_enabled=0)
     did = ex(f"INSERT INTO cfg_export_dests({','.join(v)}) VALUES({','.join('?' * len(v))})", tuple(v.values()))
-    audit(u, f"config export: destination #{did} '{v['label']}' ({v['kind']}) created")
+    audit(u, f"config export: destination #{did} '{v['label']}' ({v['kind']}) created" + (" WITH SECRETS (un-redacted configs)" if v.get("include_secrets") else ""))
     warn = " Plain FTP sends the password and configs unencrypted." if v.get("tls_mode") == "plain" else ""
     return go("/netcfg/exports", f"Destination #{did} saved. Nothing is uploaded until you click Test connection or Sync now (schedule is off).{warn}")
 
@@ -593,7 +602,7 @@ async def update(request: Request, did: int, u=Depends(user)):
     ex(f"UPDATE cfg_export_dests SET {', '.join(k + '=?' for k in v)} WHERE id=?", (*v.values(), did))
     if any(old.get(k) != v.get(k) for k in ("repo_url", "branch", "base_prefix", "host", "port", "remote_dir")):
         ex("DELETE FROM cfg_export_state WHERE dest_id=?", (did,))   # new target: next sync re-exports everything
-    audit(u, f"config export: destination #{did} '{v['label']}' updated" + (" (secret replaced)" if "secret_enc" in v or "key_enc" in v else ""))
+    audit(u, f"config export: destination #{did} '{v['label']}' updated" + (" (secret replaced)" if "secret_enc" in v or "key_enc" in v else "") + (f" include_secrets {old.get('include_secrets') or 0} -> {v['include_secrets']}" if (old.get("include_secrets") or 0) != v["include_secrets"] else ""))
     return go("/netcfg/exports", f"Destination #{did} updated")
 
 

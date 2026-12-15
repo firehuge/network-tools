@@ -367,7 +367,7 @@ def change_evidence(cid: int, u=Depends(user)):
     if not c: raise HTTPException(404, "Not found")
     c = dict(c)
     secs = [("CAB approvals", q("SELECT step, group_name, decision, approver, ts, comment FROM change_approvals WHERE change_id=? ORDER BY step", (cid,))),
-            ("E-signatures (Ed25519 hash chain)", q("SELECT ts, signer, signer_name, decision, meaning, comment, hash FROM esign WHERE kind='change' AND ref=? ORDER BY id", (str(cid),))),
+            ("E-signatures (signed hash chain)", q("SELECT ts, signer, signer_name, decision, meaning, comment, hash FROM esign WHERE kind='change' AND ref=? ORDER BY id", (str(cid),))),
             ("Immutable timeline (itsm_events)", _ev("change", cid)),
             ("Linked CMDB items", q("SELECT i.kind, i.ref_id, i.label FROM change_items i WHERE i.change_id=?", (cid,))),
             ("Linked services", q("SELECT s.id, s.name, s.tier FROM service_links l JOIN services s ON s.id=l.service_id WHERE l.kind='change' AND l.ref_id=?", (cid,))),

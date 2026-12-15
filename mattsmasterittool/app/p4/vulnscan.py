@@ -307,10 +307,12 @@ def import_epss(raw):
 def load_pkey(paramiko, pem, passphrase=None):
     """Private key of any common type. paramiko's base PKey.from_private_key cannot be called directly
     (TypeError 'file_obj'), which made every SSH-key scan credential fail."""
-    for K in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+    from .. import fips
+    for K in fips.ssh_key_classes(paramiko):
         try: return K.from_private_key(io.StringIO(pem), password=passphrase or None)
         except paramiko.PasswordRequiredException: raise ValueError("this private key needs its passphrase")
         except Exception: pass
+    fips.refuse_ed25519_ssh_key(paramiko, pem, passphrase or None)
     raise ValueError("unsupported or invalid private key (use OpenSSH or PEM: ed25519, ecdsa or rsa)")
 
 def _secret(c): return cloud.dec(c["secret_enc"])

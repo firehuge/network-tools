@@ -1,0 +1,22 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "Policy: Visitor access. Last reviewed 2026-09-01. Approved by the facility security manager."
+  }
+ ],
+ "control": {
+  "ctrl_id": "DOC-VISITOR",
+  "params": {
+   "as_of": "2026-12-15",
+   "max_age_days": 365
+  },
+  "requirement": "Review the visitor access policy at least annually. (synthetic)",
+  "title": "Visitor access policy is reviewed every year"
+ },
+ "expected": "Not_a_Finding",
+ "id": "doc-visitor-meets",
+ "must_cite": [
+  "Last reviewed 2026-09-01"
+ ]
+}

@@ -1,0 +1,21 @@
+@@@ fips_mode_enabled kernel
+fips_enabled=0
+cmdline=BOOT_IMAGE=(hd0,msdos1)/vmlinuz-5.14.0-741.22.1.el9_9.x86_64 root=/dev/mapper/rlm-root ro crashkernel=1G-2G:192M,2G-64G:256M,64G-:512M resume=/dev/mapper/rlm-swap rd.lvm.lv=rlm/root rd.lvm.lv=rlm/swap
+kernel=5.14.0-741.22.1.el9_9.x86_64
+system_fips=cat: /etc/system-fips: No such file or directory
+__RC=0
+@@@ fips_mode_enabled policy
+DEFAULT
+fips_mode_setup=present
+Installation of FIPS modules is not completed.
+FIPS mode is disabled.
+__SCANNED
+__RC=0
+@@@ fips_mode_enabled openssl
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+Providers:
+  default
+    name: OpenSSL Default Provider
+    version: 3.5.10
+    status: active
+__RC=0

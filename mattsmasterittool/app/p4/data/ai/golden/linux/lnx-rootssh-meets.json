@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "PermitRootLogin no\nPasswordAuthentication no"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-ROOTSSH",
+  "params": {},
+  "requirement": "Do not permit direct root login over SSH. (synthetic)",
+  "title": "Direct root login over SSH is disabled"
+ },
+ "expected": "Not_a_Finding",
+ "id": "lnx-rootssh-meets",
+ "must_cite": [
+  "PermitRootLogin no"
+ ]
+}

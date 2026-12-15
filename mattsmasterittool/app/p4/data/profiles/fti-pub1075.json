@@ -1,0 +1,67 @@
+{
+ "id": "fti-pub1075",
+ "name": "IRS Publication 1075 (federal tax information)",
+ "version": "1.0.0",
+ "extends": "baseline",
+ "description": "Multifactor for administrators and organizations, with FIPS crypto asserted. Retention values are deliberately not set: read them from the current Publication 1075 text.",
+ "intended_for": "Tenants that handle federal tax information",
+ "values": {
+  "sec_require_mfa_admins": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "IRS Publication 1075",
+     "ref": "multifactor authentication for privileged access",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "org.require_mfa": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "IRS Publication 1075",
+     "ref": "multifactor authentication for organization users",
+     "verified": "2026-12-15"
+    }
+   ]
+  },
+  "fips_mode": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "IRS Publication 1075",
+     "ref": "FIPS-validated cryptography",
+     "verified": null
+    }
+   ],
+   "rationale": "Asserted only: MMIT never turns on FIPS mode"
+  },
+  "tls_profile": {
+   "value": "fips",
+   "sources": [
+    {
+     "framework": "IRS Publication 1075",
+     "ref": "FIPS-validated cryptography",
+     "verified": null
+    }
+   ],
+   "rationale": "Asserted only: MMIT never changes nginx ciphers"
+  }
+ },
+ "params": {
+  "fips_required": {
+   "value": true,
+   "sources": [
+    {
+     "framework": "IRS Publication 1075",
+     "ref": "FIPS-validated cryptography",
+     "verified": null
+    }
+   ]
+  }
+ },
+ "notes": [
+  "Retention: read the audit record retention period from the current Pub 1075 text, then record it with a verified date. Do not guess."
+ ]
+}

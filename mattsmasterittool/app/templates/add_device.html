@@ -18,7 +18,7 @@
 <script nonce="{{ csp_nonce() }}">async function pkGen(b){const m=document.getElementById('pk_m'),f=b.form,p=document.getElementById('pk_p');m.textContent='Contacting firewall…';b.disabled=true;
 const d=new FormData();d.append('host',f.host.value);d.append('user',document.getElementById('pk_u').value);d.append('password',p.value);
 try{const r=await(await fetch('/monitoring/paloalto/keygen',{method:'POST',headers:{'X-CSRF-Token':(window.mmitCsrf&&mmitCsrf())||''},body:d})).json();if(r.ok){f.api_key.value=r.key;p.value='';m.textContent='✅ Key generated and filled in. Click Test or Test + save.';}else m.textContent='❌ '+r.error;}catch(e){m.textContent='❌ Request failed: '+e}b.disabled=false;}</script>{% endif %}
-<label><input type="checkbox" name="verify_tls" value="1"> Verify TLS certificate (turn on once the device has a trusted cert)</label>
+<label><input type="checkbox" name="verify_tls" value="1" checked> Verify TLS certificate (on by default; uncheck only for a lab device with a self-signed certificate, which is audited)</label>
 {% elif method=='ssh' %}<label>Username<input name="username" value="svc-mmit"></label><label>Password<input name="password" type="password" autocomplete="new-password"></label>
 {% else %}<label>Version<select name="version"><option value="3">v3</option><option value="2c">v2c</option></select></label><label>v2c community<input name="community" type="password" autocomplete="new-password"></label>
 <label>v3 user<input name="v3_user" value="mmit"></label><div class="grid2"><label>Auth<select name="auth_proto"><option>SHA</option><option>SHA256</option><option>SHA512</option></select></label><label>Auth password<input name="auth_key" type="password" autocomplete="new-password"></label>

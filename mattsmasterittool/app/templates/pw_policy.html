@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block title %}Password policy{% endblock %}{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<h1>Password policy</h1>
+<p class="muted">One policy for setting, changing and resetting passwords and for sign-in. Each rule is read from the setting saved here (a compliance profile also writes these when applied), then from the profile parameter, then the built-in default. Where an organization's profile is stricter, the stricter value applies to its members. Existing passwords are checked at each person's next sign-in; a password that no longer meets an explicit rule is replaced through a forced change (nobody is blocked or signed out). Break-glass accounts and the last active administrator are never forced.</p>
+<form class="card" method="post" action="/settings/password-policy"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<table><tr><th scope="col">Rule</th><th scope="col">Value</th><th scope="col">Source now</th></tr>
+{% for r in rows %}<tr><th scope="row"><label for="f_{{r.key}}">{{r.label}}</label></th><td>
+{% if r.kind == 'enum' %}<select id="f_{{r.key}}" name="{{r.key}}">{% for c in comp %}<option value="{{c}}" {{'selected' if c == r.value}}>{{c}}</option>{% endfor %}</select>
+{% elif r.kind == 'bool' %}<input id="f_{{r.key}}" type="checkbox" name="{{r.key}}" value="on" {{'checked' if r.value}}>
+{% else %}<input id="f_{{r.key}}" name="{{r.key}}" type="number" min="{{r.lo}}" max="{{r.hi}}" value="{{r.value}}">{% endif %}</td><td>{{r.src}}{% if r.gov %} · governed by {{r.gov}}{% endif %}</td></tr>{% endfor %}</table>
+<p class="small">MFA required by policy: <b>{{mfa[0]}}</b> ({{mfa[1]}}). Administrator MFA is set under <a href="/settings/security">Sign-in security</a>; a profile can also require it for all accounts.</p>
+<p><button class="btn">Save</button></p></form>
+<div class="card"><h3>Blocklist</h3><p class="small">{{bl[0]}} shipped entries, {{bl[1]}} uploaded. A new password that matches an entry (case-insensitive), or is built from the username, is refused. Upload a plain text file, one password per line (5 MB at most); it is stored on this server only and replaces the earlier upload.</p>
+<form method="post" action="/settings/password-policy/blocklist" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="file" name="file" accept=".txt,text/plain" required> <button class="btn" name="action" value="upload">Upload</button></form>
+{% if bl[1] %}<form method="post" action="/settings/password-policy/blocklist" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="file" name="file" hidden> <button class="btn" name="action" value="remove">Remove uploaded list</button></form>{% endif %}</div>
+<div class="card"><h3>Break-glass accounts</h3><p class="small">Exempt from forced password changes and from profile-required MFA, so recovery access cannot be locked out by a policy change. Keep the password sealed, review its use in the audit log (every sign-in by an exempt account is logged with a warning when it fails the policy), and rotate it after use.{% if last %} The last active administrator is also exempt: <b>{{last}}</b>.{% endif %}</p>
+<p>Now: {{ bg|join(', ') if bg else 'none' }}</p>
+<form method="post" action="/settings/password-policy/break-glass"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><label>Account <input name="username" list="adm" required></label><datalist id="adm">{% for a in admins %}<option value="{{a}}">{% endfor %}</datalist>
+<label><input type="checkbox" name="on" value="1" checked> mark as break-glass</label> <button class="btn">Apply</button></form></div>
+{% endblock %}

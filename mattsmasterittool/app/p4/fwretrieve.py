@@ -270,9 +270,14 @@ def candidates(a):
 
 def check(a, c):
     """-> (outcome or None, reason). None = authorized to try."""
-    from . import tenancy as ten
     if c["vendor"] not in SUPPORTED: return "unsupported", f"vendor {netcfg.VENDORS.get(c['vendor'], c['vendor'])} not supported (Palo Alto, FortiGate, Cisco IOS/IOS-XE, F5, FTD)"
     if c["method"] not in SUPPORTED[c["vendor"]]: return "unsupported", f"method {c['method']} cannot retrieve"
+    return authorize(a, c)
+
+def authorize(a, c):
+    """Is this saved connection allowed to be used on this asset (CMDB host match, same organization, enabled)? -> (outcome or None, reason).
+    Vendor/method support is check()'s job; read-only features that are not rule retrieval (topology, IPsec status) call this directly."""
+    from . import tenancy as ten
     ip = (a["ip"] or "").strip()
     if not ip: return "unauthorized", "device has no management IP in the CMDB"
     if (c["host"] or "").strip() and c["host"].strip() != ip: return "unauthorized", "connection host differs from the device's CMDB IP (refused)"

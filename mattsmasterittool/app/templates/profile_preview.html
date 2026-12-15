@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Preview{% endblock %}{% block body %}
+<p><a href="/settings/profiles">&larr; Compliance profiles</a></p><h1>Preview: {{pl.profile.name}} at {{kind}}{% if sid %} #{{sid}}{% endif %}</h1>
+<p class="small">Nothing has changed yet. Existing users keep their passwords and sessions: new rules apply to new passwords and the next session. {{pl.changes}} change(s), {{pl.pending|length}} pending.</p>
+{% if active %}<p class="small">This replaces the active assignment {{active.profile_id}}@{{active.profile_version}}.</p>{% endif %}
+<table><caption class="small">Changes</caption><tr><th scope="col">Setting</th><th scope="col">Now</th><th scope="col">New</th><th scope="col">Result</th><th scope="col">Note</th></tr>
+{% for r in pl.rows %}<tr><th scope="row">{{r.key}}</th><td>{{fmt(r.current) if r.current is not none else ''}}</td><td>{{fmt(r.new)}}</td><td>{{ {'change':'Will change','same':'Already set','pending':'Pending','blocked':'Blocked','skipped':'Not written','other_scope':'Not for this scope'}[r.status] }}</td><td>{{r.warn}}</td></tr>{% endfor %}</table>
+{% if pl.impact %}<div class="card" role="note"><h3>Effect on existing accounts</h3><ul>{% for i in pl.impact %}<li>{{i}}</li>{% endfor %}</ul></div>{% endif %}
+{% if params %}<p class="small">Assessment thresholds from this profile: {% for k, e in params|dictsort %}{{k}}={{fmt(e.value)}}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+{% if devs %}<p class="small">Approved deviations that would remain: {% for d in devs %}{{d.setting_key}} (until {{d.expires}}){% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+<form class="card" method="post" action="/settings/profiles/apply"><h3>Apply and sign</h3><input type="hidden" name="profile_id" value="{{pl.profile.id}}"><input type="hidden" name="scope_kind" value="{{kind}}"><input type="hidden" name="scope_id" value="{{sid or ''}}"><input type="hidden" name="mode" value="{{mode}}">
+{% if pl.unverified %}<label><input type="checkbox" name="confirm_unverified" value="1" required> This profile contains unverified values ({{pl.unverified|join(', ')}}). Apply anyway.</label><br>{% endif %}
+<label>Comment <input name="comment" maxlength="300"></label> <label>Your password (e-signature) <input type="password" name="password" autocomplete="current-password" required></label> <button class="btn">Sign and apply</button></form>{% endblock %}

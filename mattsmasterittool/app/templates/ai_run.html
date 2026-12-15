@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}AI run #{{run.id}}{% endblock %}{% block body %}
+<p><a href="{{back}}?asset_id={{run.asset_id}}">&larr; Evidence</a></p>
+<h1>AI review run #{{run.id}}: {{run.ctrl_id}}</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p><span class="pill {{ 'yellow' if run.state == 'proposed' else 'grey' }}">{% if ce and ce.state == 'final' %}AI-assisted, human-approved by {{ce.decided_by}}{% elif ce and ce.state == 'rejected' %}AI proposal rejected by {{ce.decided_by}}{% elif run.state == 'proposed' %}AI-proposed, not approved{% else %}{{ {'conflict':'Rule result stands (conflict)','rejected_citations':'Rejected: quote not found','rejected_schema':'Rejected: invalid answer','error':'Not completed'}[run.state] }}{% endif %}</span></p>
+<p class="small">{{run.reason}}</p>
+{% if prop.proposed_status %}<table class="tbl"><tr><th scope="row">Proposed</th><td>{{prop.proposed_status|replace('_',' ')}}</td></tr>
+<tr><th scope="row">Reasoning</th><td>{{prop.reasoning}}</td></tr>
+<tr><th scope="row">Quotes</th><td>{% for c in cites %}<blockquote class="small">"{{c.quote}}" <a href="/evidence/{{c.artifact_id}}?hl={{c.start}}-{{c.end}}#quote">artifact #{{c.artifact_id}}, line {{c.line}}</a> ({{c.supports}})</blockquote>{% else %}none{% endfor %}</td></tr>
+<tr><th scope="row">Missing evidence</th><td>{% for m in prop.missing_evidence or [] %}{{m}}<br>{% else %}none listed{% endfor %}</td></tr>
+<tr><th scope="row">Confidence</th><td>{{prop.confidence}} <small class="muted">(information only; never used to approve or order work)</small></td></tr></table>{% endif %}
+<p class="small">Model {{run.model}} ({{run.model_digest or 'unknown'}}), template {{run.template_version}}, requested by {{run.requested_by}} {{run.ts}}{% if run.licensed_omitted %}; licensed control text was not sent{% endif %}. Prompt SHA-256 {{(run.prompt_sha or '')[:16]}}.</p>
+{% if run.state == 'proposed' and res and not res.signoff_by %}<p>Approve or reject with your e-signature on the <a href="{{back}}?asset_id={{run.asset_id}}">evidence page</a> (a person other than the requester signs).</p>{% endif %}
+{% endblock %}

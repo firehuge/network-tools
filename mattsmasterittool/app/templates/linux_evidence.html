@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block body %}
+<div class="rec-hdr"><div><div class="rec-kind">Compliance</div><h1>{{ "Network evidence" if domain == "network" else "Linux evidence" }}</h1></div></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if domain == "network" %}<p><small>Network STIG rules that used to be checked by hand are proven from the configuration MMIT already stored (read-only; nothing is sent to the device). <b>Automated</b> rules pass or fail from the evidence; <b>AI-assisted</b> and <b>manual</b> rules keep the relevant configuration lines as evidence and wait for a person ({{n_open}} waiting here). AI is {% if ai_on %}<b>on</b> (customer-chosen endpoint){% else %}<b>off</b> (default){% endif %} and never decides.</small></p>{% else %}<p><small>OpenSCAP rules that come back <b>notchecked</b> are collected over the scan's SSH path with read-only commands; raw output is kept with a SHA-256 and timestamp. Automated rules pass or fail from the evidence; AI-assisted and manual rules wait for a person ({{n_open}} waiting here). AI is {% if ai_on %}<b>on</b> (customer-chosen endpoint){% else %}<b>off</b> (default){% endif %}.</small></p>{% endif %}
+<table class="tbl"><tr><th>Asset</th><th>Rule</th><th>Method</th><th>Result</th><th>Why</th><th>Evidence</th><th>Sign-off</th></tr>
+{% for r in rows %}<tr>
+<td><a href="/assets/{{r.asset_id}}">{{r.asset}}</a></td><td><b>{{r.plan_id}}</b><br><small>{{r.title}}<br>{{r.rule}}</small></td><td>{{r.bucket_label}}</td>
+<td><span class="pill {{ {'pass':'green','fail':'red','na':'grey'}.get(r.eff,'yellow') }}">{{ {'pass':'Pass','fail':'Fail','na':'N/A','review':'Needs review','attest':'Needs attestation'}.get(r.eff, r.eff) }}</span><br><small>{{r.ts}}</small></td>
+<td>{{r.reason}}{% if r.ai_verdict %}<br><small><b>AI proposal (not final): {{r.ai_verdict}}</b> via {{r.ai_model}} - {{r.ai_reason}}</small>{% endif %}{% if r.ai_run %} <a href="/ai/runs/{{r.ai_run}}">AI run</a>{% endif %}
+{% if ai_new and r.open and not r.signoff_by %}<form method="post" action="/ai/propose/{{r.id}}" style="display:inline"><button class="btn sec sm">Propose (AI)</button></form>{% endif %}</td>
+<td>{% for i in r["items"] %}<a href="/evidence/{{i.id}}">{{i.op}}</a> <small title="{{i.sha256}}">{{i.sha256[:10]}}</small><br>{% endfor %}<small>manifest {{(r.manifest_sha or '')[:12]}}</small></td>
+<td>{% if r.signoff_by %}<small>{{r.signoff_by}} {{r.signoff_ts}}: <b>{{r.signoff_verdict}}</b> - {{r.signoff_note}}{% if r.label %}<br><span class="pill">{{r.label}}</span>{% endif %}{% if r.signoff_expires %}<br>expires {{r.signoff_expires}}{% endif %}</small>{% elif r.open %}<form method="post" action="/linux-evidence/{{r.id}}/signoff" enctype="multipart/form-data"><select name="decision"><option value="pass">Compliant</option><option value="fail">Open</option><option value="na">Not applicable</option></select> <input name="note" placeholder="sign-off note (required)" required> <input type="file" name="file"> <label>Password (e-signature) <input type="password" name="password" autocomplete="current-password" required></label> <button class="btn">Sign off</button></form>{% else %}<small>automated</small>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7"><small>{% if domain == "network" %}No evidence yet - evidence is created when a configuration backup is stored, or use Run now below.{% else %}No evidence yet - run a Linux compliance scan with an SSH credential.{% endif %}</small></td></tr>{% endfor %}</table>
+{% if is_admin and domain != "network" %}<form method="post" action="/linux-evidence/settings" class="card"><b>Baselines and optional AI</b><br>
+<label>Approved firewalld ports/services (comma list, e.g. 22/tcp,ssh)<br><input name="linux_approved_ports" value="{{settings.linux_approved_ports}}" size="60"></label><br>
+<label>Temporary-account pattern (regex on user name / comment)<br><input name="linux_temp_account_rx" value="{{settings.linux_temp_account_rx}}" size="40"></label><br>
+<label><input type="checkbox" name="linux_ai_enabled" {% if settings.linux_ai_enabled == '1' %}checked{% endif %}> Allow an AI second opinion on AI-assisted rules (redacted evidence is sent only to the URL below; a person still signs off)</label><br>
+<label>Chat-completions URL (local or customer-chosen)<br><input name="linux_ai_endpoint" value="{{settings.linux_ai_endpoint}}" size="60" placeholder="http://127.0.0.1:11434/v1/chat/completions"></label>
+<label>Model <input name="linux_ai_model" value="{{settings.linux_ai_model}}"></label> <button class="btn">Save</button></form>{% endif %}
+{% if domain == "network" %}
+<div class="card"><b>Coverage of the manual-style network rules</b>
+<table class="tbl"><tr><th>Bucket</th><th>Rules</th><th>With evidence and sign-off, or an automated check</th></tr>{% for b, c in bucketstat %}<tr><td>{{b}}</td><td>{{c.total}}</td><td>{{c.done}}</td></tr>{% endfor %}</table></div>
+<div class="card"><b>Run now</b> <small>(uses the latest stored configuration; read-only)</small>
+{% for a in assets %}<form method="post" action="/network-evidence/run/{{a.id}}" style="display:inline"><button class="btn sm">{{a.name}}</button></form> {% else %}<small>No device has a stored configuration yet.</small>{% endfor %}</div>
+{% if is_admin %}<form method="post" action="/network-evidence/params" class="card"><b>Organization-defined limits</b> <small>(defaults come from the STIG text; global administrator only)</small><br>
+{% for k, m in param_meta.items()|sort %}<label>{{m[1]}} <input name="{{k}}" value="{{params[k]}}" size="8"></label><br>{% endfor %}<button class="btn">Save</button></form>
+<small>The optional AI second opinion uses the endpoint configured on the <a href="/linux-evidence">Linux evidence</a> page.</small>{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block title %}AI review{% endblock %}{% block body %}
+<h1>AI review (optional)</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="small">Off by default. When on, a person can ask for an AI proposal on a judgment (class B) control that has fresh evidence. The model only proposes: its reasoning and verbatim quotes are shown beside the evidence and a person signs off with an e-signature. Nothing leaves this server unless you point it at an endpoint that does. Runs used today: {{used}} of {{c.ai_max_runs_per_day}}.</p>
+<form method="post" action="/settings/ai" class="card">
+<label><input type="checkbox" name="ai_enabled" value="on" {{'checked' if c.ai_enabled == 'on'}}> AI review is on</label><br>
+<label>Provider <select name="ai_provider" disabled><option>openai_compat</option></select></label>
+<label>Base URL <input name="ai_base_url" value="{{c.ai_base_url}}" placeholder="http://127.0.0.1:8080/v1" size="40"></label>
+<label>Model <input name="ai_model" value="{{c.ai_model}}" size="20"></label>
+<label>Key reference <input name="ai_key_ref" placeholder="{{ 'set (hidden); type a new name to change' if key_set else 'name of an environment secret, optional' }}" size="30" autocomplete="off"></label><br>
+<label>Egress <select name="ai_egress"><option value="local_only" {{'selected' if c.ai_egress == 'local_only'}}>Local only (loopback, link-local, private)</option><option value="allowlist" {{'selected' if c.ai_egress == 'allowlist'}}>Allowed hosts</option></select></label>
+<label>Allowed hosts <input name="ai_allow_hosts" value="{{c.ai_allow_hosts}}" size="30"></label>
+<label>Organization-operated hosts (may receive licensed text) <input name="ai_org_operated_hosts" value="{{c.ai_org_operated_hosts}}" size="30"></label>
+<label>CA file <input name="ai_ca_file" value="{{c.ai_ca_file}}" size="24"></label><br>
+<label>Max prompt characters <input name="ai_max_prompt_chars" value="{{c.ai_max_prompt_chars}}" size="7" inputmode="numeric"></label>
+<label>Timeout (s) <input name="ai_timeout_s" value="{{c.ai_timeout_s}}" size="4" inputmode="numeric"></label>
+<label>Runs per day <input name="ai_max_runs_per_day" value="{{c.ai_max_runs_per_day}}" size="5" inputmode="numeric"></label>
+<label>Golden agreement needed <input name="ai_golden_min_agreement" value="{{c.ai_golden_min_agreement}}" size="5"></label><br>
+<label><input type="checkbox" name="ai_package_prompts" value="on" {{'checked' if c.ai_package_prompts == 'on'}}> Include redacted prompts in audit packages</label>
+<label><input type="checkbox" name="ai_tenant_optin" value="on" {{'checked' if c.ai_tenant_optin == 'on'}}> Customers may opt in</label>
+{% if orgs %}<fieldset><legend class="small">Customers that opted in</legend>{% for o in orgs %}<label><input type="checkbox" name="org_ai" value="{{o.id}}" {{'checked' if o.ai_enabled}}> {{o.name}}</label> {% endfor %}</fieldset>{% endif %}
+<button class="btn">Save</button></form>
+<p class="row">{% if eg %}Effective policy: {{ 'allowed' if eg.ok else 'refused' }} - {{eg.reason}}{% if eg.ok %}{{ ' (licensed text allowed)' if eg.licensed_ok else ' (licensed text omitted)' }}{% endif %}{% else %}No endpoint set.{% endif %}</p>
+<p class="row"><form method="post" action="/settings/ai/test-egress" style="display:inline"><button class="btn sec sm">Test egress (no model call)</button></form>
+<form method="post" action="/settings/ai/test-connection" style="display:inline"><button class="btn sec sm">Test connection (fixed prompt, no customer data)</button></form></p>
+<table class="tbl"><caption class="small">Golden sets: AI stays blocked for a family until its synthetic cases pass with this model and template</caption><tr><th scope="col">Family</th><th scope="col">Cases</th><th scope="col">State</th><th scope="col">Last run</th><th scope="col">Run</th></tr>
+{% for g in gold %}<tr><th scope="row">{{g.family}}</th><td>{{g.cases}}</td><td>{{ {'passed':'Passed','failed':'Failed','stale':'Stale (model or template changed)','never run':'Never run'}[g.state] }}</td>
+<td>{% if g.last %}{{g.last.ts}}: {{g.last.agree}}/{{g.last.cases}} agree, {{g.last.citation_fail}} citation failures ({{g.last.model}}, {{g.last.template_version}}){% endif %}</td>
+<td><form method="post" action="/settings/ai/golden/{{g.family}}"><button class="btn sm">Run</button></form></td></tr>{% endfor %}</table>
+{% endblock %}

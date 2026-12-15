@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% from "_list.html" import listview with context %}{% block body %}
+<div class="ph"><h1>CIS Controls roll-up</h1><p class="sub">Based on mappings in benchmark files you imported. MMIT ships no CIS text. Status per safeguard comes from the device checklists and signed attestations.</p></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if d.older_versions %}<p><span class="pill yellow">Older numbering</span> These imports map to a Controls version older than v8: {{d.older_versions|join(', ')}}. MMIT does not translate between versions.</p>{% endif %}
+{% if not d.mapped_any %}<div class="card"><b>No mappings yet.</b> Import a CIS Benchmark you are licensed for (Library, Import CIS), or upload your own mapping file below. Benchmarks that carry no CIS Controls column show "no mapping in imported data".</div>{% endif %}
+{% if d.ig_unknown %}<p><span class="pill yellow">Implementation Groups unknown</span> Upload your CIS Controls identifier file to enable the IG filter.</p>{% elif not d.ig_known %}<p class="muted small">Implementation Group flags are unknown until you upload an identifier file (admin: Upload mapping or identifiers).</p>{% endif %}
+<form class="card row" method="get" role="search" aria-label="Scope"><label>IG <select name="ig" aria-label="Implementation Group"{% if not d.ig_known %} disabled title="Unknown until you upload an identifier file"{% endif %}><option value="">All</option>{% for g in ['IG1','IG2','IG3'] %}<option {{'selected' if sc.ig==g}}>{{g}}</option>{% endfor %}</select></label>
+<label>Framework <select name="framework" aria-label="Framework"><option value="">All</option>{% for f in fws %}<option value="{{f.key}}" {{'selected' if sc.framework==f.key}}>{{f.name}} {{f.version}}</option>{% endfor %}</select></label>
+<label>Asset <select name="asset" aria-label="Asset"><option value="">All</option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if sc.asset==a.id}}>{{a.name}}</option>{% endfor %}</select></label>
+<label>Controls version <select name="version" aria-label="Controls version"><option value="">All</option>{% for v,l in [('8','v8 / v8.1'),('7','v7 / v7.1'),('none','not stated')] %}<option value="{{v}}" {{'selected' if sc.version==v}}>{{l}}</option>{% endfor %}</select></label>
+{% if orgs %}<label>Customer <select name="org" aria-label="Customer"><option value="">All</option>{% for o in orgs %}<option value="{{o.id}}" {{'selected' if sc.org==o.id|string}}>{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+<button class="btn sm">Apply</button>{% if request.query_params.ig or request.query_params.framework or request.query_params.asset or request.query_params.version or request.query_params.org %}<a class="btn sec sm" href="/compliance/cis-controls">Clear</a>{% endif %}
+{% if admin %}<span style="margin-left:auto"><a class="btn sec sm" href="/compliance/cis-controls/mapping">Upload mapping or identifiers</a></span>{% endif %}</form>
+{% if admin %}<form method="post" action="/compliance/cis-controls/rebuild" style="display:inline"><button class="btn sec sm" aria-label="Re-read mappings from imported benchmark files">Re-read mappings</button></form>{% endif %}
+<h2>By Control</h2>
+<table class="dense"><caption class="sr-only">Pass percentage per CIS Control</caption><thead><tr><th scope="col">Control</th><th scope="col">Pass %</th><th scope="col">Pass</th><th scope="col">Partial</th><th scope="col">Fail</th><th scope="col">Unknown</th><th scope="col">N/A</th><th scope="col">Not mapped</th></tr></thead><tbody>
+{% for c in d.controls %}<tr><td><b>{{c.control_no}}</b></td><td>{{ (c.pct|string ~ '%') if c.pct is not none else 'n/a' }}</td><td>{{c['pass']}}</td><td>{{c.partial}}</td><td>{{c.fail}}</td><td>{{c.unknown}}</td><td>{{c['n/a']}}</td><td>{{c['not mapped']}}</td></tr>{% else %}<tr><td colspan="8" class="muted">No safeguards yet.</td></tr>{% endfor %}
+{% if d.controls %}<tr><th scope="row">All</th><th>{{ (d.overall.pct|string ~ '%') if d.overall.pct is not none else 'n/a' }}</th><th>{{d.overall['pass']}}</th><th>{{d.overall.partial}}</th><th>{{d.overall.fail}}</th><th>{{d.overall.unknown}}</th><th>{{d.overall['n/a']}}</th><th>{{d.overall['not mapped']}}</th></tr>{% endif %}</tbody></table>
+<p class="muted small">Percentages are safeguards passing out of pass, partial, fail and unknown. N/A and not mapped are shown apart and never count as a pass.</p>
+<h2>By safeguard</h2>
+{% call listview(L, "/compliance/cis-controls", "", "", export="cis_controls", export_keep=["ig","framework","asset","org","version"]) %}
+{% for r in L.rows %}<tr><td>{{r.control_no}}</td><td><a href="/compliance/cis-controls/{{r.safeguard}}{{ '?' ~ ('framework=' ~ sc.framework) if sc.framework }}">{{r.safeguard}}</a></td>{% if d.has_titles %}<td>{{r.title}}</td>{% endif %}
+{% for k in ['ig1','ig2','ig3'] %}<td>{{ '?' if r[k] is none else ('yes' if r[k] else '') }}</td>{% endfor %}
+<td>{{r.mapped}}</td><td>{{r.passed}}</td><td>{{r.failed}}</td><td>{{r.unknown}}</td><td>{{r.na}}</td>
+<td><span class="pill {{ {'pass':'green','fail':'red','partial':'yellow'}.get(r.status,'grey') }}">{{r.status}}</span></td>{% if d.has_class %}<td>{{r.class_a}}</td><td>{{r.class_b}}</td><td>{{r.class_c}}</td>{% endif %}</tr>
+{% else %}<tr><td colspan="14" class="muted">No safeguards match.</td></tr>{% endfor %}{% endcall %}
+{% endblock %}

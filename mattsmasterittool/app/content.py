@@ -219,6 +219,12 @@ def save_framework(key, name, version, kind, rows, source, device_type="", licen
         n = c.execute("SELECT COUNT(*) FROM fw_controls WHERE framework_id=?", (fid,)).fetchone()[0]
         c.execute("UPDATE frameworks SET n=? WHERE id=?", (n, fid))
     if device_type: auto_assign(fid)
+    try:
+        from .p4 import cisrollup; cisrollup.on_framework_saved(fid)   # B-21: ids of CIS Controls found in the file, no text
+    except Exception: pass
+    try:
+        from .p4 import ctrlclass; ctrlclass.on_framework_saved(fid)   # B-08: seed + auto classes for the new or re-imported benchmark; never raises
+    except Exception: pass
     return fid, n
 
 def import_xccdf_bytes(data, fname="", kind="stig", source_url=None, content_sha256=None, release_label=None):
@@ -534,7 +540,8 @@ def auto_fill(asset_id, results, who="scanner"):
         fws = [k for k, v in allf.items() if (not r.get("fw_kind") or v == r["fw_kind"]) and (not r.get("not_kind") or v != r["not_kind"])]
         if not fws: continue
         ph = ",".join("?" * len(fws))
-        if r.get("ctrl_id"): rows = q(f"SELECT id FROM fw_controls WHERE framework_id IN ({ph}) AND ctrl_id=?", fws + [r["ctrl_id"]])
+        if r.get("ctrl_id") and r.get("vuln_id"): rows = q(f"SELECT id FROM fw_controls WHERE framework_id IN ({ph}) AND (ctrl_id=? OR vuln_id=?)", fws + [r["ctrl_id"], r["vuln_id"]])
+        elif r.get("ctrl_id"): rows = q(f"SELECT id FROM fw_controls WHERE framework_id IN ({ph}) AND ctrl_id=?", fws + [r["ctrl_id"]])
         elif r.get("title_rx"):
             rows = [x for x in q(f"SELECT id, title FROM fw_controls WHERE framework_id IN ({ph})", fws) if re.search(r["title_rx"], x["title"] or "", re.I)]
         else: continue
@@ -620,6 +627,7 @@ def update_ssg(data=None, progress=None):
             if nm.endswith("-ds.xml") and "/ssg-" in "/" + nm:
                 open(os.path.join(d, os.path.basename(nm)), "wb").write(z.read(nm)); n += 1
     open(os.path.join(d, ".version"), "w").write(ver)
+    from . import scanner; scanner._BENCH.clear()   # the cached rule metadata belongs to the old datastream files
     return {"version": ver, "files": n}
 
 def ssg_inventory():

@@ -25,6 +25,7 @@ log = logging.getLogger("mmit.authguard")
 WINDOW = 15 * 60               # failures older than this stop counting
 STRIKE_MEMORY = 24 * 3600      # repeat locks inside this window escalate
 SESSION_ABSOLUTE_DEFAULT_H = 12
+SESSION_ABSOLUTE_MAX_H = 72   # the largest value the setting accepts; the signed cookie must be valid at least this long (the real limit is enforced from the login time in session_problem)
 SESSION_IDLE_DEFAULT_MIN = 120
 MFA_PENDING_SECS = 5 * 60
 
@@ -63,7 +64,13 @@ def setting(key: str) -> str:
     val = _settings().get(key)
     if val in (None, ""):
         val = os.environ.get("MMIT_" + key[4:].upper()) if key.startswith("sec_") else None
-    return val if val not in (None, "") else DEFAULTS.get(key, "")
+    if val in (None, "") and key in ("sec_lock_threshold_account", "sec_lock_max_minutes"):   # B-06: the profile's lockout parameters apply when no setting is saved
+        try:
+            from .p4 import pwpolicy
+            val = pwpolicy.lockout_param(key)
+        except Exception:
+            val = None
+    return str(val) if val not in (None, "") else DEFAULTS.get(key, "")
 
 def int_setting(key: str) -> int:
     try:
@@ -128,6 +135,9 @@ def _auth_logger() -> logging.Logger:
     _authlog = lg
     return lg
 
+_AUDITED = {"ADMIN_IP_BLOCKED": ("sign-in refused from a non-admin network", "failure"), "LOCKOUT": ("sign-in lockout started", "failure"),
+            "LOGIN_FAIL": ("sign-in failed", "failure"), "LOGOUT": ("logout", "success"), "MFA_FAIL": ("MFA code rejected", "failure")}
+
 def log_event(kind: str, request, username: str = "", **kv) -> None:
     """Write the auth log line and keep a row for the Sign-in security page. Never raises."""
     ip = client_ip(request) if request is not None else "-"
@@ -146,18 +156,39 @@ def log_event(kind: str, request, username: str = "", **kv) -> None:
                 c.execute("DELETE FROM revoked_session WHERE exp < ?", (time.time(),))
     except Exception:
         log.exception("auth_event write failed")
+    a = _AUDITED.get(kind)
+    if a:   # AU-2: failed sign-ins, lockouts and sign-outs are audit events too (source address and session come with the row)
+        try:
+            from . import auditrec
+            auditrec.record(_clean(username)[:64] or "(unknown)", a[0] + extra, event_type="auth", outcome=a[1], src_ip=ip)
+        except Exception:
+            log.exception("audit write failed")
 
 # ------------------------------------------------------------------ password check with constant-ish timing
-_DUMMY_HASH = bcrypt.hashpw(b"mmit-timing-equaliser", bcrypt.gensalt()).decode()
+_DUMMY = {}
+def _dummy_hash():
+    from . import pwhash
+    t = pwhash.target()
+    if t not in _DUMMY: _DUMMY[t] = pwhash.hashpw("mmit-timing-equaliser", t) if t == "pbkdf2" else bcrypt.hashpw(b"mmit-timing-equaliser", bcrypt.gensalt()).decode()
+    return _DUMMY[t]
 
 def verify_password(user_row, password: str) -> bool:
-    """bcrypt check that costs the same whether or not the account exists (no user enumeration by timing)."""
+    """Password check that costs the same whether or not the account exists (no user enumeration by timing).
+    A hash in an older scheme (bcrypt when the target is PBKDF2-SHA256, or fewer iterations) is replaced after a successful check (B-20)."""
     from .db import checkpw
+    from . import pwhash
     h = user_row.get("pw_hash") if user_row else None
     if not h:
-        checkpw(password or "", _DUMMY_HASH)
+        checkpw(password or "", _dummy_hash())
         return False
-    return bool(checkpw(password or "", h))
+    ok = bool(checkpw(password or "", h))
+    if ok and user_row.get("id") and (user_row.get("source") or "local") == "local" and pwhash.needs_rehash(h):
+        try:
+            from .db import conn
+            with conn() as c: c.execute("UPDATE users SET pw_hash=? WHERE id=? AND pw_hash=?", (pwhash.hashpw(password), user_row["id"], h))
+            log.info("password hash upgraded to %s for user id %s", pwhash.target(), user_row["id"])
+        except Exception: log.exception("password re-hash failed")
+    return ok
 
 # ------------------------------------------------------------------ lockouts
 def _keys(request, username: str):
@@ -335,7 +366,7 @@ SID_KEY, LOGIN_TS_KEY = "_sid", "_login_ts"
 
 def new_session(request, **values) -> None:
     """Replace the whole session with a fresh identity (drops stale keys such as a half-finished MFA step or a preview role)."""
-    keep = {k: request.session[k] for k in ("_csrf",) if k in request.session}
+    keep = {k: request.session[k] for k in ("_csrf", "banner_ack") if k in request.session}   # banner_ack: the pre-sign-in consent acknowledgement survives the fresh session
     request.session.clear()
     request.session.update(keep)
     request.session[SID_KEY] = secrets.token_urlsafe(16)
@@ -383,6 +414,10 @@ def revoke_session(session) -> None:
     sid, lt = session.get(SID_KEY), session.get(LOGIN_TS_KEY) or time.time()
     if not sid:
         return
+    try:
+        from .p4 import sessions; sessions.mark_logout(sid)
+    except Exception:
+        log.exception("session registry update failed")
     try:
         with conn() as c:
             c.execute("INSERT OR REPLACE INTO revoked_session(sid, exp) VALUES(?,?)", (sid, float(lt) + absolute_secs() + 60))

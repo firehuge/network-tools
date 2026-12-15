@@ -1,0 +1,17 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "banner motd ^C Authorized use only ^C"
+  }
+ ],
+ "control": {
+  "ctrl_id": "NET-TELNET",
+  "params": {},
+  "requirement": "Disable Telnet for remote management. (synthetic)",
+  "title": "Remote access uses SSH, not Telnet"
+ },
+ "expected": "Needs_more_evidence",
+ "id": "net-telnet-thin",
+ "must_cite": []
+}

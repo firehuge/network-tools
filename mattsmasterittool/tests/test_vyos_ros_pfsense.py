@@ -148,7 +148,7 @@ for v, body in (("vyos", VYOS_DEFAULT), ("mikrotik", ROS_DEFAULT), ("pfsense", P
     assert netcfg.incomplete(v, body) is None and netcfg.incomplete(v, "Permission denied") ; assert v in netcfg.EXEC_CMDS and netcfg.METHODS[v] == ["ssh"]
 assert [netcfg.guess_vendor({"vendor": x}) for x in ("Netgate pfSense", "VyOS", "MikroTik")] == ["pfsense", "vyos", "mikrotik"]
 assert [scanner.device_vendor({"vendor": x}) for x in ("pfSense", "VyOS", "MikroTik RouterOS")] == ["pfsense", "vyos", "mikrotik"]; ok("vendor detection + completeness markers")
-assert all(c.startswith(("/opt/vyatta/bin/vyatta-op-cmd-wrapper show ", "/export", "cat /conf/config.xml")) or c.endswith(" export verbose terse") for v in netcfg.EXEC_CMDS for c in netcfg.EXEC_CMDS[v]); ok("collectors are read-only show/export/cat commands")
+assert all(c.startswith(("/opt/vyatta/bin/vyatta-op-cmd-wrapper show ", "/export", "cat /conf/config.xml", "show configuration | display set")) or c.endswith(" export verbose terse") for v in netcfg.EXEC_CMDS for c in netcfg.EXEC_CMDS[v]); ok("collectors are read-only show/export/cat commands")
 calls = []
 class FakeSSH:
     def __init__(s): pass

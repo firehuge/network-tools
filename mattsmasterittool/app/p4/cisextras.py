@@ -171,6 +171,7 @@ def manual_items(aid):
     ev = {}
     for x in q("SELECT control_pk, COUNT(*) n FROM stv_artifacts WHERE asset_id=? GROUP BY control_pk", (aid,)): ev[x["control_pk"]] = x["n"]
     pitems = {x["control_pk"]: x for x in q("SELECT id, plan_id, item_key, control_pk, status FROM poam_items WHERE asset_id=? AND control_pk IS NOT NULL", (aid,))}
+    _cc = {(x["framework_key"], x["ctrl_id"]): x for x in q("SELECT framework_key, ctrl_id, class, basis, recipe_id FROM control_class")}
     out = []
     for r in allr:
         if r["kind"] != "cis": continue
@@ -179,10 +180,10 @@ def manual_items(aid):
         att = flags.get(r["id"])
         pl = plan_for_control(vendor, r.get("title") or "") if vendor in VENDORS else None
         out.append(dict(id=r["id"], ctrl_id=r["ctrl_id"], title=r["title"], lvl=r["lvl"], fw=r["fw"], status=r["status"],
-                        mode=ck.mode if ck else "manual", evidence=(ck.evidence if ck else "") or "", expiry=ck.expiry_days if ck else 365,
+                        cls=(_cc.get((r.get("fw_key"), r["ctrl_id"])) or {}).get("class"), basis=(_cc.get((r.get("fw_key"), r["ctrl_id"])) or {}).get("basis"), recipe=(_cc.get((r.get("fw_key"), r["ctrl_id"])) or {}).get("recipe_id"), mode=ck.mode if ck else "manual", evidence=(ck.evidence if ck else "") or "", expiry=ck.expiry_days if ck else 365,
                         att=att, aq=cisattest.queue_state(att, True), n_ev=ev.get(r["id"], 0), plan=pl, poam=pitems.get(r["id"])))
     order = {"needs": 0, "rereview": 1, "expired": 2, "proposed": 3, "expiring": 4, "signed": 5, None: 6}
-    out.sort(key=lambda x: (order.get(x["aq"], 6), x["ctrl_id"]))
+    out.sort(key=lambda x: (x["cls"] or "Z", order.get(x["aq"], 6), x["ctrl_id"]))
     return a, vendor, out
 
 @router.get("/devices/{aid:int}/checklist/manual", response_class=HTMLResponse)

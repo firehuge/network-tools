@@ -1,14 +1,29 @@
 {% extends "base.html" %}{% block body %}
 <h1>Audit log</h1>
-<p class="muted">Every action in MMIT is recorded here. Each entry is locked into a chain of SHA-256 fingerprints, and the latest fingerprint is signed by this server every hour, so any change or deletion shows up when the log is checked.{% if scoped %} You see entries by people who work on your customers.{% endif %}</p>
+<p class="muted">Every action in MMIT is recorded here with who did it, when, from where, what kind of event it was, which object it touched and whether it worked. Each entry is locked into a chain of SHA-256 fingerprints, and the latest fingerprint is signed by this server every hour, so any change or deletion shows up when the log is checked.{% if scoped %} You see entries by people who work on your customers.{% endif %}</p>
 {% if v %}<div class="card row" style="gap:0.75rem;flex-wrap:wrap">
 {% if v.ok %}<span class="pill green">Log intact</span>{% else %}<span class="pill red">Log changed</span>{% endif %}
-<span>{{v.rows_checked}} entries checked{% if v.pending %}, {{v.pending}} waiting to be sealed{% endif %}. {{v.anchors_ok}} signed checkpoints OK{% if v.anchors_bad %}, <b>{{v.anchors_bad}} bad</b>{% endif %}.</span>
+<span>{{v.rows_checked}} entries checked ({{v.rows_v2}} with full v2 fingerprints, {{v.rows_v1}} older){% if v.pending %}, {{v.pending}} waiting to be sealed{% endif %}. {{v.anchors_ok}} signed checkpoints OK{% if v.anchors_bad %}, <b>{{v.anchors_bad}} bad</b>{% endif %}.</span>
 <button type="button" class="btn sm" id="verify-integrity" data-verify-audit>Verify Audit Integrity</button> <span id="verify-out" role="status" class="muted"></span> <a class="btn sm sec" href="/audit/verify">Check now</a><a class="btn sm sec" href="/audit/verify?fmt=json">Check (JSON)</a><a class="btn sm sec" href="/audit/head">Signed fingerprint to keep</a>
-<a class="btn sm sec" href="/audit.csv?who={{who|urlencode}}&text={{text|urlencode}}&since={{since}}&until={{until}}">Download CSV</a></div>{% endif %}
-<form class="card row" method="get" style="gap:0.5rem;flex-wrap:wrap"><input name="who" value="{{who}}" placeholder="username"><input name="text" value="{{text}}" placeholder="words in the action" size="28">
+{% set xq = "who=" ~ (who|urlencode) ~ "&text=" ~ (text|urlencode) ~ "&since=" ~ since ~ "&until=" ~ until ~ "&event_type=" ~ (flt.event_type|urlencode) ~ "&outcome=" ~ (flt.outcome|urlencode) ~ "&src=" ~ (flt.src|urlencode) ~ "&target=" ~ (flt.target|urlencode) %}
+<a class="btn sm sec" href="/audit.csv?{{xq}}">Download CSV</a><a class="btn sm sec" href="/audit.xlsx?{{xq}}">Download Excel</a></div>{% endif %}
+{% if health %}<div class="card" id="audit-health"><h3>Audit storage and forwarding</h3>
+<p>{% if health.problems %}<span class="pill red">Needs attention</span>{% for p in health.problems %}<br>{{p}}{% endfor %}{% else %}<span class="pill green">Healthy</span>{% endif %}
+<span class="muted"> Free disk {{health.free_mb}} MB ({{health.free_pct}}%), {{health.unsealed}} entries waiting to be sealed, {{health.spooled}} held in the spool file{% if health.fwd_enabled %}, {{health.fwd_lag}} not yet forwarded{% endif %}.</span></p>
+<form method="post" action="/audit/forwarding" class="row" style="gap:0.5rem;flex-wrap:wrap;align-items:end"><input type="hidden" name="csrf_token" value="{{csrf_token}}">
+<label><input type="checkbox" name="enabled" value="1" {% if fwd.enabled %}checked{% endif %}> Forward the audit log</label>
+<label>Collector <input name="host" value="{{fwd.host}}" placeholder="siem.example.org" size="24"></label>
+<label>Port <input name="port" value="{{fwd.port}}" size="5"></label>
+<label>Protocol <select name="proto">{% for o in ["tcp","tls","udp"] %}<option value="{{o}}" {% if fwd.proto==o %}selected{% endif %}>{{o|upper}}</option>{% endfor %}</select></label>
+<label>Format <select name="format">{% for o,l in [["cef","CEF"],["rfc5424","Syslog (RFC 5424)"]] %}<option value="{{o}}" {% if fwd.format==o %}selected{% endif %}>{{l}}</option>{% endfor %}</select></label>
+<button class="btn sm">Save</button></form>
+<form method="post" action="/audit/forwarding/test" style="margin-top:0.5rem"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sm sec">Send a test event</button> <span class="muted">{{fwd.status or "Not used yet"}}</span></form></div>{% endif %}
+<form class="card row" method="get" style="gap:0.5rem;flex-wrap:wrap"><input name="who" value="{{who}}" placeholder="username"><input name="text" value="{{text}}" placeholder="words in the action" size="24">
+<label>Type <select name="event_type"><option value="">Any</option>{% for o in event_types %}<option value="{{o}}" {% if flt.event_type==o %}selected{% endif %}>{{o}}</option>{% endfor %}</select></label>
+<label>Outcome <select name="outcome"><option value="">Any</option>{% for o in outcomes %}<option value="{{o}}" {% if flt.outcome==o %}selected{% endif %}>{{o}}</option>{% endfor %}</select></label>
+<input name="src" value="{{flt.src}}" placeholder="source address" size="14"><input name="target" value="{{flt.target}}" placeholder="object, e.g. asset:12" size="16">
 <label>From <input type="date" name="since" value="{{since}}"></label><label>To <input type="date" name="until" value="{{until}}"></label><button class="btn sm">Filter</button></form>
-<table class="small"><tr><th>#</th><th>When</th><th>Who</th><th>What</th><th>Fingerprint</th></tr>
-{% for r in rows %}<tr><td>{{r.id}}</td><td><small>{{r.ts}}</small></td><td>{{r.who}}</td><td>{{r.action}}</td><td><code class="small" title="{{r.hash or 'not sealed yet'}}">{{(r.hash or 'pending')[:12]}}</code></td></tr>
-{% else %}<tr><td colspan="5" class="muted">No entries match.</td></tr>{% endfor %}</table>
+<table class="small"><tr><th>#</th><th>When</th><th>Who</th><th>Type</th><th>Outcome</th><th>From</th><th>Object</th><th>What</th>{% if is_admin %}<th>Session</th>{% endif %}<th>Fingerprint</th></tr>
+{% for r in rows %}<tr><td>{{r.id}}</td><td><small>{{r.ts}}</small></td><td>{{r.who}}</td><td>{{r.event_type or ''}}</td><td>{% if r.outcome == 'failure' %}<span class="pill red">failure</span>{% else %}{{r.outcome or ''}}{% endif %}</td><td>{{r.src_ip or ''}}</td><td>{{r.target or ''}}</td><td>{{r.action}}</td>{% if is_admin %}<td><code class="small">{{r.session_hash or ''}}</code></td>{% endif %}<td><code class="small" title="{{r.hash or 'not sealed yet'}}">{{(r.hash or 'pending')[:12]}}</code>{% if r.chain_v == 2 %} <small class="muted">v2</small>{% endif %}</td></tr>
+{% else %}<tr><td colspan="{{ 10 if is_admin else 9 }}" class="muted">No entries match.</td></tr>{% endfor %}</table>
 <script src="/static/compliance.js"></script>{% endblock %}

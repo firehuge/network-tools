@@ -10,5 +10,5 @@ Assets: <input type="search" placeholder="filter…" data-oninput="filterOptions
 Owner groups: {% for g in groups %}<label><input type="checkbox" name="groups" value="{{g}}" {{'checked' if g in (t.groups or [])}}>{{g}}</label> {% endfor %}<br>
 Tags: <input name="tags" value="{{(t.tags or [])|join(',')}}" placeholder="{{tags|join(',') or 'prod,dmz'}}"><br>
 IPs / ranges / CIDRs: <input name="ranges" value="{{t.ranges or ''}}" placeholder="192.0.2.0/24 10.0.0.5 10.1.1.1-50" style="width:300px"><br>
-<details><summary class="small">Options</summary>Ports: <input name="ports" value="{{o.ports or ''}}" placeholder="--top-ports=100 or 22,443,8443"> SSG profile: <input name="profile" value="{{o.profile or ''}}" placeholder="auto: stig › cis_level1_server › standard"></details>
+<details><summary class="small">Options</summary>Ports: <input name="ports" value="{{o.ports or ''}}" placeholder="--top-ports=100 or 22,443,8443"> SSG profile: <input name="profile" value="{{o.profile or ''}}" placeholder="auto: stig › cis_level1_server › standard"> Several profiles in one scan: <input name="profiles" value="{{o.profiles or ''}}" placeholder="stig, cis_server_l1"></details>
 </div></div>{% endmacro %}

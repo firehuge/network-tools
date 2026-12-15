@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  {
+   "id": 1,
+   "text": "state=not running"
+  }
+ ],
+ "control": {
+  "ctrl_id": "LNX-FW",
+  "params": {},
+  "requirement": "A host-based firewall must be active. (synthetic)",
+  "title": "The host firewall is running"
+ },
+ "expected": "Open",
+ "id": "lnx-fw-fails",
+ "must_cite": [
+  "state=not running"
+ ]
+}
