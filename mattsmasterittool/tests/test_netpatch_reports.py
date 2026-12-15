@@ -1,7 +1,7 @@
 """network-device patching compliance in the Customer report (/reports/customer + XLSX) and the audit evidence package
 (network/network_patching_compliance.csv, network/network_upgrade_plans.csv). Org-scoped counts, no cross-customer leak, no secrets."""
 import os, sys, tempfile, re, io, csv, json, zipfile
-D = tempfile.mkdtemp(prefix="rs148-"); os.environ["ITOPS_DB"] = D + "/t.db"; os.environ["DATA_DIR"] = D
+D = tempfile.mkdtemp(prefix="netpatch-reports-"); os.environ["ITOPS_DB"] = D + "/t.db"; os.environ["DATA_DIR"] = D
 for k in ("ITOPS_POLLER", "ITOPS_SCANNER", "ITOPS_RUNNER", "ITOPS_P4"): os.environ[k] = "0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT)
 from fastapi.testclient import TestClient

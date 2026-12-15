@@ -188,7 +188,7 @@ def test_web_shared_ip_picker_pin_and_link(client):
     assert d.status_code == 303 and json.loads((prof.data_dir("flowtraces") / "links.json").read_text()) == []
 
 
-# RS-42 live BGP test (fwtest PA-VM, PAN-OS 11.1): legacy import/export rules deny what no rule matches,
+# Live BGP test (fwtest PA-VM, PAN-OS 11.1): legacy import/export rules deny what no rule matches,
 # and route flags print run together ("A?B"). Synthetic Panorama export, no customer data.
 LEGACY = FX / "synthetic-fm3-panorama-legacy-bgp.xml"
 ALLOW_REST = '<entry name="allow-rest"><enable>yes</enable><used-by><member>BRANCHES</member></used-by><match/><action><allow><update/></allow></action></entry>'

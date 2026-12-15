@@ -6,7 +6,7 @@ recovery poll, verify, CMDB), gated downgrade (typed DOWNGRADE), upload source, 
 import os, sys, tempfile, re, json, base64, hashlib, logging, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-D = tempfile.mkdtemp(prefix="rs149-"); os.environ["ITOPS_DB"] = D + "/t.db"; os.environ["DATA_DIR"] = D
+D = tempfile.mkdtemp(prefix="fortigate-upgrade-"); os.environ["ITOPS_DB"] = D + "/t.db"; os.environ["DATA_DIR"] = D
 for k in ("ITOPS_POLLER", "ITOPS_SCANNER", "ITOPS_RUNNER", "ITOPS_P4"): os.environ[k] = "0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT)
 from fastapi.testclient import TestClient

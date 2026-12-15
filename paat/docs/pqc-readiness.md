@@ -47,24 +47,24 @@ Other Palo Alto PQC items: PA-500, PA-1400, PA-3400 and PA-5500 datasheets now s
 
 ## 4. Live test: RFC 8784 PPK, PA-440 ↔ PA-VM (through Panorama)
 
-### Configuration (temporary objects, names `RS95-*`)
+### Configuration (temporary objects, names `PQC-*`)
 
 | Item | PA-440 (direct, committed) | PA-VM (Panorama template `TPL-LAB-NETWORK`, stack `TS-LAB-EDGE`) |
 | --- | --- | --- |
 | Underlay | new secondary `192.0.2.235/32` on ethernet1/7 (ARP/firewall ARP checked free; a `/24` secondary is refused: "overlapping subnet") | existing `192.0.2.2/24` on ethernet1/1 |
 | Tunnel interface | `tunnel.95` 10.255.95.1/30, zone ITM-VPN, VR default, mgmt profile ITM-PING | `tunnel.95` 10.255.95.2/30, zone ITM-VPN, VR-LAB, MP-LAB-PING |
-| IKE crypto `RS95-PQ-IKE` | AES-256-GCM, hash non-auth, **DH group 21 (P-521)**, 8 h | same |
-| IPsec crypto `RS95-PQ-IPSEC` | ESP AES-256-GCM, auth none, **PFS group 21**, 1 h | same |
-| IKE gateway `RS95-PQ-GW` | IKEv2 only, PSK, `pq-ppk enabled yes`, `negotiation-mode mandatory`, key ID `RS95-PPK-1` | same, peer 192.0.2.235 |
-| Tunnel | `RS95-PQ-TUN` | `RS95-PQ-TUN` |
+| IKE crypto `PQC-IKE` | AES-256-GCM, hash non-auth, **DH group 21 (P-521)**, 8 h | same |
+| IPsec crypto `PQC-IPSEC` | ESP AES-256-GCM, auth none, **PFS group 21**, 1 h | same |
+| IKE gateway `PQC-GW` | IKEv2 only, PSK, `pq-ppk enabled yes`, `negotiation-mode mandatory`, key ID `PQC-PPK-1` | same, peer 192.0.2.235 |
+| Tunnel | `PQC-TUN` | `PQC-TUN` |
 
 XML shape of the PPK block (secret omitted):
 
 ```xml
 <protocol><version>ikev2</version><ikev2>
-  <ike-crypto-profile>RS95-PQ-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd>
+  <ike-crypto-profile>PQC-IKE</ike-crypto-profile><dpd><enable>yes</enable></dpd>
   <pq-ppk><enabled>yes</enabled><negotiation-mode>mandatory</negotiation-mode>
-    <keys><entry name="RS95-PPK-1"><key>(64 hex chars, out of band)</key><enabled>yes</enabled></entry></keys>
+    <keys><entry name="PQC-PPK-1"><key>(64 hex chars, out of band)</key><enabled>yes</enabled></entry></keys>
   </pq-ppk>
 </ikev2></protocol>
 ```
@@ -84,7 +84,7 @@ Data-plane ping across `tunnel.95` was not run (the XML API refuses `ping`; SSH 
 
 Commits: PA-440 jobs 44127 (add), 44136 (PPK off), 44147 (restore); one earlier failed commit 44121/44124 (the `/24` overlap), fixed by using `/32`. Panorama: partial commit job 403 (admin `<api-admin>`, template only), template-stack push job 404. Backups before any change: running-config exports of all three devices on the lab server, mode 600 with `SHA256SUMS`.
 
-**State left:** the RS95 tunnel is **left up** as a working PPK reference for later 11.2/12.1 tests. PSK and PPK live only in 0600 files in a work folder on the lab server. Teardown: delete the tunnel, gateway, crypto profiles, tunnel interface and secondary IP on the PA-440 and commit; delete the same objects from the Panorama template (zone member before the vsys import member) and push; then shred the secret files.
+**State left:** the PQC test tunnel is **left up** as a working PPK reference for later 11.2/12.1 tests. PSK and PPK live only in 0600 files in a work folder on the lab server. Teardown: delete the tunnel, gateway, crypto profiles, tunnel interface and secondary IP on the PA-440 and commit; delete the same objects from the Panorama template (zone member before the vsys import member) and push; then shred the secret files.
 
 ## 5. Live tests: TLS and certificates
 
@@ -147,7 +147,7 @@ All test objects were deleted, and the candidate configs were partially reverted
 
 | # | Gap | Impact | Fix | Needs |
 | --- | --- | --- | --- | --- |
-| 1 | IPsec uses classical DH only (some ITM mesh tunnels still DH20; RS95 used DH21) | HNDL on site-to-site traffic | **Now:** add RFC 8784 PPK (Mandatory where the peer supports it) to Palo-to-Palo tunnels. Works on 11.1 today, Panorama can push it. | Out-of-band PPK distribution process |
+| 1 | IPsec uses classical DH only (some ITM mesh tunnels still DH20; the PQC test used DH21) | HNDL on site-to-site traffic | **Now:** add RFC 8784 PPK (Mandatory where the peer supports it) to Palo-to-Palo tunnels. Works on 11.1 today, Panorama can push it. | Out-of-band PPK distribution process |
 | 2 | No ML-KEM in IKE (RFC 9370) | CNSA 2.0 (new NSS products from 2027-01-01; network gear "prefer" 2026) not met | Upgrade **Panorama first, then firewalls** to **11.2.x (min) or 12.1.x (recommended)**; configure DH21 + `ake-1 kyber-768` (or 1024 for CNSA) + PPK | **Partly done 2026-12-03:** Panorama + PA-VM on 11.2.16-h3 (section 9). PA-440 needs support renewed, then 12.1.10-h4. KEM-to-KEM interop still needs an 11.2+/strongSwan 6 peer. |
 | 3 | Admin GUI/API TLS is classical (X25519/P-256) | HNDL on admin sessions (credentials, configs) | PAN-OS **12.1.2+**: SSL/TLS service profile, TLS 1.3 min, ML-KEM level 3/5 with X25519MLKEM768 + SecP384r1MLKEM1024 | Upgrade (Panorama and firewalls) |
 | 4 | Decryption cannot inspect PQC sessions; NGFW strips PQC groups | Clients lose PQC on decrypted paths; strict-PQC clients are dropped | 12.1.2+ decryption profile PQC tab; meanwhile review decryption logs for PQC groups on no-decrypt rules | Upgrade |
@@ -186,7 +186,7 @@ Panorama disk migration for 12.1 (from Palo docs, not done): power off → add a
 | Panorama | Downloaded 11.2.0 (base) and 11.2.16-h3, installed 11.2.16-h3 (jobs 405 to 407), rebooted. Result: **11.2.16-h3**, management-only mode, content 9173. Panorama ≥ firewall at every step. |
 | PA-VM (via Panorama) | Batch download/upload of 11.2.0 + 11.2.16-h3 to the device (jobs 411 to 414), install job 415 (the batch install API rejects a `<reboot>` element; reboot sent as a targeted op), reboot about 7:22 AM CST, connected again 7:28 AM CST. Result: **11.2.16-h3**, app/threat 9177, connected and in sync. |
 | Licences / content | Flex + Premium valid to 2027-01-17; content above the 11.2 minimum. |
-| Existing tunnels after reboot | ITM-PVM, ITM-FVM, ITM-F5V active (the other ITM peers were already down); **RS95 PPK tunnel to the 11.1 PA-440 re-established**: `PSK/DH21+PPK/AES256-GCM16/COMBINED`. |
+| Existing tunnels after reboot | ITM-PVM, ITM-FVM, ITM-F5V active (the other ITM peers were already down); **PQC PPK tunnel to the 11.1 PA-440 re-established**: `PSK/DH21+PPK/AES256-GCM16/COMBINED`. |
 
 ### PA-440 (11.1.6-h40): manual steps
 
@@ -197,7 +197,7 @@ Target: **12.1.10-h4 (Preferred)**. The PA-440 is standalone, so there's no Pano
 3. Update **Apps + Threats content to 9007 or later** (12.1 minimum; the box is on 9002-9554). Install the latest.
 4. Optional: delete old images (10.1.x, 11.0.0, older 11.1.x) to free space.
 5. `request system software check` → **download 12.1.2** (base image, do not install) → download **12.1.10-h4** → install 12.1.10-h4 → reboot. Skip-version upgrade from 11.1 to 12.1 is allowed.
-6. Verify: `show system info` (sw-version 12.1.10-h4), `show vpn ike-sa gateway RS95-PQ-GW` (PPK tunnel up), then enable RFC 9370 against the PA-VM (section 10).
+6. Verify: `show system info` (sw-version 12.1.10-h4), `show vpn ike-sa gateway PQC-GW` (PPK tunnel up), then enable RFC 9370 against the PA-VM (section 10).
 
 ## 10. Live test: RFC 9370 ML-KEM (IKEv2 additional key exchange) on 11.2.16-h3
 
@@ -207,7 +207,7 @@ Target: **12.1.10-h4 (Preferred)**. The PA-440 is standalone, so there's no Pano
 - Gateway: `protocol ikev2 pq-kem` (`enable`, `negotiation-mode preferred|mandatory`, `block-vulnerable-cipher`), `ike-transform-profile` (PQ KEM transform override) and `ikev2-fragment`.
 - Constraint: **`pq-kem` needs `ikev2-fragment enable yes`**, otherwise the commit is refused ("IKEv2 fragmentation must be enabled when using PQ KEM").
 
-**Test:** the PA-VM side of `RS95-PQ-GW` (pushed from Panorama: partial commit for `<api-admin>` + TS-LAB-EDGE push each time) against the PA-440 on 11.1 (PPK, no RFC 9370). The PA-VM initiated each time (`clear` + `test vpn ike-sa`).
+**Test:** the PA-VM side of `PQC-GW` (pushed from Panorama: partial commit for `<api-admin>` + TS-LAB-EDGE push each time) against the PA-440 on 11.1 (PPK, no RFC 9370). The PA-VM initiated each time (`clear` + `test vpn ike-sa`).
 
 | # | PA-VM config (PPK mandatory unchanged) | Expected | Result |
 | --- | --- | --- | --- |
@@ -281,7 +281,7 @@ Step-by-step guide with screenshots (generic names): kept in the private lab rep
 | ML-DSA certificates | Key types are only RSA, EC, DSA. Importing PQC-Root-CA / ML-DSA-65 / SLH-DSA certs is accepted as a file but shown as `public-key-type RSA`, key size 0 (the host OpenSSL 1.0.2 can't load the key). **Not usable.** F5 still signs with RSA-PSS when a client offers only ML-DSA sigalgs ("wrong signature type"). |
 | IPsec | `ike-peer` PFS groups modp768…8192 / ecp256/384/521 only. **No ML-KEM, no RFC 9370, no RFC 8784 PPK.** |
 
-Test objects (`rs95-pq-*` cipher rules/groups, client/server-ssl profiles, pool, three virtuals on <F5-SELF-IP>:<test ports>, two iRules, three cert entries) were created in the running config only and **all deleted** (0 left; the config was not saved). IPsec IKE SAs to the PA-VM and other peers stayed ESTABLISHED throughout.
+Test objects (`pqc-*` cipher rules/groups, client/server-ssl profiles, pool, three virtuals on <F5-SELF-IP>:<test ports>, two iRules, three cert entries) were created in the running config only and **all deleted** (0 left; the config was not saved). IPsec IKE SAs to the PA-VM and other peers stayed ESTABLISHED throughout.
 
 ## 14. Updated matrix and next steps
 

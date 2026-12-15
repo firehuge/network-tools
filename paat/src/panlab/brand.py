@@ -21,7 +21,7 @@ DESCRIPTION = f"{LONG_NAME} {FOR}: plan, check, approve and push firewall rule c
 CLI = "paat"
 
 # Simple mark: a rounded tile with a three-hop flow (source, firewall, destination).
-# Colours are the RS-41 brand token (#1f5fd6 light; the page CSS uses var(--brand)).
+# Colours are the brand token (#1f5fd6 light; the page CSS uses var(--brand)).
 _MARK_PATHS = ("<path d='M8 22.5c3.5 0 4-13 8-13s4.5 13 8 13' fill='none' stroke='#fff' stroke-width='2.4' "
                "stroke-linecap='round'/><circle cx='8' cy='22.5' r='2.6' fill='#fff'/><circle cx='16' cy='9.5' r='2.9' "
                "fill='#fff'/><circle cx='24' cy='22.5' r='2.6' fill='#fff'/>")
