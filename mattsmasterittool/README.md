@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.38.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.39.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted IT operations platform: one web app that gives every part of an IT shop (network, servers, security, service desk, finance and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -91,14 +91,14 @@ AlmaLinux and RHEL 9 / 10 use the same dnf and SELinux paths as Rocky Linux and 
 Download the release files into one folder, then run these commands from that folder:
 
 ```bash
-tar -xzf mattsmasterittool-0.38.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.38.0-beta.1/ (holds scripts/sign_sums.py)
+tar -xzf mattsmasterittool-0.39.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.39.0-beta.1/ (holds scripts/sign_sums.py)
 sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
 sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
-python3 mattsmasterittool-0.38.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+python3 mattsmasterittool-0.39.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
 ```
 
-- `SHA256SUMS.txt` lists the SHA-256 of the download bundle: `mattsmasterittool-0.38.0-beta.1.tar.gz`, `mattsmasterittool-0.38.0-beta.1.zip` and `mmit-release-ed25519.pub`.
-- `SHA256SUMS` is the **signed** list used by the in-app **Check for updates** button: `mmit-src-0.38.0-beta.1.tar.gz`, `release.json` and `mmit-release-ed25519.pub`. `SHA256SUMS.sig` is its Ed25519 signature.
+- `SHA256SUMS.txt` lists the SHA-256 of the download bundle: `mattsmasterittool-0.39.0-beta.1.tar.gz`, `mattsmasterittool-0.39.0-beta.1.zip` and `mmit-release-ed25519.pub`.
+- `SHA256SUMS` is the **signed** list used by the in-app **Check for updates** button: `mmit-src-0.39.0-beta.1.tar.gz`, `release.json` and `mmit-release-ed25519.pub`. `SHA256SUMS.sig` is its Ed25519 signature.
 - `--ignore-missing` skips files you chose not to download (for example the `.zip` if you only took the `.tar.gz`). Any file you did download must still say **OK**; a `FAILED` line means do not install.
 - The last command checks the signature with the public key. It prints `verified with ...` when the signature is good. Put `--pubfile` **before** `verify`, as shown, because some Python versions can reject options placed after the command. If you unpacked the `.zip` instead, use the same path inside it.
 
@@ -121,7 +121,7 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 | Section | What you get |
 |---|---|
 | [Admin](docs/USER_GUIDE.md#5-admin) | Users and roles, customers and API clients, Settings, SSO / CAC, backup and HA, time sync, diagnostics, About and updates |
-| [Assets & Network](docs/USER_GUIDE.md#6-assets--network) | CMDB and Master CMDB Sync, software inventory, config backups and Git / FTP / SFTP export, IPAM / DHCP / DNS, IPsec tunnels, topology map with Visio / SVG / PNG export, certificates and auto-renewal, DCIM, circuits, lifecycle / EOL |
+| [Assets & Network](docs/USER_GUIDE.md#6-assets--network) | CMDB and Master CMDB Sync, software inventory, config backups and Git / FTP / SFTP export, IPAM / DHCP / DNS, IPsec tunnels, topology map with Visio / SVG / PNG export, certificates and auto-renewal, DCIM, circuits, lifecycle / EOL, renewal & EOL reminders |
 | [Monitoring](docs/USER_GUIDE.md#7-monitoring) | Agents for servers and PCs (Linux, macOS, Windows) with 1-click self-update, agentless monitoring for firewalls and appliances (Device API, SSH, SNMPv3), logs / SIEM, backup jobs |
 | [Operations](docs/USER_GUIDE.md#8-operations) | Server patching, Ansible automation, cloud and FinOps, finance, TBM cost showback, licenses, property, SBOM and vendor risk, vendors and support cases, contacts |
 | [Reports](docs/USER_GUIDE.md#9-reports) | Report library with an in-browser viewer and export, customer reports, CVE posture |

@@ -22,6 +22,8 @@ from app.forms import init11; init11()
 from app.remed import init12; init12()
 from app.p4 import init13; init13()
 from app.p4 import tenancy as ten, alertdedup
+# 0.39: while a kind is on the milestone schedule its legacy per-tick reminder stays quiet; this test covers the legacy path
+ex("UPDATE ms_schedules SET enabled=0 WHERE kind IN ('contract','eol','license')")
 from app import alerts, runner
 
 sent = []

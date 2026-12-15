@@ -18,6 +18,9 @@ sinks = {r[0] for r in db.execute("SELECT k FROM settings WHERE k IN ('webhook_u
 assert not sinks, f"refusing: alert sinks configured {sorted(sinks)} (no external sends during validation)"
 for t in SAM: db.execute(f"DELETE FROM {t}")
 db.execute("DELETE FROM alerts WHERE kind='LICENSE'"); db.execute("DELETE FROM users WHERE username IN ('lic_fin','lic_net')")
+# 0.39: with "License entitlements" on the milestone reminder schedule, expiring entitlements go into the daily digest instead of a
+# LICENSE alert. This suite checks the per-check LICENSE alerts, so it runs with that schedule off and restores it at the end.
+_ms_lic = db.execute("SELECT enabled FROM ms_schedules WHERE kind='license'").fetchone()[0]; db.execute("UPDATE ms_schedules SET enabled=0 WHERE kind='license'")
 db.execute("INSERT INTO users(username,pw_hash,groups,source) VALUES('lic_fin',?,'Finance','local')", (hashpw("Fin-pass-1234!"),))
 db.execute("INSERT INTO users(username,pw_hash,groups,source) VALUES('lic_net',?,'Network','local')", (hashpw("Net-pass-1234!"),)); db.commit()
 def C(u, p): c = httpx.Client(base_url=B, follow_redirects=False, timeout=60); c.post("/login", data={"username": u, "password": p}); return c
@@ -132,4 +135,5 @@ assert db.execute("SELECT COUNT(*) FROM sam_inventory WHERE source='import' AND 
 for t_ in SAM: db.execute(f"DELETE FROM {t_}")
 db.execute("DELETE FROM alerts WHERE kind='LICENSE'"); db.execute("DELETE FROM org_members WHERE username LIKE 'lt_%'"); db.execute("DELETE FROM users WHERE username LIKE 'lt_%'")
 db.execute("DELETE FROM orgs WHERE name LIKE 'LicT %'"); db.execute("DELETE FROM users WHERE username IN ('lic_fin','lic_net')"); db.commit()
+db.execute("UPDATE ms_schedules SET enabled=? WHERE kind='license'", (_ms_lic,)); db.commit()
 print("ALL LICENSES PASS")

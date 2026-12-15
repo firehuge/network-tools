@@ -1,5 +1,5 @@
 /data/
-.venv/
+.venv
 __pycache__/
 *.pyc
 tests/out/
@@ -7,3 +7,4 @@ tests/out/
 cis-samples/
 *.cis.pdf
 dist/
+/out/

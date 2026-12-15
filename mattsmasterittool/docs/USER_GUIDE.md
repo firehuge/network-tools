@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — User Guide
 
-**Version 0.38.0-beta.1 · Public Beta.** This guide walks through every part of MMIT in plain language. You do not need to be an IT expert: each page below says **what it does**, **who uses it**, **how to use it step by step**, and **tips and safety defaults**.
+**Version 0.39.0-beta.1 · Public Beta.** This guide walks through every part of MMIT in plain language. You do not need to be an IT expert: each page below says **what it does**, **who uses it**, **how to use it step by step**, and **tips and safety defaults**.
 
 > MMIT is in public beta. It is free, open-source (Apache-2.0) and provided as-is. Try it in a lab first, keep backups, and send feedback.
 
@@ -77,7 +77,7 @@ Pages in this section: [About](#about) · [API docs](#api-docs) · [Assign exist
 
 `/about`
 
-- **What it does:** Shows the MMIT version (0.38.0-beta.1, Public Beta), build date, git commit, the Supported devices tables (Agentless network devices and Agent-based servers & endpoints, both alphabetical, built from the live connector and agent code) and the **Get the latest version** link to the public `network-tools` folder.
+- **What it does:** Shows the MMIT version (0.39.0-beta.1, Public Beta), build date, git commit, the Supported devices tables (Agentless network devices and Agent-based servers & endpoints, both alphabetical, built from the live connector and agent code) and the **Get the latest version** link to the public `network-tools` folder.
 - **Who uses it:** Everyone; platform admins also see **Check for updates**.
 - **How to use it:**
   1. Open **Admin → About**.
@@ -427,6 +427,17 @@ Pages in this section: [Certificate Automation](#certificate-automation) · [Cer
 - **How to use it:**
   1. Open **PDU power** and add PDUs (SNMPv3).
 - **Tips / safety defaults:** Watch racks above 80 % of their rated power.
+
+### Renewal & EOL reminders
+
+`/reminders`
+
+- **What it does:** One reminder schedule for asset end of life, certificate expiry, contract renewals and license end dates. By default it notes each item at 365, 270, 180, 120, 90, 60 and 30 days, weekly at 23, 16 and 9 days, daily for the last week and on the day, then daily after the date. Each customer gets one digest alert per day instead of one alert per item.
+- **Who uses it:** Network, ISSO, Server, Finance, Auditor, PM (everyone sees only their own customers' items). Global administrators edit the schedule.
+- **How to use it:**
+  1. Open **Renewal & EOL reminders** to see what is coming up in the next 120 days (and what is past due) and the recent digests.
+  2. Global administrators: change the days, the after-due mode (daily, weekly or off) or turn a type off in the **Schedule** table, set the digest hour, or click **Check now**.
+- **Tips / safety defaults:** Each milestone is sent once, even after restarts. While a type is on, its old once-a-day reminder alert stays quiet. Certificates are off by default because the certificate monitor already alerts on expiry. Every schedule change is in the audit log.
 
 ### Software inventory
 

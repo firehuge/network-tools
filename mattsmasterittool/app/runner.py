@@ -74,6 +74,10 @@ def run_pending():
         except Exception as e: log.exception("job %s: %s", j["id"], e)
 
 def finance_alerts():
+    try:
+        from .p4 import milestones as _ms
+        if _ms.covers("contract"): return   # milestone reminders (0.39) send contract renewals in the daily digest
+    except Exception: pass
     for c in q("SELECT * FROM contracts WHERE renewal_date IS NOT NULL AND renewal_date!='' AND renewal_date <= date('now','+90 days')"):
         d = (dt.date.fromisoformat(c["renewal_date"]) - dt.date.today()).days
         alerts.fire("RENEWAL", "critical" if d < 30 else "warning", f"→ Finance: {c['kind']} '{c['name']}' ({c['vendor']}) renews {c['renewal_date']} ({d} days) ${c['cost'] or 0:,.0f}")

@@ -134,7 +134,11 @@ def sweep():
     # agents that stopped reporting for 5 min => down
     for a in q("SELECT * FROM assets WHERE demo=0 AND status!='down' AND (id IN (SELECT asset_id FROM agents WHERE revoked=0) OR EXISTS(SELECT 1 FROM metrics m WHERE m.asset_id=assets.id AND m.source='agent')) AND last_seen < datetime('now','localtime',?)", (f'-{AGENT_DOWN_MINUTES} minutes',)):
         record(a["id"], "agent-timeout", {"down": True})
-    for a in q("SELECT * FROM assets WHERE eol_date IS NOT NULL AND eol_date!='' AND eol_date <= date('now','+90 days')"):
+    try:
+        from .p4 import milestones as _ms
+        eol_by_engine = _ms.covers("eol")
+    except Exception: eol_by_engine = False
+    for a in ([] if eol_by_engine else q("SELECT * FROM assets WHERE eol_date IS NOT NULL AND eol_date!='' AND eol_date <= date('now','+90 days')")):   # milestone reminders own EOL when on
         alerts.fire("EOL", "warning", f"{a['name']} {a['vendor']} {a['model']} (S/N {a['serial']}) EOL {a['eol_date']} - replacement cost est ${a['cost'] or 0:,.0f}")
 
 def start_background(interval=60):

@@ -40,8 +40,8 @@ def _raw(sql, args=()):
         cur = c.execute(sql, args); return cur.fetchall(), cur.lastrowid
 
 # Non-urgent, condition-based reminders re-checked on every scheduler tick: one alert/email per identical message per day
-# (urgent kinds such as P1, DEVICE_DOWN, IPSEC_TUNNEL_DOWN keep the 1-hour window). Milestone schedules replace this in 0.38.
-DAILY_KINDS = {"BUDGET_FORECAST", "BUDGET_OVERRUN", "CERT_WEAK", "EOL", "KEV", "LICENSE", "pam-rotation", "RENEWAL"}
+# (urgent kinds such as P1, DEVICE_DOWN, IPSEC_TUNNEL_DOWN keep the 1-hour window). Milestone schedules (p4/milestones.py, 0.39) replace EOL / RENEWAL / LICENSE expiry here while their schedule is on.
+DAILY_KINDS = {"BUDGET_FORECAST", "BUDGET_OVERRUN", "CERT_WEAK", "EOL", "KEV", "LICENSE", "pam-rotation", "REMINDER_DIGEST", "RENEWAL"}
 
 def fire(kind, severity, message, org_id=None, asset_id=None):
     """Record an alert (owned by org_id / owner_org()) and deliver it to the platform-managed MSP-wide

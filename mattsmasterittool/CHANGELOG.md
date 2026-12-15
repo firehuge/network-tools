@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.39.0-beta.1 - 2026-12-14 (Public Beta)
+
+- **Renewal & EOL reminders** (Operate > Renewal & EOL reminders, /reminders): one schedule engine for asset end of life, certificate expiry, contract renewals and license entitlement end dates. Default schedule: 365, 270 and 180 days; 120, 90, 60 and 30 days; weekly at 23, 16 and 9 days; daily for the last 7 days and on the day; then daily after the date has passed. Global administrators edit the days, the after-due mode (daily, weekly or off) and the digest hour per type, or reset to the defaults; every change is audit-logged with the before and after values.
+  - **One digest, not a flood:** notices are non-urgent, so each customer gets one digest alert per day (at or after the digest hour) listing its new notices; urgent alerts (P1, device down, tunnel down) are unchanged and stay immediate.
+  - **Never sent twice:** each milestone is recorded once (database-enforced), across scheduler ticks, restarts and multiple workers. A digest is claimed before it is raised and reconciled after a crash, so it is raised at most once. An item added late (for example 200 days out) gets the current milestone only, not every missed one. A renewed contract or re-dated asset starts a fresh series and its stale pending notice is dropped.
+  - **Tenancy and access:** notices and digests belong to the item's customer; users see only their customers' items; the schedule editor and Check now are for global administrators; CSRF on every change.
+  - While a type is on the schedule, its old once-a-day reminder alert (EOL, RENEWAL, LICENSE expiry) stays quiet. Certificates are off by default because the certificate monitor already raises tiered expiry alerts that close themselves on renewal; turn the type on to also list certificates in the digest.
+  - Idempotent migration (ms_schedules, ms_notices, ms_digests); existing schedule edits are never overwritten.
+- **Fixed: pfSense IPsec tunnel status.** The read-only check now runs `swanctl` through `/bin/sh` with its full path, so a pfSense account whose login shell is tcsh no longer hides a permission error. An empty or unreadable SA list is reported as **Unknown**, never as Down, so tunnel monitoring no longer raises a false tunnel-down alert; the message says when the pfSense sudo package is missing.
+- **Testing:** see [docs/test-cases/release-0.39.0-beta.1.md](docs/test-cases/release-0.39.0-beta.1.md) (full unit + E2E run, installers on 7 platforms, live SNMPv3 polling and 95th percentile, live nginx sign-in throttle, live pfSense IPsec status, signed upgrade on the lab server).
+
 ## 0.38.0-beta.1 - 2026-12-13 (Public Beta)
 
 - **Behaviour change: unmapped LDAP/SSO users are now denied by default.** A directory or SSO account whose groups map to no role template on Admin > Access & roles can no longer sign in (it used to land as a Customer-group user). To keep the old behaviour, map the groups or turn on the least-privilege portal default on Access & roles. Forgot-password requests now honour the sign-in lockouts and write fail2ban lines.

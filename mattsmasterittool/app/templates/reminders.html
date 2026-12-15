@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% block body %}
+<h1>Renewal &amp; end-of-life reminders</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">One schedule engine for asset end of life, certificates, contracts and license entitlements. Notices are collected at each milestone and sent as one digest per customer per day (at or after {{hour}}:00), never one by one. Each milestone is sent once.</p>
+
+<h2>Coming up (next 120 days and past due)</h2>
+{% if upcoming %}
+<table>
+<tr><th>Due</th><th>Days left</th><th>Item</th><th>Type</th><th>Next reminder</th></tr>
+{% for r in upcoming %}
+<tr><td>{{r.due}}</td><td><span class="pill {{ 'red' if r.level=='high' else 'yellow' if r.level=='warning' else 'grey' }}">{{r.days_left}}</span></td><td>{{r.label}}</td><td>{{r.kind}}</td><td>{{r.next or '—'}}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">Nothing due in the next 120 days.</p>{% endif %}
+
+<h2>Recent digests</h2>
+{% if digests %}
+<table>
+<tr><th>#</th><th>Day</th><th>Customer</th><th>Notices</th><th>Severity</th><th>State</th><th>Alert</th></tr>
+{% for d in digests %}
+<tr><td>{{d.id}}</td><td>{{d.day}}</td><td>{{ orgs.get(d.org_id, 'Platform') if d.org_id is not none else 'Platform' }}</td><td>{{d.items}}</td><td>{{d.severity or '—'}}</td><td>{{d.state}}</td><td>{% if d.alert_id %}<a href="/alerts">#{{d.alert_id}}</a>{% else %}—{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No digests sent yet.</p>{% endif %}
+
+<h2>Schedule</h2>
+<table>
+<tr><th>Type</th><th>On</th><th>Days before the due date</th><th>After the due date</th><th>Last changed</th>{% if is_admin %}<th></th>{% endif %}</tr>
+{% for s in schedules %}
+<tr>
+{% if is_admin %}
+<td>{{s.label}}</td>
+<td colspan="3"><form method="post" action="/reminders/schedule" class="row tight">
+<input type="hidden" name="kind" value="{{s.kind}}">
+<label><input type="checkbox" name="enabled" value="1" {% if s.enabled %}checked{% endif %}> On</label>
+<input name="offsets" value="{{ s.offsets|join(', ') }}" size="48" aria-label="Days before the due date for {{s.label}}">
+<select name="after_mode" aria-label="After the due date for {{s.label}}">{% for m in after_modes %}<option value="{{m}}" {% if m==s.after_mode %}selected{% endif %}>{{m}}</option>{% endfor %}</select>
+<button class="btn sm">Save</button></form></td>
+<td class="muted">{{s.updated_by or ''}} {{s.updated_ts or ''}}</td>
+<td><form method="post" action="/reminders/schedule/reset"><input type="hidden" name="kind" value="{{s.kind}}"><button class="btn sm sec">Defaults</button></form></td>
+{% else %}
+<td>{{s.label}}</td><td>{{ 'yes' if s.enabled else 'no' }}</td><td>{{ s.offsets|join(', ') }}</td><td>{{s.after_mode}}</td><td class="muted">{{s.updated_by or ''}} {{s.updated_ts or ''}}</td>
+{% endif %}
+</tr>
+{% endfor %}
+</table>
+<p class="muted">Defaults: {{defaults}} days before (0 = the due day), then daily after the due date. Certificates are off by default because the certificate monitor already raises expiry alerts. While a type is on, its old once-a-day reminder alert stays quiet.</p>
+{% if is_admin %}
+<div class="row">
+<form method="post" action="/reminders/hour" class="row tight"><label>Digest hour (0-23) <input name="hour" value="{{hour}}" size="3"></label> <button class="btn sm">Save</button></form>
+<form method="post" action="/reminders/run"><button class="btn sm sec">Check now</button></form>
+</div>
+{% endif %}
+{% endblock %}

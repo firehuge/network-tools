@@ -216,9 +216,11 @@ with TestClient(app, raise_server_exceptions=True) as c:
         denied = "connecting to 'unix:///var/run/charon.vici' failed: Permission denied\n"
         assert G.parse_swanctl(denied, "203.0.113.9")[0] == "Unknown" and "permission denied" in G.parse_swanctl(denied, "203.0.113.9")[1]
         assert "no SA" not in G.parse_swanctl(denied, "203.0.113.9")[1]
-        assert G.parse_swanctl("", "203.0.113.9")[1].startswith("no SA")
+        assert G.parse_swanctl("", "203.0.113.9") == ("Unknown", G.SWANCTL_NO_OUTPUT) and mv.tunnel_is_down("Unknown", [{"detail": G.SWANCTL_NO_OUTPUT}]) is False
+        assert G.parse_swanctl("Gateway output\n", "203.0.113.9")[1].startswith("no SA")
+        assert G.PFSENSE_SWANCTL.startswith("sh -c '/usr/local/sbin/swanctl") and "MMIT_NO_SUDO" in G.PFSENSE_SWANCTL_SUDO
         assert mv.tunnel_is_down("Unknown", [{"detail": G.PFSENSE_PERM_MSG}]) is False and mv.tunnel_is_down("Unknown", [{"detail": "no SA to 1.2.3.4"}]) is True
-        src = (ROOT / "app/p4/ipsec.py").read_text(); assert "swanctl --list-sas 2>/dev/null" not in src and "sudo -n swanctl" in src
+        src = (ROOT / "app/p4/ipsec.py").read_text(); assert "swanctl --list-sas 2>/dev/null" not in src and "PFSENSE_SWANCTL_SUDO" in src
         ok("pfSense: control-socket permission denied is reported as a privilege problem (never 'no SA'), sudo -n fallback, never counted as down")
         tid = ex("INSERT INTO ipsec_tunnels(org_id, asset_id, name, status, peer_ip, mode) VALUES(?,?,?,?,?,?)", (oa, core, "b2-tun", "Active", "203.0.113.9", "partner"))
         assert cb.post(f"/ipsec/{tid}/monitor", data={"on": "1", "csrf_token": TB}, follow_redirects=False).status_code in (403, 404)

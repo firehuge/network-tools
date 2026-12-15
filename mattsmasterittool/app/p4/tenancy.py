@@ -62,7 +62,9 @@ ORG_TABLES = ["assets", "tickets", "changes", "grc_systems", "vault_creds", "vs_
               # People & Org Directory: NULL org_id = internal work directory (visible to staff); memberships follow the person
               "people", "teams",
               # Access model follow-up: scan runs and the e-sign ledger carry their owner (NULL = global admin only / MSP-internal respectively)
-              "vs_runs", "esign"]
+              "vs_runs", "esign",
+              # Milestone reminders (0.39): notices and daily digests carry their owner (NULL = global admin only)
+              "ms_notices", "ms_digests"]
 # Shared facility: NULL org_id is VISIBLE to tenants (structure only). Other NULL-org tables stay hidden.
 SHARED_FACILITY_TABLES = frozenset({
     "dcim_sites", "dcim_rooms", "dcim_rows", "dcim_racks", "dcim_circuits", "dcim_pdus",

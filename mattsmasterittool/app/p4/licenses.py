@@ -261,7 +261,10 @@ def _alerts_for(view, prefix, label, fire):
         keys = []
         if p["status"] == "Under-licensed": keys.append((f"short:{p['id']}:{p['consumed']}:{p['entitled']}", "warning", f"License shortfall: {p['name']} uses {p['consumed']} {p['metric']}(s), owns {p['entitled']} (exposure ${p['exposure']:,.2f})"))
         if p["prohibited"] and p["devices"]: keys.append((f"prohib:{p['id']}:{','.join(p['devices'])}", "critical", f"Prohibited software {p['name']} installed on: {', '.join(p['devices'][:10])}"))
-        for e in p["expiring"]: keys.append((f"exp:{e['id']}:{e['end_date']}", "info", f"License entitlement for {p['name']} (PO {e['po'] or '-'}, qty {e['qty']}) expires {e['end_date']}"))
+        try:
+            from . import milestones as _ms; _by_engine = _ms.covers("license")
+        except Exception: _by_engine = False
+        for e in ([] if _by_engine else p["expiring"]): keys.append((f"exp:{e['id']}:{e['end_date']}", "info", f"License entitlement for {p['name']} (PO {e['po'] or '-'}, qty {e['qty']}) expires {e['end_date']}"))
         for k, sev, m in keys:
             k = prefix + k
             if not _R("SELECT 1 FROM sam_alerted WHERE k=?", (k,)):

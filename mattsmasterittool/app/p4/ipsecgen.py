@@ -483,6 +483,13 @@ SWANCTL_DENIED = re.compile(r"permission denied|connecting to '[^']*vici' failed
 PFSENSE_PERM_MSG = ("permission denied: this SSH account cannot read strongSwan's control socket (charon.vici), so the SA list could not be read. "
                     "Tunnel state is unknown, not down. Use an account allowed to run swanctl (admin, or sudo for 'swanctl --list-sas'), or check Status > IPsec in the GUI.")
 
+# pfSense SSH accounts often get tcsh (or the console menu) as their shell: a bare "2>&1" is not valid there, so stderr (the
+# permission error) was lost and the empty output read as "no SA" (a false Down for tunnel monitoring). Run through /bin/sh with
+# the full path; sudo is an optional pfSense package, so the fallback says when it is missing instead of failing silently.
+PFSENSE_SWANCTL = "sh -c '/usr/local/sbin/swanctl --list-sas 2>&1'"
+PFSENSE_SWANCTL_SUDO = "sh -c 'if command -v sudo >/dev/null 2>&1; then sudo -n /usr/local/sbin/swanctl --list-sas 2>&1; else echo MMIT_NO_SUDO; fi'"
+SWANCTL_NO_OUTPUT = "no output from swanctl (strongSwan may not be running, or this account cannot run it). Tunnel state is unknown, not down."
+
 def swanctl_denied(txt):
     return bool(SWANCTL_DENIED.search(txt or ""))
 
@@ -490,6 +497,8 @@ def swanctl_denied(txt):
 def parse_swanctl(txt, peer_ip):
     """pfSense / strongSwan 'swanctl --list-sas': IKE SA lines '... ESTABLISHED ... remote ... @ IP' with child 'INSTALLED' lines."""
     t = txt or ""
+    if not t.strip():
+        return "Unknown", SWANCTL_NO_OUTPUT
     if SWANCTL_DENIED.search(t):
         return "Unknown", PFSENSE_PERM_MSG
     blocks = re.split(r"\n(?=\S)", t)
