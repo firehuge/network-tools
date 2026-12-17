@@ -27,7 +27,7 @@ db.commit()
 adm.post("/users/save", data={"username": "ar_net", "password": "Ar-Api-Pass-31!", "name": "ar", "email": "ar@e2e.local", "groups": "Network"})
 adm.post(f"/orgs/{O['A']}/member", data={"username": "ar_net", "role": "operator"})
 db.execute("INSERT INTO audit(ts,who,action) VALUES('2026-11-02 08:00:00','ar_net','AR marker A')"); db.commit()
-ALL = "licenses:read changes:read tickets:read finance:read software:read audit:read vulns:read edge:read"
+ALL = "licenses:read changes:read tickets:read finance:read software:read audit:read vulns:read edge:read pii:read"  # pii:read: the audit check reads "who" (personal details are hidden without it since 0.42)
 r = adm.post("/orgs/clients/new", data={"name": "ar-a", "org_id": str(O["A"]), "scopes_all": ALL})
 sec = re.search(r'<code id="secret">([^<]+)</code>', r.text).group(1); cid = db.execute("SELECT client_id FROM api_clients WHERE name='ar-a'").fetchone()[0]
 assert set(db.execute("SELECT scopes FROM api_clients WHERE client_id=?", (cid,)).fetchone()[0].split()) == set(ALL.split()); ok("new scopes can be granted to an API client")
@@ -53,5 +53,5 @@ T2 = {"Authorization": "Bearer " + tok("tickets:read")}
 assert h.get("/api/v1/changes", headers=T2).status_code == 403 and h.get("/api/v1/audit", headers=T2).status_code == 403; ok("token without the scope gets 403")
 assert h.get("/api/v1/changes").status_code == 401; ok("no token -> 401")
 assert db.execute("SELECT COUNT(*) FROM audit WHERE who=? AND action LIKE 'API read %'", (f"api:{cid}",)).fetchone()[0] >= 5; ok("every API read is audited")
-spec = h.get("/api/v1/openapi.json").json(); assert {"/api/v1/changes", "/api/v1/audit", "/api/v1/finance"} <= set(spec["paths"]) and "audit:read" in spec["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"]; ok("OpenAPI lists new paths and scopes")
+spec = h.get("/api/v1/openapi.json", headers=T).json(); assert {"/api/v1/changes", "/api/v1/audit", "/api/v1/finance"} <= set(spec["paths"]) and "audit:read" in spec["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"]; ok("OpenAPI lists new paths and scopes")
 clean(); print("API READ SCOPES ALL OK")

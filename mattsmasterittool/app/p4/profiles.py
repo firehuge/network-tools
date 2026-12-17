@@ -355,8 +355,10 @@ def propose(u, kind, sid, key, justification, risk, expires):
     if key not in registry() and key not in params_registry(): _fail(400, "unknown setting or parameter")
     if not justification.strip() or not risk.strip(): _fail(400, "a justification and a risk note are required")
     today = dt.date.today()
+    expires = (expires or "").strip() if isinstance(expires, str) else expires
+    if not expires: _fail(400, "an expiry date is required (YYYY-MM-DD); new exceptions default to one year from today")
     try: ed = dt.date.fromisoformat(expires)
-    except ValueError: _fail(400, "expiry must be a date (YYYY-MM-DD)")
+    except (ValueError, TypeError): _fail(400, "expiry must be a date (YYYY-MM-DD)")
     if ed <= today or ed > today + dt.timedelta(days=365): _fail(400, "expiry must be in the future and at most 365 days ahead")
     a = active(kind, sid); p = resolve(a["profile_id"]) if a else resolve("baseline")
     e = (p["values"].get(key) or p["params"].get(key)) if p else None
@@ -514,7 +516,7 @@ def _fmt(v):
 def _ctx(u, tab, msg=""):
     cat = catalog()
     return dict(tab=tab, msg=msg, cat=cat, assign=visible(u, "profile_assignment"), devs=visible(u, "profile_deviation"), runs=latest_runs(u), scopes=_scopes_for(u), fmt=_fmt,
-                plat=bool(u.get("is_platform_admin")), problems=_CACHE.get("problems", []), conflicts=conflicts(), today=dt.date.today().isoformat(), reg=registry())
+                plat=bool(u.get("is_platform_admin")), problems=_CACHE.get("problems", []), conflicts=conflicts(), today=dt.date.today().isoformat(), default_expiry=(dt.date.today() + dt.timedelta(days=365)).isoformat(), reg=registry())
 
 # ---------------- routes ----------------
 def _read(u):

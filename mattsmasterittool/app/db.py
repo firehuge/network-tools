@@ -264,6 +264,7 @@ def init():
         from . import seed2; seed2.run(); ex("INSERT OR REPLACE INTO settings(k,v) VALUES('seed2_done','1')")
     from .forms import init11; init11()
     from .remed import init12; init12()
+    from .compliance import cstatus as _cst; _cst.migrate()   # B-74: findings.owner + finding_controls
     from .p4 import init13; init13()
     from . import authguard as _ag; _ag.migrate()
     from .p4 import mfa as _mfa; _mfa.migrate()

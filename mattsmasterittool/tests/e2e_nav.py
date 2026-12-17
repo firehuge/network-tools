@@ -47,6 +47,6 @@ assert len(ha) > 100 and "/settings" not in hn and hn <= ha and {h for g, _, L i
 ok(f"Ctrl-K palette data is role-aware (admin {len(pa)}, Network {len(pn)} pages); pre-B-70 menu URLs not in it: {sorted(lost) or 'none'}")
 assert re.search(r'<link rel="stylesheet" href="/static/mmit.css\?v=[\w.\-]+">', a.get("/tickets").text) and a.get("/static/mmit.js").status_code == 200; ok("stylesheet + script served from /static")
 allm = {h for g, _, L in nav(a)[0] for h, _, _ in L}; assert "/poam" not in allm and a.get("/poam").status_code == 200; ok("/poam is not a sidebar entry and still opens")
-_t = a.get("/compliance/poam").text; assert 'class="hubtabs' in _t and 'href="/poam"' in _t[_t.index('class="hubtabs'):_t.index("</nav>", _t.index('class="hubtabs'))]; ok("Plans & action items tab bar carries the old action tracker tab")
+_t = a.get("/compliance/poam").text; assert 'class="hubtabs' in _t and 'href="/compliance/exceptions"' in _t[_t.index('class="hubtabs'):_t.index("</nav>", _t.index('class="hubtabs'))] and 'href="/poam"' in _t; ok("Compliance phase 2: Action items opens under Exceptions & POA&M, which links the old action tracker")
 for un in ("nav_net", "nav_fin", "nav_ctr"): db.execute("DELETE FROM users WHERE username=?", (un,))
 db.commit(); print("ALL NAV PASS")

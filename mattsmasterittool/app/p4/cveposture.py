@@ -122,6 +122,10 @@ def _age_days(ts):
 @router.get("/posture/cve", response_class=HTMLResponse)
 def cve_posture(request: Request, u=Depends(user), org: int = 0, kev: int = 0, msg: str = ""):
     require(u, *ROLES)
+    if not org:   # Compliance phase 2: Patch status merged into Vulnerabilities > By device; the per-customer report (?org=) stays here
+        from fastapi.responses import RedirectResponse
+        if not request.query_params.get("pick"): return RedirectResponse("/vulnerabilities/by-device", 303)
+        # ?pick=1: the customer picker, opened from the By device view, so the per-customer report stays reachable
     orgs = _orgs_for(u)
     data = None; org_row = None
     if org:

@@ -36,6 +36,25 @@ for vendor, (text, bad, keep) in SAMPLES.items():
     assert all(k in out for k in keep), (vendor, [k for k in keep if k not in out], out)
     assert redact(out, vendor) == out; assert len(out.splitlines()) == len(text.splitlines()) or vendor == "pem"
 ok("redaction covers Cisco, Junos, FortiGate, PAN, RouterOS, pfSense, F5 and PEM keys; structure and non-secret lines survive; idempotent")
+# ---- wpa_supplicant / hostapd: wpa_passphrase=, wpa_psk=, psk= (quoted and unquoted), through cfgredact and the on-screen redact_config
+from app.compliance.redact import redact_config
+WPA = ("network={\n    ssid=\"lab-net\"\n    wpa_passphrase=WpaPhrasePlain1\n    wpa_passphrase=\"Wpa Quoted Phrase 2\"\n    wpa_psk=\"WpaPskQuoted3\"\n"
+       "    wpa_psk=0123456789abcdefWpaPsk4\n    psk=\"Hostapd Psk Quoted 5\"\n    psk='HostapdSingleQuoted6'\n    psk=HostapdPskPlain7\n    key_mgmt=WPA-PSK\n}\n"
+       "interface=wlan0\nssid=lab-ap\nwpa_passphrase=HostapdPhrase8\n")
+WPA_BAD = ["WpaPhrasePlain1", "Wpa Quoted Phrase 2", "WpaPskQuoted3", "0123456789abcdefWpaPsk4", "Hostapd Psk Quoted 5", "HostapdSingleQuoted6", "HostapdPskPlain7", "HostapdPhrase8"]
+for nm, fn in (("cfgredact", redact), ("redact_config", redact_config)):
+    out = fn(WPA)
+    assert not [b for b in WPA_BAD if b in out], (nm, [b for b in WPA_BAD if b in out], out)
+    assert all(k in out for k in ("ssid=\"lab-net\"", "key_mgmt=WPA-PSK", "interface=wlan0", "ssid=lab-ap")), (nm, out)
+    assert fn(out) == out and len(out.splitlines()) == len(WPA.splitlines()), (nm, out)
+    assert out.count("<redacted") == len(WPA_BAD), (nm, out)
+ok("wpa_passphrase=, wpa_psk= and psk= are masked (quoted and unquoted) by cfgredact and redact_config; SSIDs and key_mgmt survive; idempotent")
+for v in ('wpa_passphrase=<redacted:abc123>', 'psk=<redacted:abc123>', "wpa_psk=<redacted:abc123>"):
+    assert redact(v) == v and redact_config(v) == v, v   # the markers the first pass writes are kept unchanged
+for v in ('psk="Quoted Once 9"', "wpa_psk='Single Once 9'", 'wpa_passphrase="Phrase Once 9"'):
+    o = redact(v); assert "Once 9" not in o and redact(o) == o and redact_config(redact_config(v)) == redact_config(v), (v, o)
+assert redact("set authmethod psk\n") == "set authmethod psk\n" and "psk" in redact("psk 0123abcd\n")
+ok("already-masked wpa values are left as they are; bare 'psk' keywords without '=' are untouched")
 a1 = redact("snmp-server community alpha RO\n"); a2 = redact("snmp-server community alpha RW\n"); b1 = redact("snmp-server community bravo RO\n")
 assert a1.split()[2] == a2.split()[2] != b1.split()[2]; ok("same secret -> same marker, changed secret -> different marker (diffs still show a change)")
 

@@ -21,7 +21,7 @@ def test_compliance_pack():
     from app import nav
     CP.migrate(); CP.migrate(); PE.migrate()
     assert q("SELECT COUNT(*) n FROM cmp_policies", one=True)["n"] == 4; ok("migrations idempotent (run twice): 4 starter policies seeded once")
-    labels = [l for _h, l in nav.HUBS["compliance"]]; assert labels[0] == "Overview" and "Workspace" in labels and len(labels) <= 8; ok("B-70: Compliance overview hub in task order (Overview first, <= 8 tabs); the other old tabs moved to Plans & action items and Audits & reviews")
+    labels = [l for _h, l in nav.HUBS["compliance"]]; assert labels == ["Overview", "Findings", "Devices", "Controls", "Exceptions & POA&M", "Scans & imports"]; ok("Compliance phase 2: Compliance area in task order (Overview first, 6 tabs); Workspace opens from Overview")
     oa = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('CP Org A', NULL, '2026-01-01')"); ob = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('CP Org B', NULL, '2026-01-01')")
     for un, grp, plat in (("cp_adm", "Admin", 1), ("cp_isso", "ISSO", 0), ("cp_net", "Network", 0), ("cp_hd", "Help Desk", 0), ("cp_cust", "Customer", 0), ("cp_custb", "Customer", 0), ("cp_old", "Server", 0)):
         ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,?)", (un, hashpw(PW), un, un + "@x.invalid", grp, plat))
@@ -180,7 +180,7 @@ def test_compliance_pack():
     from app import nav_registry as _R   # B-70: Home > Section > Hub > Tab from the registry
     isso_u = {"username": "cp_isso", "group_list": ["ISSO"]}
     exp = lambda pth: "/".join(l for l, _h in nav.crumbs(isso_u, pth))
-    assert crumbs("cp_isso", "/compliance/hub") == "Home/Security & Compliance/Overview", crumbs("cp_isso", "/compliance/hub")
+    assert crumbs("cp_isso", "/compliance/hub") == "Home/Security & Compliance/Compliance/Overview", crumbs("cp_isso", "/compliance/hub")   # Compliance phase 2: hub label Compliance
     for pth in ("/compliance/poam", "/compliance/cdrl", "/compliance/capa", "/compliance/dr", "/compliance/policies", "/compliance/calendar", "/compliance/access-reviews", "/reports/iso", "/reports/qbr", "/poam"):
         assert crumbs("cp_isso", pth) == exp(pth) and exp(pth).endswith(_R.PAGE_BY_HREF[pth].label), (pth, crumbs("cp_isso", pth), exp(pth))
     assert crumbs("cp_isso", f"/compliance/poam/{pid}") == exp("/compliance/poam") + f"/{it['poam_key']}", crumbs("cp_isso", f"/compliance/poam/{pid}")

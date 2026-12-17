@@ -298,5 +298,11 @@
   "match": "prefix",
   "kind": "topbar",
   "reason": "top-bar search results and theme switch"
+ },
+ {
+  "path": "/integrations/meraki",
+  "match": "exact",
+  "kind": "redirect",
+  "reason": "legacy URL that redirects to its page"
  }
 ]

@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Findings{% endblock %}{% block body %}
+{% import "_ui.html" as ui with context %}{{ ui.page_header("Findings", purpose) }}
+<p class="legend">One row per problem: the same problem on many devices is one row. Pick rows and assign an owner to fix them.</p>
+<form method="get" class="row card" id="cf-filter" action="/compliance/findings">
+<label>Severity <select name="sev"><option value="">Any</option>{% for s in sevs %}<option {{'selected' if s==sev}}>{{s}}</option>{% endfor %}</select></label>
+<label>Owner <select name="owner"><option value="">Anyone</option><option value="none" {{'selected' if owner=='none'}}>Nobody yet</option>{% for t in owner_teams %}<option value="group:{{t}}" {{'selected' if owner=='group:'~t}}>{{t}} team</option>{% endfor %}</select></label>
+<label>Type <select name="kind"><option value="">Any</option>{% for k, l in [('compliance','Failed check'),('vuln','Vulnerability')] %}<option value="{{k}}" {{'selected' if k==kind}}>{{l}}</option>{% endfor %}</select></label>
+<label>Search <input name="q" value="{{qt}}" placeholder="Title, device or CVE"></label> <button class="btn sm">Show</button></form>
+{% if not fgroups %}{{ ui.empty_state("No open findings.", "Findings appear here after scans, imports and checks find a problem on a device.", [("/compliance/scans", "Open Scans & imports")], kind="filtered" if (sev or owner or kind or qt) else "none") }}
+{% else %}
+<form method="post" action="/findings/bulk" id="cf-bulk"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="back" value="/compliance/findings">
+{% if can_assign %}<div class="row card" id="cf-assign"><input type="hidden" name="action" value="assign"><label>Assign owner <select name="owner"><option value="me">Me</option>{% for t in owner_teams %}<option value="group:{{t}}">{{t}} team</option>{% endfor %}<option value="">Clear owner</option></select></label> <button class="btn sm">Assign selected</button></div>{% endif %}
+<table class="dense" id="cf-table"><caption class="sr-only">Open findings, one row per problem</caption><thead><tr>{% if can_assign %}<th scope="col"><span class="sr-only">Select</span></th>{% endif %}<th scope="col">Problem</th><th scope="col">Severity</th><th scope="col">Devices</th><th scope="col">Owner</th><th scope="col">First seen</th></tr></thead><tbody>
+{% for g in fgroups %}<tr>{% if can_assign %}<td><input type="checkbox" name="gids" value="{{g.ids|join(',')}}" aria-label="Select {{g.title}}"></td>{% endif %}
+<td><a href="/findings/{{g.ids[0]}}">{{g.title}}</a></td><td>{{g.severity}}</td><td>{{g.device_count}}</td><td>{{g.owner_labels|join(', ')}}</td><td class="muted">{{(g.first_seen or '')[:10]}}</td></tr>{% endfor %}</tbody></table>
+<p class="small muted">{{fgroups|length}} problem(s) across {{total}} open finding(s).</p></form>{% endif %}
+{% include "_comp_more.html" %}
+{% endblock %}

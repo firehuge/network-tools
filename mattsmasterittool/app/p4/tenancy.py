@@ -16,7 +16,7 @@ import httpx
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import JSONResponse, HTMLResponse
 # defined before the app imports below: app.p4.apiread extends these while app.main is still loading (circular import)
-SCOPES = {"assets:read": "List assets", "findings:read": "List findings / vulnerabilities", "grc:read": "RMF systems and OSCAL POA&M",
+SCOPES = {"assets:read": "Devices (assets): name, type, vendor, model, OS, address, site, status", "findings:read": "Findings from scans and checks", "grc:read": "RMF systems and OSCAL POA&M",
           "esign:read": "E-signature chain verification"}
 from .. import db
 from ..db import q, ex, now, hashpw
@@ -99,6 +99,7 @@ MODULE_ACCESS = {
     "/statuspage": "tenant", "/backups": "tenant", "/ipsec": "tenant", "/reports": "tenant", "/posture": "tenant",
     "/stockroom": "tenant", "/services": "tenant", "/itsm": "system_only", "/change": "tenant", "/problems": "tenant", "/portal": "tenant",
     "/proposals": "system_only", "/api/audit": "tenant", "/people": "tenant", "/hr": "tenant", "/api/search": "tenant", "/api/activity": "tenant", "/api/ui": "tenant", "/preview": "system_only",
+    "/api/meraki/webhook": "public",  # Meraki webhook receiver authenticated by its URL token + shared secret
     "/integrations": "tenant", "/settings/time": "system_only", "/settings/backup": "system_only", "/ha": "system_only",
     "/status": "public", "/health": "public", "/login": "public", "/about": "public", "/legal": "public",
 }
@@ -381,7 +382,7 @@ def current():
 _tables = {}
 # Enterprise business modules (E-01 / E-06 / E-07 / E-11) register their own tables here at import time (table -> SQL condition),
 # so each module ships its scoping rule with its schema instead of editing the chain below.
-EXTRA_TABLE_RULES = {}
+EXTRA_TABLE_RULES = {"asset_tombstones": "in_scope(org_id)"}   # deleted devices kept for CMDB sync (apiq): their customer only, NULL never visible to a tenant
 def tables():
     if not _tables:
         for t in [r["name"] for r in q_raw("SELECT name FROM sqlite_master WHERE type='table'")]:
@@ -804,7 +805,7 @@ def client_new(request: Request, u=Depends(user), org_id: str = Form(...), name:
 def client_disable(cid: int, u=Depends(user)):
     c = q_raw("SELECT * FROM api_clients WHERE id=?", (cid,))
     if not c or not _can(u, c[0]["org_id"]): raise HTTPException(403)
-    ex("UPDATE api_clients SET disabled=1 WHERE id=?", (cid,)); ex("DELETE FROM api_tokens WHERE client_id=?", (c[0]["client_id"],)); audit(u, f"API client {c[0]['client_id']} disabled")
+    ex("UPDATE api_clients SET disabled=1, prev_secret_hash=NULL, prev_until=0 WHERE id=?", (cid,)); ex("DELETE FROM api_tokens WHERE client_id=?", (c[0]["client_id"],)); audit(u, f"API client {c[0]['client_id']} disabled")
     return go("/orgs", "Client disabled; its tokens are revoked")
 
 @router.post("/orgs/platform-admin")
@@ -833,13 +834,15 @@ async def token(request: Request):
     err = lambda e, code=400: JSONResponse({"error": e}, code, headers={"Cache-Control": "no-store"})
     if form.get("grant_type") != "client_credentials": return err("unsupported_grant_type")
     c = q_raw("SELECT * FROM api_clients WHERE client_id=? AND disabled=0", (cid or "",))
-    if not c or not db.checkpw(sec or "", c[0]["secret_hash"]): apiq.note_fail(request); return err("invalid_client", 401)
+    good = bool(c) and (db.checkpw(sec or "", c[0]["secret_hash"]) or bool(c[0].get("prev_secret_hash") and (c[0].get("prev_until") or 0) > time.time() and db.checkpw(sec or "", c[0]["prev_secret_hash"])))
+    if not good: apiq.note_fail(request); return err("invalid_client", 401)
     if c[0]["org_id"] is None: return err("invalid_client", 401)  # platform-wide API clients not issued in v2
     have = c[0]["scopes"].split(); want = (form.get("scope") or "").split() or have
     if set(want) - set(have): return err("invalid_scope")
     tok = secrets.token_urlsafe(32)
     with db.conn() as k:
         k.execute("DELETE FROM api_tokens WHERE exp<? AND COALESCE(kind,'oauth')='oauth'", (time.time(),))
+        k.execute("UPDATE api_clients SET last_used=? WHERE client_id=?", (db.now(), cid))
         k.execute("INSERT INTO api_tokens(token_hash,client_id,org_id,scopes,exp,kind,created) VALUES(?,?,?,?,?,'oauth',?)", (hashlib.sha256(tok.encode()).hexdigest(), cid, c[0]["org_id"], " ".join(want), time.time() + 3600, db.now()))
     return JSONResponse({"access_token": tok, "token_type": "Bearer", "expires_in": 3600, "scope": " ".join(want)}, headers={"Cache-Control": "no-store"})
 
@@ -852,18 +855,18 @@ def api_auth(request: Request, scope: str):
 def api_assets(request: Request):
     from . import apiq
     tok = apiq.authenticate(request, "assets:read")
-    return apiq.listing(request, tok, "assets", "SELECT id, name, type, vendor, model, os_version, ip, site, status, last_seen, org_id FROM assets", [], apiq.COLS_ASSETS, legacy_unlimited=True)
+    return apiq.assets_listing(request, tok)
 @router.get("/api/v1/findings")
 def api_findings(request: Request, status: str = ""):
     from . import apiq
     tok = apiq.authenticate(request, "findings:read")
     sql = "SELECT f.id, f.asset_id, a.name asset, f.title, f.severity, f.status, f.first_seen, f.disposition FROM findings f JOIN assets a ON a.id=f.asset_id"
-    return apiq.listing(request, tok, "findings", sql + (" WHERE f.status=?" if status else ""), [status] if status else [], apiq.COLS_FINDINGS, legacy_unlimited=True)
+    return apiq.listing(request, tok, "findings", sql + (" WHERE f.status=?" if status else ""), [status] if status else [], apiq.COLS_FINDINGS)
 @router.get("/api/v1/systems")
 def api_systems(request: Request):
     from . import apiq
     tok = apiq.authenticate(request, "grc:read")
-    return apiq.listing(request, tok, "systems", "SELECT id, name, kind, baseline, impact_c, impact_i, impact_a, emass_id, org_id FROM grc_systems", [], apiq.COLS_SYSTEMS, legacy_unlimited=True)
+    return apiq.listing(request, tok, "systems", "SELECT id, name, kind, baseline, impact_c, impact_i, impact_a, emass_id, org_id FROM grc_systems", [], apiq.COLS_SYSTEMS)
 @router.get("/api/v1/systems/{sid}/poam")
 def api_poam(sid: int, request: Request):
     api_auth(request, "grc:read")
@@ -871,13 +874,22 @@ def api_poam(sid: int, request: Request):
     from . import grc; return grc.oscal_poam(sid)
 @router.get("/api/v1/esign/verify")
 def api_esign(request: Request):
-    api_auth(request, "esign:read"); from . import approvals; return approvals.verify()
+    api_auth(request, "esign:read"); from . import approvals
+    # the viewer-shaped result: this customer's record count and only problems on records it can see (never other customers' ids or the chain head)
+    return approvals.verify_for({"is_platform_admin": False})
 
 def openapi():
     """OpenAPI 3.1 generated from the real routes (app/p4/apispec.py); a static copy per release is in docs/api/."""
     from . import apispec; return apispec.spec()
 @router.get("/api/v1/openapi.json")
-def openapi_route(): return openapi()
+def openapi_route(request: Request):
+    """The document needs a signed-in session or a valid API key (any scope)."""
+    try:
+        user(request); return openapi()
+    except HTTPException: raise
+    except Exception: pass
+    from . import apiq
+    apiq.authenticate(request, None); return openapi()
 @router.get("/apidocs", response_class=HTMLResponse)
 def docs(request: Request, u=Depends(user)): return render(request, "api_docs.html", u, spec=openapi())
 

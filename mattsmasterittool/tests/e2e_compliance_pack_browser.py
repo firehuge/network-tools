@@ -1,4 +1,4 @@
-"""Compliance Pack browser E2E (real headless browser, isolated server only): Compliance Hub tab bar (alphabetical), POA&M add + auto-feed
+"""Compliance Pack browser E2E (real headless browser, isolated server only): Compliance area tab bar (the six phase 2 tabs), POA&M add + auto-feed
 import + federal exports, ISO/ITIL evidence index + Verify Audit Integrity, CDRL workflow + customer portal e-signed acceptance, DR plan + test
 log, access review campaign + decisions, policy acknowledgement (e-signed), QBR report + snapshot, Ctrl-K finds POA&M. Zero external requests and
 zero console / page errors. Optional dark screenshots: E2E_SHOTS=<dir>. Usage: MMIT_PWFILE=... python tests/e2e_compliance_pack_browser.py BASE"""
@@ -42,9 +42,13 @@ with sync_playwright() as pwr:
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); a.screenshot(path=os.path.join(SHOTS, name), full_page=full)
     def go(a, path): a.goto(B + path); a.wait_for_load_state("networkidle")
     a = ctx("admin", pw)
-    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert len(labels) == 8 and labels[0] == "Overview" and "Device checks" in labels, labels   # B-70/B-72: one registry tab bar; the roll-up is the first tab
-    assert a.locator("nav.side a.on, .side a[aria-current=page]").count() >= 0
-    ok("Security & Compliance: eight registry tabs, Overview (the roll-up) first")
+    TABS = ["Overview", "Findings", "Devices", "Controls", "Exceptions & POA&M", "Scans & imports"]   # Compliance phase 2: the approved 6-tab Compliance area
+    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert labels == TABS, labels
+    assert a.locator("nav.hubtabs a.on").all_inner_texts() == ["Overview"]
+    ok("Compliance: the six phase 2 tabs (Overview, Findings, Devices, Controls, Exceptions & POA&M, Scans & imports), Overview first and active")
+    # POA&M (Action items) opens under Exceptions & POA&M and marks that tab
+    go(a, "/compliance/poam"); assert a.locator("nav.hubtabs a").all_inner_texts() == TABS and a.locator("nav.hubtabs a.on").all_inner_texts() == ["Exceptions & POA&M"], a.locator("nav.hubtabs a.on").all_inner_texts()
+    ok("/compliance/poam shows the same six tabs with Exceptions & POA&M active")
     # POA&M
     go(a, "/compliance/poam")
     if not a.is_visible("#poam-new input[name=title]"): a.click("details.card summary:has-text('Add a POA')")

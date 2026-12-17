@@ -129,7 +129,13 @@ def maybe_complete_change(cid):
 def set_disposition(fid, kind, just, milestone, who):
     if kind not in DISPOSITIONS: raise ValueError("bad disposition")
     if not just.strip(): raise ValueError("A justification is required")
+    milestone = (milestone or "").strip()
     if kind in ("Risk Acceptance", "POA&M") and not milestone: raise ValueError("A milestone / review date is required")
+    if milestone:
+        try:
+            md = dt.date.fromisoformat(milestone)
+        except ValueError: raise ValueError("The milestone / review date must be a date (YYYY-MM-DD)")
+        milestone = md.isoformat()
     f = q("SELECT * FROM findings WHERE id=?", (fid,), one=True)
     status = "Pending Verification" if kind == "Manual Fix" else f["status"]
     isso = "Pending" if kind != "Manual Fix" else None   # risk/POA&M go straight to ISSO; manual fix needs rescan or evidence first

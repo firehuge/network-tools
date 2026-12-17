@@ -1,6 +1,6 @@
 """B-36 API quality. Script style (own temp DB), offline, 192.0.2.x fixtures. Drives the real routes: error envelope, request ids, rate-limit headers and 429, B-13 filters
 and paging on the lists, ETag/304, idempotent creates, personal access tokens (scopes, expiry, address allow-list, revoke, audit, request log), versioning and the tenant boundary.
-Older client behaviour (old fields, legacy parameters, no limit on assets/findings/systems) is checked alongside."""
+Older client behaviour (old fields, legacy parameters) is checked alongside; since 1.5.0 every list pages at 100 by default and 1000 at most."""
 import os, sys, tempfile, re, json, time
 D = tempfile.mkdtemp(); os.environ["ITOPS_DB"] = D + "/t.db"; os.environ["DATA_DIR"] = D
 for k in ("ITOPS_POLLER", "ITOPS_SCANNER", "ITOPS_RUNNER", "ITOPS_P4"): os.environ[k] = "0"
@@ -88,10 +88,14 @@ with TestClient(app) as web, TestClient(app) as ta, TestClient(app) as tb, TestC
     for qs, code in (("f_nope=1", "invalid_query"), ("sort=nope", "invalid_query"), ("f_id=abc", "invalid_filter"), ("page=0", "invalid_parameter"), ("limit=x", "invalid_parameter"), ("after_id=-x", "invalid_parameter")):
         r = t(qs); assert r.status_code == 400 and err(r)["code"] == code, (qs, r.status_code, r.text[:200])
     ok("an unknown column, a bad sort, an unreadable filter or a bad number is a 400 with a code, never silently ignored")
-    assert t("limit=99999").json()["count"] == 7 and t("limit=0").json()["count"] == 1; ok("limit is clamped as before (1 to 5000)")
+    assert t("limit=99999").json()["count"] == 7 and t("limit=0").json()["count"] == 1; ok("limit is clamped (1 to 1000)")
     assert t("status=Closed").json()["total"] == 2 and t("status=Closed&f_priority=P3").json()["total"] == 1; ok("the older status parameter still works, alone and with the new filters")
     assert not any("B-" in x["title"] for x in t("q=B-").json()["items"]) and t("f_org_id=" + str(O["B"])).json()["total"] == 0; ok("filters cannot reach the other customer's rows")
-    j = api.get("/api/v1/assets", headers=H(TA)).json(); assert j["count"] == 12 and j["next_after_id"] is None and set(j["items"][0]) == {"id", "name", "type", "vendor", "model", "os_version", "ip", "site", "status", "last_seen", "org_id"}; ok("assets with no limit still return every row with the old fields (v1 compatibility)")
+    r = api.get("/api/v1/assets", headers=H(TA)); j = r.json(); assert r.headers["x-page-limit"] == "100" and j["count"] == 12 and j["next_after_id"] is None
+    assert {"id", "name", "type", "vendor", "model", "os_version", "ip", "site", "status", "last_seen", "org_id"} <= set(j["items"][0]); ok("assets with no limit get the first 100 rows, with the old fields kept")
+    for p in ("assets", "findings", "systems"):
+        assert api.get(f"/api/v1/{p}?limit=999999", headers=H(TA)).headers["x-page-limit"] == "1000"
+    ok("assets, findings and systems are no longer unlimited: default 100, at most 1000")
     j = api.get("/api/v1/assets?limit=5&f_type=router&sort=-name&page=2", headers=H(TA)).json(); assert j["total"] == 6 and [x["name"] for x in j["items"]] == ["A-host01"]; ok("assets: limit, filter and sort together")
     j = api.get("/api/v1/changes?limit=2", headers=H(TA)).json(); assert j["count"] == 2 and j["next_after_id"] and all("approvals" in x for x in j["items"]) and j["total"] == 3; ok("changes keep their approvals and gain the same paging")
     assert api.get("/api/v1/changes?since=2026-12-11", headers=H(TA)).json()["total"] == 2; ok("changes: the older since filter still works")
@@ -167,11 +171,17 @@ with TestClient(app) as web, TestClient(app) as ta, TestClient(app) as tb, TestC
     ex("DELETE FROM settings WHERE k IN ('api_rate_per_min','api_pat_max_days','api_log_days')"); apiq.bust_cfg()
 
     # ---- versioning and the document ----
-    r = api.get("/api/v1/openapi.json"); s = r.json(); assert r.status_code == 200 and s["openapi"] == "3.1.0" and s["info"]["version"] == apiq.API_DOC_VERSION; ok("the OpenAPI document needs no sign-in")
+    r = nobody.get("/api/v1/openapi.json"); assert r.status_code == 200, "a signed-in session reads the document"
+    from fastapi.testclient import TestClient as _TC
+    with _TC(app) as anon:
+        r = anon.get("/api/v1/openapi.json"); assert r.status_code == 401 and r.json()["error"]["code"] in ("missing_token", "invalid_token")
+        assert anon.get("/api/v1/openapi.json", headers=H("mmit_pat_not-a-real-token")).status_code == 401
+    r = api.get("/api/v1/openapi.json", headers=H(TA)); s = r.json(); assert r.status_code == 200 and s["openapi"] == "3.1.0" and s["info"]["version"] == apiq.API_DOC_VERSION == "1.5.0"
+    ok("the OpenAPI document needs a signed-in session or a valid key (anonymous and bad keys get 401)")
     cr = s["paths"]["/api/v1/tickets"]["post"]; assert any(p["name"] == "Idempotency-Key" and p["required"] for p in cr["parameters"]) and "title" in cr["requestBody"]["content"]["application/json"]["schema"]["properties"] and "201" in cr["responses"] and "422" in cr["responses"]; ok("the document describes the create body, the Idempotency-Key header and the error responses")
     ls = s["paths"]["/api/v1/tickets"]["get"]; names = {p["name"] for p in ls["parameters"]}; assert {"limit", "after_id", "page", "q", "sort", "f_priority", "f_created", "status"} <= names and "oauth2" in ls["security"][0] and "tickets:read" in ls["security"][0]["oauth2"]; ok("list endpoints document paging, q, sort, one f_<column> per column and their scope")
     assert set(s["components"]["securitySchemes"]) == {"oauth2", "bearer"} and "tickets:write" in s["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"] and {"Error", "OAuthError"} <= set(s["components"]["schemas"]); ok("security schemes, scopes (including the new write scopes) and the error schema are in it")
-    pg = web.get("/apidocs"); assert pg.status_code == 200 and "Idempotency-Key" in pg.text and "/apitokens" in pg.text and "f_priority" in pg.text and "cdn" not in pg.text.lower() and "http://" not in re.sub(r"https?://HOST", "", pg.text).replace("http://www.w3.org", ""); ok("the docs page lists endpoints, scopes and examples, offline")
+    pg = web.get("/apidocs"); assert pg.status_code == 200 and "Idempotency-Key" in pg.text and "/apitokens" in pg.text and "f_priority" in pg.text and "cdn" not in re.sub(r'nonce="[^"]*"', "", pg.text.lower()) and "http://" not in re.sub(r"https?://HOST", "", pg.text).replace("http://www.w3.org", ""); ok("the docs page lists endpoints, scopes and examples, offline (the random CSP nonce is ignored: it can contain 'cdn' by chance)")
     apiq.DEPRECATED["/api/v1/tickets"] = {"sunset": "Thu, 01 Jul 2027 00:00:00 GMT", "link": "/docs/api/README.md#deprecations"}
     try: r = api.get("/api/v1/tickets?limit=1", headers=H(TA)); assert r.headers["deprecation"] == "true" and r.headers["sunset"].startswith("Thu, 01 Jul 2027") and 'rel="deprecation"' in r.headers["link"]
     finally: apiq.DEPRECATED.clear()

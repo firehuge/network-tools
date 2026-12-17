@@ -1,0 +1,106 @@
+{% extends "base.html" %}{% block title %}Device sources{% endblock %}{% block body %}
+{% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
+<div class="lv-head"><h1>Device sources</h1>
+{% if orgs|length > 1 %}<form method="get" class="row"><label>Customer <select name="org">{% for oid, name in orgs %}<option value="{{oid}}" {{'selected' if oid==org}}>{{name}}</option>{% endfor %}</select></label><button class="btn sm sec">Open</button></form>{% endif %}</div>
+<p class="muted">Read-only connections to network controllers. Synced devices go into the selected customer's asset list; SD-WAN certificate expiry and Mist certificates go into the Expiring soon list. Settings belong to the selected customer; only its tenant admins and global admins can change them. Passwords and API tokens are encrypted and never shown again. Only GET requests are sent to the controllers, over HTTPS.</p>
+{# One card per source. Each source has its own card. #}
+{% for p in sources %}{% set c = p.c or {} %}
+<div class="card" id="source-{{p.kind}}"><h2>{{p.label}}</h2>
+<form method="post" action="/integrations/cisco/{{p.kind}}/save"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}">
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if c.enabled}}> Connection on</label>
+<label>Server URL <input name="base_url" value="{{c.base_url or ''}}" placeholder="https://controller.example.com" autocomplete="off"></label>
+<div class="row"><label>User name <input name="username" value="{{c.username or ''}}" autocomplete="off"></label>
+<label>Password <input type="password" name="password" value="" autocomplete="new-password" placeholder="{{'saved (leave blank to keep)' if c.has_password else ''}}"></label></div>
+<label><input type="checkbox" name="verify_tls" value="1" {{'checked' if c.get('verify_tls', 1)}}> Check the server TLS certificate (recommended)</label>
+<p><button class="btn green">Save</button></p></form>
+{% if p.c %}<p>{% if c.enabled %}<span class="pill green">On</span>{% else %}<span class="pill grey">Off</span>{% endif %}
+{% if c.last_test_ts %} Last test {{c.last_test_ts}}: {% if c.last_test_ok %}<span class="pill green">passed</span>{% else %}<span class="pill red">failed</span>{% endif %} <span class="small">{{c.last_test_msg}}</span>{% endif %}
+{% if c.last_sync_ts %} <span class="small">Last sync {{c.last_sync_ts}}: {{c.last_sync_msg}}</span>{% endif %}</p>
+<div class="row">
+<form method="post" action="/integrations/cisco/{{p.kind}}/test"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Test connection</button></form>
+{% if c.enabled %}<form method="post" action="/integrations/cisco/{{p.kind}}/sync"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Sync now</button></form>{% endif %}
+<form method="post" action="/integrations/cisco/{{p.kind}}/delete" data-confirm="Turn this connection off and erase the saved password?"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm ghost">Disconnect</button></form>
+</div>
+{% if p.devices %}<table class="dense"><thead><tr><th scope="col">Device</th><th scope="col">Serial</th><th scope="col">State</th></tr></thead><tbody>
+{% for d in p.devices if d.asset_id %}<tr><td><a href="/assets/{{d.asset_id}}">{{d.name}}</a></td><td>{{d.serial or ''}}</td><td>{{'present' if d.present else 'not seen in last sync'}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% else %}<p class="muted">Not set up for this customer yet.</p>{% endif %}
+</div>
+{% endfor %}
+{% if mist %}{% set c = mist.c or {} %}
+<div class="card" id="source-mist"><h2>Juniper Mist (read-only)</h2>
+<p class="muted small">Uses a Mist API token (token authentication only). Synced access points, switches and gateways go into the selected customer's asset list; Mist organization CA, SSL proxy and RADSec CA certificates go into the Expiring soon list. The API token is encrypted and never shown again. Only GET requests are sent to Mist, over HTTPS.</p>
+<form method="post" action="/integrations/mist/save"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}">
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if c.enabled}}> Connection on</label>
+<div class="row"><label>Cloud region <select name="region">{% for k, label, url in mist.regions %}<option value="{{k}}" {{'selected' if (c.region or 'global01')==k}}>{{label}}{% if url %} ({{url}}){% endif %}</option>{% endfor %}</select></label>
+<label>Custom HTTPS URL <input name="custom_url" value="{{c.base_url if c.region=='custom' else ''}}" placeholder="https://api.example.com" autocomplete="off"></label></div>
+<div class="row"><label>Organization ID <input name="mist_org_id" value="{{c.mist_org_id or ''}}" placeholder="leave blank to use the token's only organization" autocomplete="off"></label>
+<label>API token <input type="password" name="api_token" value="" autocomplete="new-password" placeholder="{{'saved (leave blank to keep)' if c.has_token else ''}}"></label></div>
+<label><input type="checkbox" name="verify_tls" value="1" {{'checked' if c.get('verify_tls', 1)}}> Check the server TLS certificate (recommended)</label>
+<p><button class="btn green">Save</button></p></form>
+{% if mist.c %}<p>{% if c.enabled %}<span class="pill green">On</span>{% else %}<span class="pill grey">Off</span>{% endif %}
+{% if c.last_test_ts %} Last test {{c.last_test_ts}}: {% if c.last_test_ok %}<span class="pill green">passed</span>{% else %}<span class="pill red">failed</span>{% endif %} <span class="small">{{c.last_test_msg}}</span>{% endif %}
+{% if c.last_sync_ts %} <span class="small">Last sync {{c.last_sync_ts}}: {{c.last_sync_msg}}</span>{% endif %}</p>
+<div class="row">
+<form method="post" action="/integrations/mist/test"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Test connection</button></form>
+{% if c.enabled %}<form method="post" action="/integrations/mist/sync"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Sync now</button></form>{% endif %}
+<form method="post" action="/integrations/mist/delete" data-confirm="Turn this connection off and erase the saved API token?"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm ghost">Disconnect</button></form>
+</div>
+{% if mist.devices %}<table class="dense"><thead><tr><th scope="col">Device</th><th scope="col">Type</th><th scope="col">Serial</th><th scope="col">State</th></tr></thead><tbody>
+{% for d in mist.devices if d.asset_id %}<tr><td><a href="/assets/{{d.asset_id}}">{{d.name}}</a></td><td>{{d.type or ''}}</td><td>{{d.serial or ''}}</td><td>{{'present' if d.present else 'not seen in last sync'}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if mist.certs %}<p class="small">Certificates: {% for k in mist.certs %}{{k.name}} (expires {{(k.not_after or '')[:10]}}){{'; ' if not loop.last}}{% endfor %} · <a href="/certmon/expiring">Expiring soon</a></p>{% endif %}
+{% else %}<p class="muted">Not set up for this customer yet.</p>{% endif %}
+</div>
+{% endif %}
+{% if meraki %}{% set c = meraki.c or {} %}{% set d = meraki.d or {} %}
+<div class="card" id="source-meraki"><h2>Cisco Meraki (beta, read-only) <span class="pill yellow">Beta</span></h2>
+<p class="muted small">Reads Meraki organizations, networks, devices, licenses, device status, wireless health and firmware through the Meraki Dashboard API. Synced devices go into the selected customer's asset list; offline devices raise an alert once per outage. Only GET requests are sent to Meraki, over HTTPS, and only to the Meraki regional API hosts. The API key and webhook secret are encrypted and never shown again.</p>
+<form method="post" action="/integrations/meraki/save"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}">
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if c.enabled}}> Connection on (nothing is read while off)</label>
+<div class="row"><label>API key <input type="password" name="api_key" value="" autocomplete="new-password" placeholder="{{'saved (leave blank to keep)' if c.has_key else 'Dashboard API key (read-only admin recommended)'}}"></label>
+{% if meraki.loopback %}<label>Base URL (test harness: a Meraki region or an http://127.0.0.1 mock) <input name="base_url" value="{{c.base_url or 'https://api.meraki.com/api/v1'}}"></label>
+{% else %}<label>Region (base URL) <select name="base_url">{% for label, url in meraki.regions %}<option value="{{url}}" {{'selected' if (c.base_url or 'https://api.meraki.com/api/v1')==url}}>{{label}}</option>{% endfor %}</select></label>{% endif %}</div>
+<h3>Organizations</h3>
+{% if d.orgs %}{% for o in d.orgs %}<label class="small"><input type="checkbox" name="org_ids" value="{{o.meraki_org_id}}" {{'checked' if o.meraki_org_id in c.orgs_sel}}> {{o.name}}{% if o.licensing_model %} <span class="muted">({{o.licensing_model}})</span>{% endif %}</label>{% endfor %}
+{% else %}<p class="muted small">Save the API key, then use Test connection to list the organizations this key can read.</p>{% endif %}
+<div class="row"><label>Check device status every <select name="status_minutes">{% for m in meraki.status_mins %}<option value="{{m}}" {{'selected' if (c.status_minutes or 5)==m}}>{{m}} min</option>{% endfor %}</select></label>
+<label>Refresh inventory every <select name="inventory_minutes">{% for m in meraki.inv_mins %}<option value="{{m}}" {{'selected' if (c.inventory_minutes or 60)==m}}>{{ (m // 60) ~ ' h' }}</option>{% endfor %}</select></label></div>
+<h3>Webhook alerts</h3>
+<label><input type="checkbox" name="webhook_on" value="1" {{'checked' if c.webhook_on}}> Accept Meraki webhook alerts</label>
+<label class="small"><input type="checkbox" name="webhook_secret_new" value="generate"> Generate a new shared secret on save</label>
+<p class="muted small">Offline devices raise an urgent alert once per outage; alerting and dormant devices and non-critical webhook alerts are summarised in one daily digest.</p>
+<p><button class="btn green">Save</button></p></form>
+{% if meraki.c %}<p>{% if c.enabled %}<span class="pill green">On</span>{% else %}<span class="pill grey">Off</span>{% endif %}
+{% if c.last_test_ts %} Last test {{c.last_test_ts}}: {% if c.last_test_ok %}<span class="pill green">passed</span>{% else %}<span class="pill red">failed</span>{% endif %} <span class="small">{{c.last_test_msg}}</span>{% endif %}
+{% if c.last_sync_ts %}<br><span class="small">Last inventory sync {{c.last_sync_ts}}. {{c.last_sync_msg}}</span>{% elif c.last_sync_msg %}<br><span class="small">{{c.last_sync_msg}}</span>{% endif %}</p>
+{% if d.counts %}<p class="small">Devices: {% for k, v in d.counts.items() %}<span class="pill {{'green' if k=='online' else 'red' if k=='offline' else 'yellow' if k=='alerting' else 'grey'}}">{{v}} {{k}}</span> {% endfor %}{% if c.last_status_ts %} (status read {{c.last_status_ts}}){% endif %}</p>{% endif %}
+<div class="row">
+<form method="post" action="/integrations/meraki/test"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Test connection</button></form>
+{% if c.enabled %}<form method="post" action="/integrations/meraki/sync"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Sync now</button></form>{% endif %}
+<form method="post" action="/integrations/meraki/delete" data-confirm="Turn the connection off and erase the saved API key and webhook secret?"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm ghost">Disconnect</button></form>
+</div>
+<h3>Webhook receiver</h3>
+{% if c.webhook_on %}<p class="small">Meraki dashboard &gt; Network-wide &gt; Alerts &gt; Webhooks: add an HTTP server with this URL and the shared secret, then pick it as an alert recipient. Meraki needs a public HTTPS URL with a trusted certificate.</p>
+<p><code class="small">{{meraki.hook_url}}</code></p>
+<p class="small">Shared secret: {% if c.has_secret %}<span class="pill green">set</span> (shown only once, when generated){% else %}<span class="pill red">not set</span>{% endif %}</p>
+<form method="post" action="/integrations/meraki/webhook/rotate" data-confirm="Make a new receiver URL and shared secret? The old ones stop working at once."><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm ghost">Rotate URL and secret</button></form>
+{% else %}<p class="muted small">Off. Turn on "Accept Meraki webhook alerts" to get a receiver URL.</p>{% endif %}
+{% else %}<p class="muted">Not set up for this customer yet.</p>{% endif %}
+{% if d.orgs and meraki.c and c.last_sync_ts %}<h3>Licenses</h3><table class="dense"><thead><tr><th scope="col">Organization</th><th scope="col">Model</th><th scope="col">Status</th><th scope="col">Expires</th><th scope="col">Licensed devices</th></tr></thead><tbody>
+{% for o in d.orgs if o.meraki_org_id in c.orgs_sel %}<tr><td>{{o.name}}</td><td>{{o.licensing_model or ''}}</td>
+<td>{% if o.license %}{{o.license.status or ''}}{% else %}<span class="muted small">{{o.license_msg or 'not read yet'}}</span>{% endif %}</td><td>{{(o.license or {}).expirationDate or ''}}</td>
+<td class="small">{% for m, n in ((o.license or {}).licensedDeviceCounts or {}).items()|sort %}{{m}}: {{n}}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if d.nets %}<h3>Networks</h3><div class="mon-wrap"><table class="dense"><thead><tr><th scope="col">Network</th><th scope="col">Products</th><th scope="col">Devices</th><th scope="col">Wireless (24 h)</th><th scope="col">SSIDs (enabled)</th><th scope="col">Firmware</th></tr></thead><tbody>
+{% for n in d.nets %}<tr><td>{{n.name}}</td><td class="small">{{n.product_types|replace(',', ', ')}}</td><td>{{n.devices}}</td>
+<td class="small">{% if n.wireless %}{% if n.wireless.success_pct is not none %}{{n.wireless.success_pct}}% connected{% else %}no attempts{% endif %} <span class="muted">(fail: assoc {{n.wireless.stats.assoc}}, auth {{n.wireless.stats.auth}}, DHCP {{n.wireless.stats.dhcp}}, DNS {{n.wireless.stats.dns}})</span>{% elif n.wireless_msg %}<span class="muted">{{n.wireless_msg}}</span>{% endif %}</td>
+<td class="small">{% if n.wireless %}{% for s in n.wireless.ssids if s.enabled %}{{s.name}} <span class="muted">({{s.authMode}})</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}{% endif %}</td>
+<td class="small">{% if n.firmware %}{% for p, f in n.firmware.items() %}{{p}}: {{f.current}}{% if f.next %} → {{f.next}}{% elif f.latest_stable and f.latest_stable != f.current %} (stable {{f.latest_stable}}){% endif %}{{ '; ' if not loop.last }}{% endfor %}{% elif n.firmware_msg %}<span class="muted">{{n.firmware_msg}}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if d.devs %}<h3>Devices</h3><div class="mon-wrap"><table class="dense"><thead><tr><th scope="col">Device</th><th scope="col">Model</th><th scope="col">Serial</th><th scope="col">Type</th><th scope="col">Network</th><th scope="col">Status</th><th scope="col">Firmware</th><th scope="col">Upgrade</th><th scope="col">End of life</th></tr></thead><tbody>
+{% for x in d.devs %}<tr><td>{% if x.asset_id %}<a href="/assets/{{x.asset_id}}">{{x.name or x.serial}}</a>{% else %}{{x.name or x.serial}}{% endif %}</td><td>{{x.model}}</td><td class="small">{{x.serial}}</td><td class="small">{{x.product_type}}</td><td class="small">{{x.network or ''}}</td>
+<td><span class="pill {{'green' if x.status=='online' else 'red' if x.status=='offline' else 'yellow' if x.status=='alerting' else 'grey'}}">{{x.status or 'unknown'}}</span></td><td class="small">{{x.firmware}}</td><td class="small">{{x.upgrade_info or ''}}</td><td class="small">{{x.eox_status or ''}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if d.hooks %}<h3>Recent webhook alerts</h3><table class="dense"><thead><tr><th scope="col">Received</th><th scope="col">Alert</th><th scope="col">Level</th><th scope="col">Device</th><th scope="col">Network</th><th scope="col">MMIT handling</th></tr></thead><tbody>
+{% for h in d.hooks %}<tr><td class="small muted">{{h.ts}}</td><td>{{h.alert_type}} <span class="muted small">{{h.alert_type_id}}</span></td><td>{{h.level}}</td><td class="small">{{h.device_name or h.serial}}</td><td class="small">{{h.network_name}}</td><td class="small">{{h.handling}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if meraki.acts %}<details><summary class="small">Recent Meraki activity</summary><table class="dense"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Result</th></tr></thead><tbody>
+{% for a in meraki.acts %}<tr><td class="small muted">{{a.ts}}</td><td>{{a.who}}</td><td>{{a.action}}</td><td class="small">{% if a.ok %}<span class="pill green">ok</span>{% else %}<span class="pill red">failed{% if a.status %} {{a.status}}{% endif %}</span>{% endif %} {{a.message}}</td></tr>{% endfor %}</tbody></table></details>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

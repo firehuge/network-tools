@@ -1,32 +1,54 @@
 {% extends "base.html" %}{% block body %}
-<h1>API tokens</h1>
-<p class="muted">Personal access tokens for scripts and integrations. Each belongs to an API client, so it can never see more than that client's customer, and it carries only the scopes you tick. Tokens expire, can be limited to your own addresses, and every use is logged below. <a href="/apidocs">API docs</a></p>
+<h1>API keys</h1>
+<p class="muted">Keys let outside tools read MMIT data. Every key belongs to an API client, which belongs to one customer, so a key never sees more than that customer and the customers below it, and only the data areas (scopes) it was given. Keys can be narrowed to some customers and to your own addresses, they expire, and every use is logged below. Secrets (passwords, keys, pre-shared keys, communities) are never returned; personal details and configuration text need the extra scopes <code>pii:read</code> and <code>config_text:read</code>. <a href="/apidocs">API docs</a></p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-{% if new_secret %}<div class="msg" style="border-color:#c90">🔑 <b>{{new_secret.what}}</b> ({{new_secret.id}}). Copy this token now. Only a hash is stored and it will not be shown again.<br><code id="secret">{{new_secret.secret}}</code></div>{% endif %}
-<div class="card"><h3>Create a token</h3>
-{% if clients %}<form method="post" action="/apitokens/new" class="row"><input type="hidden" name="csrf_token" value="{{csrf_token}}">
-<select name="client" aria-label="API client" required>{% for c in clients %}<option value="{{c.id}}">{{c.name}} ({{c.client_id}})</option>{% endfor %}</select>
-<input name="name" placeholder="token name, e.g. nightly-sync" aria-label="Token name" maxlength="80" required>
-<input name="days" type="number" min="1" max="{{max_days}}" value="90" aria-label="Days until it expires" title="Days until it expires (1 to {{max_days}})" style="width:6rem">
-<input name="allow_ips" placeholder="allowed addresses, e.g. 192.0.2.0/24 (optional)" aria-label="Allowed addresses" style="min-width:18rem">
-<details><summary>Scopes (default: all of the client's)</summary>{% for s,d in SCOPES.items() %}<label title="{{d}}"><input type="checkbox" name="scopes" value="{{s}}"> {{s}}</label> {% endfor %}</details>
-<button class="btn">Create token</button></form>
-<p class="muted">Ticked scopes the client does not have are ignored. Expiry is at most {{max_days}} days.</p>
-{% else %}<p class="muted">You are not an administrator of a customer that has an API client. Create a client under <a href="/orgs">Customers &amp; API</a> first.</p>{% endif %}</div>
-<div class="card"><h3>Tokens</h3>
-<table><tr><th>Name</th><th>Client</th><th>Scopes</th><th>Expires</th><th>Addresses</th><th>Last used</th><th>Uses</th><th>State</th><th></th></tr>
-{% for t in toks %}<tr><td>{{t.name}} <span class="muted"><code>{{t.tid}}</code></span></td><td><code>{{t.client_id}}</code></td><td>{{t.scopes}}</td><td>{{t.expires}}</td><td>{{t.allow_ips or 'any'}}</td><td>{{t.last_used or 'never'}}{% if t.last_ip %} <span class="muted">from {{t.last_ip}}</span>{% endif %}</td><td>{{t.use_count or 0}}</td><td>{{t.state}}</td>
-<td>{% if t.state == 'active' %}<form method="post" action="/apitokens/{{t.tid}}/revoke"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Revoke</button></form>{% endif %}</td></tr>
-{% else %}<tr><td colspan="9" class="muted">No personal access tokens yet.</td></tr>{% endfor %}</table></div>
-<div class="card"><h3>Recent API requests</h3><p class="muted">Every authenticated call and every refused one (401, 403, 429) for your API clients, kept {{log_days}} days. Reads and creates also appear in the audit log as the API client.</p>
-<table><tr><th>Time</th><th>Client</th><th>Token</th><th>Request</th><th>Status</th><th>From</th><th>ms</th></tr>
+{% if new_secret %}<div class="msg" style="border-color:#c90">🔑 <b>{{new_secret.what}}</b> ({{new_secret.id}}). Copy this secret now. Only a hash is stored and it will not be shown again.<br><code id="secret">{{new_secret.secret}}</code></div>{% endif %}
+{% if can_admin %}
+<div class="card"><h3>Create a key</h3>
+{% if clients %}<form method="post" action="/apitokens/new"><input type="hidden" name="csrf_token" value="{{csrf_token}}">
+<div class="row">
+<label>API client <select name="client" aria-label="API client" required>{% for c in clients %}<option value="{{c.id}}">{{c.name}} ({{c.customer}})</option>{% endfor %}</select></label>
+<label>Name <input name="name" placeholder="e.g. nightly-sync" aria-label="Key name" maxlength="80" required></label>
+<label>Expires in (days) <input name="days" type="number" min="1" max="{{max_days}}" value="90" aria-label="Days until it expires" title="Days until it expires (1 to {{max_days}})" style="width:6rem"></label>
+<label>Allowed addresses <input name="allow_ips" placeholder="e.g. 192.0.2.0/24 (optional)" aria-label="Allowed addresses" style="min-width:16rem"></label>
+</div>
+<details><summary>Customers (default: the client's customer and every customer below it)</summary><div class="row">{% for o in orgs %}<label><input type="checkbox" name="orgs" value="{{o.id}}"> {{o.name}}</label> {% endfor %}</div></details>
+<details><summary>Scopes (default: all of the client's)</summary><div class="row">{% for s,d in SCOPES.items() %}<label title="{{d}}"><input type="checkbox" name="scopes" value="{{s}}"> {{s}}</label> {% endfor %}</div></details>
+<button class="btn">Create key</button></form>
+<p class="muted">Ticked scopes the client does not have are ignored. Picked customers must be the client's customer or below it. Expiry is at most {{max_days}} days.</p>
+{% else %}<p class="muted">Create an API client below first.</p>{% endif %}</div>
+<div class="card"><h3>Keys</h3>
+<table><tr><th>Name</th><th>Client</th><th>Customers</th><th>Scopes</th><th>Addresses</th><th>Expires</th><th>Last used</th><th>Uses</th><th>State</th><th></th></tr>
+{% for t in toks %}<tr><td>{{t.name}} <span class="muted"><code>{{t.tid}}</code></span>{% if t.rotated_from %} <span class="muted">replaces <code>{{t.rotated_from}}</code></span>{% endif %}</td><td><code>{{t.client_id}}</code></td><td>{{t.customers}}</td><td>{{t.scopes}}</td><td>{{t.allow_ips or 'any'}}</td><td>{{t.expires}}</td><td>{{t.last_used or 'never'}}{% if t.last_ip %} <span class="muted">from {{t.last_ip}}</span>{% endif %}</td><td>{{t.use_count or 0}}</td><td>{{t.state}}{% if t.rotated_to %} <span class="muted">→ <code>{{t.rotated_to}}</code></span>{% endif %}</td>
+<td>{% if t.state == 'active' %}<form method="post" action="/apitokens/{{t.tid}}/rotate" style="display:inline"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm" title="New secret now; the old one keeps working for {{overlap_hours}} hour(s)">Rotate</button></form>{% endif %}
+{% if t.state in ('active', 'rotating out') %}<form method="post" action="/apitokens/{{t.tid}}/revoke" style="display:inline"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Revoke</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="10" class="muted">No keys yet.</td></tr>{% endfor %}</table>
+<p class="muted">Rotate gives a new secret at once and keeps the old one working for {{overlap_hours}} hour(s) so tools can switch over; Revoke stops a key immediately.</p></div>
+{% if nopii %}<div class="card"><h3>Keys without personal details (pii:read)</h3><p class="muted">Since 0.42 answers leave out names, e-mail addresses and other personal details unless the key has <code>pii:read</code>. Existing keys were not given it at upgrade. Grant it only to tools that need it; each grant is recorded in the audit log.</p>
+<table><tr><th>Key or client</th><th>ID</th><th>Customer</th><th></th></tr>
+{% for k in nopii %}<tr><td>{{k.label}}</td><td><code>{{k.id}}</code></td><td>{{k.customer}}</td><td><form method="post" action="{% if k.kind == 'client' %}/apitokens/clients/{{k.ref}}/grant-pii{% else %}/apitokens/{{k.ref}}/grant-pii{% endif %}" style="display:inline"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Grant pii:read</button></form></td></tr>{% endfor %}</table></div>{% endif %}
+<div class="card"><h3>API clients</h3><p class="muted">OAuth2 client credentials: exchange the client id and secret at <code>/oauth/token</code> for a 1-hour token. A client sets the most a key can ever have.</p>
+<table><tr><th>Name</th><th>Client ID</th><th>Customer</th><th>Scopes</th><th>Last token</th><th>State</th><th></th></tr>
+{% for c in all_clients %}<tr><td>{{c.name}}</td><td><code>{{c.client_id}}</code></td><td>{{c.customer}}</td><td>{{c.scopes}}</td><td>{{c.last_used or 'never'}}</td><td>{% if c.disabled %}disabled{% elif c.overlap %}rotating (old secret until {{c.prev_until_s}}){% else %}active{% endif %}</td>
+<td>{% if not c.disabled %}<form method="post" action="/apitokens/clients/{{c.id}}/rotate" style="display:inline"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Rotate secret</button></form>
+<form method="post" action="/apitokens/clients/{{c.id}}/disable" style="display:inline"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Disable</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No API clients yet.</td></tr>{% endfor %}</table>
+<form method="post" action="/apitokens/clients/new"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><div class="row">
+<label>Name <input name="name" placeholder="e.g. siem-reader" aria-label="Client name" maxlength="80" required></label>
+<label>Customer <select name="org_id" aria-label="Customer" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label></div>
+<details open><summary>Scopes</summary><div class="row">{% for s,d in SCOPES.items() %}<label title="{{d}}"><input type="checkbox" name="scopes" value="{{s}}"> {{s}}</label> {% endfor %}</div></details>
+<button class="btn sm">Create API client</button></form></div>
+<div class="card"><h3>Recent API requests</h3><p class="muted">Every authenticated call and every refused one (401, 403, 429) for your API clients, kept {{log_days}} days. Reads, creates and every change on this page also appear in the audit log.</p>
+<table><tr><th>Time</th><th>Client</th><th>Key</th><th>Request</th><th>Status</th><th>From</th><th>ms</th></tr>
 {% for a in reqs %}<tr><td>{{a.ts}}</td><td><code>{{a.client_id or '-'}}</code></td><td><code>{{a.token_id or '-'}}</code></td><td>{{a.method}} {{a.path}}</td><td>{{a.status}}</td><td>{{a.ip}}</td><td>{{a.ms}}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">Nothing yet.</td></tr>{% endfor %}</table></div>
+{% else %}<div class="card"><p class="muted">You are not an administrator of a customer, so there is nothing to create here. Ask a customer administrator for a key, or read the <a href="/apidocs">API docs</a>.</p></div>{% endif %}
 {% if platform %}<div class="card"><h3>Limits (global administrator)</h3>
 <form method="post" action="/apitokens/limits" class="row"><input type="hidden" name="csrf_token" value="{{csrf_token}}">
 <label>Requests per minute per API client <input name="rate" type="number" min="10" max="1000000" value="{{rate}}" style="width:8rem"></label>
-<label>Longest token life, days <input name="max_days" type="number" min="1" max="3650" value="{{max_days}}" style="width:6rem"></label>
+<label>Longest key life, days <input name="max_days" type="number" min="1" max="3650" value="{{max_days}}" style="width:6rem"></label>
 <label>Keep the request log, days <input name="log_days" type="number" min="7" max="3650" value="{{log_days}}" style="width:6rem"></label>
+<label>Rotation overlap, hours (0 to 168 = 7 days; default 24) <input name="overlap_hours" type="number" min="0" max="168" value="{{overlap_hours}}" style="width:6rem"></label>
 <button class="btn sec">Save</button></form>
-<p class="muted">Limits are counted per server process. Environment variables MMIT_API_RATE_PER_MIN, MMIT_API_PAT_MAX_DAYS and MMIT_API_LOG_DAYS set the defaults.</p></div>{% endif %}
+<p class="muted">Limits are counted per server process. Environment variables MMIT_API_RATE_PER_MIN, MMIT_API_PAT_MAX_DAYS, MMIT_API_LOG_DAYS and MMIT_API_ROTATE_OVERLAP_HOURS set the defaults.</p></div>{% endif %}
 {% endblock %}

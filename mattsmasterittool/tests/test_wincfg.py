@@ -430,19 +430,20 @@ def test_windows_evidence_page_and_links_are_registered():
     assert linuxevid.PAGE["windows"] == "/windows-evidence" and "/windows-evidence" in paths and "/linux-evidence/{rid}/signoff" in paths
     tpl = open(os.path.join(ROOT, "app", "templates", "linux_evidence.html"), encoding="utf-8").read(); assert "Windows evidence" in tpl and 'domain == "windows"' in tpl
     assert all(w in tpl for w in ("Needs your sign-off", "Passed", "Failed"))
-    from app import nav, nav_registry as R      # B-70: no new menu item; the evidence pages are tabs of the Config evidence hub (registry)
-    hub = [(p.href, p.label) for p, _x in R.tabs("config_evidence")]
-    assert {"/linux-evidence", "/network-evidence", "/windows-evidence"} <= {h for h, _l in hub}
-    assert all(R.page_for(h).hub == "config_evidence" and R.PAGE_BY_HREF[h].label == l for h, l in hub)
-    assert nav.HUBS["config_evidence"] == hub      # the read-only HUBS view lists the same registry tabs, labels included
+    from app import nav, nav_registry as R      # Compliance phase 2: the evidence pages are details under Compliance > Devices (no menu item of their own)
+    for h, l in (("/linux-evidence", "Linux servers"), ("/network-evidence", "Network devices"), ("/windows-evidence", "Windows computers")):
+        p = R.PAGE_BY_HREF[h]; assert p.kind == "detail" and p.parent == "/compliance/devices" and p.label == l, p
+        assert R.page_for(h, live=False).href == "/compliance/devices" and R.page_for(h, live=False).hub == "compliance"
+    assert "/compliance/devices" in [h for h, _l in nav.HUBS["compliance"]]
     side = [l for s in nav.menu_for({"username": "a", "is_platform_admin": True, "is_admin": True, "group_list": ["Admin"]}, "/")["sections"] for _h, l in s["links"]]
-    assert R.HUB_BY_KEY["config_evidence"].label in side and not {l for _h, l in hub} & set(side)   # the sidebar shows the hub once; its pages are tabs, not sidebar entries
+    assert R.HUB_BY_KEY["compliance"].label in side and not {"Linux servers", "Network devices", "Windows computers"} & set(side)   # no sidebar entries of their own
     from app.p4 import qol
     u = {"username": "t", "group_list": ["Server"]}
     bars = [[(t["h"], t["l"]) for t in qol.hub_for(u, h)] for h in ("/windows-evidence", "/linux-evidence", "/network-evidence")]
-    assert bars[0] == bars[1] == bars[2] and bars[0] and set(bars[0]) <= set(hub)   # one shared tab bar, labels from the registry
-    assert [t["h"] for t in qol.hub_for(u, "/windows-evidence") if t["on"]] == ["/windows-evidence"]
-    assert qol.hub_for({"username": "c", "group_list": ["Finance"]}, "/windows-evidence") == []      # a user without a compliance role sees no tab bar
+    assert bars[0] == bars[1] == bars[2] and ("/compliance/devices", "Devices") in bars[0]   # one shared Compliance tab bar
+    assert [t["h"] for t in qol.hub_for(u, "/windows-evidence") if t["on"]] == ["/compliance/devices"]
+    fu = {"username": "c", "group_list": ["Finance"]}
+    assert all(nav.can_open(fu, t["h"]) for t in qol.hub_for(fu, "/windows-evidence"))      # only tabs the user may open (the page itself stays 403 for Finance)
     from app.p4 import evidence as ev
     assert ev.framework_key({"domain": "windows"}) == "windows" and ev.framework_key({"domain": "network"}) == "network-stig" and ev.framework_key({}) == "linux"
 

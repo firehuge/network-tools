@@ -1,6 +1,6 @@
 # MMIT integrator API
 
-The machine-readable contract is [openapi-v1.json](openapi-v1.json) (OpenAPI 3.1, generated from the real routes; also served at `/api/v1/openapi.json`, with a readable page at `/apidocs` that works offline). Working examples are in [examples/](examples/): a standard-library Python client and curl commands. Only 192.0.2.x addresses appear in them.
+The machine-readable contract is [openapi-v1.json](openapi-v1.json) (OpenAPI 3.1, generated from the real routes; also served at `/api/v1/openapi.json` to a signed-in session or any valid API key, with a readable page at `/apidocs` that works offline). Working examples are in [examples/](examples/): a standard-library Python client and curl commands. Only 192.0.2.x addresses appear in them.
 
 Regenerate the static copy after any API change (a test fails until you do):
 
@@ -10,31 +10,185 @@ Regenerate the static copy after any API change (a test fails until you do):
 
 | Topic | Behaviour |
 |---|---|
-| Authentication | `Authorization: Bearer <token>`. Either a 1-hour token from `POST /oauth/token` (client credentials) or a **personal access token** from *API tokens* (`/apitokens`). |
-| Tenant boundary | Every call is limited to the API client's customer and the customers below it. Platform-wide clients are not issued. |
-| Scopes | `assets:read`, `findings:read`, `grc:read`, `esign:read`, `changes:read`, `tickets:read`, `finance:read`, `software:read`, `licenses:read`, `audit:read`, `vulns:read`, `edge:read`, and the write scopes `tickets:write`, `assets:write`. A client holds the ceiling; a token holds a subset. |
-| Personal access tokens | Named, scoped to some of the client's scopes, **expiring** (1 to 365 days by default, administrator-configurable), optional **address allow-list** (IPs and networks), shown once, stored as a hash, revocable, last use and use count recorded. Disabling the client kills its tokens. Create and revoke are audited. |
-| Token-use audit | `api_requests` keeps every authenticated call and every refusal (401/403/429) with time, client, token id, method, path, status, address and duration (90 days by default); the *API tokens* page shows it. Reads and creates also appear in the audit log as `api:<client>`. |
+| Authentication | `Authorization: Bearer <token>`. Either a 1-hour token from `POST /oauth/token` (client credentials) or a **personal access token** (key) from *API keys* (`/apitokens`, under Admin > Users & access). |
+| Tenant boundary | Every call is limited to the API client's customer and the customers below it, and a key can be narrowed further to chosen customers. Provider-internal records (internal runbooks, staff-only rows) are never visible to a key. Platform-wide clients are not issued. |
+| Scopes | One read scope per data area (full list below, alphabetical), the narrow write scopes `tickets:write` and `assets:write`, and two **extra** scopes that unlock hidden fields: `pii:read` and `config_text:read`. A client holds the ceiling; a key holds a subset. Every endpoint requires its scope. |
+| Field-level hiding | Secrets (passwords, keys, pre-shared keys, SNMP communities, tokens, anything stored encrypted) are **never** returned, whatever the scopes. Personal details (requester, assignee, approver, owner, who, usernames, email, phone, free-text notes and comments) are left out unless the key has `pii:read`. Configuration text is left out unless the key has `config_text:read`, and is always run through the secret redactor. **Allow-list per scope:** each answer returns only its documented fields (table *Fields each scope can return* below); a field added to MMIT later stays hidden until it is documented, and an undocumented answer returns nothing to a key (500 `field_policy_missing`). An answer with fields left out carries `X-MMIT-Hidden-Fields: pii,secret,unlisted,...`. Existing keys and clients are **not** given `pii:read` at upgrade; the *API keys* page lists the ones without it and an administrator can grant it in one click (CSRF-checked, audited). |
+| Key rotation | *Rotate* on a key or an API client gives a new secret at once; the old one keeps working for the rotation overlap (default 24 hours, 0 to 7 days (0-168 hours), set by a global administrator; other values are refused), never past its own expiry. Revoke and Disable stop at once. Every create, rotate, revoke and disable is in the audit log. |
+| Personal access tokens (keys) | Named, scoped to some of the client's scopes, narrowed to chosen customers if wanted, **expiring** (1 to 365 days by default, administrator-configurable), optional **address allow-list** (IPs and networks), shown once, stored as a hash, revocable, last use and use count recorded. Disabling the client kills its tokens. Create and revoke are audited. |
+| Token-use audit | `api_requests` keeps every authenticated call and every refusal (401/403/429) with time, client, token id, method, path, status, address and duration (90 days by default); the *API tokens* page shows it. Reads and creates also appear in the audit log as `api:<client>`, with the customer (`org_id`) and the key (`token_id`); `GET /api/v1/audit` with a key narrowed to some customers returns only entries for those customers (entries with no customer stay hidden). |
 | Errors | `{"detail": "...", "error": {"code", "message", "status", "request_id", "details"?}, "request_id"}`. `detail` is the older field and stays. Branch on `error.code`. `/oauth/token` keeps its RFC 6749 body. Codes below. |
 | Request ids | Every answer has `X-Request-Id` (a client-sent id of 8-64 safe characters is echoed). |
 | Rate limits | Per API client per minute (default 600; `MMIT_API_RATE_PER_MIN` or the *API tokens* page). `X-RateLimit-Limit`, `-Remaining`, `-Reset` (Unix time) on every authenticated answer; 429 adds `Retry-After`. Failed sign-ins are limited per address (30 per minute). Counters are per server process. |
-| Lists | `{"items", "count", "total", "next_after_id", "next_page"}`, `X-Total-Count`, and `Link: <...>; rel="next"`. Page with `limit` (1-5000) + `after_id` (default order) or `limit` + `page` (any sort). |
+| Lists | `{"items", "count", "total", "next_after_id", "next_page"}`, `X-Total-Count`, and `Link: <...>; rel="next"`. Every list pages: `limit` is **100 by default and at most 1000** (a larger value is reduced; `X-Page-Limit` says which was used). Page with `limit` + `after_id` (default order) or `limit` + `page` (any sort). `/finance` pages its contracts and budgets together with `limit` + `page`. |
 | Filtering | The B-13 grammar of the web lists: `q`, `f_<column>`, `sort`. `=a|b` any of, `!=x` not equal, `^` starts, `$` ends, ranges, `:null`, relative dates. Unknown columns and unreadable filters are **400**, never ignored. Columns are listed per endpoint in the document. |
 | Conditional requests | `ETag` on every successful GET; `If-None-Match` gets 304. |
-| Idempotency | `Idempotency-Key` (8-128 of `A-Za-z0-9._:-`) is **required** on creates. Same key + same body: the first answer again with `Idempotent-Replayed: true`, nothing created. Same key + other body: 422 `idempotency_key_reuse`. Keys are per API client and last 24 hours. A refused attempt (4xx) does not use the key. |
+| Idempotency | `Idempotency-Key` (8-128 of `A-Za-z0-9._:-`) is **required** on creates. Same key + same body: the first answer again with `Idempotent-Replayed: true`, nothing created. Same key + other body: 422 `idempotency_key_reuse`. Keys are per API client and last 24 hours; a stored answer is replayed only to the **same key** - another key of the client gets 409 `idempotency_key_conflict`. A refused attempt (4xx) does not use the key. |
 | Versioning | See below. |
 
 ### Error codes
 
-`missing_token`, `invalid_token` (401); `insufficient_scope`, `ip_not_allowed`, `org_not_allowed` (403); `not_found`, `unsupported_version` (404); `already_exists`, `idempotency_in_progress` (409); `validation_error`, `asset_not_found`, `invalid_group`, `idempotency_key_reuse` (422); `invalid_query`, `invalid_filter`, `invalid_parameter`, `invalid_json`, `idempotency_key_required`, `invalid_idempotency_key` (400); `payload_too_large` (413); `rate_limited`, `too_many_failures` (429). New codes may be added inside v1; treat an unknown code by its status.
+`missing_token`, `invalid_token` (401); `insufficient_scope`, `ip_not_allowed`, `org_not_allowed` (403); `not_found`, `unsupported_version` (404); `already_exists`, `idempotency_in_progress`, `idempotency_key_conflict` (409); `validation_error`, `asset_not_found`, `invalid_group`, `idempotency_key_reuse` (422); `invalid_query`, `invalid_filter`, `invalid_parameter`, `invalid_json`, `idempotency_key_required`, `invalid_idempotency_key` (400); `payload_too_large` (413); `rate_limited`, `too_many_failures` (429); `field_policy_missing` (500). New codes may be added inside v1; treat an unknown code by its status.
+
+## Scopes and endpoints
+
+Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAPI copy). `tests/test_api_gate.py` fails the build when an `/api/v1` route has no scope, no OpenAPI entry or no row here.
+
+**Standing rule:** every new or changed feature ships with its API endpoint, its scope and its docs in the same change. The gate enforces it.
+
+<!-- api-endpoints:start -->
+| Scope | What it reads or does |
+|---|---|
+| `alerts:read` | Alerts (monitoring and security) with state and timing |
+| `assets:read` | Devices (assets): name, type, vendor, model, OS, address, site, status |
+| `assets:write` | Create assets |
+| `audit:read` | Audit log entries by this customer's people (with hash chain fields) |
+| `certs:read` | Certificates: subject, issuer, dates, key type and size (never keys or PEM) |
+| `changes:read` | Change records and approvals |
+| `compliance:read` | Control status per device (framework and control IDs, no licensed text) |
+| `config_text:read` | Extra: include device configuration text (already redacted of passwords, keys and communities) |
+| `configs:read` | Configuration backup history; the text itself also needs config_text:read |
+| `edge:read` | BOD 26-02 end-of-support edge devices |
+| `esign:read` | E-signature chain verification |
+| `finance:read` | Contracts and budgets |
+| `findings:read` | Findings from scans and checks |
+| `grc:read` | RMF systems and OSCAL POA&M |
+| `inventory:read` | Hardware inventory: asset tag, serial, lifecycle, warranty and end-of-life dates |
+| `ipam:read` | Subnets, VLANs and VRFs |
+| `kb:read` | Published self-service knowledge base articles |
+| `licenses:read` | License use per product for this customer |
+| `pii:read` | Extra: include personal details (names, usernames, email, phone, free-text notes) |
+| `problems:read` | Problem records (ITIL problem management) |
+| `reports:read` | Customer report snapshots |
+| `software:read` | Software inventory per device |
+| `tickets:read` | Tickets (no notes or attachments) |
+| `tickets:write` | Create tickets |
+| `vpn:read` | IPsec VPN tunnels: peers, crypto settings and status (never pre-shared keys) |
+| `vulns:read` | Open CVEs with BOD 26-04 due dates |
+
+| Method and path | Scope | Summary |
+|---|---|---|
+| `GET /api/v1/alerts` | `alerts:read` | List alerts |
+| `GET /api/v1/assets` | `assets:read` | List assets (CMDB sync) |
+| `POST /api/v1/assets` | `assets:write` | Create an asset |
+| `GET /api/v1/assets/{aid}` | `assets:read` | Get one asset |
+| `GET /api/v1/audit` | `audit:read` | Audit log of this customer's people |
+| `GET /api/v1/certs` | `certs:read` | List certificates |
+| `GET /api/v1/certs/expiring` | `certs:read` | Expiring soon: certificates by days left |
+| `GET /api/v1/changes` | `changes:read` | List changes with approvals |
+| `GET /api/v1/compliance` | `compliance:read` | Control status per device |
+| `GET /api/v1/compliance/finding-controls` | `compliance:read` | Finding-to-control map with owners |
+| `GET /api/v1/configs` | `configs:read` | List configuration backups |
+| `GET /api/v1/configs/changes` | `configs:read` | List config change checks |
+| `GET /api/v1/configs/{vid}` | `configs:read` | Get one configuration backup |
+| `GET /api/v1/edge-eos` | `edge:read` | BOD 26-02 end-of-support edge devices |
+| `GET /api/v1/esign/verify` | `esign:read` | Verify the e-signature chain |
+| `GET /api/v1/finance` | `finance:read` | Contracts and budgets |
+| `GET /api/v1/findings` | `findings:read` | List findings |
+| `GET /api/v1/inventory` | `inventory:read` | Hardware inventory |
+| `GET /api/v1/ipam/subnets` | `ipam:read` | List subnets |
+| `GET /api/v1/kb` | `kb:read` | List knowledge base articles |
+| `GET /api/v1/licenses` | `licenses:read` | License use per product |
+| `GET /api/v1/openapi.json` | signed-in session or any valid token | This document |
+| `GET /api/v1/problems` | `problems:read` | List problems |
+| `GET /api/v1/reports` | `reports:read` | List customer report snapshots |
+| `GET /api/v1/reports/{rid}` | `reports:read` | Get one report snapshot |
+| `GET /api/v1/software` | `software:read` | Software inventory per device |
+| `GET /api/v1/systems` | `grc:read` | List RMF systems |
+| `GET /api/v1/systems/{sid}/poam` | `grc:read` | OSCAL POA&M for a system |
+| `GET /api/v1/tickets` | `tickets:read` | List tickets |
+| `POST /api/v1/tickets` | `tickets:write` | Create a ticket |
+| `GET /api/v1/tickets/{tid}` | `tickets:read` | Get one ticket |
+| `GET /api/v1/token` | any valid token | Describe the calling token |
+| `GET /api/v1/vpn-tunnels` | `vpn:read` | List IPsec VPN tunnels |
+| `GET /api/v1/vulns` | `vulns:read` | Open CVEs with BOD 26-04 due dates |
+| `POST /oauth/token` | none (public) | Exchange client credentials for a 1-hour bearer token |
+
+Fields each scope can return. Anything not listed is never returned, including fields added later; PII fields also need `pii:read`, and `config_text` also needs `config_text:read`.
+
+| Scope | Fields |
+|---|---|
+| `alerts:read` | acked_by, acked_ts, asset_id, assigned_to, id, kind, message, org_id, repeat_count, resolved_ts, severity, snooze_until, ticket_id, ts |
+| `assets:read` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
+| `assets:write` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
+| `audit:read` | action, hash, id, org_id, prev_hash, token_id, ts, who |
+| `certs:read` | alerting, aname, asset_id, cert_role, days, expires, fingerprint, host, id, issuer, key_size, key_type, kind, last_seen, name, not_after, not_before, org_id, port, sans, serial, sig_alg, status, subject, use, where |
+| `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, change_type, end, id, org_id, requester, risk, start, status, ticket_id, title |
+| `compliance:read` | asset, asset_id, control_id, finding_id, finding_status, framework, id, org_id, owner, severity, source, standard, status, ts, who |
+| `configs:read` | added, alert_id, asset, asset_id, baseline, change_id, change_key, config_text, decided_by, decided_ts, id, note, org_id, prev_id, removed, sha, size, source, status, ts, version_id, who, window_from, window_to |
+| `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |
+| `esign:read` | active_alg, algorithms, head, ok, problems.id, problems.problem, records, unverifiable, unverifiable_note |
+| `finance:read` | budgets.amount, budgets.category, budgets.fy, budgets.org_id, contracts.asset_id, contracts.category, contracts.cost, contracts.id, contracts.kind, contracts.name, contracts.org_id, contracts.owner, contracts.renewal_date, contracts.start, contracts.tbm_pool, contracts.tbm_solution, contracts.tbm_tower, contracts.vendor, limit, page, total_budgets, total_contracts |
+| `findings:read` | asset, asset_id, disposition, first_seen, id, severity, status, title |
+| `grc:read` | baseline, emass_id, id, impact_a, impact_c, impact_i, kind, name, org_id |
+| `inventory:read` | asset_tag, assigned_to, criticality, hw_eol_date, id, is_virtual, lifecycle_state, model, name, org_id, os_eol_date, po_ref, serial, site, stock_location, support_end, type, vendor, warranty_end |
+| `ipam:read` | cidr, description, gateway, id, org_id, site, vlan_id, vlan_name, vrf |
+| `kb:read` | created, id, kind, next_review, org_id, owner_group, tags, title, updated |
+| `licenses:read` | devices, installs, metric, named_users, product, prohibited, publisher |
+| `problems:read` | created, fix_change_id, id, kb_article_id, org_id, owner, priority, problem_key, resolved_ts, service_id, status, title, updated |
+| `reports:read` | cdrl_id, created, html, id, org_id, period_from, period_to, sha256, title, who |
+| `software:read` | asset, asset_id, id, seen, software, source, version |
+| `tickets:read` | asset_id, assignee, change_id, closed, created, description, due, group_name, id, org_id, priority, requester, status, ticket_key, title |
+| `tickets:write` | created, due, group_name, id, key, org_id, priority, status, title |
+| `vpn:read` | asset_id, b_asset_id, b_vendor, change_id, customer_name, id, ike_version, last_checked, last_status, local_id, local_ip, local_ts, mode, monitor_status, name, org_id, partner_contact_email, partner_contact_name, partner_contact_phone, peer_id, peer_ip, phase1_auth, phase1_dh, phase1_enc, phase1_lifetime, phase2_auth, phase2_enc, phase2_lifetime, phase2_pfs, remote_ts, routing, status, updated, vendor |
+| `vulns:read` | aname, asset_id, automatable, bod_due, bod_rule, cve_id, first_seen, kev, kev_added, org_id, overdue, public_exposed, status, tech_impact |
+<!-- api-endpoints:end -->
+
+## CMDB sync (assets)
+
+`GET /api/v1/assets` (scope `assets:read`) is built for a CMDB pull. Each device has `hostname`, `serial`, `mac`, `owner_group` (the owning team), `criticality`, `status` and `last_changed`. `last_changed` moves only when a CMDB field changes (name, type, vendor, model, OS version, serial, IP, site, owner team, criticality, lifecycle state, customer), never on monitoring polls. Retired, wiped, disposed and deleted devices stay in the list with `status = "retired"`, so the CMDB can retire them too. Pull only what changed with `changed_since` (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`, server local time) and page with `limit` (100 by default, 1000 at most) and `after_id`.
+
+### Example: ServiceNow scheduled import
+
+A ServiceNow scheduled script (or a MID Server script) can pull changed devices and upsert them into `cmdb_ci_hardware`, matching on serial number, then name. `install_status` 7 is *Retired* in a default instance. The values below are placeholders.
+
+```javascript
+// ServiceNow scheduled job: pull MMIT assets changed since the last run
+var MMIT = 'https://mmit.example.com';               // your MMIT address
+var TOKEN = gs.getProperty('x_mmit.api_token');      // a personal access token with assets:read, stored as a password property
+var since = gs.getProperty('x_mmit.last_sync', '2026-01-01');
+var after = 0, started = new GlideDateTime().getDisplayValue();
+while (true) {
+  var rq = new sn_ws.RESTMessageV2();
+  rq.setHttpMethod('get');
+  rq.setEndpoint(MMIT + '/api/v1/assets?limit=1000&changed_since=' + encodeURIComponent(since) + (after ? '&after_id=' + after : ''));
+  rq.setRequestHeader('Authorization', 'Bearer ' + TOKEN);
+  var res = rq.execute();
+  if (res.getStatusCode() != 200) { gs.error('MMIT sync: HTTP ' + res.getStatusCode()); break; }
+  var page = JSON.parse(res.getBody());
+  page.items.forEach(function (a) {
+    var ci = new GlideRecord('cmdb_ci_hardware');
+    if (!(a.serial && ci.get('serial_number', a.serial)) && !ci.get('name', a.hostname || a.name)) ci.initialize();
+    ci.setValue('name', a.hostname || a.name);
+    ci.setValue('serial_number', a.serial || '');
+    ci.setValue('ip_address', a.ip || '');
+    ci.setValue('mac_address', a.mac || '');
+    ci.setValue('manufacturer', a.vendor || '');      // a reference field in many instances: map the name to a company record
+    ci.setValue('model_number', a.model || '');
+    ci.setValue('u_mmit_owner_team', a.owner_group || '');   // map the team to a field or group in your instance
+    ci.setValue('u_mmit_criticality', a.criticality || '');
+    ci.setValue('install_status', a.status == 'retired' ? 7 : 1);   // 7 = Retired, 1 = Installed
+    ci.setValue('correlation_id', 'mmit-' + a.id);
+    if (ci.isNewRecord()) ci.insert(); else ci.update();
+  });
+  if (!page.next_after_id) break;
+  after = page.next_after_id;
+}
+gs.setProperty('x_mmit.last_sync', started);
+```
+
+The same pull with curl:
+
+    curl -s -H "Authorization: Bearer $TOKEN" "https://mmit.example.com/api/v1/assets?changed_since=2026-12-01&limit=1000"
 
 ## Versioning and deprecation policy
 
 * The **major version is in the URL**: `/api/v1/...`. `X-API-Version` on every answer says which version answered. An unknown version (`/api/v2/...` today) is a 404 with `error.code = unsupported_version` and `X-API-Supported-Versions`.
-* The OpenAPI document has its own `info.version` (currently 1.2.0). Within v1 a change is **additive only**: new endpoints, new response fields, new optional parameters, new scopes, new error codes. Clients must ignore fields they do not know.
+* The OpenAPI document has its own `info.version` (currently 1.5.0). Within v1 a change is **additive only**: new endpoints, new response fields, new optional parameters, new scopes, new error codes. Clients must ignore fields they do not know.
 * A breaking change (removing or renaming a field, endpoint or scope, tightening validation of something that was accepted, changing a type or default) needs **/api/v2**. v1 keeps working next to it.
 * <a id="deprecations"></a>Deprecation: an endpoint or field marked for removal answers with `Deprecation: true`, `Sunset: <HTTP date>` and `Link: <...>; rel="deprecation"`, is marked `deprecated` in the document, and is announced in the CHANGELOG. The Sunset date is at least **6 months** after the first release that carries the header. Nothing is deprecated today.
-* v1 compatibility choices kept on purpose: `assets`, `findings` and `systems` still return every row when no `limit` is sent (a later major version will default to a page); `status` and `since` remain as the older filters; `detail` remains in error bodies; `limit` above 5000 is clamped, not refused.
+* v1 compatibility choices kept on purpose: `status` and `since` remain as the older filters; `detail` remains in error bodies; `limit` above the maximum is clamped, not refused.
+* **1.5.0 security rulings (deliberate exceptions to additive-only):** every list now pages at 100 by default and 1000 at most (`assets`, `findings` and `systems` no longer return every row without `limit`, and `/licenses` uses the list envelope); `/finance` is paged; answers return only allow-listed fields; existing keys lost the `pii:read` an unreleased 0.42 build gave them; `/api/v1/openapi.json` needs a session or a key. Clients that read every row must follow `next_after_id` / `Link`.
 
 ## Not in the stable API
 

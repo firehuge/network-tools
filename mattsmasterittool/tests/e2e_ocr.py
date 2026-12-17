@@ -72,5 +72,6 @@ assert post(i1, "/ocr/settings", {"ocr_enabled": "on"}).status_code in (403, 404
 pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/Contents 4 0 R>>endobj\n4 0 obj<<>>\nstream\nBT 72 720 Td (Access review signed 2026-12-01 ocr-e2e-host) Tj ET\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
 r = post(i1, f"/ocr/result/{rid}/upload", files={"file": ("review.pdf", pdf, "application/pdf")}); assert r.status_code == 303
 pr = wait("SELECT * FROM ocr_results WHERE src_kind='item' AND src_id=(SELECT id FROM linux_evid_items WHERE op='attachment:review.pdf') AND state IN ('done','empty','failed')"); assert pr["state"] == "done" and pr["method"] == "pdf_text"; ok("a PDF with a text layer is read through the server's worker")
-pk = c.get(f"/evidence-package"); assert pk.status_code == 200
+old = c.get("/evidence-package"); assert old.status_code == 303 and old.headers["location"] == "/compliance/export", (old.status_code, old.headers.get("location"))   # Compliance phase 2: the old page redirects to Export auditor package
+pk = c.get("/compliance/export"); assert pk.status_code == 200; ok("evidence package page: /evidence-package redirects (303) to /compliance/export, which renders")
 print("ALL OCR E2E PASS")

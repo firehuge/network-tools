@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse,
 from .db import q, ex, now, GROUPS, DATA_DIR
 from . import scanner, content, runner, alerts, remed
 from .compliance import linux_scans
+from .compliance import cstatus as _cst
 from .main import user, require, render, audit, _add_approvals
 from .main_p2 import go, svg_lines
 from . import security as sec
@@ -218,13 +219,18 @@ def _find_sql(fl):
     if fl.get("source"): sql += " AND f.source=?"; args.append(fl["source"])
     if fl.get("kev"): sql += " AND f.title LIKE '🔥 KEV%'"
     if fl.get("q"): sql += " AND (f.title LIKE ? OR f.ref LIKE ? OR f.cve LIKE ? OR a.name LIKE ? OR a.ip LIKE ?)"; args += [f"%{fl['q']}%"] * 5
+    ow = (fl.get("owner") or "").strip()   # B-74: the finding's owner, else its device's owner team
+    if ow == "none": sql += " AND COALESCE(NULLIF(f.owner,''), CASE WHEN COALESCE(a.owner_group,'')!='' THEN 'group:' || a.owner_group END) IS NULL"
+    elif ow: sql += " AND COALESCE(NULLIF(f.owner,''), CASE WHEN COALESCE(a.owner_group,'')!='' THEN 'group:' || a.owner_group END)=?"; args.append(ow)
     return sql, args
 
 @router.get("/findings", response_class=HTMLResponse)
-def findings(request: Request, status: str = "Open", kind: str = "", sev: str = "", asset: str = "", source: str = "", kev: str = "", q_: str = "", msg: str = "", u=Depends(user)):
-    qq = request.query_params.get("q", ""); fl = dict(status=status, kind=kind, sev=sev, asset=asset, source=source, kev=kev, q=qq)
+def findings(request: Request, status: str = "Open", kind: str = "", sev: str = "", asset: str = "", source: str = "", kev: str = "", q_: str = "", owner: str = "", group: str = "", msg: str = "", u=Depends(user)):
+    qq = request.query_params.get("q", ""); fl = dict(status=status, kind=kind, sev=sev, asset=asset, source=source, kev=kev, q=qq, owner=owner, group=group)
     sql, args = _find_sql(fl)
-    rows = q(f"SELECT f.*, a.name aname, a.ip aip {sql} ORDER BY {SEV_SQL}, f.last_seen DESC LIMIT 1000", args)
+    rows = q(f"SELECT f.*, a.name aname, a.ip aip, a.owner_group {sql} ORDER BY {SEV_SQL}, f.last_seen DESC LIMIT 1000", args)
+    for r_ in rows: r_["owner_eff"] = _cst.owner_of(r_); r_["owner_label"] = _cst.owner_label(r_["owner_eff"])
+    groups = _cst.grouped(rows) if group == "1" else None
     total = q(f"SELECT COUNT(*) n {sql}", args, one=True)["n"]
     by = {r["severity"]: r["n"] for r in q("SELECT severity, COUNT(*) n FROM findings WHERE status='Open' GROUP BY severity")}
     bk = {r["k"]: r["n"] for r in q("SELECT COALESCE(kind,'vuln') k, COUNT(*) n FROM findings WHERE status='Open' GROUP BY k")}
@@ -237,13 +243,14 @@ def findings(request: Request, status: str = "Open", kind: str = "", sev: str = 
     fixed30 = q("SELECT COUNT(*) n FROM findings WHERE status='Fixed' AND fixed_ts>=?", (days[0],), one=True)["n"]
     return render(request, "findings.html", u, rows=rows, total=total, by=by, bk=bk, fl=fl, chart=chart, fixed30=fixed30, kinds=KINDS, statuses=F_STATUSES, sevc=SEV_COLOR,
                   sources=[r["source"] for r in q("SELECT DISTINCT source FROM findings ORDER BY 1")], assets=q("SELECT DISTINCT a.id, a.name FROM findings f JOIN assets a ON a.id=f.asset_id ORDER BY a.name"),
-                  creds=q("SELECT id,name,kind FROM vault_creds ORDER BY name"), vendors=q("SELECT id,name FROM vendors ORDER BY name"), msg=msg, qs=str(request.query_params))
+                  creds=q("SELECT id,name,kind FROM vault_creds ORDER BY name"), vendors=q("SELECT id,name FROM vendors ORDER BY name"), msg=msg, qs=str(request.query_params),
+                  pgroups=groups, owner_teams=_cst.OWNER_TEAMS, can_assign=_can_assign(u))
 
 @router.get("/findings/export")
 def findings_export(request: Request, fmt: str = "xlsx", u=Depends(user)):
     from . import exports
-    p = request.query_params; sql, args = _find_sql({k: p.get(k, "") for k in ("status", "kind", "sev", "asset", "source", "kev", "q")})
-    rows = q(f"SELECT f.id, a.name asset, a.ip, COALESCE(f.kind,'vuln') kind, f.source, f.ref, f.cve, f.port, f.title, f.severity, f.status, f.first_seen, f.last_seen, f.fixed_ts, (SELECT group_concat(ticket_id) FROM ticket_findings WHERE finding_id=f.id) tickets, (SELECT group_concat(change_id) FROM change_findings WHERE finding_id=f.id) changes, f.case_id, f.evidence, f.solution {sql} ORDER BY {SEV_SQL}", args)
+    p = request.query_params; sql, args = _find_sql({k: p.get(k, "") for k in ("status", "kind", "sev", "asset", "source", "kev", "q", "owner")})
+    rows = q(f"SELECT f.id, a.name asset, a.ip, COALESCE(f.kind,'vuln') kind, f.source, f.ref, f.cve, f.port, f.title, f.severity, f.status, COALESCE(CASE WHEN f.owner LIKE 'group:%' THEN substr(f.owner,7) || ' team' ELSE NULLIF(f.owner,'') END, CASE WHEN COALESCE(a.owner_group,'')!='' THEN a.owner_group || ' team' END, 'Nobody yet') owner, f.first_seen, f.last_seen, f.fixed_ts, (SELECT group_concat(ticket_id) FROM ticket_findings WHERE finding_id=f.id) tickets, (SELECT group_concat(change_id) FROM change_findings WHERE finding_id=f.id) changes, f.case_id, f.evidence, f.solution {sql} ORDER BY {SEV_SQL}", args)
     cols = list(rows[0].keys()) if rows else ["id"]
     return exports.export("findings", fmt, data=(cols, [[r[c] for c in cols] for r in rows]))
 
@@ -258,7 +265,7 @@ def finding_page(fid: int, request: Request, msg: str = "", u=Depends(user)):
     linked_poam = q("SELECT id, item_key, plan_id FROM poam_items WHERE finding_id=? ORDER BY id DESC LIMIT 5", (fid,))
     return render(request, "finding.html", u, life=remed.lifecycle(f), events=q("SELECT * FROM finding_events WHERE finding_id=? ORDER BY id", (fid,)),
                   evid=q("SELECT * FROM finding_evidence WHERE finding_id=? ORDER BY id", (fid,)), dispositions=remed.DISPOSITIONS, can_verify=remed.can_verify(f), ltk=ltk, lch=lch, open_tickets=q("SELECT id, title FROM tickets WHERE status NOT IN ('Resolved','Closed') ORDER BY id DESC LIMIT 200"), f=f, jobs=jobs, sevc=SEV_COLOR, statuses=F_STATUSES, creds=q("SELECT id,name,kind FROM vault_creds ORDER BY name"),
-                  vendors=q("SELECT id,name FROM vendors ORDER BY name"), poam_plans=plans, linked_poam=linked_poam, msg=msg,
+                  vendors=q("SELECT id,name FROM vendors ORDER BY name"), poam_plans=plans, linked_poam=linked_poam, msg=msg, default_expiry=_cst.default_expiry(),
                   scan_art=(linux_scans.finding_artifacts(f["asset_id"]) if f["source"] == "oscap" else []))
 
 def _set_fstatus(fid, status, note, u):
@@ -274,11 +281,29 @@ def finding_status(fid: int, request: Request, u=Depends(user), status: str = Fo
 @router.post("/findings/bulk")
 async def finding_bulk(request: Request, u=Depends(user)):
     f = await request.form(); ids = [int(i) for i in f.getlist("ids")]; st = f.get("status"); note = f.get("note") or ""
+    for g in f.getlist("gids"): ids += [int(i) for i in str(g).split(",") if i.strip().isdigit()]   # B-74 one-row-per-problem view
+    ids = list(dict.fromkeys(ids))
     if not ids: return go("/findings", "Select findings first")
+    if f.get("action") == "assign": return findings_assign(ids, f.get("owner") or "", u, back="/compliance/findings" if f.get("back") == "/compliance/findings" else "/findings")
     if f.get("action") == "ticket": return findings_to_ticket(ids, u)
     if f.get("action") == "change": require(u, *SCAN_ROLES); return findings_to_change(ids, u)
+    for i in ids: _fget(i, u, write=True)   # tenancy: every selected finding must be writable before any change
     for i in ids: _set_fstatus(i, st, note, u)
     audit(u, f"bulk {len(ids)} findings → {st}"); return go("/findings", f"{len(ids)} findings marked {st}")
+
+def _can_assign(u): return bool(u.get("is_admin") or u.get("is_platform_admin") or any(g in u["group_list"] for g in SCAN_ROLES))
+
+def findings_assign(ids, owner, u, back="/findings"):
+    """B-74: bulk owner assignment. Same roles as other finding changes; every finding is tenancy-checked for write before anything changes."""
+    if not _can_assign(u): raise HTTPException(403, "Only ISSO, Server or Network can assign findings")
+    if owner == "me": owner = u["username"]
+    try: owner = _cst.valid_owner(owner)
+    except ValueError as e: return go("/findings", f"Not assigned: {e}")
+    fs = [_fget(i, u, write=True) for i in ids]
+    for fr in fs:
+        _cst.set_owner(fr["id"], owner, u["username"]); remed.event(fr["id"], u["username"], "Assigned", f"owner set to {_cst.owner_label(owner)}")
+    audit(u, f"bulk {len(fs)} findings owner -> {_cst.owner_label(owner)}")
+    return go(back, f"{len(fs)} findings assigned to {_cst.owner_label(owner)}" if owner else f"Owner cleared on {len(fs)} findings")
 
 # ---- tickets/changes <-> findings (many-to-many) ----
 def link_findings(kind, oid, fids, u):

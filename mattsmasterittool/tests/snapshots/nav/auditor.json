@@ -60,22 +60,14 @@
   "Security & Compliance": [
    [
     "/compliance/hub",
-    "Overview"
+    "Compliance"
    ],
    [
-    "/vulns",
+    "/vulnerabilities",
     "Vulnerabilities"
    ],
    [
-    "/scans",
-    "Scans & checks"
-   ],
-   [
-    "/evidence/stale",
-    "Config evidence"
-   ],
-   [
-    "/evidence-package",
+    "/approvals",
     "Evidence files"
    ],
    [

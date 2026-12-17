@@ -78,7 +78,7 @@ def check(pre=None, http_get=None) -> dict:
     r = T.check(spec(), pre=pre, http_get=http_get)
     r["kind"] = detect_kind()
     latest = (r.get("latest") or {}).get("version")
-    if r.get("status") in ("update-available", "up-to-date") and latest:
+    if r.get("status") in ("update-available", "up-to-date", "ahead") and latest:
         r["newer"] = [x for x in (r.get("newer") or []) if T._safe_newer(x["version"], meta.APP_VERSION)]
         if not T._safe_newer(latest, meta.APP_VERSION):
             r["newer"] = []
@@ -87,6 +87,9 @@ def check(pre=None, http_get=None) -> dict:
                 r["status"] = "ahead"
                 r["message"] = (f"MMIT {meta.APP_VERSION} is newer than the newest published release ({latest}). "
                                 "Nothing to install: older releases are never offered.")
+    if r.get("status") in ("update-available", "up-to-date", "ahead", "no-release"):
+        # The private-build warning does not depend on "Include pre-releases": with it unticked and only
+        # pre-releases published the status is no-release, and the banner must still show.
         vers = _list_versions(http_get)
         if vers is not None and private_build(vers):
             r["private_build"] = True

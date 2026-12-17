@@ -1,0 +1,2 @@
+{# Compliance phase 2: "More in this area" links (older detailed pages the tab replaces in the menu); only links the user may open. #}
+{% if more %}<p class="small muted" id="comp-more">More in this area: {% for h, l in more %}<a href="{{h}}">{{l}}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}

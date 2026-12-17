@@ -8,7 +8,7 @@ s = meta.supported_devices()
 labels = [r["label"] for r in s["devices"]]
 assert labels == sorted(labels, key=str.lower), labels
 assert s["agents"] == sorted(s["agents"], key=str.lower)
-for want in ("Catalyst 8000v", "F5", "FortiGate", "FTD", "MikroTik", "Palo Alto", "pfSense", "VyOS"):
+for want in ("Catalyst 8000v", "Catalyst Center", "F5", "FortiGate", "FTD", "Juniper Mist", "Meraki", "MikroTik", "Palo Alto", "pfSense", "SD-WAN", "VyOS"):
     assert any(want in l for l in labels), want
 pan = next(r for r in s["devices"] if r["label"].startswith("Palo Alto"))
 assert pan["harden"] == "Yes" and "API" in pan["backup"] and "API" in pan["rules"]

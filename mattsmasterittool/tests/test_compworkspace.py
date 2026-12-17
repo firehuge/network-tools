@@ -129,10 +129,12 @@ with TestClient(app) as plat, TestClient(app) as ta, TestClient(app) as tb, Test
     aud_u = dict(username="x", group_list=["Auditor"]); hd_u = dict(username="y", group_list=["Help Desk"])
     links = lambda u, p="/": [h for s in nav.menu_for(u, p)["sections"] for h, _l in s["links"]]
     pal = lambda u: {p["h"] for p in nav.palette_items(u)}   # B-70: workspace is a hub tab, the sidebar lists hubs
-    assert "/compliance/workspace" in pal(aud_u) and "/compliance/workspace" not in pal(hd_u) and "/compliance/hub" in pal(aud_u) and "/compliance/hub" in pal(hd_u); ok("workspace entry for reviewers, absent for Help Desk; the overview is open to every staff role, as the old Compliance Hub was")
+    assert nav.can_open(aud_u, "/compliance/workspace") and not nav.can_open(hd_u, "/compliance/workspace") and "/compliance/hub" in pal(aud_u) and "/compliance/hub" in pal(hd_u)
+    ok("Compliance phase 2: Workspace opens from Overview for reviewers (More in this area), not for Help Desk; the overview is open to every staff role, as the old Compliance Hub was")
     on = lambda p: [t["h"] for t in nav.hub_tabs(aud_u, p) if t["on"]]
-    assert on("/compliance/workspace") == ["/compliance/workspace"] and nav.menu_for(aud_u, "/compliance/csf")["active"][4] == nav.menu_for(aud_u, "/compliance/workspace")["active"][4] == "compliance"; ok("the workspace lights its own tab; every compliance tab lights the Overview hub")
-    assert ("/compliance/workspace", "Workspace") in nav.HUBS["compliance"]; labels = [l for _h, l in nav.HUBS["compliance"]]; ok("workspace is a hub tab")
+    assert on("/compliance/workspace") == ["/compliance/hub"] and nav.menu_for(aud_u, "/compliance/csf")["active"][4] == nav.menu_for(aud_u, "/compliance/workspace")["active"][4] == "compliance"; ok("Compliance phase 2: the workspace opens under the Overview tab; every compliance page lights the Compliance hub")
+    from app import nav_registry as _R
+    assert ("/compliance/workspace", "Workspace") not in nav.HUBS["compliance"] and _R.PAGE_BY_HREF["/compliance/workspace"].parent == "/compliance/hub"; ok("workspace is a detail under Overview (not a seventh tab)")
 
     # ---- snapshots in cis_rollup_runs
     assert plat.post("/compliance/workspace/snapshot").status_code == 403; ok("snapshot without CSRF is refused")

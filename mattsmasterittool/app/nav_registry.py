@@ -32,7 +32,8 @@ SECTIONS = (("itsm", "Service Desk"), ("assets", "Assets"), ("ops", "Network & S
 TOP = "top"   # Reports (top bar) and the user menu: not sidebar sections
 KINDS = ("page", "planned", "redirect", "detail", "api", "file", "fragment", "auth", "mobile")
 ACRONYMS = ("HR", "IP", "DNS", "DHCP", "API", "VPN", "CSV", "PDF",            # the spec's 8
-            "MMIT", "SNMP", "CIS", "NIST", "CSF", "CMMC", "SPRS")            # ISO, ITIL, AI and ServiceNow are spelled out in labels
+            "MMIT", "SNMP", "CIS", "NIST", "CSF", "CMMC", "SPRS",
+            "POA")   # POA&M (plan of action and milestones): the approved Compliance tab "Exceptions & POA&M"            # ISO, ITIL, AI and ServiceNow are spelled out in labels
 
 @dataclass(frozen=True)
 class Hub:
@@ -74,14 +75,12 @@ HUBS = (
     Hub('patching', 'Patching', 'ops'),
     Hub('backups_configs', 'Backups & configs', 'ops'),
     Hub('network_map', 'Network map', 'ops'),
-    Hub('ip_addresses', 'IP addresses', 'ops'),
+    Hub('firewalls', 'Firewalls', 'ops'),
     Hub('logs', 'Logs', 'ops'),
     Hub('passwords_access', 'Passwords & access', 'ops'),
     Hub('automation', 'Automation', 'ops'),
-    Hub('compliance', 'Overview', 'sec'),
+    Hub('compliance', 'Compliance', 'sec'),
     Hub('vulnerabilities', 'Vulnerabilities', 'sec'),
-    Hub('scans_checks', 'Scans & checks', 'sec'),
-    Hub('config_evidence', 'Config evidence', 'sec'),
     Hub('evidence_files', 'Evidence files', 'sec'),
     Hub('plans_action_items', 'Plans & action items', 'sec'),
     Hub('audits_reviews', 'Audits & reviews', 'sec'),
@@ -148,6 +147,7 @@ PAGES = (
     Page('/certs', 'Certificates', 'assets', 'certificates', roles=None),
     Page('/certauto', 'Certificate automation', 'assets', 'certificates', roles=('Network', 'Server', 'ISSO', 'Auditor')),
     Page('/certmon', 'Website certificates', 'assets', 'certificates', roles=('Auditor', 'Finance', 'HR', 'Help Desk', 'ISSO', 'Network', 'PM', 'Server')),
+    Page('/certmon/expiring', 'Expiring soon', 'assets', 'certificates', roles=('Auditor', 'Finance', 'HR', 'Help Desk', 'ISSO', 'Network', 'PM', 'Server')),
     # Racks & power
     Page('/dcim', 'Racks', 'assets', 'racks_power', roles=('Network', 'Server', 'ISSO', 'Help Desk')),
     Page('/dcim/library', 'Device models', 'assets', 'racks_power', roles=('Network', 'Server', 'ISSO', 'Help Desk')),
@@ -159,13 +159,14 @@ PAGES = (
     Page('/monitoring/thresholds', 'Alert thresholds', 'ops', 'monitoring', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor', 'PM', 'Finance')),
     Page('/monitoring/maintenance', 'Maintenance windows', 'ops', 'monitoring', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor', 'PM', 'Finance')),
     Page('/monitoring/traps', 'SNMP traps', 'ops', 'monitoring', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor', 'PM', 'Finance')),
-    Page('/noc', 'Wall display', 'ops', 'monitoring', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor', 'PM', 'Finance')),
     Page('/health', 'Needs attention', 'ops', 'monitoring', roles=None),
+    Page('/fim', 'File changes', 'ops', 'monitoring', roles=('ISSO', 'Server', 'Auditor')),
     # Patching
     Page('/netpatch', 'Network devices', 'ops', 'patching', roles=('Network', 'ISSO', 'Server', 'Auditor', 'PM')),
     Page('/patching', 'Servers', 'ops', 'patching', roles=('Server', 'ISSO', 'Network', 'Auditor', 'PM')),
     # Backups & configs
     Page('/netcfg', 'Device configs', 'ops', 'backups_configs', roles=None),
+    Page('/netcfg/changes', 'Config changes', 'ops', 'backups_configs', roles=('Auditor', 'ISSO', 'Network')),
     Page('/netcfg/exports', 'Config exports', 'ops', 'backups_configs', roles='platform'),
     Page('/netcfg/destinations', 'Backup destinations', 'ops', 'backups_configs', roles=('Network', 'ISSO')),
     Page('/backups', 'Backup jobs', 'ops', 'backups_configs', roles=('Server', 'Network', 'ISSO')),
@@ -175,10 +176,11 @@ PAGES = (
     Page('/circuits', 'Circuits', 'ops', 'network_map', roles=None),
     Page('/ipsec', 'VPN tunnels', 'ops', 'network_map', roles=None),
     Page('/flows', 'Traffic', 'ops', 'network_map', roles=('Network', 'Server', 'ISSO')),
-    # IP addresses
-    Page('/ipam', 'Addresses', 'ops', 'ip_addresses', roles=None),
-    Page('/ipam/dhcp', 'DHCP leases', 'ops', 'ip_addresses', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor')),
-    Page('/ipam/dns', 'DNS check', 'ops', 'ip_addresses', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor')),
+    Page('/ipam', 'IP addresses', 'ops', 'network_map', roles=None),
+    Page('/ipam/dhcp', 'DHCP leases', 'ops', 'network_map', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor')),
+    Page('/ipam/dns', 'DNS check', 'ops', 'network_map', roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor')),
+    # Firewalls
+    Page('/fwrules', 'Firewall rules', 'ops', 'firewalls', roles=None),
     # Logs
     Page('/logs', 'Log search', 'ops', 'logs', roles=None),
     Page('/logs/retention', 'Log retention', 'ops', 'logs', roles=('Auditor', 'ISSO', 'Network', 'Server')),
@@ -188,39 +190,17 @@ PAGES = (
     Page('/pam/audit', 'Access history', 'ops', 'passwords_access', roles=('ISSO',)),
     # Automation
     Page('/jobs', 'Automation jobs', 'ops', 'automation', roles=None),
-    # Overview
+    # Compliance (6 tabs, Compliance phase 2)
     Page('/compliance/hub', 'Overview', 'sec', 'compliance', roles=None),
-    Page('/compliance', 'Device checks', 'sec', 'compliance', roles=None),
-    Page('/compliance/workspace', 'Workspace', 'sec', 'compliance', roles=('ISSO', 'Auditor', 'Network', 'Server')),
-    Page('/compliance/coverage', 'Coverage', 'sec', 'compliance', roles=('ISSO', 'Network', 'Server', 'Auditor')),
-    Page('/frameworks', 'Frameworks', 'sec', 'compliance', roles=None),
-    Page('/library', 'Control libraries', 'sec', 'compliance', roles=None),
-    Page('/compliance/csf', 'NIST CSF', 'sec', 'compliance', roles=('ISSO', 'Auditor', 'Network', 'Server')),
-    Page('/settings/profiles', 'Check profiles', 'sec', 'compliance', roles=('Auditor', 'ISSO', 'Network', 'Server', 'tenant_admin')),
-    # Vulnerabilities
-    Page('/vulns', 'Known vulnerabilities', 'sec', 'vulnerabilities', roles=None),
-    Page('/posture/cve', 'Patch status', 'sec', 'vulnerabilities', roles=('Network', 'ISSO', 'Server', 'Finance', 'Auditor')),
-    Page('/findings', 'Findings', 'sec', 'vulnerabilities', roles=None),
-    Page('/vuln-due', 'Due dates', 'sec', 'vulnerabilities', roles=('Network', 'Server', 'ISSO', 'Auditor', 'PM', 'Finance', 'Help Desk')),
-    Page('/isso', 'Fix queue', 'sec', 'vulnerabilities', roles=('ISSO', 'Server', 'Network')),
-    Page('/fim', 'File changes', 'sec', 'vulnerabilities', roles=('ISSO', 'Server', 'Auditor')),
-    # Scans & checks
-    Page('/scans', 'Scans', 'sec', 'scans_checks', roles=None),
-    Page('/scans/imports', 'Import scan results', 'sec', 'scans_checks', roles=None),
-    Page('/vulnscan', 'Server scans', 'sec', 'scans_checks', roles=('Server', 'ISSO')),
-    Page('/linux-scans', 'Linux scan profiles', 'sec', 'scans_checks', roles=('ISSO', 'Network', 'Server')),
-    Page('/fwrules', 'Firewall rules', 'sec', 'scans_checks', roles=None),
-    Page('/checklists/manual', 'Manual checks', 'sec', 'scans_checks', roles=('ISSO', 'Network', 'Server', 'Auditor', 'PM')),
-    Page('/checklists/attestations', 'Check sign-offs', 'sec', 'scans_checks', roles=None),
-    Page('/compliance/cis-controls', 'CIS Controls', 'sec', 'scans_checks', roles=('ISSO', 'Auditor', 'Network', 'Server')),
-    # Config evidence
-    Page('/network-evidence', 'Network devices', 'sec', 'config_evidence', roles=('ISSO', 'Network', 'Server')),
-    Page('/linux-evidence', 'Linux servers', 'sec', 'config_evidence', roles=('ISSO', 'Server', 'Network')),
-    Page('/windows-evidence', 'Windows computers', 'sec', 'config_evidence', roles=('ISSO', 'Server', 'Network'), module='app.compliance.wincfg'),
-    Page('/evidence/stale', 'Out of date', 'sec', 'config_evidence', roles=('Auditor', 'ISSO', 'Network', 'Server')),
-    Page('/linux-remediation', 'Linux fixes', 'sec', 'config_evidence', roles=('ISSO', 'Network', 'Server')),
+    Page('/compliance/findings', 'Findings', 'sec', 'compliance', roles=None),
+    Page('/compliance/devices', 'Devices', 'sec', 'compliance', roles=None),
+    Page('/compliance/controls', 'Controls', 'sec', 'compliance', roles=None),
+    Page('/compliance/exceptions', 'Exceptions & POA&M', 'sec', 'compliance', roles=None),
+    Page('/compliance/scans', 'Scans & imports', 'sec', 'compliance', roles=None),
+    # Vulnerabilities (one merged page, 2 views)
+    Page('/vulnerabilities', 'By vulnerability', 'sec', 'vulnerabilities', roles=None),
+    Page('/vulnerabilities/by-device', 'By device', 'sec', 'vulnerabilities', roles=None),
     # Evidence files
-    Page('/evidence-package', 'Audit package', 'sec', 'evidence_files', roles=('ISSO', 'Auditor')),
     Page('/approvals', 'Approvals & e-signatures', 'sec', 'evidence_files', roles=('ISSO', 'Auditor', 'Network', 'Server', 'Finance', 'PM')),
     Page('/ocr', 'Search evidence files', 'sec', 'evidence_files', roles=('Auditor', 'ISSO', 'Network', 'Server')),
     Page('/capture', 'Evidence requests', 'sec', 'evidence_files', roles=('Auditor', 'Finance', 'HR', 'Help Desk', 'ISSO', 'Network', 'PM', 'Server')),
@@ -228,9 +208,6 @@ PAGES = (
     Page('/approvals/verify', 'Verify a signature', 'sec', 'evidence_files', roles=('ISSO', 'Auditor')),
     # Plans & action items
     Page('/grc', 'Security plans', 'sec', 'plans_action_items', roles=('ISSO', 'Auditor')),
-    Page('/compliance/poam', 'Action items', 'sec', 'plans_action_items', roles=None),
-    Page('/poam', 'Old action tracker', 'sec', 'plans_action_items', roles=('ISSO', 'Network', 'Server', 'Finance')),
-    Page('/compliance/capa', 'Corrective actions', 'sec', 'plans_action_items', roles=None),
     Page('/compliance/dr', 'Disaster recovery', 'sec', 'plans_action_items', roles=None),
     # Audits & reviews
     Page('/audit', 'Audit log', 'sec', 'audits_reviews', roles=('ISSO', 'Auditor')),
@@ -294,7 +271,7 @@ PAGES = (
     Page('/settings/access', 'Roles and permissions', 'admin', 'users_access', roles='platform'),
     Page('/auditors', 'Auditor accounts', 'admin', 'users_access', roles='tenant_admin'),
     Page('/sysadmin/ad', 'Directory accounts', 'admin', 'users_access', roles='platform'),
-    Page('/apitokens', 'API tokens', 'admin', 'users_access', roles=('Auditor', 'Finance', 'HR', 'Help Desk', 'ISSO', 'Network', 'PM', 'Server')),
+    Page('/apitokens', 'API keys', 'admin', 'users_access', roles=('Auditor', 'Finance', 'HR', 'Help Desk', 'ISSO', 'Network', 'PM', 'Server')),
     # Sign-in security
     Page('/settings/security', 'Sign-in rules', 'admin', 'sign_in_security', roles='platform'),
     Page('/settings/password-policy', 'Passwords', 'admin', 'sign_in_security', roles='platform'),
@@ -308,6 +285,7 @@ PAGES = (
     Page('/setup/assign', 'Assign records', 'admin', 'customers', roles='platform'),
     # Connections
     Page('/integrations/servicenow', 'External ticket sync', 'admin', 'connections', roles='tenant_admin'),
+    Page('/integrations/device-sources', 'Device sources', 'admin', 'connections', roles='tenant_admin'),
     Page('/apidocs', 'API guide', 'admin', 'connections', roles='platform'),
     Page('/ai/runs', 'Automated review runs', 'admin', 'connections', roles='platform', reason='only shown when the optional AI module is turned on'),
     # System
@@ -330,6 +308,36 @@ PAGES = (
 )
 
 HIDDEN = (
+    Page('/compliance', 'Device checks', None, None, roles=None, kind='detail', parent='/compliance/devices', reason='Compliance phase 2: linked from /compliance/devices (More in this area); keeps its own roles'),
+    Page('/compliance/workspace', 'Workspace', None, None, roles=('ISSO', 'Auditor', 'Network', 'Server'), kind='detail', parent='/compliance/hub', reason='Compliance phase 2: linked from /compliance/hub (More in this area); keeps its own roles'),
+    Page('/compliance/coverage', 'Coverage', None, None, roles=('ISSO', 'Network', 'Server', 'Auditor'), kind='detail', parent='/compliance/controls', reason='Compliance phase 2: linked from /compliance/controls (More in this area); keeps its own roles'),
+    Page('/frameworks', 'Frameworks', None, None, roles=None, kind='detail', parent='/compliance/controls', reason='Compliance phase 2: linked from /compliance/controls (More in this area); keeps its own roles'),
+    Page('/library', 'Control libraries', None, None, roles=None, kind='detail', parent='/compliance/scans', reason='Compliance phase 2: linked from /compliance/scans (More in this area); keeps its own roles'),
+    Page('/compliance/csf', 'NIST CSF', None, None, roles=('ISSO', 'Auditor', 'Network', 'Server'), kind='detail', parent='/compliance/controls', reason='Compliance phase 2: linked from /compliance/controls (More in this area); keeps its own roles'),
+    Page('/settings/profiles', 'Check profiles', None, None, roles=('Auditor', 'ISSO', 'Network', 'Server', 'tenant_admin'), kind='detail', parent='/compliance/scans', reason='Compliance phase 2: linked from /compliance/scans (More in this area); keeps its own roles'),
+    Page('/findings', 'Findings', None, None, roles=None, kind='detail', parent='/compliance/findings', reason='Compliance phase 2: linked from /compliance/findings (More in this area); keeps its own roles'),
+    Page('/vuln-due', 'Due dates', None, None, roles=('Network', 'Server', 'ISSO', 'Auditor', 'PM', 'Finance', 'Help Desk'), kind='detail', parent='/compliance/findings', reason='Compliance phase 2: linked from /compliance/findings (More in this area); keeps its own roles'),
+    Page('/isso', 'Fix queue', None, None, roles=('ISSO', 'Server', 'Network'), kind='detail', parent='/compliance/findings', reason='Compliance phase 2: linked from /compliance/findings (More in this area); keeps its own roles'),
+    Page('/scans', 'Scans', None, None, roles=None, kind='detail', parent='/compliance/scans', reason='Compliance phase 2: linked from /compliance/scans (More in this area); keeps its own roles'),
+    Page('/scans/imports', 'Import scan results', None, None, roles=None, kind='detail', parent='/compliance/scans', reason='Compliance phase 2: linked from /compliance/scans (More in this area); keeps its own roles'),
+    Page('/vulnscan', 'Server scans', None, None, roles=('Server', 'ISSO'), kind='detail', parent='/compliance/scans', reason='Compliance phase 2: linked from /compliance/scans (More in this area); keeps its own roles'),
+    Page('/linux-scans', 'Linux scan profiles', None, None, roles=('ISSO', 'Network', 'Server'), kind='detail', parent='/compliance/scans', reason='Compliance phase 2: linked from /compliance/scans (More in this area); keeps its own roles'),
+    Page('/checklists/manual', 'Manual checks', None, None, roles=('ISSO', 'Network', 'Server', 'Auditor', 'PM'), kind='detail', parent='/compliance/findings', reason='Compliance phase 2: linked from /compliance/findings (More in this area); keeps its own roles'),
+    Page('/checklists/attestations', 'Check sign-offs', None, None, roles=None, kind='detail', parent='/compliance/exceptions', reason='Compliance phase 2: linked from /compliance/exceptions (More in this area); keeps its own roles'),
+    Page('/compliance/cis-controls', 'CIS Controls', None, None, roles=('ISSO', 'Auditor', 'Network', 'Server'), kind='detail', parent='/compliance/controls', reason='Compliance phase 2: linked from /compliance/controls (More in this area); keeps its own roles'),
+    Page('/network-evidence', 'Network devices', None, None, roles=('ISSO', 'Network', 'Server'), kind='detail', parent='/compliance/devices', reason='Compliance phase 2: linked from /compliance/devices (More in this area); keeps its own roles'),
+    Page('/linux-evidence', 'Linux servers', None, None, roles=('ISSO', 'Server', 'Network'), kind='detail', parent='/compliance/devices', reason='Compliance phase 2: linked from /compliance/devices (More in this area); keeps its own roles'),
+    Page('/windows-evidence', 'Windows computers', None, None, roles=('ISSO', 'Server', 'Network'), module='app.compliance.wincfg', kind='detail', parent='/compliance/devices', reason='Compliance phase 2: linked from /compliance/devices (More in this area); keeps its own roles'),
+    Page('/evidence/stale', 'Out of date', None, None, roles=('Auditor', 'ISSO', 'Network', 'Server'), kind='detail', parent='/compliance/hub', reason='Compliance phase 2: linked from /compliance/hub (More in this area); keeps its own roles'),
+    Page('/linux-remediation', 'Linux fixes', None, None, roles=('ISSO', 'Network', 'Server'), kind='detail', parent='/compliance/findings', reason='Compliance phase 2: linked from /compliance/findings (More in this area); keeps its own roles'),
+    Page('/compliance/poam', 'Action items', None, None, roles=None, kind='detail', parent='/compliance/exceptions', reason='Compliance phase 2: linked from /compliance/exceptions (More in this area); keeps its own roles'),
+    Page('/poam', 'Old action tracker', None, None, roles=('ISSO', 'Network', 'Server', 'Finance'), kind='detail', parent='/compliance/exceptions', reason='Compliance phase 2: linked from /compliance/exceptions (More in this area); keeps its own roles'),
+    Page('/compliance/capa', 'Corrective actions', None, None, roles=None, kind='detail', parent='/compliance/exceptions', reason='Compliance phase 2: linked from /compliance/exceptions (More in this area); keeps its own roles'),
+    Page('/noc', 'Wall display', None, None, roles=('Network', 'Server', 'ISSO', 'Help Desk', 'Auditor', 'PM', 'Finance'), kind='detail', parent='/monitoring', reason='opened from Devices and Alerts (Wall display button); keeps its own roles'),
+    Page('/vulns', '/vulns', None, None, roles=None, kind='redirect', reason='Compliance phase 2: redirect to /vulnerabilities (same guard first)'),
+    Page('/posture/cve', 'Patch status report', None, None, roles=('Network', 'ISSO', 'Server', 'Finance', 'Auditor'), kind='redirect', reason='Compliance phase 2: bare URL redirects to /vulnerabilities/by-device after its own role check; ?org= stays the per-customer report'),
+    Page('/evidence-package', '/evidence-package', None, None, roles=('ISSO', 'Auditor'), kind='redirect', reason='Compliance phase 2: redirect to /compliance/export (ISSO and Auditor only); downloads stay'),
+    Page('/compliance/export', 'Export auditor package', None, None, roles=('ISSO', 'Auditor'), kind='detail', parent='/compliance/hub', reason='Export button on Overview and Controls (ISSO and Auditor only), not a tab'),
     Page('/cmdb/sync', 'Sync sources', 'assets', None, roles='platform', kind='detail', parent='/assets', reason='opened from the Sync sources button on All assets (global admins)'),
     Page('/search', '/search', None, None, kind='page', reason='top-bar search results page'),
     Page('/agent/mmit_agent.py', '/agent/mmit_agent.py', None, None, kind='file', reason='file download'),
@@ -415,7 +423,7 @@ def _load_help():
 _HELP = _load_help()
 def _with_help(rows): return tuple(_dc_replace(p, help=p.help or _HELP.get(p.href, "")) for p in rows)
 PAGES, HIDDEN = _with_help(PAGES), _with_help(HIDDEN)
-_PARENT_ROLES = {p.href: p.roles for p in PAGES}
+_PARENT_ROLES = {p.href: p.roles for p in PAGES + HIDDEN}   # a detail under a detail inherits through it
 HIDDEN = tuple(_dc_replace(p, roles=_PARENT_ROLES.get(p.parent)) if p.kind == "detail" and p.roles is None and p.parent in _PARENT_ROLES else p for p in HIDDEN)
 
 PAGE_BY_HREF = {p.href: p for p in PAGES + HIDDEN}
@@ -447,7 +455,28 @@ def page_for(path, live=True):
         if p.kind != "page" or (live and not is_live(p)): continue
         if path == p.href or path.startswith(p.href.rstrip("/") + "/"):
             if best is None or len(p.href) > len(best.href): best = p
+    # A detail row (kind detail, parent set) is more specific than a list page that merely prefixes it: the page opens under its
+    # parent's tab (Compliance phase 2: for example /linux-evidence under Compliance > Devices, /vulnscan under Scans & imports).
+    det = None
+    for d in HIDDEN:
+        if d.kind == "detail" and d.parent and (path == d.href or path.startswith(d.href.rstrip("/") + "/")) and module_present(d.module) \
+                and (not live or _ROUTES is None or d.href in _ROUTES):
+            if det is None or len(d.href) > len(det.href): det = d
+    if det is not None and (best is None or len(det.href) > len(best.href)) and det.parent != path:
+        par = page_for(det.parent, live)
+        if par is not None: best = par
     return best
+
+def detail_for(path, live=True):
+    """The detail row (kind detail, parent set) that path is or sits under, when it opens under its parent's tab; else None."""
+    path = (path or "/").split("?")[0]; det = None
+    for d in HIDDEN:
+        if d.kind == "detail" and d.parent and (path == d.href or path.startswith(d.href.rstrip("/") + "/")) and module_present(d.module) \
+                and (not live or _ROUTES is None or d.href in _ROUTES):
+            if det is None or len(d.href) > len(det.href): det = d
+    if det is None or det.href.startswith(det.parent.rstrip("/") + "/"): return None   # natural children already read right
+    pg, par = page_for(path, live), page_for(det.parent, live)
+    return det if pg is not None and par is not None and pg.href == par.href else None
 
 def section_label(key):
     return dict(SECTIONS).get(key, "Reports" if key == TOP else key)

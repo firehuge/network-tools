@@ -195,7 +195,17 @@ def _orgs(u):
     return [o for o in q("SELECT id, name FROM orgs ORDER BY name") if o["id"] in ids]
 
 @router.get("/evidence-package", response_class=HTMLResponse)
+def old_page(request: Request, msg: str = "", u=Depends(user)):
+    """Compliance phase 2: the Audit package menu page became the Export auditor package button (Overview and Controls).
+    Same ISSO/Auditor check first, then a clean redirect; the build, download, diff and verify routes stay where they are."""
+    require(u, *ROLES)
+    from fastapi.responses import RedirectResponse
+    from urllib.parse import urlencode
+    return RedirectResponse("/compliance/export" + ("?" + urlencode({"msg": msg}) if msg else ""), 303)
+
+@router.get("/compliance/export", response_class=HTMLResponse)
 def page(request: Request, msg: str = "", u=Depends(user)):
+    """Export auditor package: ISSO and Auditor only."""
     require(u, *ROLES)
     orgs = _orgs(u); oids = {o["id"] for o in orgs}
     systems = [s for s in q("SELECT id, name, org_id FROM grc_systems WHERE kind='system' ORDER BY name") if s.get("org_id") is None or s["org_id"] in oids]
@@ -219,7 +229,7 @@ def r_build(org_id: int = Form(...), system_id: str = Form(""), since: str = For
     pid = ex("""INSERT INTO evidence_packages(org_id,system_id,period_from,period_to,requester,ts,fname,sha256,manifest_sha256,size,files)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (org_id, sid, since or None, until or None, u["username"], now(), fname, zsha, msha, len(data), len(man["files"])))
     audit(u, f"evidence package #{pid} built for customer {org_id} system {sid or '-'} {since or 'start'}..{until or 'today'}: {len(man['files'])} files, zip sha256 {zsha}")
-    return go("/evidence-package", f"Package #{pid} ready. Zip SHA-256 {zsha}")
+    return go("/compliance/export", f"Package #{pid} ready. Zip SHA-256 {zsha}")
 
 def _package_files(u, pid, org_id=None):
     p = q("SELECT * FROM evidence_packages WHERE id=?", (pid,), one=True)

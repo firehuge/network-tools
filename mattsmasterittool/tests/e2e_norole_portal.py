@@ -60,8 +60,8 @@ for name, c, gl in (("no role", none, []), ("unknown role", unk, ["Retired-Team"
         if SIDE.search(p) and not re.search(r"delete|wipe|restore|promote", p): continue
         path = fill(p)
         if p in PUBLIC or nav.customer_may_open({"group_list": gl}, path): continue
-        s = c.post(path, data={}).status_code
-        if s not in (401, 403): pbad.append((p, s))
+        r = c.post(path, data={})
+        if r.status_code not in (401, 403): pbad.append((p, r.status_code, str(r.url)))
     assert not pbad, (name, pbad[:20])
     ok(f"{name}: {n403} staff GET routes + every staff POST route answer 403 (server-side); request pages 200")
 

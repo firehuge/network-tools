@@ -43,6 +43,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 # proxy key are also exempt (a browser cannot attach those cross-site without a CORS preflight we never allow).
 # tests/test_api_csrf.py walks every mutating route and fails if an exempt route depends on the session user.
 CSRF_EXEMPT_PREFIXES = (
+    "/api/meraki/webhook/",  # Meraki webhook receiver (no session; URL token + sharedSecret checked in constant time)
     "/page/",  # on-call token ack links (no session; bearer is the URL token)
 )
 # Exact exempt (machine callbacks may POST without browser CSRF), alphabetical.

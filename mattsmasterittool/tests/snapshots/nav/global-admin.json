@@ -84,8 +84,8 @@
     "Network map"
    ],
    [
-    "/ipam",
-    "IP addresses"
+    "/fwrules",
+    "Firewalls"
    ],
    [
     "/logs",
@@ -103,22 +103,14 @@
   "Security & Compliance": [
    [
     "/compliance/hub",
-    "Overview"
+    "Compliance"
    ],
    [
-    "/vulns",
+    "/vulnerabilities",
     "Vulnerabilities"
    ],
    [
-    "/scans",
-    "Scans & checks"
-   ],
-   [
-    "/network-evidence",
-    "Config evidence"
-   ],
-   [
-    "/evidence-package",
+    "/approvals",
     "Evidence files"
    ],
    [

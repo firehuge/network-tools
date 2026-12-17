@@ -24,7 +24,8 @@ with TestClient(app, raise_server_exceptions=True) as c:
 
     # nav: Alerts + NOC wallboard live under Operate > Monitoring, alphabetical in the block
     mon_block = [l for _h, l in nav.HUBS["monitoring"]]
-    assert "Alerts" in mon_block and "Wall display" in mon_block, mon_block
+    from app import nav_registry as _R   # Compliance phase 2: File changes took the 8th Monitoring tab; Wall display opens from Devices and Alerts
+    assert "Alerts" in mon_block and "Wall display" not in mon_block and _R.PAGE_BY_HREF["/noc"].parent == "/monitoring" and _R.page_for("/noc").hub == "monitoring", mon_block
     assert ten.MODULE_ACCESS["/alerts"] == "tenant" and ten.MODULE_ACCESS["/noc"] == "tenant"
     assert 'href="/alerts">Alerts inbox' in (ROOT / "app/templates/dashboard.html").read_text()
     ok("nav: Alerts and NOC wallboard in Operate > Monitoring (alphabetical); Home 'Latest alerts' links to /alerts")

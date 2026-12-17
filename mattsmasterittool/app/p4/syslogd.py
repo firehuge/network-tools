@@ -143,8 +143,8 @@ def start():
     if port <= 0: return
     threading.Thread(target=_writer, daemon=True, name="syslog-writer").start()
     for cls, h, nm in ((US, UDPH, "udp"), (TS, TCPH, "tcp")):
-        try: srv = cls((bind, port), h); threading.Thread(target=srv.serve_forever, daemon=True, name=f"syslog-{nm}").start()
-        except OSError as e: log.warning("syslog %s/%s: %s", nm, port, e)
+        try: srv = cls((bind, port), h); threading.Thread(target=srv.serve_forever, daemon=True, name=f"syslog-{nm}").start(); STATS[f"{nm}_bound"] = True
+        except OSError as e: log.warning("syslog %s/%s: %s", nm, port, e); STATS[f"{nm}_bound"] = False
     tport = int(os.environ.get("ITOPS_SYSLOG_TLS_PORT", "6514"))
     if tport > 0:
         try:

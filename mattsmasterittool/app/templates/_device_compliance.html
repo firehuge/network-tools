@@ -1,0 +1,25 @@
+{# Device > Compliance tab (Compliance phase 2). Context from main.asset_page:
+   a           the asset row
+   cmp_all     devicecomp.device_rows(a.id): evidence results, checklist results and device checks, one status each from cstatus
+   cmp_action  rows that need action (Fail or Needs review, no active exception), worst first
+   cmp_rest    every other row (Exception, Pass, N/A)
+   cmp_sum     {status: count} in cstatus order; cmp_order the labels
+   Rendered only when control_artifacts.can_read(u) (the evidence pages' read gate); otherwise the tab is not on the page at all. #}
+{% macro cmp_table(rows, tid) -%}
+<table class="small dense" id="{{tid}}"><thead><tr><th scope="col">Standard</th><th scope="col">Control ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Last checked</th><th scope="col">Proof</th></tr></thead><tbody>
+{% for c in rows %}<tr data-status="{{c.status}}" data-source="{{c.source}}"><td>{{c.standard}}{% if c.level %} <span class="muted">{{c.level}}</span>{% endif %}</td><td><code>{{c.control_id}}</code></td><td>{{c.title[:120]}}</td>
+<td><span class="pill {{c.pill}}">{{c.status}}</span>{% if c.note %} <span class="pill warn" data-note="undated">{{c.note}}</span>{% elif c.status == 'Exception' and c.exception %} <span class="muted">until {{c.exception.expires}}</span>{% endif %}</td>
+<td class="muted">{{c.checked or ''}}</td><td>{% if c.proof %}<details class="cmp-proof" open><summary>Proof: {{c.proof.check}}{% if c.proof.verdict %} ({{c.proof.verdict}}){% endif %}</summary>{% if c.proof.reason %}<div class="small">{{c.proof.reason|redacted_html}}</div>{% endif %}{% if c.proof.excerpt %}<pre class="small cmp-proof-text" style="white-space:pre-wrap;margin:.25rem 0">{{c.proof.excerpt|redacted_html}}</pre>{% if c.proof.more %}<div class="small muted">First lines shown.</div>{% endif %}{% endif %}</details>{% endif %}{% if c.view_url %}<a href="{{c.view_url}}">view</a> · <a href="{{c.download_url}}">download</a>{% elif c.open_url %}<a href="{{c.open_url}}">{{ 'checklist' if c.source == 'Checklist' else 'open' }}</a>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{%- endmacro %}
+<div class="card" id="compliance" data-slot="b74-device-compliance" data-asset="{{a.id}}">
+<h2 style="margin-top:0">Compliance</h2>
+<p class="small muted">One status per control: Exception (approved, unexpired), then Fail, then Needs review (out of date, no data, or an approved exception with no review date), then Pass, then N/A.
+<a href="/devices/{{a.id}}/checklist">Device checklist</a> · <a href="/linux-evidence?asset_id={{a.id}}">Linux evidence</a> · <a href="/windows-evidence?asset_id={{a.id}}">Windows evidence</a></p>
+{% if cmp_error %}<div class="msg">{{cmp_error}}</div>{% endif %}
+<div class="row" id="cmp-summary">{% for s in cmp_order %}<span class="pill {{ {'Exception':'blue','Fail':'red','Needs review':'warn','Pass':'green','N/A':'grey'}[s] }}">{{s}}: {{cmp_sum[s]}}</span> {% endfor %}</div>
+{% if cmp_all %}
+<h3>Needs my action ({{cmp_action|length}})</h3>
+{% if cmp_action %}{{ cmp_table(cmp_action, "cmp-table") }}{% else %}<p class="muted" id="cmp-none">Nothing to fix on this device right now.</p>{% endif %}
+{% if cmp_rest %}<details id="cmp-rest"{% if not cmp_action %} open{% endif %}><summary>Everything else ({{cmp_rest|length}}): exceptions, passing and not applicable</summary>{{ cmp_table(cmp_rest, "cmp-rest-table") }}</details>{% endif %}
+{% else %}<p class="muted">No Linux or Windows control results, checklist results or device checks for this device yet. Collect evidence from the Linux or Windows evidence pages, or open the device checklist.</p>{% endif %}
+</div>

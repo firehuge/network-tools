@@ -24,10 +24,19 @@ c.post("/logs/settings", data={"syslog_fwd_hec": "1", "syslog_fwd_hec_url": f"ht
 r = c.post("/logs/rules", data={"name": f"ssh brute {tag}", "pattern": f"Failed password.*{tag}", "min_sev": "7", "threshold": "3", "window_min": "5", "alert_sev": "High",
                                 "make_ticket": "1", "ticket_group": "Security", "cooldown_min": "15"}); assert f"ssh brute {tag}" in r.text; ok("alert rule added")
 assert "Bad regex" in c.post("/logs/rules", data={"name": "x", "pattern": "(["}).text; ok("bad regex rejected")
+def wait_listener(host, port, secs=30):
+    """The receiver binds UDP and TCP on the same port when the server starts; under parallel runs it can come up after this script does.
+    Wait for its TCP side (UDP has no handshake, so a datagram sent before the bind is silently lost)."""
+    end = time.time() + secs; last = None
+    while time.time() < end:
+        try: s = socket.create_connection((host, port), timeout=2); s.close(); return True
+        except OSError as e: last = e; time.sleep(0.25)
+    skip(f"syslog receiver at {host}:{port} never accepted a TCP connection in {secs}s ({last}); the port is held by another process or the listener is off")
+wait_listener(SH, SP)
 u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 u.sendto(f"<38>Nov  2 22:10:01 core-fw sshd[123]: Failed password for root from 1.2.3.4 {tag}".encode(), (SH, SP))
 u.sendto(f"<165>1 2026-11-02T22:10:02.123Z edge-rtr bgpd 77 ID47 [exampleSDID@32473 iut=\"3\"] BGP neighbor down {tag}".encode(), (SH, SP))
-t = socket.create_connection((SH, SP)); m1 = f"<34>Nov  2 22:10:03 core-fw sshd[9]: Failed password for admin {tag}".encode()
+t = socket.create_connection((SH, SP), timeout=10); m1 = f"<34>Nov  2 22:10:03 core-fw sshd[9]: Failed password for admin {tag}".encode()
 t.sendall(str(len(m1)).encode() + b" " + m1 + f"<38>Nov  2 22:10:04 core-fw sshd[9]: Failed password for bob {tag}\n".encode()); t.close()
 for _ in range(30):
     time.sleep(0.5); rows = db.execute("SELECT * FROM logs WHERE msg LIKE ? ORDER BY id", (f"%{tag}%",)).fetchall()

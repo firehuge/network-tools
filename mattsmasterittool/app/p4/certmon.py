@@ -36,7 +36,8 @@ def migrate():
     with conn() as c:
         cols = [r[1] for r in c.execute("PRAGMA table_info(certs)")]
         for col, typ in (("fingerprint", "TEXT"), ("target", "TEXT"), ("binding", "TEXT"), ("mon_key", "TEXT"), ("mon_tier", "TEXT"),
-                         ("mon_alert_id", "INTEGER"), ("last_seen", "TEXT"), ("check_error", "TEXT"), ("cert_role", "TEXT"), ("mon_quiet", "TEXT")):
+                         ("mon_alert_id", "INTEGER"), ("last_seen", "TEXT"), ("check_error", "TEXT"), ("cert_role", "TEXT"), ("mon_quiet", "TEXT"),
+                         ("cert_use", "TEXT")):
             if col not in cols: c.execute(f"ALTER TABLE certs ADD COLUMN {col} {typ}")
         c.execute("CREATE INDEX IF NOT EXISTS ix_certs_mon_key ON certs(mon_key)")
         # one TLS row per host:port: legacy discovery/scanner rows become tls-probe (duplicates from the first 0.27.0 probe removed)
@@ -417,6 +418,8 @@ def probe_all(devices=True):
 
 def tick():
     """Opt-in schedule only (OFF by default). The first tick after switching it on just starts the clock: no run at startup."""
+    try: expiry_tick()   # daily stored-certificate expiry re-check (no network), independent of the probe schedule
+    except Exception: pass
     s = alerts.get_settings()
     if (s.get("certmon_schedule") or "off") != "on": return
     last = s.get("certmon_last_run")
@@ -430,7 +433,7 @@ def tick():
 
 # ---------- view ----------
 def rows(asset_id=None):
-    sql = "SELECT c.*, a.name aname FROM certs c LEFT JOIN assets a ON a.id=c.asset_id WHERE c.not_after IS NOT NULL AND COALESCE(c.status,'') NOT LIKE '%staged%'"
+    sql = "SELECT c.*, a.name aname, a.type atype FROM certs c LEFT JOIN assets a ON a.id=c.asset_id WHERE c.not_after IS NOT NULL AND COALESCE(c.status,'') NOT LIKE '%staged%'"
     args = ()
     if asset_id: sql += " AND c.asset_id=?"; args = (asset_id,)
     out = []
@@ -508,3 +511,124 @@ def save_settings(u=Depends(user), warn: int = Form(30), high: int = Form(14), c
     _set("certmon_schedule", sch)
     audit(u, f"certmon settings warn={warn} high={high} crit={crit} schedule={sch} every {hours}h")
     return go("/certmon", "Saved." + (" The scheduled check starts one full interval from now (never at startup)." if sch == "on" else " Scheduled checks are off; use 'Check all certificates now'."))
+
+
+# ---------- Expiring soon: one list of everything that expires (certificates today; other kinds plug in) ----------
+# Credential bot (or any module) adds password / API key / SSH key items with register_expiry_provider(fn): fn() returns dicts
+# with the ITEM_FIELDS keys, read through the normal tenant-scoped q() so each user only sees their own customers' items.
+ITEM_KINDS = {"api_key": "API key", "certificate": "Certificate", "password": "Password", "ssh_key": "SSH key"}
+CERT_USES = {"management": "Management", "vpn": "VPN", "web": "Web"}
+EXPIRY_STATUS = ("expired", "critical", "warning", "healthy")          # worst first
+EXPIRY_LABEL = {"expired": "Expired", "critical": "Critical", "warning": "Warning", "healthy": "Healthy"}
+EXPIRY_PILL = {"expired": "red", "critical": "red", "warning": "yellow", "healthy": "green"}
+ITEM_FIELDS = ("kind", "name", "use", "asset_id", "aname", "org_id", "expires", "days", "status", "where", "link", "alerting")
+NET_TYPES = ("Firewall", "Load Balancer", "Network", "Router", "Switch")
+_VPN_RX = re.compile(r"vpn|globalprotect|anyconnect|ipsec|\bike(v2)?\b|\bportal\b|remote[ -]?access|\btunnel\b", re.I)
+_MGMT_RX = re.compile(r"admin|management|\bmgmt\b|web ?ui|webgui|\bgui\b|device certificate|httpd|ssl-?admin|console|\bsystem\b", re.I)
+_PROVIDERS = []
+
+
+def register_expiry_provider(fn):
+    if fn not in _PROVIDERS: _PROVIDERS.append(fn)
+
+
+def cert_use(c, atype=None):
+    """management | vpn | web. A stored cert_use wins; else the binding / name / target words; else device certificate stores and
+    network-device TLS ports are management, everything else is web."""
+    if c.get("cert_use") in CERT_USES: return c["cert_use"]
+    text = " ".join(str(c.get(k) or "") for k in ("binding", "target", "name"))
+    if _VPN_RX.search(text): return "vpn"
+    if _MGMT_RX.search(text): return "management"
+    if c.get("source") == "device-api": return "management"
+    if c.get("source") == "tls-probe" and atype in NET_TYPES: return "management"
+    return "web"
+
+
+def expiry_status(days, th=None):
+    """expired (0 days or less) | critical (crit days or less, default 7) | warning (warn days or less, default 30) | healthy."""
+    if days is None: return None
+    w, _h, c = th or thresholds()
+    return "expired" if days <= 0 else "critical" if days <= c else "warning" if days <= w else "healthy"
+
+
+def _cert_items():
+    th = thresholds(); out = []
+    for r in rows():
+        if r["days"] is None: continue
+        st = expiry_status(r["days"], th)
+        out.append(dict(kind="certificate", name=r.get("name") or r.get("subject") or "certificate", use=cert_use(r, r.get("atype")), asset_id=r.get("asset_id"),
+                        aname=r.get("aname") or "", org_id=r.get("org_id"), expires=str(r.get("not_after") or "")[:10], days=r["days"], status=st,
+                        where=r["where"], link=r["renew"], alerting=r["tier"] not in ("quiet", "superseded")))
+    return out
+
+
+def expiring_items(org=None, asset=None, use="", status="", kind=""):
+    items = _cert_items()
+    for fn in _PROVIDERS:
+        try: items += [dict({k: None for k in ITEM_FIELDS}, **it) for it in fn()]
+        except Exception: pass
+    vis = {a["id"] for a in q("SELECT id FROM assets")}   # tenant-scoped by the database scope hook
+    items = [i for i in items if not i.get("asset_id") or i["asset_id"] in vis]
+    if org: items = [i for i in items if i.get("org_id") == org]
+    if asset: items = [i for i in items if i.get("asset_id") == asset]
+    if use in CERT_USES: items = [i for i in items if i.get("use") == use]
+    if status in EXPIRY_STATUS: items = [i for i in items if i.get("status") == status]
+    if kind in ITEM_KINDS: items = [i for i in items if i.get("kind") == kind]
+    return sorted(items, key=lambda i: (i["days"] if i.get("days") is not None else 10**6, (i.get("aname") or "").lower(), (i.get("name") or "").lower()))
+
+
+def expiry_check():
+    """Callable and scheduled: re-tier every stored certificate (no network), raise CERT_EXPIRING / CERT_EXPIRED once per
+    certificate and tier (owned by the certificate's tenant), and resolve the alert when a renewed cert is past the warning line."""
+    evaluate_all()
+    th = thresholds(); n = {s: 0 for s in EXPIRY_STATUS}
+    for r in q("SELECT not_after FROM certs WHERE not_after IS NOT NULL AND COALESCE(status,'') NOT LIKE '%staged%'"):
+        s = expiry_status(days_remaining(r["not_after"]), th)
+        if s: n[s] += 1
+    return n
+
+
+def expiry_tick():
+    """Daily stored-certificate re-check (default on; setting certmon_expiry_check=off stops it). No network; the first tick
+    only starts the clock, so nothing runs at startup."""
+    s = alerts.get_settings()
+    if (s.get("certmon_expiry_check") or "on") != "on": return
+    last = s.get("certmon_expiry_last")
+    if not last: _set("certmon_expiry_last", now()); return
+    if dt.datetime.now() - dt.datetime.fromisoformat(last[:19]) < dt.timedelta(hours=24): return
+    _set("certmon_expiry_last", now()); expiry_check()
+
+
+def _orgs_for(u):
+    from . import tenancy as ten
+    allr = ten.q_raw("SELECT id, name FROM orgs ORDER BY name COLLATE NOCASE")
+    if u.get("is_platform_admin"): return allr
+    sc = ten.scope_for_user(u["username"])
+    allowed = (sc.get("allowed") or set()) if isinstance(sc, dict) else set()
+    return [o for o in allr if o["id"] in allowed]
+
+
+VIEW_ROLES = ("Auditor", "Finance", "HR", "Help Desk", "ISSO", "Network", "PM", "Server")
+
+
+@router.get("/certmon/expiring", response_class=HTMLResponse)
+def expiring_page(request: Request, org: str = "", asset: str = "", use: str = "", status: str = "", kind: str = "", msg: str = "", u=Depends(user)):
+    require(u, *VIEW_ROLES)
+    orgs = _orgs_for(u); oid = int(org) if org.isdigit() and any(o["id"] == int(org) for o in orgs) else None
+    aid = int(asset) if asset.isdigit() else None
+    items = expiring_items(oid, aid, use, status, kind)
+    every = expiring_items()
+    counts = {s: sum(1 for i in every if i["status"] == s) for s in EXPIRY_STATUS}
+    oname = {o["id"]: o["name"] for o in orgs}
+    assets = sorted({(i["asset_id"], i["aname"]) for i in every if i.get("asset_id")}, key=lambda x: (x[1] or "").lower())
+    return render(request, "certmon_expiring.html", u, items=items, counts=counts, orgs=orgs, oname=oname, assets=assets, th=thresholds(),
+                  f=dict(org=oid, asset=aid, use=use, status=status, kind=kind), uses=CERT_USES, kinds=ITEM_KINDS, slabel=EXPIRY_LABEL, spill=EXPIRY_PILL,
+                  sorder=EXPIRY_STATUS, can_check=bool(u.get("is_platform_admin") or u.get("is_admin") or any(g in u["group_list"] for g in EDIT)), msg=msg)
+
+
+@router.post("/certmon/expiring/check")
+def expiring_check(u=Depends(user)):
+    require(u, *EDIT)
+    n = expiry_check()   # request scope: only this user's tenants' certificates are re-checked
+    audit(u, "certmon expiry check: " + ", ".join(f"{k}={v}" for k, v in n.items()))
+    return go("/certmon/expiring", f"Checked. Expired {n['expired']}, critical {n['critical']}, warning {n['warning']}, healthy {n['healthy']}. Alerts are raised once per certificate and close by themselves after renewal.")

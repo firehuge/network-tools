@@ -35,7 +35,7 @@ def test_sidebar_limits_and_roles():
     ok("every sidebar link opens for its role (first visible tab of each hub)")
 
 def test_breadcrumbs_and_palette():
-    assert [l for l, _h in nav.crumbs(ADMIN, "/linux-evidence")] == ["Home", "Security & Compliance", "Config evidence", "Linux servers"]
+    assert [l for l, _h in nav.crumbs(ADMIN, "/linux-evidence")] == ["Home", "Security & Compliance", "Compliance", "Devices", "Linux servers"]   # Compliance phase 2: evidence pages open under Compliance > Devices
     assert [l for l, _h in nav.crumbs(ADMIN, "/tickets")] == ["Home", "Service Desk", "Tickets"]
     assert [l for l, _h in nav.crumbs(ADMIN, "/reports")][:2] == ["Home", "Reports"]
     pal = nav.palette_items(U("Contracts")); hs = {p["h"] for p in pal}

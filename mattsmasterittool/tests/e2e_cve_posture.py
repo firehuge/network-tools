@@ -47,8 +47,10 @@ db.execute("INSERT INTO asset_cves(asset_id,cve_id,status,confidence) VALUES(?,?
            (aid_b, "CVE-2098-0002", "Open", "scanner"))
 db.commit()
 
-r = A.get("/posture/cve")
-assert r.status_code == 200 and "<h1>Patch status</h1>" in r.text   # B-70: page title equals the menu label (nav_registry)
+r = A.get("/posture/cve")   # Compliance phase 2: bare /posture/cve redirects to Vulnerabilities > By device; ?pick=1 is the customer picker
+assert r.status_code == 200 and r.history and r.history[0].status_code == 303 and r.url.path == "/vulnerabilities/by-device", (r.status_code, str(r.url))
+r = A.get("/posture/cve?pick=1")
+assert r.status_code == 200 and "<h1>Patch status</h1>" in r.text
 assert "CVEPOS Acme" in r.text and "CVEPOS Globex" not in r.text
 ok("tenant form lists only own customer")
 

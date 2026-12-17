@@ -30,6 +30,7 @@ export ITOPS_CLOUD_STUB_DIR=${ITOPS_CLOUD_STUB_DIR:-$T/cloudstub}
 export ITOPS_CLOUD_STUB=1
 # e2e_servicenow: the server under test may call the in-process ServiceNow mock on http://127.0.0.1 (https stays required otherwise)
 export MMIT_SN_ALLOW_LOOPBACK=1
+export MMIT_MERAKI_ALLOW_LOOPBACK=1  # e2e_meraki: the http://127.0.0.1 Dashboard API mock (loopback only, tests only)
 export ITOPS_CFG_S3_STUB=${ITOPS_CFG_S3_STUB:-$T/s3stub}
 export ITOPS_SSVC_STUB_DIR=${ITOPS_SSVC_STUB_DIR:-$T/ssvcstub}
 # Full public NIST OSCAL content (tests/fetch_test_content.sh) when cached; else the small bundled fixtures
@@ -49,7 +50,15 @@ export MMIT_LIVE_DATA_DIR=${MMIT_LIVE_DATA_DIR:-/opt/mmit/data}
 # Free collector ports so we never collide with a live MMIT on the same host
 pick_udp() { .venv/bin/python -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
 pick_tcp() { .venv/bin/python -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_STREAM);s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
-export ITOPS_SYSLOG_PORT=$(pick_udp)
+# the syslog receiver binds UDP and TCP on one port: pick a port free for both, or a parallel run's TCP listener can hold it (ConnectionRefused)
+pick_udp_tcp() { .venv/bin/python -c 'import socket
+for _ in range(50):
+    u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); u.bind(("127.0.0.1",0)); p=u.getsockname()[1]
+    t=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+    try: t.bind(("127.0.0.1",p)); print(p); break
+    except OSError: pass
+    finally: t.close(); u.close()'; }
+export ITOPS_SYSLOG_PORT=$(pick_udp_tcp)
 export ITOPS_SYSLOG_TLS_PORT=$(pick_tcp)
 export ITOPS_NETFLOW_PORT=$(pick_udp)
 export ITOPS_SFLOW_PORT=$(pick_udp)
@@ -116,8 +125,9 @@ except Exception: pass
 c.commit()
 PY
 
-SUITES="e2e_isolation_guard e2e_nav e2e_nav_gate e2e_monlist e2e_cfgstore e2e_netcfg_auth e2e_cfgcopy e2e_projects_tenancy e2e_cloud_tenancy e2e_finance_tenancy e2e_setup_assign e2e_poam e2e_netcfg_edit e2e_vendors e2e_fwretrieve e2e_oncall_tenancy e2e_test e2e_p3 e2e_lib e2e_snmp e2e_tc e2e_forms e2e_remed e2e_cis e2e_netcfg e2e_fwrules e2e_syslog e2e_kb e2e_oncall e2e_pam e2e_backups e2e_status e2e_topo e2e_dcim e2e_ntp e2e_grc e2e_conmon e2e_approvals e2e_tenancy e2e_tenancy_foundation e2e_sso e2e_vulnscan e2e_selfbackup e2e_licenses e2e_flows e2e_siemx e2e_dcimx e2e_ipamx e2e_sbom e2e_mobile e2e_lists e2e_stigview e2e_mir e2e_stigview_rules e2e_lifecycle e2e_stig_carry e2e_stig_official_import e2e_linux_scap e2e_linux_evidence e2e_linux_remediation e2e_linux_fips e2e_linux_scap_followups e2e_device_remed_loop e2e_guided_ux e2e_tenancy_kb e2e_tenancy_status_backups e2e_siteinfo e2e_ipsec e2e_certs_tenancy e2e_eol_dashboard e2e_setup_checklist e2e_customer_report e2e_update_check e2e_cve_posture e2e_security e2e_csrf_smoke e2e_upload_limits e2e_login_form_body e2e_browser_forms e2e_mfa_enforce e2e_snmpv3 e2e_hw_os_eol e2e_custdir e2e_vuln_scan_opt_in e2e_contacts_global e2e_cis_attest e2e_ux_polish e2e_itil_change e2e_authz_matrix e2e_ux_polish2 e2e_norole_portal e2e_tenant_operator_flow e2e_alert_scope e2e_harden e2e_bod2604 e2e_remedpolicy e2e_logretention e2e_auditlog e2e_bod2602 e2e_cisextras e2e_timezone e2e_evidencepkg e2e_apiread e2e_tbm e2e_assetprop e2e_certauto e2e_netpatch_browser e2e_update_progress_browser e2e_ui_redesign_browser e2e_agent_wizard_browser e2e_monitoring_noc_browser e2e_monitoring_batch2_browser e2e_ticketing_itil_browser e2e_itsm_phase2_browser e2e_enterprise_qol_browser e2e_finance_procurement_browser e2e_projects_proposals_browser e2e_people_hr_browser e2e_compliance_pack_browser e2e_signin_security e2e_forgot_reset e2e_csp_browser e2e_reminders e2e_servicenow e2e_repsched e2e_ocr"
+SUITES="e2e_isolation_guard e2e_nav e2e_nav_gate e2e_monlist e2e_cfgstore e2e_netcfg_auth e2e_cfgcopy e2e_projects_tenancy e2e_cloud_tenancy e2e_finance_tenancy e2e_setup_assign e2e_poam e2e_netcfg_edit e2e_vendors e2e_fwretrieve e2e_oncall_tenancy e2e_test e2e_p3 e2e_lib e2e_snmp e2e_tc e2e_forms e2e_remed e2e_cis e2e_netcfg e2e_fwrules e2e_syslog e2e_kb e2e_oncall e2e_pam e2e_backups e2e_status e2e_topo e2e_dcim e2e_ntp e2e_grc e2e_conmon e2e_approvals e2e_tenancy e2e_tenancy_foundation e2e_sso e2e_vulnscan e2e_selfbackup e2e_licenses e2e_flows e2e_siemx e2e_dcimx e2e_ipamx e2e_sbom e2e_mobile e2e_lists e2e_stigview e2e_mir e2e_stigview_rules e2e_lifecycle e2e_stig_carry e2e_stig_official_import e2e_linux_scap e2e_linux_evidence e2e_linux_remediation e2e_linux_fips e2e_linux_scap_followups e2e_device_remed_loop e2e_guided_ux e2e_tenancy_kb e2e_tenancy_status_backups e2e_siteinfo e2e_ipsec e2e_certs_tenancy e2e_eol_dashboard e2e_setup_checklist e2e_customer_report e2e_update_check e2e_cve_posture e2e_security e2e_csrf_smoke e2e_upload_limits e2e_login_form_body e2e_browser_forms e2e_mfa_enforce e2e_snmpv3 e2e_hw_os_eol e2e_custdir e2e_vuln_scan_opt_in e2e_contacts_global e2e_cis_attest e2e_ux_polish e2e_itil_change e2e_authz_matrix e2e_ux_polish2 e2e_norole_portal e2e_tenant_operator_flow e2e_alert_scope e2e_harden e2e_bod2604 e2e_remedpolicy e2e_logretention e2e_auditlog e2e_bod2602 e2e_cisextras e2e_timezone e2e_evidencepkg e2e_apiread e2e_tbm e2e_assetprop e2e_certauto e2e_netpatch_browser e2e_update_progress_browser e2e_ui_redesign_browser e2e_agent_wizard_browser e2e_monitoring_noc_browser e2e_monitoring_batch2_browser e2e_ticketing_itil_browser e2e_itsm_phase2_browser e2e_enterprise_qol_browser e2e_finance_procurement_browser e2e_projects_proposals_browser e2e_people_hr_browser e2e_compliance_pack_browser e2e_isso_one_minute e2e_signin_security e2e_forgot_reset e2e_csp_browser e2e_reminders e2e_servicenow e2e_repsched e2e_ocr"
 SUITES="$SUITES e2e_api_quality"
+SUITES="$SUITES e2e_meraki"
 fail=0; pass_n=0; skip_n=0; fail_n=0
 # B-70 nav guard first: unit level, no login, seconds. A page with no menu home, a menu that grew or a visible internal id (B-20, E-01) fails here before the slow suites run.
 mkdir -p "$T/unit/test_nav_guard"; nav_out=$(PYTHONPATH=. MMIT_TEST_DIR=$T/unit/test_nav_guard ITOPS_DB=$T/unit/test_nav_guard/unit.db E2E_DB=$T/unit/test_nav_guard/unit.db timeout 300 .venv/bin/python tests/test_nav_guard.py 2>&1); nav_rc=$?

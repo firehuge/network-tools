@@ -52,7 +52,8 @@ for _ in range(21):
     if r.status_code == 429: break
 assert 429 in codes and r.status_code == 429 and int(r.headers["retry-after"]) >= 1 and r.json()["error"]["code"] == "rate_limited"; ok("the rate limit answers 429 with Retry-After")
 form("/apitokens/limits", {"rate": "600", "max_days": "365", "log_days": "90"}); db.execute("DELETE FROM settings WHERE k='api_rate_per_min'"); db.commit()
-spec = httpx.get(B + "/api/v1/openapi.json").json(); static = json.load(open("docs/api/openapi-v1.json")); assert spec == static; ok("the served OpenAPI document is the committed release copy")
+assert httpx.get(B + "/api/v1/openapi.json").status_code == 401; ok("the OpenAPI document refuses anonymous requests")
+spec = adm.get("/api/v1/openapi.json").json(); static = json.load(open("docs/api/openapi-v1.json")); assert spec == static; ok("the served OpenAPI document (signed in) is the committed release copy")
 pg = adm.get("/apitokens").text; assert "aq-e2e" in pg and "/api/v1/tickets" in pg; ok("the token and its requests show on the API tokens page")
 tid = re.search(r'/apitokens/([0-9a-f]{12})/revoke', pg).group(1); form(f"/apitokens/{tid}/revoke", {})
 time.sleep(1.2)

@@ -105,6 +105,16 @@ finally:
     T.verify_dir = real_vd
 ok("python -m app.updates --from refuses an older release (exit 3)")
 
+# 9b. private-build warning shows whether or not "Include pre-releases" is ticked
+r = U.check(pre=True, http_get=gh(OLDER)); assert r.get("private_warning") and CUR in r["private_warning"], r
+ok("pre-releases included: private build gets the warning")
+r = U.check(pre=False, http_get=gh(OLDER))
+assert r["status"] == "no-release", r
+assert r.get("private_build") and r.get("private_warning") and CUR in r["private_warning"] and "not a published release" in r["private_warning"], r
+ok("pre-releases not included (status no-release): private build still gets the warning")
+r = U.check(pre=False, http_get=gh(CUR)); assert r["status"] == "no-release" and not r.get("private_warning"), r
+ok("pre-releases not included, installed version is a published pre-release: no private warning")
+
 # 10. About shows the warning; button stays user-clicked only, global admin only
 t = (ROOT / "app/templates/about.html").read_text(); assert "update_result.private_warning" in t and 'id="upd-private"' in t
 src = (ROOT / "app/p4/siteinfo.py").read_text(); assert src.count("_is_global_admin(u)") >= 4 and "@router.post(\"/about/update-check\"" in src

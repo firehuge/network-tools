@@ -48,12 +48,12 @@ assert h.post("/oauth/token", data={"grant_type": "client_credentials", "client_
 assert h.post("/oauth/token", auth=(cid, sec), data={"grant_type": "client_credentials", "scope": "findings:read"}).json()["error"] == "invalid_scope"; ok("can't request scopes not granted")
 tk = h.post("/oauth/token", auth=(cid, sec), data={"grant_type": "client_credentials"}).json(); assert tk["token_type"] == "Bearer" and tk["scope"] == "assets:read"
 H = {"Authorization": "Bearer " + tk["access_token"]}
-names = {a["name"] for a in h.get("/api/v1/assets", headers=H).json()["items"]}; assert {"tn-acme", "tn-east"} <= names and "tn-globex" not in names; ok("API data scoped to client org")
+names = {a["name"] for a in h.get("/api/v1/assets?limit=1000", headers=H).json()["items"]}; assert {"tn-acme", "tn-east"} <= names and "tn-globex" not in names; ok("API data scoped to client org")
 assert h.get("/api/v1/findings", headers=H).status_code == 403; ok("missing scope -> 403")
 assert h.get("/api/v1/assets").status_code == 401 and h.get("/api/v1/assets", headers={"Authorization": "Bearer junk"}).status_code == 401; ok("no/invalid token -> 401")
 tk2 = h.post("/oauth/token", data={"grant_type": "client_credentials", "client_id": cid, "client_secret": sec}).json(); assert "access_token" in tk2; ok("client_secret_post works")
 assert "tn-globex" in c.get("/assets?per=200").text; ok("API scope doesn't leak into web sessions")
-spec = h.get("/api/v1/openapi.json").json(); assert spec["openapi"].startswith("3.1") and spec["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["tokenUrl"] == "/oauth/token" and "/api/v1/assets" in spec["paths"]
+assert h.get("/api/v1/openapi.json").status_code == 401; spec = h.get("/api/v1/openapi.json", headers=H).json(); assert spec["openapi"].startswith("3.1") and spec["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["tokenUrl"] == "/oauth/token" and "/api/v1/assets" in spec["paths"]
 try:
     from openapi_spec_validator import validate; validate(spec); ok("OpenAPI 3.1 spec validates")
 except ImportError: ok("OpenAPI spec structure (validator not installed)")

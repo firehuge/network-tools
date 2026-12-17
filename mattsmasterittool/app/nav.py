@@ -223,6 +223,8 @@ def crumbs(u, path):
         e = hub_entry(uu, pg.hub); h = R.hub(pg.hub)
         if h and h.label != pg.label: out.append((h.label, e[0] if e else None))
     if out[-1][0] != pg.label: out.append((pg.label, pg.href))
+    det = R.detail_for(path)   # Compliance phase 2: a page that opens under another tab names itself after that tab
+    if det is not None and out[-1][0] != det.label: out.append((det.label, det.href))
     return out
 
 def palette_items(u, path="/"):

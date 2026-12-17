@@ -155,6 +155,9 @@ def prune(aid):
 def store(aid, text, source, who, note=""):
     r = _store(aid, text, source, who, note)
     if r[1]:
+        try:   # one alert per unapproved change: the backup-to-backup check (CONFIG_UNAPPROVED_CHANGE) replaces the old config-drift alert
+            from . import cfgchanges; cfgchanges.check_asset(aid, who)
+        except Exception: pass
         try:
             from . import cfgcopy
             ver = q("SELECT sha FROM cfg_versions WHERE id=?", (r[0],), one=True)
@@ -186,9 +189,7 @@ def _store(aid, text, source, who, note=""):
     ex("UPDATE cfg_drift SET status='Superseded', resolved_ts=? WHERE asset_id=? AND status='Open'", (now(), aid))
     did = ex("INSERT INTO cfg_drift(asset_id,version_id,baseline_id,ts,added,removed,change_id,expected) VALUES(?,?,?,?,?,?,?,?)",
              (aid, vid, b["id"], now(), add, rem, ch["id"] if ch else None, 1 if ch else 0))
-    a = q("SELECT name FROM assets WHERE id=?", (aid,), one=True) or {"name": f"asset {aid}"}
     if ch: ex("UPDATE cfg_versions SET change_id=? WHERE id=?", (ch["id"], vid))
-    else: alerts.fire("config-drift", "High", f"Unapproved config drift on {a['name']}: +{add}/-{rem} lines vs approved baseline #{b['id']} (version #{vid}, no open change)")
     return vid, True, did
 
 # ---------- fetchers ----------

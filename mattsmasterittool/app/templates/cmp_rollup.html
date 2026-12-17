@@ -2,6 +2,8 @@
 <style nonce="{{ csp_nonce() }}">.ru-n{text-align:right;font-variant-numeric:tabular-nums}.ru-sc{font-size:28px;font-weight:700}.ru-grp td,.ru-grp th{border-top:2px solid var(--line)}.ru-crumb{margin:0 0 8px}</style>
 {% import "_ui.html" as ui with context %}{{ ui.page_header("Overview", purpose) }}
 {% if due %}<div class="notice warn" id="my-acks">You have {{due|length}} policy / training acknowledgement(s) due: {{due|join(', ')}}.{% if links.policies %} <a href="/compliance/policies">Acknowledge now</a>{% endif %}</div>{% endif %}
+<div class="row" id="ov-export">{% include "_comp_export.html" %}</div>
+{% if breakdown %}<p class="row" id="ov-status" aria-label="Control status breakdown">{% for k, n in breakdown.items() %}<a class="pill {{ {'Exception':'blue','Fail':'red','Needs review':'warn','Pass':'green','N/A':'grey'}[k] }}" href="/compliance/controls?status={{k|urlencode}}">{{k}}: {{n}}</a> {% endfor %}</p>{% endif %}
 <p class="legend">{% if can_edit %}Open a device to review or fix its checks.{% else %}Read-only view for review. Numbers are live from MMIT.{% endif %}</p>
 {% if state == "empty" %}
 <div id="ru-empty">{{ ui.empty_state("No devices to report on yet.", "This page rolls up check results by device type. Add your devices, import a security guide (STIG) or CIS benchmark and assign it to them, then record the first results.", [("/assets", "Add devices"), ("/library", "Import a security guide (STIG) or CIS benchmark"), ("/compliance", "Open Device checks")], None, "none") }}</div>
@@ -37,4 +39,5 @@
 {% endif %}
 {% endif %}
 <p class="row" aria-label="Related pages"><b>Related pages:</b> <a href="/compliance/workspace">Compliance workspace</a> · <a href="/compliance/poam">Plans &amp; action items</a> · <a href="/compliance/calendar">Compliance calendar</a></p>
+{% include "_comp_more.html" %}
 {% endblock %}

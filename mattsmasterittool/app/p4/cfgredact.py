@@ -26,6 +26,7 @@ _S = r"[ \t]+"                     # same-line whitespace only
 _PAM = r"(?!(?:required|requisite|sufficient|optional|include|substack)(?:[ \t]|$)|\[)"   # "password requisite pam_pwquality.so" (Linux PAM): the control word is syntax, not a secret (B-64 Linux)
 _VAL = r"(?![\[\]{};]+(?:[ \t\r\n]|$))(\"[^\"\n]*\"|'[^'\n]*'|\S+)"   # a value of only brackets/braces/semicolons is syntax, not a secret (Junos "[ tacplus password ]")
 _I = re.I | re.M
+_WPA_VAL = r"(\"[^\"\n]*\"|'[^'\n]*'|(?:(?!<redacted:)\S)+)"   # quoted value, or an unquoted one up to whitespace (a marker already there is kept as is)
 # (pattern, group index that holds the secret); group 1 is the kept prefix
 _LINE = [
     # --- PEM private keys (multi-line)
@@ -52,6 +53,8 @@ _LINE = [
     (re.compile(r"(\b(?:password|secret|preshared-key|authentication-password|encryption-password|private-key-passphrase|passphrase|auth-key|priv-key|key)=)" + _VAL, _I), 2),
     # --- generic key=value / key: value
     (re.compile(r"(\b(?:password|passwd|secret|api[_-]?key|token|psk|private[_-]?key)\s*[:=]\s*)" + _VAL, _I), 2),
+    # --- wpa_supplicant / hostapd / NetworkManager key files: wpa_passphrase=.., wpa_psk=.., psk=.. (quoted or unquoted; 'psk' alone is already covered above)
+    (re.compile(r"((?<![\w-])(?:wpa[_-]?passphrase|wpa[_-]?psk|psk)[ \t]*=[ \t]*)" + _WPA_VAL, _I), 2),
 ]
 # crypt-style hashes and Junos $9$ anywhere on a line
 _HASH = re.compile(r"\$(?:1|2[aby]?|5|6|8|9|y)\$[^\s\"';<>]+")

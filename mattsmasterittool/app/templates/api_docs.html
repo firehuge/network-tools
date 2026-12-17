@@ -4,7 +4,7 @@
 <div class="card"><h3>Get started</h3>
 <ol>
 <li><b>Credentials.</b> An administrator of the customer creates an API client under <a href="/orgs">Customers &amp; API</a> (scopes are the ceiling for everything issued to it).</li>
-<li><b>A token.</b> For scripts, create a <b>personal access token</b> on <a href="/apitokens">API tokens</a>: named, limited to some of the client's scopes, expiring (you choose the days), optionally limited to your own addresses, shown once, revocable. Or exchange the client id and secret at <code>/oauth/token</code> for a 1-hour token.</li>
+<li><b>A token.</b> For scripts, create a <b>personal access token</b> on <a href="/apitokens">API keys</a>: named, limited to some of the client's scopes and optionally to some of its customers, expiring (you choose the days), optionally limited to your own addresses, shown once, revocable. Or exchange the client id and secret at <code>/oauth/token</code> for a 1-hour token.</li>
 <li><b>Call.</b> Send <code>Authorization: Bearer &lt;token&gt;</code>. <code>GET /api/v1/token</code> tells a script what its token can do and when it expires.</li>
 </ol>
 <pre>curl -s -u CLIENT_ID:CLIENT_SECRET -d grant_type=client_credentials https://HOST/oauth/token
@@ -13,12 +13,12 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H "C
      -d '{"title":"Router 192.0.2.10 down","priority":"P2","asset_id":12}' https://HOST/api/v1/tickets</pre>
 <pre>import json, urllib.request
 req = urllib.request.Request("https://HOST/api/v1/assets?f_status=up&amp;limit=500", headers={"Authorization": "Bearer " + TOKEN})
-page = json.load(urllib.request.urlopen(req))   # {"items": [...], "count": 500, "total": 1234, "next_after_id": 987, "next_page": 2}</pre>
+page = json.load(urllib.request.urlopen(req))   # {"items": [...], "count": 100, "total": 1234, "next_after_id": 987, "next_page": 2}</pre>
 <p>A complete client with paging, retries on 429, conditional requests and idempotent creates is <code>docs/api/examples/mmit_client.py</code>.</p></div>
 <div class="card"><h3>Rules every endpoint follows</h3><table>
 <tr><th>Errors</th><td>Status code plus <code>{"detail": "...", "error": {"code": "invalid_token", "message": "...", "status": 401, "request_id": "..."}, "request_id": "..."}</code>. Branch on <code>error.code</code>, quote <code>request_id</code> (also the <code>X-Request-Id</code> header) when asking for help. <code>/oauth/token</code> keeps the RFC 6749 body.</td></tr>
 <tr><th>Rate limits</th><td>Per API client per minute (<code>GET /api/v1/token</code> shows the current limit). Every answer has <code>X-RateLimit-Limit</code>, <code>-Remaining</code> and <code>-Reset</code> (Unix time). A <b>429</b> adds <code>Retry-After</code> seconds. Failed sign-ins from one address are limited separately.</td></tr>
-<tr><th>Lists</th><td>Envelope <code>items, count, total, next_after_id, next_page</code>; a <code>Link: &lt;...&gt;; rel="next"</code> header and <code>X-Total-Count</code>. Page with <code>limit</code> (max 5000) and <code>after_id</code>, or <code>limit</code> and <code>page</code> (needed for a custom sort).</td></tr>
+<tr><th>Lists</th><td>Envelope <code>items, count, total, next_after_id, next_page</code>; a <code>Link: &lt;...&gt;; rel="next"</code> header and <code>X-Total-Count</code>. Every list pages: <code>limit</code> is 100 by default and at most 1000 (<code>X-Page-Limit</code>). Page with <code>limit</code> and <code>after_id</code>, or <code>limit</code> and <code>page</code> (needed for a custom sort).</td></tr>
 <tr><th>Filtering</th><td>The same grammar as the web lists: <code>q=keywords</code>, <code>f_&lt;column&gt;=</code> with <code>abc</code> contains, <code>=abc</code> equals, <code>!=abc</code> not equal, <code>=a|b</code> any of, <code>^abc</code> starts, <code>$abc</code> ends, <code>&gt;n &gt;=n &lt;n n..m</code> ranges, <code>:null</code>, <code>:today :-7d</code>; <code>sort=-column</code>. An unknown column or a value the API cannot read is a <b>400</b> (<code>invalid_query</code> / <code>invalid_filter</code>), so a script never acts on a wrongly filtered list.</td></tr>
 <tr><th>Conditional</th><td>Every GET has an <code>ETag</code>; send <code>If-None-Match</code> to get <b>304</b> with no body.</td></tr>
 <tr><th>Idempotency</th><td>Creates require <code>Idempotency-Key</code> (8-128 characters). The same key and body returns the first answer with <code>Idempotent-Replayed: true</code> and creates nothing; the same key with a different body is 422; keys last 24 hours; a failed attempt can be retried with the same key.</td></tr>

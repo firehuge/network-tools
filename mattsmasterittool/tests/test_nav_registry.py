@@ -38,22 +38,24 @@ def test_gate_unchanged():
     assert set(snap) <= set(R.GATED); ok(f"gate unchanged for all {len(snap)} legacy menu/extra pages; registry roles equal them")
 
 def test_hub_tabs_config_evidence():
+    # Compliance phase 2: the evidence pages are details under Compliance > Devices; their tab bar is the Compliance area
     t = nav.hub_tabs(ADMIN, "/linux-evidence")
     labels = [x["l"] for x in t]
-    assert labels[:2] == ["Network devices", "Linux servers"] and "Out of date" in labels, labels
-    assert [x["h"] for x in t if x["on"]] == ["/linux-evidence"]
-    assert nav.HUBS["config_evidence"][0] == ("/network-evidence", "Network devices")
-    ok("config evidence hub: Network devices, Linux servers, ... in task order; current tab marked")
+    assert labels == ["Overview", "Findings", "Devices", "Controls", "Exceptions & POA&M", "Scans & imports"], labels
+    assert [x["h"] for x in t if x["on"]] == ["/compliance/devices"], t
+    assert nav.HUBS["compliance"][0] == ("/compliance/hub", "Overview")
+    ok("evidence pages open under Compliance > Devices: 6 tabs in task order; parent tab marked")
 
 def test_module_and_route_stripping(monkeypatch=None):
     saved_r, saved_c = R._ROUTES, dict(R._cache)
     try:
+        # Compliance phase 2: the module-gated Windows evidence page is a detail row under Compliance > Devices
+        assert R.page_for("/windows-evidence").href == "/compliance/devices"
         R._cache["app.compliance.wincfg"] = False
-        assert "/windows-evidence" not in [h for h, _l in nav.HUBS["config_evidence"]]
+        assert R.page_for("/windows-evidence") is None
         R._cache["app.compliance.wincfg"] = True
-        R.bind_routes([p.href for p in R.PAGES if p.href != "/linux-evidence"])
-        R._cache["app.compliance.wincfg"] = True
-        assert "/linux-evidence" not in [h for h, _l in nav.HUBS["config_evidence"]] and R.page_for("/linux-evidence") is None
+        R.bind_routes([p.href for p in R.PAGES if p.href != "/fim"])
+        assert "/fim" not in [h for h, _l in nav.HUBS["monitoring"]] and R.page_for("/fim") is None
     finally:
         R._ROUTES = saved_r; R._cache.clear(); R._cache.update(saved_c)
     ok("rows for missing modules or missing routes are dropped (no dead tabs in the public build)")
@@ -82,7 +84,7 @@ def test_hidden_list():
 
 def test_acronyms_help_and_details():
     allow = set(R.ACRONYMS)
-    assert allow == {"HR", "IP", "DNS", "DHCP", "API", "VPN", "CSV", "PDF", "MMIT", "SNMP", "CIS", "NIST", "CSF", "CMMC", "SPRS"}
+    assert allow == {"HR", "IP", "DNS", "DHCP", "API", "VPN", "CSV", "PDF", "MMIT", "SNMP", "CIS", "NIST", "CSF", "CMMC", "SPRS", "POA"}
     bad = [p.label for p in R.PAGES + R.HIDDEN if p.kind in ("page", "planned", "detail") and not p.label.startswith("/")
            for w in re.findall(r"\b[A-Za-z]*[A-Z][A-Za-z]*[A-Z][A-Za-z]*\b|\bAI\b", p.label) if w not in allow]
     assert not bad, bad; ok("labels: only allow-listed acronyms (ISO, ITIL, AI, ServiceNow spelled out)")

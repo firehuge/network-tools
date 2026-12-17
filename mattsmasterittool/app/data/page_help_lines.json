@@ -225,7 +225,7 @@
   "help": "See who talks to whom on the network and how much bandwidth they use."
  },
  "/ipam": {
-  "label": "Addresses",
+  "label": "IP addresses",
   "help": "Keep track of subnets and IP addresses: which are used, free, or reserved."
  },
  "/ipam/dhcp": {
@@ -297,7 +297,7 @@
   "help": "See known security weaknesses found on your devices, most serious first."
  },
  "/posture/cve": {
-  "label": "Patch status",
+  "label": "Patch status report",
   "help": "See which known vulnerabilities are still open and which devices need patches."
  },
  "/findings": {
@@ -617,7 +617,7 @@
   "help": "Manage company directory users and groups from MMIT."
  },
  "/apitokens": {
-  "label": "API tokens",
+  "label": "API keys",
   "help": "Create keys that let scripts connect to MMIT, limited to what each one needs."
  },
  "/settings/security": {
@@ -843,5 +843,49 @@
  "/me/timezone": {
   "label": "My time zone",
   "help": "Choose the time zone MMIT uses to show times to you."
+ },
+ "/certmon/expiring": {
+  "label": "Expiring soon",
+  "help": "See certificates (and later passwords and keys) that expire soon, filtered by customer, device, type and status."
+ },
+ "/netcfg/changes": {
+  "label": "Config changes",
+  "help": "See each device config change since the last backup, and whether an approved change ticket covered it."
+ },
+ "/compliance/findings": {
+  "label": "Findings",
+  "help": "One row per problem across all devices; filter by severity or owner and assign owners to fix them."
+ },
+ "/compliance/devices": {
+  "label": "Devices",
+  "help": "Compliance for each device, worst first; open a device to see every control and its proof."
+ },
+ "/compliance/controls": {
+  "label": "Controls",
+  "help": "Is each control met? Plain-English status and a ready answer for the auditor, by control or by device."
+ },
+ "/compliance/exceptions": {
+  "label": "Exceptions & POA&M",
+  "help": "Approved exceptions, deviations and action items in one list, with expiry and due dates."
+ },
+ "/compliance/scans": {
+  "label": "Scans & imports",
+  "help": "Run scans, import scan results and checklists, and manage standards and check profiles."
+ },
+ "/vulnerabilities": {
+  "label": "By vulnerability",
+  "help": "Each known vulnerability once, with how many devices have it and how urgent it is."
+ },
+ "/vulnerabilities/by-device": {
+  "label": "By device",
+  "help": "Each device's known vulnerabilities, worst first; set a status or schedule a patch."
+ },
+ "/compliance/export": {
+  "label": "Export auditor package",
+  "help": "Build a signed evidence package for an auditor and download earlier packages."
+ },
+ "/integrations/device-sources": {
+  "label": "Device sources",
+  "help": "Connect read-only to network controllers such as Cisco Catalyst Center and SD-WAN so their devices show up in the asset list."
  }
 }

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request, Depends, HTTPException, Form, File, Uplo
 from fastapi.responses import RedirectResponse, PlainTextResponse
 from ..db import q, ex, now, conn
 from ..main import user, require, render, audit
-from ..compliance import linux_evidence as le, net_proofs as npf
+from ..compliance import linux_evidence as le, net_proofs as npf, cstatus as _cst
 
 router = APIRouter()
 SCHEMA = le.SCHEMA
@@ -35,10 +35,15 @@ def _rows(asset_id=None, domain="linux"):
     rows = q(f"SELECT r.*, a.name AS asset FROM linux_evid_results r JOIN assets a ON a.id=r.asset_id {where} ORDER BY a.name COLLATE NOCASE, r.rule", (domain, asset_id) if asset_id else (domain,))
     vis = {a["id"] for a in q("SELECT id FROM assets")}   # scoped to the signed-in tenant by the database scope hook
     rows = [r for r in rows if r["asset_id"] in vis]
+    _excs = {}
     for r in rows:
         r["eff"] = le.effective(r); r["items"] = [i for i in q("SELECT * FROM linux_evid_items WHERE result_id=? ORDER BY id", (r["id"],)) if os.path.exists(i["path"] or "")]; r["bucket_label"] = le.BUCKET_LABEL.get(r["bucket"], r["bucket"])
         r["open"] = r["eff"] in ("review", "attest")
         from . import evidence as _ev
+        _stale = bool(r["items"]) and _ev.worst([_ev.freshness(i) for i in r["items"]]) == "stale"
+        r["state"] = _cst.control_status([r["eff"]], _cst.exceptions_matching(_excs.setdefault(r["asset_id"], _cst.exceptions_for(r["asset_id"])), r.get("rule"), _cst.ids_of(r.get("ctrl_ids"))), stale=_stale)
+        r["state_label"] = _cst.label(r["state"]); r["stale"] = _stale
+        r["state_note"] = _cst.status_note(_cst.exceptions_matching(_excs[r["asset_id"]], r.get("rule"), _cst.ids_of(r.get("ctrl_ids"))))
         r["label"] = _ev.label(r["id"]); r["ai_run"] = (q("SELECT id FROM ai_runs WHERE result_id=? ORDER BY id DESC LIMIT 1", (r["id"],), one=True) or {}).get("id")
     return rows
 
@@ -49,12 +54,13 @@ def device_summary(rows):
     meta = {a["id"]: a for a in q("SELECT id, name, os_version FROM assets")} if ids else {}
     out = {}
     for r in rows:
-        d = out.setdefault(r["asset_id"], dict(id=r["asset_id"], name=r["asset"], passed=0, failed=0, signoff=0, na=0, total=0))
+        d = out.setdefault(r["asset_id"], dict(id=r["asset_id"], name=r["asset"], passed=0, failed=0, signoff=0, na=0, exception=0, total=0))
         d["total"] += 1
-        e = r["eff"]
+        e = r.get("state") or _cst.control_status([r["eff"]])   # B-74: the one status rule
         if e == "fail": d["failed"] += 1
         elif e == "pass": d["passed"] += 1
         elif e == "na": d["na"] += 1
+        elif e == "exception": d["exception"] += 1
         else: d["signoff"] += 1
     res = []
     for d in out.values():

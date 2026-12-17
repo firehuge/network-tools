@@ -24,5 +24,8 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: demo-run-0001-ste
 curl -s -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: demo-run-0001-step-2" -H "Content-Type: application/json" \
      -d '{"name":"edge-fw-01","type":"firewall","vendor":"Acme","ip":"192.0.2.99","site":"HQ"}' "$HOST/api/v1/assets"
 
+# CMDB sync: devices changed since a date, retired ones included (status=retired), 1000 per page
+curl -s -H "Authorization: Bearer $TOKEN" "$HOST/api/v1/assets?changed_since=2026-12-01&limit=1000"
+
 # client-credentials token instead of a personal access token (valid one hour)
 # curl -s -u CLIENT_ID:CLIENT_SECRET -d grant_type=client_credentials "$HOST/oauth/token"

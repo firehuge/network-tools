@@ -35,6 +35,12 @@ app.add_middleware(sec.RedirectGuardMiddleware)   # outermost: no redirect may l
 from .db import RequestConnMiddleware
 app.add_middleware(RequestConnMiddleware)   # B-68: one SQLite connection per request (outermost, wraps every other middleware)
 T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+def _redacted_html(v):
+    """Escape masked evidence text for HTML but keep the <redacted> / <redacted:hash> markers readable as on the evidence page."""
+    from markupsafe import Markup, escape
+    t = str(escape(v or ""))
+    return Markup(re.sub(r"&lt;redacted(:[0-9a-f]+)?&gt;", lambda m: "<redacted" + (m.group(1) or "") + ">", t))
+T.env.filters["redacted_html"] = _redacted_html
 from fastapi.staticfiles import StaticFiles
 class _CachedStatic(StaticFiles):
     """/static: the stylesheet and palette script (versioned URLs, so a long cache is safe)."""
@@ -115,13 +121,14 @@ def user(request: Request):
     try:
         from .p4 import tenancy as _ten
         _ten.enrich_user(u)
-        _ten.enforce_module_locks(request, u)
     except HTTPException:
         raise
     except Exception:
         # Fail closed on enrich errors: Admin *group* never implies global admin.
         u["is_platform_admin"] = bool(u.get("platform_admin"))
         u["is_admin"] = u["is_platform_admin"]
+    from .p4 import tenancy as _ten
+    _ten.enforce_module_locks(request, u)
     try:
         from .p4 import auditlog as _al
         if _al.expired(u):
@@ -202,6 +209,7 @@ T.env.globals["STATUS_COLOR"] = STATUS_COLOR
 from . import nav as _nav
 T.env.globals["menu_for"] = _nav.menu_for
 T.env.globals["nav_crumbs"] = _nav.crumbs
+T.env.globals["nav_detail"] = lambda p: _nav.R.detail_for(p)
 T.env.globals["palette_items"] = _nav.palette_items
 T.env.globals["workspaces"] = _nav.WORKSPACES
 T.env.globals["ws_hidden"] = _nav.ws_hidden
@@ -384,7 +392,8 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     # TOTP challenge when this account already opted in.
     # Tenant require_mfa (opt-in, default off) forces enrollment; it does not auto-enable TOTP.
     # Failure counters are NOT cleared before the code is accepted, or a stolen password would give unlimited code guesses.
-    if u.get("totp_enabled") and u.get("totp_secret"):
+    from .p4 import mfa as _mfa2
+    if _mfa2.user_has_totp(u):
         ag.new_session(request, mfa_uid=u["id"], mfa_ts=__import__("time").time())
         ag.log_event("LOGIN_PASSWORD_OK", request, un, next="mfa")
         return RedirectResponse("/login/mfa", 303)
@@ -693,6 +702,16 @@ def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lif
                    fws=[dict(f, sc=_ct.score(aid, f["id"])) for f in q("SELECT f.* FROM frameworks f JOIN asset_frameworks x ON x.framework_id=f.id WHERE x.asset_id=? ORDER BY f.kind, f.name", (aid,))],
                    achanges=q("SELECT DISTINCT c.* FROM changes c JOIN change_items x ON x.change_id=c.id WHERE x.kind='asset' AND x.ref_id=? ORDER BY COALESCE(c.start,'9999') DESC", (aid,)),
                    npkgs=q("SELECT COUNT(*) n FROM asset_packages WHERE asset_id=?", (aid,), one=True)["n"])
+        from .compliance import control_artifacts as _ca
+        if _ca.can_read(u):   # B-74 Compliance tab: only for the compliance readers (hidden, never grayed out)
+            try: _cr, _ce = _ca.device_controls(aid), ""
+            except Exception as _e: _cr, _ce = [], f"Compliance results could not be read ({type(_e).__name__})."
+            try:
+                from .compliance import devicecomp as _dcm
+                _dr = _dcm.device_rows(aid)
+            except Exception as _e: _dr, _ce = [], _ce or f"Compliance results could not be read ({type(_e).__name__})."
+            ex_.update(cmp_can=True, cmp_rows=_cr, cmp_sum=_dcm.summary(_dr) if _dr else _ca.summary(_cr), cmp_order=_ca.STATUS_ORDER, cmp_error=_ce, cmp_all=_dr,
+                       cmp_action=[r for r in _dr if r["action"]], cmp_rest=[r for r in _dr if not r["action"]])
     life = None; can_write_life = False
     try:
         from .p4 import lifecycle as _lc
@@ -895,9 +914,10 @@ def api_list(request: Request, name: str, u=Depends(user)):
 # ---------- vulnerabilities ----------
 @app.get("/vulns", response_class=HTMLResponse)
 def vulns(request: Request, msg: str = "", u=Depends(user)):
-    rows = q("""SELECT c.*, a.name aname, a.id aid, ac.status ast, ac.patch_date, ac.confidence, ac.bod_due, ac.bod_rule FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id JOIN assets a ON a.id=ac.asset_id
-                ORDER BY ac.status='Open' DESC, c.kev DESC, COALESCE(c.cvss,0) DESC LIMIT 1000""")
-    return render(request, "vulns.html", u, rows=rows, msg=msg, kev_total=q("SELECT COUNT(*) n FROM cves WHERE kev=1", one=True)["n"])
+    # Compliance phase 2: Known vulnerabilities merged into Vulnerabilities > By vulnerability. Same guard as before (signed-in staff;
+    # the server gate applies the registry row), then a clean redirect that keeps the message.
+    from urllib.parse import urlencode as _ue
+    return RedirectResponse("/vulnerabilities" + ("?" + _ue({"msg": msg}) if msg else ""), 303)
 
 @app.post("/vulns/sync-kev")
 def sync_kev(u=Depends(user)):
@@ -914,7 +934,8 @@ def nvd(aid: int, u=Depends(user)):
 
 @app.post("/vulns/patch")
 def schedule_patch(u=Depends(user), asset_id: int = Form(...), cve_id: str = Form(...), patch_date: str = Form(...)):
-    a = q("SELECT * FROM assets WHERE id=?", (asset_id,), one=True)
+    a = q("SELECT * FROM assets WHERE id=?", (asset_id,), one=True)   # tenancy-scoped read
+    if not a: raise HTTPException(404)
     cid = ex("INSERT INTO changes(title,description,change_type,risk,requester,start,end,status,backout) VALUES(?,?,?,?,?,?,?,?,?)",
              (f"Patch {cve_id} on {a['name']}", f"Remediate {cve_id}", "Normal", "Medium", u["username"], patch_date + " 22:00", patch_date + " 23:59", "Pending Approval", "Restore snapshot/previous image"))
     _add_approvals(cid, a["owner_group"] or "Server")
@@ -922,9 +943,11 @@ def schedule_patch(u=Depends(user), asset_id: int = Form(...), cve_id: str = For
     audit(u, f"scheduled patch {cve_id} on {a['name']} change {cid}"); return RedirectResponse(f"/changes/{cid}", 303)
 
 @app.post("/vulns/status")
-def vuln_status(u=Depends(user), asset_id: int = Form(...), cve_id: str = Form(...), status: str = Form(...)):
+def vuln_status(u=Depends(user), asset_id: int = Form(...), cve_id: str = Form(...), status: str = Form(...), back: str = Form("")):
+    if not q("SELECT id FROM assets WHERE id=?", (asset_id,), one=True): raise HTTPException(404)   # tenancy: only a visible device
+    if status not in ("Open", "Patch Scheduled", "Patched", "Risk Accepted", "False Positive"): raise HTTPException(400, "bad status")
     ex("UPDATE asset_cves SET status=? WHERE asset_id=? AND cve_id=?", (status, asset_id, cve_id)); audit(u, f"{cve_id} on {asset_id} -> {status}")
-    return RedirectResponse("/vulns", 303)
+    return RedirectResponse(back if back in ("/vulnerabilities", "/vulnerabilities/by-device") else "/vulnerabilities", 303)
 
 # ---------- catalog & tickets ----------
 TICKET_STATES = ["New", "In Progress", "Waiting", "Resolved", "Closed"]
@@ -1187,10 +1210,18 @@ def calendar_view(request: Request, ym: str = "", u=Depends(user)):
 # ---------- compliance ----------
 @app.get("/compliance", response_class=HTMLResponse)
 def compliance(request: Request, u=Depends(user)):
-    fw = q("""SELECT c.framework, SUM(r.status='Pass') p, SUM(r.status='Fail') f, SUM(r.status='N/A') na, SUM(r.status='Not Reviewed') nr
-              FROM compliance r JOIN controls c ON c.id=r.control_pk GROUP BY c.framework""")
-    per = q("""SELECT a.id, a.name, a.type, SUM(r.status='Pass') p, SUM(r.status='Fail') f, SUM(r.status='Not Reviewed') nr
-               FROM assets a LEFT JOIN compliance r ON r.asset_id=a.id GROUP BY a.id ORDER BY f DESC""")
+    from .compliance import cstatus as _cst   # B-74: counts come from the one status rule (exceptions first), not from raw SQL sums
+    res = q("SELECT r.asset_id, r.status, c.framework, c.control_id FROM compliance r JOIN controls c ON c.id=r.control_pk JOIN assets a ON a.id=r.asset_id")
+    excs, fwc, perc = {}, {}, {}
+    for r in res:
+        e = excs.setdefault(r["asset_id"], _cst.exceptions_for(r["asset_id"]))
+        stt = _cst.control_status([r["status"]], _cst.exceptions_matching(e, r["control_id"]))
+        for bucket, k in ((fwc, r["framework"]), (perc, r["asset_id"])): bucket.setdefault(k, []).append(stt)
+    def _c(states):
+        c = _cst.counts(states); return dict(p=c["pass"], f=c["fail"], na=c["na"], nr=c["review"], ex=c["exception"])
+    fw = [dict(framework=k, **_c(v)) for k, v in sorted(fwc.items(), key=lambda kv: str(kv[0]))]
+    per = [dict(id=a["id"], name=a["name"], type=a["type"], **_c(perc.get(a["id"], []))) for a in q("SELECT id, name, type FROM assets")]
+    per.sort(key=lambda d: (-d["f"], (d["name"] or "").lower()))
     return render(request, "compliance.html", u, fw=fw, per=per, controls=q("SELECT * FROM controls ORDER BY framework, control_id"))
 
 @app.get("/compliance/{aid:int}", response_class=HTMLResponse)

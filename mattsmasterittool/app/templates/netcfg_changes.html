@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}{% import "_ui.html" as ui with context %}{{ ui.page_header("Config changes", page_help("/netcfg/changes")) }}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted"><small>Each new device backup is compared with the one before it. When the config changed, MMIT looks for an approved change ticket that lists the device and covers that time. Matching tickets mark the change as authorized; otherwise one alert is raised with a link to the side-by-side diff.</small></p>
+<form method="get" class="row card noprint"><label>Status <select name="status"><option value="">All</option>{% for k,l in labels.items() %}<option value="{{k}}" {{'selected' if f.status==k}}>{{l}}</option>{% endfor %}</select></label>
+<label>Device <select name="asset"><option value="">All</option>{% for a in assets %}<option value="{{a.id}}" {{'selected' if f.asset|string==a.id|string}}>{{a.name}}</option>{% endfor %}</select></label>
+<button class="btn sm">Filter</button> <a class="btn sm sec" href="/netcfg/changes">Clear</a></form>
+{% if can_edit %}<form method="post" action="/netcfg/changes/check" class="row noprint"><button class="btn sm sec">Check for new config changes</button> <small class="muted">Compares the latest backup with the previous one on every device you can see. Nothing is sent to any device.</small></form>{% endif %}
+<table id="cfgchg-table"><tr><th>Status</th><th>Device</th><th>When</th><th>Lines</th><th>Change ticket</th><th></th></tr>
+{% for r in rows %}<tr><td><span class="pill {{'green' if r.status=='Authorized' else 'red' if r.status=='Unapproved' else 'grey'}}">{{labels[r.status]}}</span></td>
+<td><a href="/netcfg/{{r.asset_id}}">{{r.aname}}</a></td>
+<td><small>{{r.window_from}} → {{r.window_to}}</small></td>
+<td><span class="pill green">+{{r.added}}</span> <span class="pill red">-{{r.removed}}</span></td>
+<td>{% if r.change_id %}<a href="/changes/{{r.change_id}}">{{r.change_key or ('#' ~ r.change_id)}}</a>{% if r.ctitle %}<br><small class="muted">{{r.ctitle[:80]}}</small>{% endif %}{% elif r.note %}<small class="muted">{{r.note[:80]}}</small>{% else %}—{% endif %}</td>
+<td><a class="btn sm" href="{{r.diff}}">Side-by-side diff</a>
+{% if can_edit and r.status=='Unapproved' %}
+<form method="post" action="/netcfg/changes/{{r.id}}/link" class="row" style="display:inline" data-noconfirm><input type="hidden" name="back" value="/netcfg/changes"><input name="change" list="chg-list" placeholder="Approved change" required size="18"><button class="btn sm sec">Link ticket</button></form>
+<form method="post" action="/netcfg/changes/{{r.id}}/ack" class="row" style="display:inline" data-noconfirm><input type="hidden" name="back" value="/netcfg/changes"><input name="note" placeholder="Why this is OK" required size="24"><button class="btn sm sec">Acknowledge</button></form>
+{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">{{ ui.empty_state("No config changes recorded yet", "After two backups of a device, MMIT will list each change here. Pull a config now from Device configs.", [("/netcfg", "Device configs")]) }}</td></tr>{% endfor %}</table>
+{% if can_edit %}<datalist id="chg-list">{% for c in cand %}<option value="{{c.change_key or c.id}}">{{c.title}} ({{c.status}})</option>{% endfor %}</datalist>{% endif %}
+{% endblock %}

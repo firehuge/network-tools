@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}Scans & imports{% endblock %}{% block body %}
+{% import "_ui.html" as ui with context %}{{ ui.page_header("Scans & imports", purpose) }}
+<p class="legend">Run scans, import scan results and checklists, and manage the standards and check profiles they use.</p>
+<div class="card" id="cs-tools"><h2 style="margin-top:0">Tools</h2>{% if tools %}<ul>{% for h, l in tools %}<li><a href="{{h}}">{{l}}</a></li>{% endfor %}</ul>{% else %}<p class="muted">Your role has no scan or import tools.</p>{% endif %}</div>
+<div class="card" id="cs-jobs"><h2 style="margin-top:0">Latest scans</h2>
+{% if jobs %}<table class="dense"><thead><tr><th scope="col">Scan</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col">Finished</th><th scope="col">By</th></tr></thead><tbody>
+{% for j in jobs %}<tr><td>{{j.name}}</td><td>{{j.status}}</td><td class="muted">{{(j.created or '')[:16]}}</td><td class="muted">{{(j.finished or '')[:16]}}</td><td>{{j.who or ''}}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">No scans have run yet.</p>{% endif %}</div>
+{% endblock %}

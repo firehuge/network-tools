@@ -9,24 +9,28 @@ from fastapi.routing import APIRoute
 from .. import main as _main   # loads every module and route first (matters when this file is run as a script)
 from . import tenancy as ten
 from . import apiq
+from . import apiread as R
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
 
-def _L(id_, summary, scope, tag, cols, *, legacy=False, desc="", extra=()):
-    return dict(id=id_, kind="list", summary=summary, scope=scope, tag=tag, cols=cols, legacy=legacy, desc=desc, extra=extra)
+def _L(id_, summary, scope, tag, cols, *, desc="", extra=()):
+    return dict(id=id_, kind="list", summary=summary, scope=scope, tag=tag, cols=cols, desc=desc, extra=extra)
 def _P(id_, summary, scope, tag, cols, desc=""): return dict(id=id_, kind="list_py", summary=summary, scope=scope, tag=tag, cols=cols, desc=desc)
 def _I(id_, summary, scope, tag, cols, desc=""): return dict(id=id_, kind="item", summary=summary, scope=scope, tag=tag, cols=cols, desc=desc)
 def _O(id_, summary, scope, tag, desc=""): return dict(id=id_, kind="object", summary=summary, scope=scope, tag=tag, desc=desc)
 
 PUBLIC = {
-    ("GET", "/api/v1/assets"): _L("listAssets", "List assets", "assets:read", "Assets", apiq.COLS_ASSETS, legacy=True),
+    ("GET", "/api/v1/assets"): _L("listAssets", "List assets (CMDB sync)", "assets:read", "Assets", apiq.COLS_ASSETS, extra=("changed_since",),
+                                  desc="CMDB sync: hostname, serial, MAC, owner team, criticality and last_changed (moves only when a CMDB field changes, never on polling). "
+                                       "Retired, wiped, disposed and deleted devices stay in the list with status retired, so a CMDB can retire them too. "
+                                       "changed_since returns only devices changed on or after that date or date-time; page with limit and after_id."),
     ("GET", "/api/v1/assets/{aid}"): _I("getAsset", "Get one asset", "assets:read", "Assets", apiq.COLS_ASSETS),
     ("POST", "/api/v1/assets"): dict(id="createAsset", kind="create", summary="Create an asset", scope="assets:write", tag="Assets", model="AssetIn", cols=apiq.COLS_ASSETS,
                                       desc="Creates an asset for the token's customer (or a customer below it). An asset with the same name in that customer is a 409. Requires Idempotency-Key."),
-    ("GET", "/api/v1/findings"): _L("listFindings", "List findings", "findings:read", "Findings", apiq.COLS_FINDINGS, legacy=True, extra=("status",),
+    ("GET", "/api/v1/findings"): _L("listFindings", "List findings", "findings:read", "Findings", apiq.COLS_FINDINGS, extra=("status",),
                                     desc="status is the older exact-match filter; f_status uses the list grammar."),
-    ("GET", "/api/v1/systems"): _L("listSystems", "List RMF systems", "grc:read", "GRC", apiq.COLS_SYSTEMS, legacy=True),
+    ("GET", "/api/v1/systems"): _L("listSystems", "List RMF systems", "grc:read", "GRC", apiq.COLS_SYSTEMS),
     ("GET", "/api/v1/systems/{sid}/poam"): _O("getSystemPoam", "OSCAL POA&M for a system", "grc:read", "GRC", "An OSCAL plan-of-action-and-milestones document."),
     ("GET", "/api/v1/esign/verify"): _O("verifyEsign", "Verify the e-signature chain", "esign:read", "GRC"),
     ("GET", "/api/v1/changes"): _L("listChanges", "List changes with approvals", "changes:read", "Changes", apiq.COLS_CHANGES, extra=("since",), desc="Each change carries its approvals. since is the older filter for start >= date."),
@@ -34,25 +38,95 @@ PUBLIC = {
     ("GET", "/api/v1/tickets/{tid}"): _I("getTicket", "Get one ticket", "tickets:read", "Tickets", apiq.COLS_TICKETS + [("description", "Description"), ("ticket_key", "Key")]),
     ("POST", "/api/v1/tickets"): dict(id="createTicket", kind="create", summary="Create a ticket", scope="tickets:write", tag="Tickets", model="TicketIn", cols=apiq.COLS_TICKETS,
                                        desc="Creates a ticket for the token's customer (or a customer below it) as the API client. Requires Idempotency-Key."),
-    ("GET", "/api/v1/finance"): _O("getFinance", "Contracts and budgets", "finance:read", "Finance", "Object with contracts and budgets; bounded by the customer, not paged."),
+    ("GET", "/api/v1/finance"): dict(id="getFinance", kind="paged_object", summary="Contracts and budgets", scope="finance:read", tag="Finance",
+                                      desc="Object with contracts and budgets, paged together: limit (100 by default, 1000 at most) and page apply to each list; next_page is null on the last page."),
     ("GET", "/api/v1/software"): _L("listSoftware", "Software inventory per device", "software:read", "Software", apiq.COLS_SOFTWARE),
-    ("GET", "/api/v1/licenses"): _O("getLicenses", "License use per product", "licenses:read", "Software", "Items with installs and named users in this customer; bounded, not paged."),
+    ("GET", "/api/v1/licenses"): _P("listLicenses", "License use per product", "licenses:read", "Software", R.COLS_LICENSES,
+                                    desc="Installs and named users per product in this customer. Shared entitlement pools are not shown (they span customers)."),
     ("GET", "/api/v1/audit"): dict(id="listAudit", kind="keyset", summary="Audit log of this customer's people", scope="audit:read", tag="Audit", extra=("since", "until"),
                                     desc="Hash-chained audit entries by this customer's people and this API client. Pages with limit and after_id; since and until are dates."),
     ("GET", "/api/v1/vulns"): _P("listVulns", "Open CVEs with BOD 26-04 due dates", "vulns:read", "Vulnerabilities", apiq.COLS_VULNS),
     ("GET", "/api/v1/edge-eos"): _P("listEdgeEos", "BOD 26-02 end-of-support edge devices", "edge:read", "Vulnerabilities", apiq.COLS_EDGE),
+    ("GET", "/api/v1/alerts"): _L("listAlerts", "List alerts", "alerts:read", "Alerts", R.COLS_ALERTS, extra=("status",),
+                                  desc="status=open (not resolved) or status=resolved. acked_by and assigned_to need pii:read."),
+    ("GET", "/api/v1/certs"): _L("listCerts", "List certificates", "certs:read", "Certificates", R.COLS_CERTS, desc="Metadata only: private keys, CSRs and PEM are never returned."),
+    ("GET", "/api/v1/certs/expiring"): _P("listExpiringCerts", "Expiring soon: certificates by days left", "certs:read", "Certificates", R.COLS_EXPIRING,
+                                         desc="The Expiring soon list: status is expired, critical (7 days or less by default), warning (30 days or less by default) or healthy. Metadata only: keys and PEM are never returned. Filters use the list grammar, e.g. f_status=critical."),
+    ("GET", "/api/v1/compliance/finding-controls"): _P("listFindingControls", "Finding-to-control map with owners", "compliance:read", "Compliance", R.COLS_FCTRL,
+                                                       desc="Which controls each finding maps to (STIG, SCAP, CVE or manual), with the finding's owner or the device's owner team. owner needs pii:read. Control IDs only, no benchmark text."),
+    ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
+                                      desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
+    ("GET", "/api/v1/configs"): _L("listConfigs", "List configuration backups", "configs:read", "Configurations", R.COLS_CONFIGS, desc="Metadata only. who needs pii:read."),
+    ("GET", "/api/v1/configs/changes"): _L("listConfigChanges", "List config change checks", "configs:read", "Configurations", R.COLS_CFGCHANGES, extra=("status",),
+                                           desc="Scheduled config change checks, one row per changed backup. status is Authorized (an approved change ticket covered it), Unapproved (raises one CONFIG_UNAPPROVED_CHANGE alert) or Acknowledged. Metadata only: no configuration text. decided_by and note need pii:read."),
+    ("GET", "/api/v1/configs/{vid}"): _I("getConfig", "Get one configuration backup", "configs:read", "Configurations", R.COLS_CONFIGS + [("config_text", "Configuration text (needs config_text:read; secrets redacted)")],
+                                         desc="config_text is present only when the token also has config_text:read, and passwords, keys and communities are always replaced by markers."),
+    ("GET", "/api/v1/inventory"): _L("listInventory", "Hardware inventory", "inventory:read", "Inventory", R.COLS_INVENTORY, desc="assigned_to needs pii:read."),
+    ("GET", "/api/v1/ipam/subnets"): _L("listSubnets", "List subnets", "ipam:read", "IPAM", R.COLS_SUBNETS),
+    ("GET", "/api/v1/kb"): _L("listKb", "List knowledge base articles", "kb:read", "Knowledge", R.COLS_KB, desc="Published self-service articles only; internal runbooks are never returned."),
+    ("GET", "/api/v1/problems"): _L("listProblems", "List problems", "problems:read", "Service desk", R.COLS_PROBLEMS, desc="owner needs pii:read."),
+    ("GET", "/api/v1/reports"): _L("listReports", "List customer report snapshots", "reports:read", "Reports", R.COLS_REPORTS, desc="who needs pii:read."),
+    ("GET", "/api/v1/reports/{rid}"): _I("getReport", "Get one report snapshot", "reports:read", "Reports", R.COLS_REPORTS + [("html", "The report (HTML)")]),
+    ("GET", "/api/v1/vpn-tunnels"): _L("listVpnTunnels", "List IPsec VPN tunnels", "vpn:read", "VPN", R.COLS_VPN,
+                                       desc="Pre-shared keys are never returned. partner_contact_* need pii:read."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
-    ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="public", summary="This document", scope=None, tag="Docs", auth=False),
+    ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
+                                          desc="Needs a signed-in MMIT session or any valid API key; anonymous requests get 401."),
     ("POST", "/oauth/token"): dict(id="issueToken", kind="oauth", summary="Exchange client credentials for a 1-hour bearer token", scope=None, tag="Auth", auth=False),
 }
+
+# ---------------------------------------------------------------- field allow-lists (ruling A1)
+# Each documented answer has an allow tree: key -> True (value passed, then the secret/PII/config rules) or key -> subtree (dicts, or each dict in a list).
+# A field not listed here is never returned, including columns added to a table or a SELECT later. Built once at import from copies of the documented columns.
+_ENV = {"count": True, "next_after_id": True, "next_page": True, "total": True}
+_CONTRACT = ("asset_id", "category", "cost", "id", "kind", "name", "org_id", "owner", "renewal_date", "start", "tbm_pool", "tbm_solution", "tbm_tower", "vendor")
+_EXTRA_TREES = {
+    ("GET", "/api/v1/audit"): {"items": {k: True for k in ("action", "hash", "id", "org_id", "prev_hash", "token_id", "ts", "who")}, "count": True, "next_after_id": True},
+    ("GET", "/api/v1/esign/verify"): {k: True for k in ("active_alg", "algorithms", "head", "ok", "records", "unverifiable", "unverifiable_note")} | {"problems": {"id": True, "problem": True}},
+    ("GET", "/api/v1/finance"): {"budgets": {k: True for k in ("amount", "category", "fy", "org_id")}, "contracts": {k: True for k in _CONTRACT},
+                                 "limit": True, "next_page": True, "page": True, "total_budgets": True, "total_contracts": True},
+    ("GET", "/api/v1/systems/{sid}/poam"): True,   # one OSCAL document built from a fixed schema (grc.oscal_poam), not table rows
+    ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},
+    ("POST", "/api/v1/tickets"): {k: True for k in ("created", "due", "group_name", "id", "key", "org_id", "priority", "status", "title")},
+}
+_SUB = {("GET", "/api/v1/changes"): {"approvals": {k: True for k in ("approver", "decision", "group_name", "step", "ts")}}}
+
+def _tree(key, m):
+    if key in _EXTRA_TREES: return copy.deepcopy(_EXTRA_TREES[key])
+    if m["kind"] in ("doc", "oauth"): return None   # the OpenAPI document itself; the token answer (exempt)
+    cols = {c[0]: True for c in m.get("cols") or ()} | _SUB.get(key, {})
+    if m["kind"] in ("list", "list_py"): return {"items": cols, **_ENV}
+    if m["kind"] in ("create", "item"): return cols
+    raise KeyError(f"no field allow-list for {key}")
+
+ALLOW = {k: _tree(k, m) for k, m in PUBLIC.items()}
+
+def field_tree(method: str, path: str):
+    """(known, tree) for a route template. known False: not a documented answer, so nothing may be returned to an API key."""
+    k = (method, path)
+    return (k in ALLOW, ALLOW.get(k))
+
+def scope_fields() -> dict:
+    """Fields each scope can return (union over its documented answers), for the README."""
+    out = {}
+    def keys(t, pre=""):
+        if t is True or t is None: return set()
+        r = set()
+        for k, v in t.items():
+            if k in _ENV and not pre: continue
+            r |= {pre + k} if v is True else keys(v, (pre + k + ".") if k not in ("items",) else pre)
+        return r
+    for k, m in PUBLIC.items():
+        if m.get("scope"): out.setdefault(m["scope"], set()).update(keys(ALLOW[k]))
+    return {s: sorted(v) for s, v in sorted(out.items())}
 
 GUARD = "version guard: answers 404 unsupported_version (or not_found) with the error envelope; documents nothing"
 _UI = lambda *p: {(m, x): UI for m, x in p}
 _MC = lambda *p: {(m, x): MACHINE for m, x in p}
 INTERNAL = {}
 INTERNAL.update(_MC(("POST", "/api/agent/enroll"), ("POST", "/api/agent/ingest"), ("POST", "/api/agent/job-result"), ("GET", "/api/agent/script/{plat}"), ("GET", "/api/agent/script/{plat}/manifest"),
-                    ("POST", "/api/snmp/ingest"), ("POST", "/api/backups/report"), ("POST", "/api/fim/report"), ("GET", "/api/fim/agent"), ("POST", "/api/oncall/trigger"), ("POST", "/api/topology/neighbors")))
+                    ("POST", "/api/snmp/ingest"), ("POST", "/api/backups/report"), ("POST", "/api/fim/report"), ("GET", "/api/fim/agent"), ("POST", "/api/oncall/trigger"), ("POST", "/api/topology/neighbors"), ("POST", "/api/meraki/webhook/{token}")))   # Meraki webhook receiver: URL token + sharedSecret, not the integrator API
 INTERNAL.update(_UI(("GET", "/api/{name}"), ("GET", "/api/dcim/models"), ("GET", "/api/vulnscan/findings"), ("GET", "/api/flows/series"), ("GET", "/api/flows/top"), ("GET", "/api/fwrules/retrievals/{rid}"),
                     ("GET", "/api/sbom/summary"), ("GET", "/api/fim/events"), ("GET", "/api/assets/{aid}/interfaces"), ("GET", "/api/assets/{aid}/metrics"), ("GET", "/api/monitoring/thresholds"),
                     ("POST", "/api/monitoring/thresholds"), ("GET", "/api/monitoring/maintenance"), ("POST", "/api/monitoring/maintenance"), ("GET", "/api/views/list"), ("GET", "/api/alerts/routes"),
@@ -66,7 +140,7 @@ _ERR = {"400": ("BadRequest", "Malformed request or an unknown filter, sort or p
         "401": ("Unauthorized", "Missing, invalid, expired or revoked token (error.code missing_token, invalid_token)"),
         "403": ("Forbidden", "Token lacks the scope, or the address is not allowed (error.code insufficient_scope, ip_not_allowed, org_not_allowed)"),
         "404": ("NotFound", "No such record in this token's customer"),
-        "409": ("Conflict", "Conflict (already_exists, idempotency_in_progress)"),
+        "409": ("Conflict", "Conflict (already_exists, idempotency_in_progress, idempotency_key_conflict: the Idempotency-Key was used by another key of this client)"),
         "422": ("Unprocessable", "Body failed validation (validation_error) or the Idempotency-Key was reused for a different request (idempotency_key_reuse)"),
         "429": ("RateLimited", "Rate limit exceeded; see Retry-After (error.code rate_limited)")}
 _HDR = {"X-RateLimit-Limit": "Requests allowed per minute for this API client", "X-RateLimit-Remaining": "Requests left in this minute", "X-RateLimit-Reset": "Unix time the window resets",
@@ -75,16 +149,23 @@ _HDR = {"X-RateLimit-Limit": "Requests allowed per minute for this API client", 
 def _props(cols):
     return {c[0]: dict(_TYPE.get(c[2] if len(c) > 2 else "text"), description=c[1]) for c in cols}
 
+PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
+SINGLE = ("create", "doc", "item", "oauth", "object", "whoami")   # one record or one document, nothing to page
+SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam")}   # 'object' kinds allowed: each is one document
+
+def _limit_param():
+    return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
+            "description": f"Page size: {apiq.DEFAULT_PAGE} by default, at most {apiq.MAX_PAGE} (larger values are reduced to {apiq.MAX_PAGE})."}
+
 def _std_params(m):
     ps = []
     if m["kind"] in ("list", "keyset"):
-        ps.append({"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, **({} if m.get("legacy") else {"default": 1000})},
-                   "description": "Page size." + (" Omit to receive every row (v1 compatibility)." if m.get("legacy") else "")})
+        ps.append(_limit_param())
         ps.append({"name": "after_id", "in": "query", "schema": {"type": "integer", "minimum": 0}, "description": "Return rows with id greater than this (default order only). Use next_after_id from the previous page."})
     if m["kind"] == "list":
         ps.append({"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1}, "description": "1-based page; use with limit, required for a custom sort."})
-    if m["kind"] == "list_py":
-        ps.append({"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE}, "description": "Page size. Omit to receive every row."})
+    if m["kind"] in ("list_py", "paged_object"):
+        ps.append(_limit_param())
         ps.append({"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1}, "description": "1-based page."})
     if m["kind"] in ("list", "list_py"):
         ps.append({"name": "q", "in": "query", "schema": {"type": "string"}, "description": 'Keywords across every column: words are ANDed, "quoted phrase", -word excludes.'})
@@ -101,7 +182,7 @@ def _resp(code):
 def _op(method, path, m, op):
     ps = [p for p in op.get("parameters", []) if p["name"] not in ("limit", "after_id", "page", "q", "sort")]
     for p in ps: p.pop("title", None); p.setdefault("schema", {}).pop("title", None)
-    extra = {"status": "Exact match on status (older filter, kept for v1)", "since": "Only rows on or after this date (YYYY-MM-DD)", "until": "Only rows on or before this date (YYYY-MM-DD)"}
+    extra = {"status": "Exact match on status (older filter, kept for v1)", "since": "Only rows on or after this date (YYYY-MM-DD)", "changed_since": "Only rows whose last_changed is on or after this date or date-time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)", "until": "Only rows on or before this date (YYYY-MM-DD)"}
     have = {p["name"] for p in ps}
     for e in m.get("extra", ()):
         if e not in have: ps.append({"name": e, "in": "query", "schema": {"type": "string"}, "description": extra[e]})
@@ -116,7 +197,7 @@ def _op(method, path, m, op):
     else: out["security"] = []
     k = m["kind"]; ok_hdr = dict(hdr, **({"ETag": {"$ref": "#/components/headers/ETag"}} if method == "GET" else {})) if auth else {"X-API-Version": hdr["X-API-Version"], "X-Request-Id": hdr["X-Request-Id"]}
     if k in ("list", "list_py", "keyset"):
-        item = {"type": "object", "properties": _props(m["cols"])} if k != "keyset" else {"type": "object", "properties": {"id": {"type": "integer"}, "ts": {"type": "string"}, "who": {"type": "string"}, "action": {"type": "string"}, "prev_hash": {"type": "string"}, "hash": {"type": "string"}}}
+        item = {"type": "object", "properties": _props(m["cols"])} if k != "keyset" else {"type": "object", "properties": {"id": {"type": "integer"}, "ts": {"type": "string"}, "who": {"type": "string"}, "action": {"type": "string"}, "org_id": {"type": ["integer", "null"], "description": "Customer the entry was recorded for"}, "token_id": {"type": ["string", "null"], "description": "First 12 characters of the API key's id"}, "prev_hash": {"type": "string"}, "hash": {"type": "string"}}}
         sch = {"type": "object", "required": ["items", "count"], "properties": {"items": {"type": "array", "items": item}, "count": {"type": "integer", "description": "Rows in this page"},
                "total": {"type": "integer", "description": "Rows matching the filters, all pages"}, "next_after_id": {"type": ["integer", "null"], "description": "Pass as after_id for the next page; null on the last page"},
                "next_page": {"type": ["integer", "null"], "description": "Pass as page for the next page; null on the last page"}}}
@@ -164,11 +245,13 @@ DESCRIPTION = """Integrator API for MMIT. Every request is limited to the custom
 
 **Rate limits.** Per API client per minute. Every answer carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset; a 429 adds Retry-After (seconds). Repeated failed sign-ins from one address are limited separately.
 
-**Lists.** One envelope: items, count, total, next_after_id, next_page. Filter and sort with the same grammar as the web lists (q, f_<column>, sort). An unknown column or a filter the API cannot read is a 400, never ignored. Page with limit and after_id, or limit and page. Older clients that send no limit on assets, findings and systems still receive every row.
+**Lists.** One envelope: items, count, total, next_after_id, next_page. Filter and sort with the same grammar as the web lists (q, f_<column>, sort). An unknown column or a filter the API cannot read is a 400, never ignored. Page with limit and after_id, or limit and page. Every list returns 100 rows per page by default and at most 1000 (a larger limit is reduced to 1000; X-Page-Limit says which was used).
+
+**Fields.** Each answer returns only its documented fields (the allow-list per scope in docs/api/README.md); a field added to MMIT later stays hidden until it is documented. Secrets are never returned, personal details need pii:read and configuration text needs config_text:read.
 
 **Conditional requests.** Every GET returns an ETag; send it back as If-None-Match to get 304 with no body.
 
-**Idempotency.** Create endpoints require an Idempotency-Key header. Repeating a request with the same key and body returns the first answer and creates nothing."""
+**Idempotency.** Create endpoints require an Idempotency-Key header. Repeating a request with the same key and body returns the first answer and creates nothing, to the same API key only; another key of the client gets 409 idempotency_key_conflict."""
 
 _SPEC = [None]
 def spec():
@@ -228,8 +311,30 @@ def check_routes():
         if m.get("scope") and m["scope"] not in ten.SCOPES: bad.append(f"{k} uses unknown scope {m['scope']}")
     return bad
 
+DOC_START, DOC_END = "<!-- api-endpoints:start -->", "<!-- api-endpoints:end -->"
+
+def endpoints_markdown():
+    """The scope and endpoint tables in docs/api/README.md (between the markers), from PUBLIC and the enforced scope list."""
+    out = ["| Scope | What it reads or does |", "|---|---|"]
+    for k, d in sorted(ten.SCOPES.items()): out.append(f"| `{k}` | {d} |")
+    out += ["", "| Method and path | Scope | Summary |", "|---|---|---|"]
+    for (m, pth), e in sorted(PUBLIC.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        out.append(f"| `{m} {pth}` | {chr(96) + e['scope'] + chr(96) if e.get('scope') else ('signed-in session or any valid token' if e['kind'] == 'doc' else 'any valid token' if e.get('auth', True) and e['kind'] not in ('public', 'oauth') else 'none (public)')} | {e['summary']} |")
+    out += ["", "Fields each scope can return. Anything not listed is never returned, including fields added later; PII fields also need `pii:read`, and "
+            "`config_text` also needs `config_text:read`.", "", "| Scope | Fields |", "|---|---|"]
+    for sc, fs in scope_fields().items(): out.append(f"| `{sc}` | {', '.join(fs)} |")
+    return chr(10).join(out)
+
+def write_readme(path):
+    t = open(path).read(); a, b = t.index(DOC_START) + len(DOC_START), t.index(DOC_END)
+    new = t[:a] + chr(10) + endpoints_markdown() + chr(10) + t[b:]
+    if new != t: open(path, "w").write(new)
+    return new != t
+
 if __name__ == "__main__":
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); dst = os.path.join(here, "docs", "api", "openapi-v1.json")
     if "--write" in sys.argv:
         os.makedirs(os.path.dirname(dst), exist_ok=True); open(dst, "w").write(dumps()); print("wrote", os.path.relpath(dst, here))
+        rd = os.path.join(here, "docs", "api", "README.md")
+        if write_readme(rd): print("updated", os.path.relpath(rd, here))
     else: sys.stdout.write(dumps())

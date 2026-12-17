@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Exceptions & POA&M{% endblock %}{% block body %}
+{% import "_ui.html" as ui with context %}{{ ui.page_header("Exceptions & POA&M", purpose) }}
+<p class="legend">Every approved exception, deviation and action item in one read-only list. Open a row to change it on its own page.</p>
+<div class="kpis" id="ce-cards">{% for k, n in counts.items() %}<div class="kpi {{'warn' if n and k in ('Needs review','Expired','Overdue')}}"><span class="kl">{{k}}</span><span class="kn">{{n}}</span></div>{% endfor %}</div>
+<form method="get" class="row card" action="/compliance/exceptions"><label>Type <select name="kind"><option value="">All</option>{% for k in kinds %}<option {{'selected' if k==kind}}>{{k}}</option>{% endfor %}</select></label> <button class="btn sm">Show</button></form>
+{% if not rows %}{{ ui.empty_state("No exceptions or action items yet.", "Accepted risks, approved deviations and action items show here with their review and due dates.", kind="filtered" if kind else "none") }}
+{% else %}<table class="dense" id="ce-table"><caption class="sr-only">Exceptions and action items</caption><thead><tr><th scope="col">Type</th><th scope="col">Item</th><th scope="col">Device</th><th scope="col">Approved by / owner</th><th scope="col">Expires / due</th><th scope="col">Status</th></tr></thead><tbody>
+{% for e in rows %}<tr data-state="{{e.state}}"><td>{{e.kind}}</td><td>{% if e.url %}<a href="{{e.url}}">{{e.item[:100]}}</a>{% else %}{{e.item[:100]}}{% endif %}</td>
+<td>{% if e.where_url %}<a href="{{e.where_url}}">{{e.where}}</a>{% else %}{{e.where}}{% endif %}</td><td>{{e.by}}</td><td>{{e.due or 'No date'}}</td>
+<td><span class="pill {{e.pill}}">{{e.state}}</span>{% if e.note %} <span class="small">{{e.note}}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% include "_comp_more.html" %}
+{% endblock %}

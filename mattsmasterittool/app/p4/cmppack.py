@@ -764,6 +764,18 @@ def _qbr_args(org, since, until, period):
     if org not in ("", "internal") and not org.isdigit(): org = ""
     return org, since, until
 
+_PII_BLOCK = re.compile(r"<(section|div|tr|p|table)\b[^>]*\bdata-pii\b[^>]*>.*?</\1>", re.S | re.I)
+
+def snapshot_html(s, pii: bool) -> str:
+    """The one view of a saved report, used by the screen and by GET /api/v1/reports/{id}: secrets masked (cfgredact), and personal-detail sections
+    (data-pii, plus 'Prepared by') only when pii is True."""
+    import html as _h
+    from . import cfgredact
+    out = cfgredact.redact(s.get("html") or "")
+    if not pii: return _PII_BLOCK.sub("", out)
+    who = f'<section data-pii="1" class="qbr-prepared"><h2>Prepared by</h2><p>{_h.escape(s.get("who") or "")} · {_h.escape(s.get("created") or "")}</p></section>'
+    return out.replace("</body>", who + "</body>", 1) if "</body>" in out else out + who
+
 def qbr_html(r):
     from ..main import T
     return T.get_template("cmp_qbr_export.html").render(r=r)
@@ -802,7 +814,7 @@ def qbr_snapshot(u=Depends(user), org: str = Form(""), since: str = Form(""), un
 
 @router.get("/reports/qbr/snapshots/{sid:int}", response_class=HTMLResponse)
 def qbr_snap_view(sid: int, u=Depends(user)):
-    need(u, CDRL_VIEW, "view report snapshots"); s = _get("cmp_qbr_snapshots", sid, "Snapshot"); return HTMLResponse(s["html"])
+    need(u, CDRL_VIEW, "view report snapshots"); s = _get("cmp_qbr_snapshots", sid, "Snapshot"); return HTMLResponse(snapshot_html(dict(s), pii=True))
 
 # ======================= Audit integrity API =======================
 def audit_verify_result():

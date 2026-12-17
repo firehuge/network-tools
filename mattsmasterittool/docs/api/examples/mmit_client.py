@@ -75,7 +75,7 @@ class MmitClient:
     def get(self, path, **params): return self.request("GET", path, params or None)
 
     # ---- lists ----
-    def iter_list(self, path, page_size=500, **filters):
+    def iter_list(self, path, page_size=1000, **filters):   # the server allows at most 1000 rows per page
         """Yield every row of a list. Filters use the web-list grammar, e.g. f_status="!=Closed", f_priority="=P1|P2", sort="-created", q="router"."""
         params = dict(filters, limit=page_size); sorted_ = "sort" in filters
         while True:

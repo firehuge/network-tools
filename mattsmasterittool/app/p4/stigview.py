@@ -220,6 +220,12 @@ def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", s
     _cc = {(x["framework_key"], x["ctrl_id"]): x for x in q("SELECT framework_key, ctrl_id, class, state, basis FROM control_class")}
     for r in allr:
         k = _cc.get((r.get("fw_key"), r["ctrl_id"])); r["cls"] = k["class"] if k else None; r["cstate"] = k["state"] if k else None
+    from ..compliance import cstatus as _cst   # B-74: the one status rule; this page never computes its own
+    _exc = _cst.exceptions_for(aid)
+    for r in allr:
+        r["state"] = _cst.control_status([r["status"]], _cst.exceptions_matching(_exc, r.get("ctrl_id"), r.get("vuln_id"), r.get("rule_id")))
+        r["state_note"] = _cst.status_note(_cst.exceptions_matching(_exc, r.get("ctrl_id"), r.get("vuln_id"), r.get("rule_id")))
+        r["state_label"] = _cst.label(r["state"])
     ccnt = {c: sum(1 for r in allr if r["cls"] == c) for c in ("A", "B", "C")}
     from collections import Counter as _Ctr
     aqcnt = dict(_Ctr(r["aq"] for r in allr if r["aq"]))
@@ -227,11 +233,19 @@ def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", s
     cnt = {s: sum(r["status"] == s for r in allr) for s in content.STATUSES}
     if fwk in ("stig", "cis"): allr = [r for r in allr if r["kind"] == fwk and (not fw or r["fw_id"] == fw)]
     cnt = {s: sum(r["status"] == s for r in allr) for s in content.STATUSES}
+    scnt = _cst.counts(r["state"] for r in allr)
     if f_class in ("A", "B", "C"): allr = [r for r in allr if r["cls"] == f_class]
     lv_ok = lambda r: not lvl or r["lvl"] == lvl or (lvl == "L2" and r["lvl"] == "L1")
     rs = [r for r in allr if fwk and (not st or r["status"] == st) and (not sev or r["severity"] == sev) and lv_ok(r) and (not fw or r["fw_id"] == fw)
           and (not qs or qs.lower() in f"{r['ctrl_id']} {r['vuln_id']} {r['title']}".lower())]
     cur = next((r for r in allr if r["id"] == pk), rs[0] if rs else None)
+    cur_card = None
+    if cur:   # B-74: the plain-English card and auditor answer come from one helper (the cover sheet uses the same one)
+        _cm = _cst.exceptions_matching(_exc, cur.get("ctrl_id"), cur.get("vuln_id"), cur.get("rule_id"))
+        _ce = [e for e in _cm if e.get("active")] or [e for e in _cm if e.get("undated")]   # an undated approved exception explains a Needs review
+        cur_card = _cst.control_card(cur.get("vuln_id") or cur["ctrl_id"], cur.get("title"), cur["state"], what=cur.get("check_text") or cur.get("title") or "",
+                                     proof_href=f"/devices/{aid}/checklist?pk={cur['id']}", devices=1, failing=1 if cur["state"] == "fail" else 0,
+                                     review=1 if cur["state"] == "review" else 0, exception=_ce[0] if _ce else None, note=_cst.status_note(_cm), owner=("group:" + asset["owner_group"]) if asset and asset.get("owner_group") else "")
     art = q("SELECT * FROM stv_artifacts WHERE asset_id=? AND control_pk=? ORDER BY id DESC", (aid, cur["id"])) if cur else []
     meta = q("SELECT who, ts, source, evidence FROM checklist WHERE asset_id=? AND control_pk=?", (aid, cur["id"]), one=True) if cur else None
     snaps = q("SELECT id, label, who, ts FROM stv_snapshots WHERE asset_id=? ORDER BY id DESC LIMIT 50", (aid,))
@@ -275,7 +289,7 @@ def page(aid: int, request: Request, pk: int = 0, fwk: str = "", st: str = "", s
         att_cur = cisattest.current(aid, cur["id"])
     return render(request, "stigview.html", u, ra=ra, raw=raw, mplan=mplan, att_cur=att_cur, cur_chk=cur_chk, aq=aq, aqcnt=aqcnt,
                   is_isso=bool(u.get("is_admin") or u.get("is_platform_admin") or "ISSO" in u["group_list"]), fwk=fwk, asset=asset, fws=fws, rs=rs[:1500], n=len(rs), total=len(allr), cnt=cnt, cur=cur, art=art, meta=meta, snaps=snaps, cmp=cmp, creds=creds, flags=flags,
-                  labels=content.LABEL, statuses=content.STATUSES, f=dict(fwk=fwk, st=st, sev=sev, lvl=lvl, fw=fw, qs=qs, cls=f_class), ccnt=ccnt, sevs=sorted({r["severity"] for r in allr if r["severity"] and not r["lvl"]}),
+                  labels=content.LABEL, statuses=content.STATUSES, scnt=scnt, cur_card=cur_card, slabels=_cst.LABEL, spill=_cst.PILL, sorder=_cst.STATES, f=dict(fwk=fwk, st=st, sev=sev, lvl=lvl, fw=fw, qs=qs, cls=f_class), ccnt=ccnt, sevs=sorted({r["severity"] for r in allr if r["severity"] and not r["lvl"]}),
                   can_edit=u["is_admin"] or any(g in u["group_list"] for g in EDIT), msg=msg)
 
 @router.post("/devices/{aid:int}/checklist/{pk:int}")

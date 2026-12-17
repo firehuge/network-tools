@@ -99,6 +99,24 @@ def collect(visible_ids=None):
         d["devices"] = 1; d["score"] = score(d["pass_"], d["fail"])
     return list(D.values())
 
+def apply_cstatus(devs, rowmap):
+    """Replace each device's pass / fail / needs-review counts (and the STIG / CIS split) with the rows the one status rule
+    (cstatus, via devicecomp.rows_for_assets) gives the status cards, Devices tab and Controls report: evidence-backed control
+    results included, exceptions applied. Vulnerabilities and stale evidence are unchanged. Mutates and returns devs."""
+    for d in devs:
+        rows = rowmap.get(d["id"], [])
+        d["pass_"] = d["fail"] = d["review"] = 0
+        d["stig"] = dict(p=0, f=0, r=0); d["cis"] = dict(p=0, f=0, r=0)
+        for r in rows:
+            s = {"pass": "p", "fail": "f", "review": "r"}.get(r["state"])
+            if s is None: continue   # Exception and N/A are not scored, as on the status cards
+            d["pass_" if s == "p" else "fail" if s == "f" else "review"] += 1
+            g = fw_group(r.get("standard"))
+            if g in ("stig", "cis"): d[g][s] += 1
+        d["results"] = len(rows)
+        d["score"] = score(d["pass_"], d["fail"])
+    return devs
+
 def rollup(devs):
     """Org totals and one row per device group, worst first."""
     org = _blank(); groups = {}
@@ -113,7 +131,7 @@ def rollup(devs):
 def state(devs):
     """empty = no devices; nodata = devices but no check results yet; ok."""
     if not devs: return "empty"
-    return "ok" if any(d["pass_"] or d["fail"] or d["review"] for d in devs) else "nodata"
+    return "ok" if any(d.get("results", d["pass_"] + d["fail"] + d["review"]) for d in devs) else "nodata"
 
 def _can_edit(u):
     try: require(u, *EDIT)
@@ -126,7 +144,11 @@ def hub(request: Request, u=Depends(user)):
     # portal/customer users; business-only users are stopped by the business gate). ISSO alone sees the edit links.
     if _nav.is_customer_only(u): raise HTTPException(403, "The security and compliance overview is for staff.")
     can_edit = _can_edit(u)
-    devs = collect(); st = state(devs); org, rows = rollup(devs)
+    devs = collect()
+    from ..compliance import devicecomp as _DC0   # Admin ruling: Overview counts come from the same status rule (cstatus) as the status cards
+    rowmap = _DC0.rows_for_assets([d["id"] for d in devs])
+    apply_cstatus(devs, rowmap)
+    st = state(devs); org, rows = rollup(devs)
     typ = request.query_params.get("type", ""); by_fw = request.query_params.get("by") == "framework"
     names = {r["name"] for r in rows}; typ = typ if typ in names else ""
     mine = sorted([d for d in devs if d["group"] == typ], key=sort_key) if typ else []
@@ -137,5 +159,13 @@ def hub(request: Request, u=Depends(user)):
         cp = importlib.import_module("app.p4.cmppack")
         pols = q("SELECT * FROM cmp_policies WHERE active=1"); due = [p["name"] for p in pols if u["username"] in (s_ := cp.policy_status(p))["pop"] and u["username"] not in s_["current"]]
     except Exception: due = []
-    return render(request, "cmp_rollup.html", u, purpose=purpose, state=st, org=org, rows=rows, typ=typ, mine=mine, by_fw=by_fw, can_edit=can_edit, top=top_to_fix(devs), due=due,
+    from ..compliance import devicecomp as _DC   # Compliance phase 2: status breakdown from the one status rule (cstatus)
+    from .comphub import can_export as _can_export
+    try:
+        _rm = rowmap
+        breakdown = _DC.summary([r for rows in _rm.values() for r in rows])
+    except Exception: breakdown = {}
+    from .comphub import _links as _more
+    more = _more(u, [("/compliance/workspace", "Workspace"), ("/evidence/stale", "Out-of-date evidence")])
+    return render(request, "cmp_rollup.html", u, breakdown=breakdown, can_export=_can_export(u), more=more, purpose=purpose, state=st, org=org, rows=rows, typ=typ, mine=mine, by_fw=by_fw, can_edit=can_edit, top=top_to_fix(devs), due=due,
                   links=dict(policies=can("/compliance/policies"), assets=can("/assets"), library=can("/library"), checks=can("/compliance"), findings=can("/findings"), stale=can("/evidence/stale")))

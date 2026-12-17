@@ -9,19 +9,22 @@ from app import db, nav, nav_registry as R
 from app.db import hashpw
 from app.main import app
 
-OPS = ("monitoring", "patching", "backups_configs", "network_map", "ip_addresses", "logs", "passwords_access", "automation")
-SEC = ("compliance", "vulnerabilities", "scans_checks", "config_evidence", "evidence_files", "plans_action_items", "audits_reviews", "contractor_security")
+# Compliance phase 2: IP addresses folded into Network map to make room for Firewalls (Firewall rules); Scans & checks and Config evidence
+# merged into the 6-tab Compliance area
+OPS = ("monitoring", "patching", "backups_configs", "network_map", "firewalls", "logs", "passwords_access", "automation")
+SEC = ("compliance", "vulnerabilities", "evidence_files", "plans_action_items", "audits_reviews", "contractor_security")
 assert [h.key for h in R.hubs("ops")] == list(OPS), [h.key for h in R.hubs("ops")]
 assert [h.key for h in R.hubs("sec")] == list(SEC), [h.key for h in R.hubs("sec")]
 assert R.problems() == [], R.problems()
-print("PASS Network & Servers and Security & Compliance each have the spec's 8 hubs; registry is consistent")
+print("PASS Network & Servers has 8 hubs and Security & Compliance 6; registry is consistent")
 
 mon = [p.href for p, _x in R.tabs("monitoring", live=False)]
-assert "/monitoring/traps" in mon and len(mon) == 8, mon
-print("PASS Monitoring has 8 tabs including SNMP traps, the limit")
+assert "/monitoring/traps" in mon and "/fim" in mon and "/noc" not in mon and len(mon) == 8, mon
+print("PASS Monitoring has 8 tabs including SNMP traps and File changes, the limit (Wall display opens from Devices and Alerts)")
 
-assert [p.label for p, _x in R.tabs("config_evidence", live=False)] == ["Network devices", "Linux servers", "Windows computers", "Out of date", "Linux fixes"]
-print("PASS Config evidence: Network devices, Linux servers, Windows computers, Out of date, Linux fixes")
+assert [p.label for p, _x in R.tabs("compliance", live=False)] == ["Overview", "Findings", "Devices", "Controls", "Exceptions & POA&M", "Scans & imports"]
+assert [p.label for p, _x in R.tabs("vulnerabilities", live=False)] == ["By vulnerability", "By device"] and [p.href for p, _x in R.tabs("firewalls", live=False)] == ["/fwrules"]
+print("PASS Compliance: 6 tabs; Vulnerabilities: By vulnerability, By device; Firewalls: Firewall rules")
 
 cs = R.tabs("contractor_security", live=False)
 assert [p.href for p, x in cs if not x] == ["/cmmc", "/sprs", "/conmon", "/dfars/incidents", "/dfars/fedramp", "/sbom", "/export-control"], cs
@@ -39,20 +42,20 @@ def mk(name, groups, plat=0):
 
 with TestClient(app):
     adm = mk("b70adm", "Admin", 1)
-    for path in ("/monitoring", "/netpatch", "/netcfg", "/ipam", "/vulns", "/scans", "/linux-evidence", "/approvals", "/cmmc", "/sprs/1", "/dfars/incidents"):
+    for path in ("/monitoring", "/netpatch", "/netcfg", "/ipam", "/vulnerabilities", "/scans", "/linux-evidence", "/approvals", "/cmmc", "/sprs/1", "/dfars/incidents"):
         t = nav.hub_tabs(adm, path)
         assert len(t) > 1 and all(nav.can_open(adm, d["h"]) for d in t), (path, t)
     print("PASS hub tab bars render for the admin, including detail pages under a tab")
 
     for grp in sorted(nav.BUSINESS_ROLES):
         u = mk("b70" + grp.lower(), grp)
-        for path in ("/supply-chain", "/cmmc", "/sprs", "/conmon", "/monitoring", "/vulns"):
+        for path in ("/supply-chain", "/cmmc", "/sprs", "/conmon", "/monitoring", "/vulnerabilities"):
             for d in nav.hub_tabs(u, path):
                 assert nav.business_may_open(u, d["h"]) and nav.can_open(u, d["h"]), (grp, path, d)
     print("PASS business-only users see only tabs they may open")
 
     cust = mk("b70cust", "Customer")
-    for path in ("/cmmc", "/sprs", "/netcfg", "/linux-evidence", "/vulns", "/monitoring"):
+    for path in ("/cmmc", "/sprs", "/netcfg", "/linux-evidence", "/vulnerabilities", "/monitoring"):
         for d in nav.hub_tabs(cust, path):
             assert nav.can_open(cust, d["h"]), (path, d)
     print("PASS customer tabs stay limited to pages the customer may open")

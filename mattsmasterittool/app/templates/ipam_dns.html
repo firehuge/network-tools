@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<p><a href="/ipam">← Addresses</a></p><h1>DNS check</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% extends "base.html" %}{% block body %}<p><a href="/ipam">← IP addresses</a></p><h1>DNS check</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Checks that every named IP in IPAM has a matching forward (A) record and reverse (PTR) record, using this server's DNS resolver. Global VRF only.</p>
 <form method="post" action="/ipam/dns/audit" class="row card">Domain <input name="domain" value="{{domain}}" placeholder="corp.example.gov"> Windows DNS server <input name="server" value="{{server}}" placeholder="dc01">
 <select name="subnet"><option value="0">all subnets</option>{% for s in subs %}<option value="{{s.id}}" {{'selected' if s.id==subnet}}>{{s.cidr}}</option>{% endfor %}</select><button class="btn">Run DNS audit</button></form>

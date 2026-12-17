@@ -45,7 +45,7 @@ adm.post("/assets/save", data={"name": "ux-globex-fw", "type": "Firewall", "ip":
 side, items = menu(adm)
 assert "&amp;amp;" not in side and "Backups & configs" in [l for _, l in items] and "Users & access" in [l for _, l in items]; ok("menu labels render '&' once (registry hubs 'Backups & configs', 'Users & access')")
 assert items[0] == ("/", "Home"); ok("Home pinned at the top of the menu")
-assert "/checklists/attestations" in [h for h, _ in reachable(adm)]; ok("Check sign-offs reachable from the menu (a tab of Scans & checks)")
+assert "/compliance/exceptions" in [h for h, _ in reachable(adm)] and 'href="/checklists/attestations"' in adm.get("/compliance/exceptions").text; ok("Check sign-offs reachable from the menu: Compliance > Exceptions & POA&M links them")
 allh = {h for h, *_ in nav.all_items()}
 gated = {h for h, _l, g, _s in nav.all_items() if isinstance(g, tuple) or g == "tenant_admin"}  # "platform" items are hidden for tidiness; some (API docs) are readable by all
 for un in ("ux_net", "ux_cust", "ux_isso", "ux_fin", "ux_glob"):

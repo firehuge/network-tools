@@ -32,12 +32,13 @@ with TestClient(app) as pa, TestClient(app) as i1, TestClient(app) as fin:
     pg = i1.get(f"/windows-evidence?asset_id={A1}"); assert pg.status_code == 200
     t = pg.text
     assert "Windows evidence" in t and "Needs your sign-off" in t and "win-host-a" in t and "Passed" in t or "Failed" in t; ok("the page renders for an ISSO with plain-language labels")
-    assert 'class="hubtabs' in t and all(x in t for x in ("Linux servers", "Network devices", "Windows computers")) and 'href="/linux-evidence"' in t and 'href="/network-evidence"' in t; ok("Config evidence tab bar links the three pages")
+    assert 'class="hubtabs' in t and 'href="/compliance/devices"' in t and 'aria-current="page">Devices<' in t; ok("Compliance phase 2: the Windows evidence page opens under Compliance > Devices")
+    dv = i1.get("/compliance/devices").text; assert all(f'href="{h}"' in dv for h in ("/linux-evidence", "/network-evidence", "/windows-evidence")); ok("Compliance > Devices links the three evidence pages")
     assert "Compliance &middot; Config evidence" in t; ok("one Config evidence heading")
     bad = [w for w in ("B64W-stig", "rule:b64-windows-1", "Needs review", "Compliant", "Proposed") if w in t]; assert not bad, [(w, t[max(0, t.find(w) - 80): t.find(w) + 60]) for w in bad]; ok("no plan codes, rule ids or Linux wording on the Windows page")
     assert "Suggested: Failed" in t and "no AI" in t; ok("the suggested answer is in plain words")
     for url in ("/linux-evidence", "/network-evidence"):
-        r_ = i1.get(url); assert r_.status_code == 200 and "Windows computers" in r_.text and "Linux servers" in r_.text; ok(f"{url} shows the same tab bar")
+        r_ = i1.get(url); assert r_.status_code == 200 and 'aria-current="page">Devices<' in r_.text; ok(f"{url} opens under the same Compliance > Devices tab")
     assert fin.get("/windows-evidence").status_code == 403 and 'href="/windows-evidence"' not in fin.get("/").text; ok("a user without a compliance role is refused and sees no link")
     m = nav.menu_for({"username": "padm", "is_platform_admin": True, "group_list": ["Admin"]}, "/windows-evidence")
     ev = [(h_, l_) for s in m["sections"] for h_, l_ in s["links"] if h_ in ("/windows-evidence", "/linux-evidence", "/network-evidence")]; assert all(l_ == "Config evidence" for _h, l_ in ev) and len(ev) <= 1, ev; ok("no new top-level or section menu entry (evidence pages are Config evidence hub tabs)")

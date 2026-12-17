@@ -154,7 +154,7 @@ assert m; sec = m.group(1); ok("client secret shown once")
 h = httpx.Client(base_url=B, timeout=30)
 tk = h.post("/oauth/token", auth=(cid, sec), data={"grant_type": "client_credentials"}).json()
 H = {"Authorization": "Bearer " + tk["access_token"]}
-names = {a["name"] for a in h.get("/api/v1/assets", headers=H).json()["items"]}
+names = {a["name"] for a in h.get("/api/v1/assets?limit=1000", headers=H).json()["items"]}
 assert "tn-acme" in names and "tn-globex" not in names and "tn-null" not in names; ok("API scoped; NULL excluded")
 
 assert "tn-globex" in c.get("/assets?per=200").text and "tn-null" in c.get("/assets?per=200").text; ok("platform admin sees all including NULL")

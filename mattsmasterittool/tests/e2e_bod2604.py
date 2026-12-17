@@ -65,7 +65,8 @@ t = adm.get("/vuln-due?overdue_only=1").text; assert "CVE-2099-0003" in t and "C
 csvt = adm.get("/vuln-due.csv").text; assert csvt.startswith("asset,cve,status,publicly_exposed") and "CVE-2099-0003" in csvt and "next upgrade" in csvt; ok("CSV export with inputs and rule")
 api = [x for x in adm.get("/api/vulnerabilities").json() if x["cve_id"].startswith("CVE-2099")]
 assert api and {"bod_due", "bod_rule", "public_exposed", "automatable", "tech_impact", "first_seen"} <= set(api[0]); ok("vulnerabilities API/export has BOD 26-04 columns")
-assert "BOD 26-04" in adm.get("/vulns").text; ok("CVE list shows BOD 26-04 due")
+r = adm.get("/vulns"); assert r.status_code == 303 and r.headers["location"] == "/vulnerabilities", (r.status_code, r.headers.get("location"))
+assert "BOD 26-04" in adm.get("/vulnerabilities").text; ok("CVE list (Vulnerabilities > By vulnerability, /vulns redirects there) shows BOD 26-04 due")
 # Roles + tenancy
 P = "Bod-Tenant-Pass-31!"
 for un, org, role, groups in (("bod_aisso", "A", "isso", "ISSO"), ("bod_anet", "A", "operator", "Network"), ("bod_aro", "A", "readonly", "Network"), ("bod_bnet", "B", "operator", "Network")):

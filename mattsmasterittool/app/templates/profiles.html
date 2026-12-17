@@ -24,7 +24,7 @@
 {% if scopes %}<form class="card" method="post" action="/settings/profiles/deviations/new"><h3>Propose a deviation</h3>
 <label>Scope <select name="scope">{% for k, i, l in scopes %}<option value="{{k}}|{{i}}">{{l}}</option>{% endfor %}</select></label>
 <label>Setting or threshold <select name="setting_key">{% for k in reg|sort %}<option>{{k}}</option>{% endfor %}</select></label>
-<label>Justification <input name="justification" required maxlength="1000" style="min-width:260px"></label> <label>Risk note <input name="risk_note" required maxlength="1000"></label> <label>Expires <input type="date" name="expires" required min="{{today}}"></label> <button class="btn">Propose</button></form>{% endif %}
+<label>Justification <input name="justification" required maxlength="1000" style="min-width:260px"></label> <label>Risk note <input name="risk_note" required maxlength="1000"></label> <label>Expires <input type="date" name="expires" value="{{default_expiry}}" required min="{{today}}" title="Defaults to one year from today"></label> <button class="btn">Propose</button></form>{% endif %}
 {% endif %}
 {% if tab == 'drift' %}
 <form method="post" action="/settings/profiles/drift/run" class="row"><button class="btn sm">Run now</button> <a href="/settings/profiles/drift.csv">CSV</a> · <a href="/settings/profiles/drift.json">JSON</a></form>
