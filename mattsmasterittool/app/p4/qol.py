@@ -109,8 +109,12 @@ def quick_search(request: Request, q_: str = Query("", alias="q"), u=Depends(use
         return {"q": term, "results": out}
     co = lambda h: _nav.can_open(u, h)
     if co("/assets"):
-        for r in q("SELECT id, name, ip, type FROM assets WHERE name LIKE ? OR ip LIKE ? ORDER BY name LIMIT 6", (like, like)):
-            add("Asset", r["name"], " · ".join(x for x in (r["ip"], r["type"]) if x), f"/assets/{r['id']}")
+        if _nav.is_business_only(u):   # E-00: business fields only, and no lookup by IP
+            from .. import bizassets as _bz
+            for r in _bz.search_rows(term)[:6]: add("Asset", r["title"], r["sub"], r["href"])
+        else:
+            for r in q("SELECT id, name, ip, type FROM assets WHERE name LIKE ? OR ip LIKE ? ORDER BY name LIMIT 6", (like, like)):
+                add("Asset", r["name"], " · ".join(x for x in (r["ip"], r["type"]) if x), f"/assets/{r['id']}")
     if co("/tickets"):
         for r in q("SELECT id, title, status, priority, ticket_key FROM tickets WHERE title LIKE ? OR ticket_key=? OR ticket_key LIKE ? ORDER BY id DESC LIMIT 6", (like, K, K + "%")):
             add("Ticket", f"{r['ticket_key'] or '#%d' % r['id']} {r['title']}", f"{r['priority'] or ''} · {r['status'] or ''}", f"/tickets/{r['id']}")
@@ -408,11 +412,7 @@ def preview_exit(request: Request, u=Depends(user)):
     return RedirectResponse("/", 303)
 
 def hub_for(u, path):
-    for hub in _nav.HUBS.values():
-        hrefs = [h for h, _l in hub]
-        if path in hrefs or (hub is _nav.HUBS["compliance"] and any(path.startswith(h + "/") for h in hrefs if h != "/compliance/hub")):   # compliance item pages keep the tab bar
-            vis = [(h, l) for h, l in hub if _nav.can_open(u, h)]
-            return vis if len(vis) > 1 else []
-    return []
+    """Hub tab bar for base.html (registry-driven, app/nav_registry.py)."""
+    return _nav.hub_tabs(u, path)
 
 JINJA = {"ui_workspace": workspace, "ui_pins": pins, "ui_hub": hub_for, "ui_preview_roles": PREVIEW_ROLES, "drift_for_diff": drift_for_diff, "drift_changes": linkable_changes}

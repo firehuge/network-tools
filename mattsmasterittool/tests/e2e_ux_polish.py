@@ -5,16 +5,32 @@ import os, re, sys, html, httpx
 sys.path.insert(0, ".")
 from tests.isolation import require_isolated; require_isolated()
 from app import nav
+from app import nav_registry as R
 B = sys.argv[1]; pw = re.search(r"password: (\S+)", open(os.environ["MMIT_PWFILE"]).read()).group(1)
 H = {"Accept": "text/html"}
 def ok(m): print("PASS", m)
 def S(n, p):
     c = httpx.Client(base_url=B, follow_redirects=True, timeout=60, headers=H)
     assert "Sign out" in c.post("/login", data={"username": n, "password": p}).text, n; return c
+def tabs(c, path):
+    t = c.get(path).text
+    if 'class="hubtabs' not in t: return []
+    bar = t[t.index('class="hubtabs'):t.index("</nav>", t.index('class="hubtabs'))]
+    return [(h, html.unescape(l)) for h, l in re.findall(r'<a href="(/[^"]*)" class="[^"]*"[^>]*>([^<]*)', bar)]
+def reachable(c):
+    """Sidebar hub entries plus the tab bar of each hub entry: every page the user can reach from the menu (B-70: one sidebar link per hub, tabs are the second click)."""
+    _s, it = menu(c); out = list(it)
+    for h, _l in it:
+        out += tabs(c, h)
+    top = c.get("/tickets").text
+    if 'class="topbtn' in top and 'href="/reports"' in top:   # Reports moved to the top bar; its tabs are on /reports
+        out.append(("/reports", "Reports")); out += tabs(c, "/reports")
+    return out
 def menu(c, path="/tickets"):
     t = c.get(path).text; side = t[t.index('<aside class="side'):t.index("</aside>")]
     return side, [(h, html.unescape(l)) for h, l in re.findall(r'<a href="(/[^"]*)" class="[^"]*"[^>]*>(?:<svg.*?</svg>)?([^<]*)</a>', side)]
 adm = S("admin", pw); P = "Ux-E2E-Pass-77!"
+GROUPS = {"ux_net": ["Network"], "ux_cust": ["Customer"], "ux_isso": ["ISSO"], "ux_fin": ["Finance"], "ux_glob": ["Network"]}
 adm.post("/orgs/new", data={"name": "UX Acme"}); adm.post("/orgs/new", data={"name": "UX Globex"})
 import sqlite3; db = sqlite3.connect(os.environ["E2E_DB"], timeout=30)
 acme = db.execute("SELECT id FROM orgs WHERE name='UX Acme'").fetchone()[0]; glob = db.execute("SELECT id FROM orgs WHERE name='UX Globex'").fetchone()[0]
@@ -27,28 +43,31 @@ adm.post("/assets/save", data={"name": "ux-globex-fw", "type": "Firewall", "ip":
 
 # 1. menu: labels escaped once, Home pinned, every visible link opens, hidden links really are restricted
 side, items = menu(adm)
-assert "&amp;amp;" not in side and "Backup & HA" in [l for _, l in items] and "Customers & API" in [l for _, l in items]; ok("menu labels render '&' once (was 'Backup &amp; HA')")
+assert "&amp;amp;" not in side and "Backups & configs" in [l for _, l in items] and "Users & access" in [l for _, l in items]; ok("menu labels render '&' once (registry hubs 'Backups & configs', 'Users & access')")
 assert items[0] == ("/", "Home"); ok("Home pinned at the top of the menu")
-assert "/checklists/attestations" in [h for h, _ in items]; ok("CIS attestations reachable from the menu")
+assert "/checklists/attestations" in [h for h, _ in reachable(adm)]; ok("Check sign-offs reachable from the menu (a tab of Scans & checks)")
 allh = {h for h, *_ in nav.all_items()}
 gated = {h for h, _l, g, _s in nav.all_items() if isinstance(g, tuple) or g == "tenant_admin"}  # "platform" items are hidden for tidiness; some (API docs) are readable by all
 for un in ("ux_net", "ux_cust", "ux_isso", "ux_fin", "ux_glob"):
     c = S(un, P); _s, it = menu(c); shown = {h for h, _ in it}
+    reach = {h for h, _ in reachable(c)}   # sidebar hub entries and their tabs
     for h in shown:
         r = c.get(h); assert r.status_code == 200, (un, h, r.status_code)
-    for h in sorted((allh - shown) & gated):
+    me = {"username": un, "group_list": GROUPS[un]}
+    for h in sorted((allh - reach) & gated):
+        if nav.can_open(me, h): continue   # B-70: a role may open a page that the sidebar leaves out for that role (hub scope); only a page the role may not open must be refused
         r = c.get(h); assert r.status_code in (403, 404), (un, "hidden but opens", h, r.status_code)
     ok(f"{un}: {len(shown)} menu links all open (200); {len(allh - shown)} hidden role-gated links are restricted (403)")
-_s, it = menu(S("ux_cust", P)); assert len(it) <= 12 and {"/tickets", "/catalog", "/kb"} <= {h for h, _ in it}, it; ok(f"customer-only users get a short request menu ({len(it)} links)")
-_s, it = menu(S("ux_glob", P)); assert "/reports/customer" in {h for h, _ in it}; _s, it = menu(S("ux_net", P)); assert "/reports/customer" not in {h for h, _ in it}
+_s, it = menu(S("ux_cust", P)); assert len(it) <= 12 and {"/tickets", "/kb"} <= {h for h, _ in it} and "/catalog" in {h for h, _ in reachable(S("ux_cust", P))}, it; ok(f"customer-only users get a short request menu ({len(it)} links); the request catalog is a tab of Tickets")
+_s, it = menu(S("ux_glob", P)); assert "/reports/customer" in {h for h, _ in reachable(S("ux_glob", P))}; assert "/reports/customer" not in {h for h, _ in reachable(S("ux_net", P))}
 ok("Customer report shown to tenant admins only")
-assert '<details class="more"' not in menu(adm)[0] and "More (" not in menu(adm)[0]; ok("no nested 'More (N)' expander: each section is one alphabetical list")
+assert '<details class="more"' not in menu(adm)[0] and "More (" not in menu(adm)[0]; ok("no nested 'More (N)' expander: each section is one list of hubs")
 _s, it = menu(adm, "/dcim/pdus"); assert 'aria-current="page"' in _s and re.search(r'<details data-sec="assets" open', _s); ok("active page opens its section, aria-current set")
 
 # 2. global search: scoped to the user's customers
 net = S("ux_net", P); g = S("ux_glob", P)
 r = net.get("/search?q=ux-"); assert "ux-acme-fw" in r.text and "ux-globex-fw" not in r.text; ok("search finds own customer's device, not another customer's")
-r = g.get("/search?q=10.77.0.1"); assert "ux-acme-fw" not in r.text and "No matches" in r.text; ok("search by IP does not leak across customers")
+r = g.get("/search?q=10.77.0.1"); assert "ux-acme-fw" not in r.text and "Nothing matches" in r.text; ok("search by IP does not leak across customers")
 assert "ux-globex-fw" in adm.get("/search?q=globex").text; ok("global admin search spans customers")
 assert "at least 2 characters" in net.get("/search?q=x").text; ok("short query guidance")
 

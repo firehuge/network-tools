@@ -840,12 +840,7 @@ def hub_kpis(u):
          "dr_plans": _cnt("SELECT COUNT(*) n FROM cmp_dr_plans"), "ar_open": _cnt("SELECT COUNT(*) n FROM cmp_ar_campaigns WHERE status='Open'"),
          "feed": len(_feed_candidates()) if has(u, STAFF_W) else 0}
 
-@router.get("/compliance/hub", response_class=HTMLResponse)
-def hub(request: Request, u=Depends(user)):
-    staff(u); cl, itil, summ = iso_index(); ev = calendar_events(horizon=30, past=30)
-    k = hub_kpis(u)
-    pols = q("SELECT * FROM cmp_policies WHERE active=1"); mine = [p["name"] for p in pols if u["username"] in (s := policy_status(p))["pop"] and u["username"] not in s["current"]]
-    return render(request, "cmp_hub.html", u, k=k, summ=summ, ev=ev[:12], mine=mine)
+# /compliance/hub is now the ISSO roll-up (B-72, app/p4/issorollup.py); hub_kpis below still feeds the compliance workspace.
 
 # ======================= e-sign snapshots + search =======================
 def snapshot(kind, ref):

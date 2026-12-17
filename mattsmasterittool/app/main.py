@@ -1,3 +1,4 @@
+import ipaddress
 import os, io, csv, json, secrets, datetime as dt, calendar as cal, shutil, sqlite3, re
 from fastapi import FastAPI, Request, Form, UploadFile, File, HTTPException, Depends, Header
 from fastapi.exceptions import RequestValidationError
@@ -31,6 +32,8 @@ app.add_middleware(Sha256SessionMiddleware, secret_key=open(secret_file).read().
 app.add_middleware(sec.SecureCookieMiddleware)   # outermost: Secure flag on every cookie served over HTTPS
 app.add_middleware(sec.RequestSizeMiddleware)
 app.add_middleware(sec.RedirectGuardMiddleware)   # outermost: no redirect may leave this host (forged 'back' fields)
+from .db import RequestConnMiddleware
+app.add_middleware(RequestConnMiddleware)   # B-68: one SQLite connection per request (outermost, wraps every other middleware)
 T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
 from fastapi.staticfiles import StaticFiles
 class _CachedStatic(StaticFiles):
@@ -83,6 +86,10 @@ def _nb(req, exc):
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Acknowledge the sign-in notice to continue"}, status_code=403)
     return RedirectResponse("/banner/after?next=" + quote(exc.nxt or "/", safe="/?=&"), 303)
+@app.exception_handler(__import__("app.bizassets", fromlist=["BizView"]).BizView)
+def _bizview(req, exc):
+    return exc.resp
+
 @app.exception_handler(NeedMfaEnroll)
 def _nm(req, exc):
     return RedirectResponse("/settings/mfa?msg=Your%20organization%20requires%20multi-factor%20authentication.%20Set%20it%20up%20to%20continue.", 303)
@@ -140,6 +147,10 @@ def user(request: Request):
         raise
     except Exception:
         pass
+    from . import bizassets as _bz   # E-00: business-only users get the read-only business-field CMDB view
+    _bz.guard(request, u)
+    _v = _bz.view(request, u)
+    if _v is not None: request.state.biz_user = u; raise _bz.BizView(_v)
     return u
 
 def require(u, *groups):
@@ -190,6 +201,7 @@ STATUS_COLOR = {"up": "green", "warn": "yellow", "down": "red", "unknown": "grey
 T.env.globals["STATUS_COLOR"] = STATUS_COLOR
 from . import nav as _nav
 T.env.globals["menu_for"] = _nav.menu_for
+T.env.globals["nav_crumbs"] = _nav.crumbs
 T.env.globals["palette_items"] = _nav.palette_items
 T.env.globals["workspaces"] = _nav.WORKSPACES
 T.env.globals["ws_hidden"] = _nav.ws_hidden
@@ -200,6 +212,14 @@ def _scan_schedules():
     from . import scanner; return scanner.schedule_summary()
 T.env.globals["scan_schedules"] = _scan_schedules
 T.env.globals["can_open"] = _nav.can_open
+def _page_help(path):
+    """B-73: the one-line plain purpose of a menu page (registry Page.help, from app/data/page_help_lines.json); "" when there is none."""
+    try:
+        from . import nav_registry as _R
+        pg = _R.PAGE_BY_HREF.get(path)
+        return (getattr(pg, "help", "") or "") if pg else ""
+    except Exception: return ""
+T.env.globals["page_help"] = _page_help
 def _export_qs(request, keep=()):
     """Active list filters (q, f_<col>, sort, dir, cols) as a query string, so a page's export links export exactly what the page shows."""
     from urllib.parse import urlencode
@@ -208,6 +228,11 @@ def _export_qs(request, keep=()):
     return urlencode([(k, v) for k, v in p.multi_items() if v != "" and (k in ("q", "sort", "dir", "cols") or k.startswith("f_") or k in keep)])
 T.env.globals["export_qs"] = _export_qs
 T.env.globals["is_portal_user"] = _nav.is_customer_only
+T.env.globals["is_business_only"] = _nav.is_business_only
+def _role_home(u):
+    from . import rolehome as _rh
+    return _rh.home(u)
+T.env.globals["role_home"] = _role_home
 def _crumbtail(rest):
     """'/0' -> 'New', '/12' -> '#12', '/12/edit' -> '#12 / edit' for the breadcrumb after the menu item."""
     parts = [p for p in (rest or "").strip("/").split("/") if p]
@@ -463,7 +488,13 @@ def home(request: Request, u=Depends(user)):
     exec_ = _home_exec(u, mst, comp)
     return render(request, "dashboard.html", u, greeting="Welcome to MMIT" if first_visit else "Welcome back", st=st, mst=mst, last_check=max(seen) if seen else None, demo_n=demo_n, setup=setup,
                   as_of=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), vul=vul, tickets=tickets, breached=breached, pct=pct, comp=comp, eol=eol,
-                  changes=changes, eol_cost=eol_cost, ex_=exec_, alerts_=q("SELECT * FROM alerts ORDER BY id DESC LIMIT 6"), n_assets=len(assets), **_p2_tiles())
+                  changes=changes, eol_cost=eol_cost, ex_=exec_, alerts_=q("SELECT * FROM alerts ORDER BY id DESC LIMIT 6"), n_assets=len(assets), sh_=_start_here(u), **_p2_tiles())
+
+def _start_here(u):
+    try:
+        from . import starthere as _sh; return _sh.for_user(u, app)
+    except Exception:
+        return None
 
 def _home_exec(u, mst, comp):
     """Executive Home (0.36.0): the four health numbers, the patch backlog and the 4-step Getting Started state."""
@@ -501,6 +532,22 @@ def home_start_dismiss(u=Depends(user)):
     ex("INSERT INTO settings(k,v) VALUES(?, '1') ON CONFLICT(k) DO UPDATE SET v='1'", (f"home_start_dismissed:{u['username']}",))
     return RedirectResponse("/", 303)
 
+@app.post("/home/start-here/tick")
+def home_start_here_tick(key: str = Form(""), done: str = Form("1"), u=Depends(user)):
+    from . import starthere as _sh
+    _sh.tick(u, key[:80], done == "1")
+    return RedirectResponse("/#start-here", 303)
+
+@app.post("/home/start-here/hide")
+def home_start_here_hide(u=Depends(user)):
+    from . import starthere as _sh
+    _sh.set_hidden(u, True); return RedirectResponse("/", 303)
+
+@app.post("/home/start-here/show")
+def home_start_here_show(u=Depends(user)):
+    from . import starthere as _sh
+    _sh.set_hidden(u, False); return RedirectResponse("/#start-here", 303)
+
 @app.get("/search", response_class=HTMLResponse)
 def global_search(request: Request, u=Depends(user)):
     """Search devices, tickets, changes and knowledge articles. Every query goes through the normal tenant SQL scope,
@@ -511,6 +558,9 @@ def global_search(request: Request, u=Depends(user)):
         like = f"%{term}%"; num = int(re.sub(r"^(TKT|CHG)0*", "", term.upper())) if re.fullmatch(r"(?i)(TKT|CHG)?0*\d{1,9}", term) else -1; kterm = term.upper()
         res["Devices"] = [dict(href=f"/assets/{r['id']}", title=r["name"], sub=" · ".join(x for x in (r["ip"], r["vendor"], r["model"], r["site"]) if x))
                           for r in q("SELECT id, name, ip, vendor, model, site FROM assets WHERE name LIKE ? OR ip LIKE ? OR serial LIKE ? OR model LIKE ? ORDER BY name LIMIT 25", (like,) * 4)]
+        if __import__("app.nav", fromlist=["x"]).is_business_only(u):   # E-00: business fields only, and no lookup by IP / serial
+            from . import bizassets as _bz
+            res["Devices"] = _bz.search_rows(term)
         tsql = "SELECT id, title, status, priority, ticket_key FROM tickets WHERE (title LIKE ? OR id=? OR ticket_key=?)" + (" AND requester=?" if _nav.is_customer_only(u) else "") + " ORDER BY id DESC LIMIT 25"
         res["Tickets"] = [dict(href=f"/tickets/{r['id']}", title=f"{r['ticket_key'] or 'TKT%07d' % r['id']} {r['title']}", sub=f"{r['priority']} · {r['status']}")
                           for r in q(tsql, (like, num, kterm) + ((u["username"],) if _nav.is_customer_only(u) else ()))]
@@ -518,7 +568,49 @@ def global_search(request: Request, u=Depends(user)):
                           for r in q("SELECT id, title, status, change_key FROM changes WHERE title LIKE ? OR id=? OR change_key=? ORDER BY id DESC LIMIT 25", (like, num, kterm))]
         res["Knowledge base"] = [dict(href=f"/kb/a/{r['id']}", title=r["title"], sub=r["kind"] or "")
                                  for r in q("SELECT id, title, kind FROM kb_articles WHERE (title LIKE ? OR tags LIKE ?) AND (status='Published' OR who=?) ORDER BY title LIMIT 25", (like, like, u["username"]))]
-    return render(request, "search.html", u, term=term, res=res, n=sum(len(v) for v in res.values()))
+        _search_more(u, term, like, res)
+    pages, actions = _search_pages_actions(u, term)
+    res = {k: v[:5] for k, v in res.items()} if request.query_params.get("all") is None else res
+    return render(request, "search.html", u, term=term, res=res, pages=pages, actions=actions, n=sum(len(v) for v in res.values()) + len(pages) + len(actions),
+                  sections=[l for _k, l in _nav.R.SECTIONS])
+
+# B-70 item 13: one search box answers pages (registry, role-correct), records and actions, in that order.
+SEARCH_ACTIONS = [("/tickets/new", "New ticket"), ("/changes/new", "New change"), ("/kb/new", "New knowledge article"), ("/finance/procurement", "New purchase request"),
+                  ("/assets", "Add asset"), ("/time", "Log time"), ("/contracts", "Add contract"), ("/proposals/capture", "Add opportunity")]
+def _search_pages_actions(u, term):
+    t = term.lower()
+    if len(t) < 2: return [], []
+    pages = [dict(href=p["h"], title=p["l"], sub=" › ".join(x for x in (p["s"], p["g"]) if x and x != p["l"]))
+             for p in _nav.palette_items(u) if t in p["l"].lower() or t in (p["g"] or "").lower() or t in (p["s"] or "").lower()][:10]
+    acts = [dict(href=h, title=l, sub="") for h, l in SEARCH_ACTIONS if t in l.lower() and _nav.can_open(u, h) and (_nav.R._ROUTES is None or h in _nav.R._ROUTES)
+            and (h != "/assets" or not _nav.is_business_only(u))]
+    return pages, acts
+
+def _search_more(u, term, like, res):
+    """Contracts, opportunities, purchase requests and findings, each only when the user may open its list page and through the
+    same tenant scope as that page (q() scopes fin_requests, fin_customer_contracts and assets; contracts also pass kcontracts.visible)."""
+    co = lambda h: _nav.can_open(u, h)
+    try:
+        if co("/contracts"):
+            from .p4 import kcontracts as _kc
+            res["Contracts"] = [dict(href=f"/contracts/{k['id']}", title=k["name"] or f"Contract {k['id']}", sub=k.get("status") or "")
+                                for k in q("SELECT * FROM fin_customer_contracts WHERE name LIKE ? ORDER BY name LIMIT 50", (like,)) if _kc.visible(u, k)][:25]
+    except Exception: pass
+    try:
+        if co("/proposals/capture"):
+            res["Opportunities"] = [dict(href=f"/proposals/{o['id']}/capture", title=f"{o['number'] or ''} {o['name']}".strip(), sub=o["stage"] or "")
+                                    for o in q("SELECT id, number, name, stage FROM bd_opps WHERE name LIKE ? OR number LIKE ? ORDER BY id DESC LIMIT 25", (like, like))]
+    except Exception: pass
+    try:
+        if co("/finance/procurement"):
+            res["Purchase requests"] = [dict(href=f"/finance/requests/{r['id']}", title=f"{r['number']} {r['title']}", sub=r["status"] or "")
+                                        for r in q("SELECT id, number, title, status FROM fin_requests WHERE title LIKE ? OR number LIKE ? ORDER BY id DESC LIMIT 25", (like, like))]
+    except Exception: pass
+    try:
+        if co("/findings") and not _nav.is_business_only(u) and not _nav.is_customer_only(u):
+            res["Findings"] = [dict(href=f"/findings/{r['id']}", title=r["title"], sub=" · ".join(x for x in (r["severity"], r["status"]) if x))
+                               for r in q("SELECT f.id, f.title, f.severity, f.status FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.title LIKE ? ORDER BY f.id DESC LIMIT 25", (like,))]
+    except Exception: pass
 
 def _p2_tiles():
     from . import main_p2 as p2, certs as _c, cloud as _cl
@@ -546,12 +638,19 @@ def assets(request: Request, s: str = "", msg: str = "", u=Depends(user)):
     from . import listview
     base = ("SELECT a.*, (SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND ac.status='Open') vulns, "
             "(SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND c.kev=1 AND ac.status='Open') kev FROM assets a")
-    L = listview.build(request, base, [], ASSET_COLS, "name", "asc", me=u["username"])
     from . import snmpv3 as _v3
     from . import monlist as _ml
+    not_polled = [r for r in (_ml.derive(x) for x in q(_ml.SQL)) if r["status"] == "Not polled"]
+    only_np = request.query_params.get("not_polled") == "1"
+    if only_np:
+        base = "SELECT * FROM (" + base + ") a WHERE a.id IN (" + (",".join(str(int(r["id"])) for r in not_polled) or "NULL") + ")"
+    L = listview.build(request, base, [], ASSET_COLS, "name", "asc", me=u["username"])
     ids = [r["id"] for r in L["rows"]]
     live = {r["id"]: r for r in (_ml.derive(x) for x in q(_ml.SQL + f" WHERE a.id IN ({','.join('?' * len(ids))})", ids))} if ids else {}
-    return render(request, "assets.html", u, L=L, s=s, msg=msg, live=live, snmp_needs_v3=_v3.needs_v3_assets(), snmp_v2c_migrated=_v3.migrated_count())
+    try: last_sync = (q("SELECT MAX(finished) f FROM cmdb_sync_runs WHERE status='done'", one=True) or {}).get("f")   # B-70: sync folded into All assets
+    except Exception: last_sync = None
+    return render(request, "assets.html", u, L=L, s=s, msg=msg, live=live, snmp_needs_v3=_v3.needs_v3_assets(), snmp_v2c_migrated=_v3.migrated_count(),
+                  last_sync=(last_sync or "")[:16].replace("T", " ") or None, not_polled=not_polled, only_not_polled=only_np)
 
 def _asset_live(aid):
     """Live-check status for one asset, same rules as the Monitoring list (tenant scope applies through assets)."""
@@ -560,14 +659,18 @@ def _asset_live(aid):
     return _ml.derive(r[0]) if r else None
 
 @app.get("/assets/{aid}", response_class=HTMLResponse)
-def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lifecycle_preview: int = 0):
+def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lifecycle_preview: int = 0, ip: str = ""):
     if aid == 0:
         from . import snmpv3 as _v3
         from .p4 import tenancy as _ten
         plat = u.get("is_platform_admin")
         sc = None if plat else (_ten.scope_for_user(u["username"]) or {})
         orgs = [o for o in _ten.q_raw("SELECT id, name FROM orgs ORDER BY name") if plat or o["id"] in (sc.get("allowed") or set())]
-        return render(request, "asset.html", u, a={"id": 0}, vulns=[], metrics=[], life=None, can_write_life=False, msg=msg, new_orgs=orgs, new_plat=plat,
+        pre = {"id": 0}
+        try:   # ?ip= prefills the address (GET link from the SNMP traps page); display only, saving keeps its own checks
+            if ip: pre["ip"] = str(ipaddress.ip_address(ip.strip()))
+        except ValueError: pass
+        return render(request, "asset.html", u, a=pre, vulns=[], metrics=[], life=None, can_write_life=False, msg=msg, new_orgs=orgs, new_plat=plat,
                       snmp_view={}, snmp_profiles=_v3.profiles_for_org(None), snmp_can_poll=False,
                       timeline=[], appliance=False, creds=[], agent=None, ents=[], ips=[], certs_=[], circuits_=[])
     a = q("SELECT * FROM assets WHERE id=?", (aid,), one=True)
@@ -607,7 +710,8 @@ def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lif
     from . import snmpv3 as _v3
     snmp_view = _v3.public_view(_v3.asset_cfg(a) or _v3.decrypt(a.get("snmp_v3"))) if a else {}
     snmp_profiles = _v3.profiles_for_org(a.get("org_id") if a else None)
-    return render(request, "asset.html", u, live_status=_asset_live(aid), a=a, vulns=v, metrics=list(reversed(m)), life=life, can_write_life=can_write_life, msg=msg,
+    snmp_trap_view = _v3.public_view(_v3.trap_cfg(dict(a, snmp_v3=None, snmp_cred_id=None))) if a and (a.get("snmp_trap_v3") or a.get("snmp_trap_cred_id")) else {}
+    return render(request, "asset.html", u, live_status=_asset_live(aid), snmp_trap_view=snmp_trap_view, a=a, vulns=v, metrics=list(reversed(m)), life=life, can_write_life=can_write_life, msg=msg,
                   snmp_view=snmp_view, snmp_profiles=snmp_profiles, snmp_can_poll=_v3.can_poll(a) if a else False, **ex_)
 
 @app.post("/assets/save")
@@ -630,6 +734,7 @@ async def asset_save(request: Request, u=Depends(user)):
     from . import snmpv3 as _v3
     try:
         _v3.save_asset_snmp(aid, f, org_id=None)
+        _v3.save_asset_trap_snmp(aid, f)
     except ValueError as e:
         audit(u, f"saved asset {aid} {f.get('name')} (SNMPv3 rejected)")
         from urllib.parse import quote
@@ -750,7 +855,12 @@ async def snmp_ingest(request: Request, x_agent_token: str = Header(...)):
     """For SNMP traps/relays or simulation: same token as the asset."""
     a = q("SELECT id FROM assets WHERE agent_token=?", (x_agent_token,), one=True)
     if not a: raise HTTPException(401, "bad token")
-    return {"status": monitor.record(a["id"], "snmp-relay", await request.json())}
+    body = await request.json()
+    if isinstance(body, dict) and "trap" in body:   # trap relay (B-71): same pipeline as the UDP receiver; a metrics-shaped body alongside it is still recorded
+        from . import traprx
+        body = dict(body); res = traprx.relay_trap(a, body.pop("trap"))
+        return {"status": monitor.record(a["id"], "snmp-relay", body) if body else None, "trap": res}
+    return {"status": monitor.record(a["id"], "snmp-relay", body)}
 
 @app.get("/agent/mmit_agent.py")
 def agent_download(u=Depends(user)):
@@ -1205,7 +1315,7 @@ def wipe_demo(u=Depends(user)):
     for sid in [r["id"] for r in q("SELECT id FROM subnets WHERE demo=1")]: ex("DELETE FROM ip_addrs WHERE subnet_id=?", (sid,))
     ex("DELETE FROM subnets WHERE demo=1"); ex("DELETE FROM ip_addrs WHERE note LIKE 'DEMO%'")
     for pid in [r["id"] for r in q("SELECT id FROM projects WHERE demo=1")]:
-        ex("DELETE FROM time_entries WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?)", (pid,)); ex("DELETE FROM raci WHERE project_id=?", (pid,)); ex("DELETE FROM tasks WHERE project_id=?", (pid,))
+        ex("DELETE FROM raci WHERE project_id=?", (pid,)); ex("DELETE FROM tasks WHERE project_id=?", (pid,))
     for t in ("projects", "certs", "contracts", "circuits", "cloud_costs", "cloud_resources", "cloud_accounts"): ex(f"DELETE FROM {t} WHERE demo=1")
     ex("DELETE FROM entitlements WHERE contract_id LIKE 'DEMO%'")
     for un in [r["username"] for r in q("SELECT username FROM users WHERE username LIKE '%.demo'")]: ex("DELETE FROM users WHERE username=?", (un,))
@@ -1223,3 +1333,21 @@ app.include_router(_p3)
 # Phase 4 modules (app/p4/*)
 from . import p4 as _p4
 _p4.register(app, T)
+
+def _iter_routes(routes, prefix=""):
+    for r in routes:
+        if type(r).__name__ == "_IncludedRouter":
+            yield from _iter_routes(r.original_router.routes, prefix + (r.include_context.prefix or ""))
+        elif hasattr(r, "path"):
+            yield prefix + r.path, r
+def bind_nav_routes():
+    """B-70: the nav registry drops rows whose page has no GET route in this build (planned pages, stripped modules)."""
+    from . import nav_registry as _nr
+    _nr.bind_routes(p for p, r in _iter_routes(app.routes) if "GET" in (getattr(r, "methods", None) or ()))
+
+# E-00: asset sub-routes that do not exist (e.g. /assets/<id>/config) answer 403, not 404, for business-only users.
+@app.api_route("/assets/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+def _biz_assets_catchall(rest: str, u=Depends(user)):
+    raise HTTPException(404, "Not found")
+
+bind_nav_routes()   # last: every router above is included

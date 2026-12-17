@@ -34,13 +34,15 @@ def sprs_score(ans, has_ssp=True):
         score -= pts; ded.append({"id": r["id"], "title": r["title"], "pts": pts, "why": a})
     return score, ded
 
+SPRS_VIEW = tuple(grc.VIEW) + ("Executive",)   # B-70 ruling: Executive reads the SPRS score (read-only); saving stays ISSO. FSO, Contracts and DFARS are unchanged
+
 @router.get("/sprs")
 def sprs_page(request: Request, msg: str = "", base: int = 0, u=Depends(user)):
-    require(u, *grc.VIEW)
+    require(u, *SPRS_VIEW)
     hist = q("SELECT id, name, ts, by, score, has_ssp, system_id FROM sprs_assess ORDER BY id")
     prev = q("SELECT * FROM sprs_assess WHERE id=?", (base,), one=True) if base else (q("SELECT * FROM sprs_assess ORDER BY id DESC LIMIT 1", one=True))
     ans = json.loads(prev["answers"]) if prev else {}
-    return render(request, "sprs.html", u, reqs=REQS, ans=ans, prev=prev, hist=hist, msg=msg, systems=q("SELECT id,name FROM grc_systems WHERE kind='system' ORDER BY name"))
+    return render(request, "sprs.html", u, reqs=REQS, ans=ans, prev=prev, hist=hist, msg=msg, base=bool(base and prev), systems=q("SELECT id,name FROM grc_systems WHERE kind='system' ORDER BY name"))
 
 @router.post("/sprs")
 async def sprs_save(request: Request, u=Depends(user)):
@@ -58,7 +60,7 @@ async def sprs_save(request: Request, u=Depends(user)):
 
 @router.get("/sprs/{aid}")
 def sprs_view(request: Request, aid: int, u=Depends(user)):
-    require(u, *grc.VIEW); a = q("SELECT * FROM sprs_assess WHERE id=?", (aid,), one=True)
+    require(u, *SPRS_VIEW); a = q("SELECT * FROM sprs_assess WHERE id=?", (aid,), one=True)
     if not a: raise HTTPException(404)
     score, ded = sprs_score(json.loads(a["answers"]), bool(a["has_ssp"]))
     prev = q("SELECT * FROM sprs_assess WHERE id<? ORDER BY id DESC LIMIT 1", (aid,), one=True)
@@ -70,7 +72,7 @@ def sprs_view(request: Request, aid: int, u=Depends(user)):
 
 @router.get("/sprs/{aid}/export.xlsx")
 def sprs_xlsx(aid: int, u=Depends(user)):
-    require(u, *grc.VIEW); a = q("SELECT * FROM sprs_assess WHERE id=?", (aid,), one=True); ans = json.loads(a["answers"]); score, _ = sprs_score(ans, bool(a["has_ssp"]))
+    require(u, *SPRS_VIEW); a = q("SELECT * FROM sprs_assess WHERE id=?", (aid,), one=True); ans = json.loads(a["answers"]); score, _ = sprs_score(ans, bool(a["has_ssp"]))
     w = {"met": "Implemented", "not": "Not implemented", "partial": "Partially implemented", "na": "Not applicable"}
     body = grc._xlsx([("Summary", ["Field", "Value"], [["Assessment", a["name"]], ["Date", a["ts"]], ["Assessor", a["by"]], ["SSP", "Yes" if a["has_ssp"] else "No"], ["SPRS score", score], ["Confidence", a["confidence"]], ["POA&M completion date", a["poam_date"] or ""], ["Method", "NIST SP 800-171 DoD Assessment Methodology v1.2.1"]]),
                       ("Requirements", ["Requirement", "Title", "Weight", "Status", "Points deducted"], [[r["id"], r["title"], {"S": "5/3", "F": "5/3", "R": "SSP"}.get(r["w"], r["w"]), w[ans.get(r["id"], "not")],

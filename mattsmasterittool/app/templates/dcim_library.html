@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<h1>DCIM device library</h1><p class="muted">Pick a model when placing a device in a rack and its size, power and ports fill in automatically. <a href="/dcim">Back to DCIM</a> · <a href="/dcim/pdus">PDU polling</a></p>
+<h1>Device models</h1><p class="muted">Pick a model when placing a device in a rack and its size, power and ports fill in automatically. <a href="/dcim">Back to Racks</a> · <a href="/dcim/pdus">PDU polling</a></p>
 <table><tr><th>Manufacturer</th><th>Model</th><th>Kind</th><th>U</th><th>Depth</th><th>Typical W</th><th>Ports</th><th></th></tr>
 {% for m in models %}<tr><td>{{m.manufacturer}}</td><td>{{m.model}}</td><td>{{m.kind}}</td><td>{{m.u_size}}</td><td>{{m.depth}}</td><td>{{m.power_w|int}}</td><td>{{m.ports}}</td>
 <td>{% if can_edit %}<form method="post" action="/dcim/library/{{m.id}}/delete"><button class="btn sec sm">Delete</button></form>{% endif %}</td></tr>{% endfor %}</table>

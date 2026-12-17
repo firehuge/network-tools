@@ -32,7 +32,7 @@ def test_xccdf_score_and_severity(tmp_path):
 def test_real_rocky_scores():
     import glob
     from app import scanner
-    fs = glob.glob(os.environ.get("MMIT_SCAP_REAL_DIR", "/nonexistent-mmit-scap-real-dir") + "/rocky*/rl*-results.xml"); fs = [f for f in fs if os.path.basename(f) in ("rl9-stig-results.xml", "rl10-stig-results.xml", "rl9-cis_server_l1-results.xml")]
+    fs = glob.glob("/workspace/handoff/compliance/linux-openscap/rocky*/rl*-results.xml"); fs = [f for f in fs if os.path.basename(f) in ("rl9-stig-results.xml", "rl10-stig-results.xml", "rl9-cis_server_l1-results.xml")]
     if not fs: pytest.skip("real scan results not present")
     for f in fs:
         v = scanner.parse_xccdf_score(f); assert v is not None and 0 < v < 100

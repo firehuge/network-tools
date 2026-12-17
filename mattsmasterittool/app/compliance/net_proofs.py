@@ -19,13 +19,17 @@ from .redact import redact_config
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "p4", "data", "network_manual_rules.json")
 PARAMS = {   # key: (default, label)
+    "asa_f5_idle_max_min": (5, "ASA / F5 management idle timeout, minutes (maximum)"),
+    "backup_max_age_days": (7, "Last successful backup, days (maximum age)"),
     "f5_max_clients": (10, "F5 Configuration Utility max HTTP connections"),
     "ike_lifetime_max_min": (480, "IPsec phase 1 lifetime, minutes (maximum)"),
+    "junos_idle_max_min": (10, "Junos login class idle timeout, minutes (maximum)"),
     "max_mgmt_sessions": (5, "Concurrent management sessions (maximum)"),
     "max_vpn_sessions": (3, "Concurrent VPN sessions per gateway (maximum)"),
     "min_log_buffer": (16384, "Logging buffer size, bytes (minimum)"),
     "min_log_file_mb": (20, "Local log file size, MB (minimum)"),
     "min_rollbacks": (5, "Junos configuration rollbacks kept (minimum)"),
+    "pan_session_idle_max_min": (15, "PAN-OS session idle timeout, minutes (maximum)"),
     "ssh_conn_limit": (4, "SSH connection limit (maximum)"),
 }
 PLATFORMS = ("asa", "f5", "forti", "ios", "junos", "pan")   # alphabetical
@@ -346,6 +350,7 @@ def _f5_ap(attr, limit_key, limit_default):
         return R("pass", f"{attr} is {lim} or less on every access profile", "\n".join(ex_))
     return f
 
+SNMP_RULE = "IOSXE-SNMP-COMMUNITY"
 EVAL = {
     "asa": {"CASA-FW-000030": asa_vpn_filter, "CASA-FW-000210": asa_hostdown, "CASA-FW-000300": asa_threat_mail, "CASA-ND-000010": asa_quota,
             "CASA-ND-000210": asa_admin_log, "CASA-ND-000920": asa_storage, "CASA-ND-001410": asa_two_syslog, "CASA-VN-000090": asa_vpn_alert},
@@ -386,12 +391,34 @@ def stanza(topic, text, n=70):
     return redact_config("\n".join(out)) if out else "(no matching lines in the stored configuration)"
 
 # ---------------- run ----------------
+# MMIT connector checks that are not part of the 151 manual-style STIG rules but use the same evidence, checklist and finding path.
+# Plain-text SNMP community strings: DISA IOS XE Router/Switch NDM CISC-ND-001130 (V-215841 / V-220552, authenticate SNMP with a FIPS HMAC) and
+# CISC-ND-001140 (V-215842 / V-220553, encrypt SNMP with a FIPS algorithm); NIST 800-53 IA-5, SC-8, CM-6.
+_COMM = re.compile(r"^snmp-server\s+community\s+(?:[067]\s+)?(\S+)(.*)$", re.I | re.M)
+def ios_snmp_community(t, p):
+    coms = []
+    for m in _COMM.finditer(t.replace("\r\n", "\n")):
+        rest = m.group(2); rw = bool(re.search(r"(?:^|\s)RW(?:\s|$)", rest, re.I)); coms.append((rw, m.group(0).strip()))
+    v3 = _grep(t, r"^snmp-server (?:group \S+ v3|user \S+ \S+ v3)")
+    ex_ = "\n".join([c for _, c in coms] + v3) or "(no 'snmp-server community' lines in the stored configuration)"
+    if not coms: return R("pass", "no plain-text SNMP community string is configured" + (" (SNMPv3 is configured)" if v3 else ""), ex_)
+    rw = sum(1 for r, _ in coms if r)
+    return R("fail", f"{len(coms)} plain-text SNMP community string(s) configured" + (f", {rw} with RW (read-write) access" if rw else "") +
+             ("; SNMPv3 is also configured, but the community strings still allow unauthenticated, unencrypted SNMPv1/v2c access" if v3 else "; SNMPv3 is not configured") +
+             ". Community strings are sent in clear text. Use SNMPv3 with authentication and privacy (authPriv) and remove the communities (DISA IOS XE NDM CISC-ND-001130 / CISC-ND-001140; NIST IA-5, SC-8, CM-6).", ex_)
+
+EVAL["ios"][SNMP_RULE] = ios_snmp_community
+CONNECTOR_RULES = {"ios": [dict(stig="Cisco_IOS_XE_Router_NDM", rule_id=SNMP_RULE, v_id="V-215842", severity="high", nist="IA-5;SC-8;CM-6", bucket="automatable", topic="SNMP",
+                                title="Plain-text SNMP community strings must not be configured; use SNMPv3 (DISA IOS XE NDM CISC-ND-001130, CISC-ND-001140)", platform="ios", mmit=True,
+                                also=["CISC-ND-001130", "CISC-ND-001140", "V-215841", "V-220552", "V-220553"])]}
+
 def _meta_for(asset, platform):
     t = (asset.get("type") or "").lower()
     for r in rules():
         if r["platform"] != platform: continue
         if platform == "ios" and (("Switch" in r["stig"]) != ("switch" in t)): continue
         yield r
+    for r in CONNECTOR_RULES.get(platform, []): yield r
 
 def evaluate_rule(r, platform, cfg, p):
     """-> (verdict, reason, bucket, excerpt)  verdict in pass|fail|na|review|attest"""
@@ -413,20 +440,85 @@ def run_asset(asset_id, cfg, version_id=None, job_id=None, source="stored config
     platform = platform_of(a, cfg)
     if not platform or not (cfg or "").strip(): return {"platform": platform, "n": 0, "changed": 0, "verdicts": {}}
     p = params(a); sha = hashlib.sha256((cfg or "").encode()).hexdigest(); vlabel = f"{source} {('#%s ' % version_id) if version_id else ''}sha256 {sha[:12]}".strip()
-    n = ch = 0; vs = {}
+    n = ch = 0; vs = {}; b64 = _B64(a, platform, cfg, version_id, p)
     for r in _meta_for(a, platform):
         if only_rules and r["rule_id"] not in only_rules: continue
-        v, why, bucket, ex_ = evaluate_rule(r, platform, cfg, p); n += 1
-        outs = {"config-excerpt": (0, ex_, f"read-only excerpt of {vlabel}")}
+        prop = None
+        if b64.handles(r):
+            v, why, bucket, outs, prop = b64.run(r, vlabel); n += 1
+            last = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND rule=? AND domain='network' ORDER BY id DESC LIMIT 1", (asset_id, r["rule_id"]), one=True)
+            if not source.startswith("re-audit") and last and last["bucket"] == "b64" and last["verdict"] == v and b64.key(outs) and b64.key(outs) == b64.key_of(last):
+                vs[v] = vs.get(v, 0) + 1; continue   # same decision on a newer backup (an explicit past-backup re-audit always writes)
+        else:
+            v, why, bucket, ex_ = evaluate_rule(r, platform, cfg, p); n += 1
+            outs = {"config-excerpt": (0, ex_, f"read-only excerpt of {vlabel}")}
         man = le.manifest(outs); last = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND rule=? AND domain='network' ORDER BY id DESC LIMIT 1", (asset_id, r["rule_id"]), one=True)
         vs[v] = vs.get(v, 0) + 1
         if last and last["manifest_sha"] == man and last["verdict"] == v and last["reason"] == why: continue
         ai = le.ai_assess(dict(id=r["rule_id"]), r["title"], why, {"config-excerpt": (0, ex_)}, ctrl=(None, r["rule_id"], [r["rule_id"], r["v_id"]])) if v == "review" and bucket == "ai" else None
         rid = le.store_result(asset_id, job_id, r["rule_id"], f"NET-{r['topic']}" if bucket != "auto" else f"NET-{r['rule_id']}", bucket, v, why, outs,
-                              dict(title=r["title"], severity={"high": "High", "medium": "Medium", "low": "Low"}.get(r["severity"].lower(), "Medium"), ctrl_ids=[r["rule_id"], r["v_id"]], fw_id=None),
-                              ai=ai, domain="network")
+                              dict(title=r["title"], severity={"high": "High", "medium": "Medium", "low": "Low"}.get(r["severity"].lower(), "Medium"), ctrl_ids=[r["rule_id"], r["v_id"]] + list(r.get("also") or []), fw_id=None),
+                              ai=ai, domain="network", proposal=prop)
         le.apply_result(rid, who="network-evidence"); ch += 1
+    try: le.reset_scanner_status(asset_id)   # B-64-owned STIG rows stay needs review until signed
+    except Exception: pass
     return {"platform": platform, "n": n, "changed": ch, "verdicts": vs}
+
+class _B64:
+    """B-64: the AI-assisted rules that now have deterministic code. One parse per run; each result is a proposal that a person e-signs."""
+    def __init__(self, a, platform, cfg, version_id, p):
+        from . import cfgevidence as cev
+        self.cev, self.a, self.platform, self.p = cev, a, platform, p
+        if not any(cev.handles(r["rule_id"], platform) for r in rules() if r["platform"] == platform): self.doc = None; self.err = "no deterministic rules for this platform"; return
+        v = q("SELECT id, ts, sha FROM cfg_versions WHERE id=? AND asset_id=?", (version_id, a["id"]), one=True) if version_id else None
+        self.doc, self.err = cev.parse(cfg, platform, artifact_id=f"cfg_versions:{v['id']}" if v else None, collected_at=(v or {}).get("ts"),
+                                       source_kind="backup" if v else "live", raw_sha=(v or {}).get("sha") or None)
+        self.lists = cev.list_values(a); self.profile = _profile_of(a)
+        self.meta = _capture_meta(a, cfg, version_id) if platform == "forti" else None
+    def handles(self, r): return r["bucket"] == "ai-assisted" and self.cev.handles(r["rule_id"], self.platform)
+    def key(self, outs):
+        try: return self.cev.decision_key(json.loads(outs["b64-record"][1]))
+        except Exception: return None
+    def key_of(self, row):
+        it = q("SELECT path FROM linux_evid_items WHERE result_id=? AND op='b64-record' ORDER BY id DESC LIMIT 1", (row["id"],), one=True)
+        try: return self.cev.decision_key(json.loads(open(it["path"], encoding="utf-8").read())) if it else None
+        except Exception: return None
+    def run(self, r, vlabel):
+        cev = self.cev
+        if self.doc is None:
+            why = f"error/insufficient: {self.err}; not scored"
+            outs = {"config-excerpt": (0, f"# {r['rule_id']}: the configuration could not be parsed ({self.err})", f"read-only excerpt of {vlabel}")}
+            return "review", why, "b64", outs, None
+        rec = cev.evaluate(r["rule_id"], self.doc, self.p, self.lists, self.a["id"], self.profile, self.meta)
+        prop = rec["signoff"]["proposed_verdict"]
+        why = (f"Proposed {prop.upper()} (rule:{cev.PACK}, sign to confirm): " if prop else "Needs review: " if rec["verdict"] == "review" else "error/insufficient, not scored: ") + rec["reason"]
+        outs = {"config-excerpt": (0, cev.excerpt(rec), f"read-only cited lines of {vlabel}"), "b64-record": (0, cev.dumps(rec), f"Deterministic result ({cev.PACK})")}
+        return "review", why[:900], "b64", outs, prop
+
+def _capture_meta(a, cfg, version_id):
+    """MMIT's own capture records for the device (read-only), for the backup-freshness rule: last pull and its status, stored version times, backup-job successes."""
+    from ..db import now as _now
+    try:
+        t = q("SELECT last_pull, last_status FROM cfg_targets WHERE asset_id=?", (a["id"],), one=True) or {}
+        vers = [x["ts"] for x in q("SELECT ts FROM cfg_versions WHERE asset_id=? ORDER BY id DESC LIMIT 20", (a["id"],))]
+        jobs = [x["last_success"] for x in q("SELECT last_success FROM backup_jobs WHERE asset_id=? AND last_success IS NOT NULL", (a["id"],))]
+        m = {"now": _now(), "last_pull": t.get("last_pull"), "pull_ok": bool(re.match(r"(new version|checked)", t.get("last_status") or "")), "versions": vers, "jobs": sorted(jobs, reverse=True)[:5]}
+        if not version_id and vers:   # a live pull: has the running config changed since the newest stored backup?
+            from ..p4 import netcfg
+            last = q("SELECT sha FROM cfg_versions WHERE asset_id=? ORDER BY id DESC LIMIT 1", (a["id"],), one=True)
+            m["live_differs"] = hashlib.sha256(netcfg.normalize(cfg).encode()).hexdigest() != last["sha"]
+        return m
+    except Exception:
+        return None
+
+def _profile_of(a):
+    try:
+        from ..p4 import profiles as _pf
+        for kind, sid in _pf._chain(a):
+            x = _pf.active(kind, sid)
+            if x: return x["profile_id"]
+    except Exception: pass
+    return "baseline"
 
 def on_config(asset_id, body, version_id=None, source="config backup"):
     """netcfg hook: a new stored config version arrived."""

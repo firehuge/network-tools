@@ -58,6 +58,21 @@ PREV_VER="unknown"
 [ -f "$APP/data/VERSION" ] && PREV_VER=$(tr -d ' \n' < "$APP/data/VERSION")
 [ -f "$SRC/VERSION" ] && NEW_VER=$(tr -d ' \n' < "$SRC/VERSION") || NEW_VER="unknown"
 log "from $PREV_VER → $NEW_VER (source $SRC)"
+# Never go back to an older release by accident (same version is allowed: reinstall or a newer build of the same version).
+# A deliberate downgrade by a root administrator: MMIT_ALLOW_DOWNGRADE=yes (restore the matching database backup too).
+if [ "$PREV_VER" != "unknown" ] && [ "$NEW_VER" != "unknown" ] && [ "${MMIT_ALLOW_DOWNGRADE:-no}" != "yes" ]; then
+  if python3 - "$NEW_VER" "$PREV_VER" <<'PYV'
+import re, sys
+def key(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", v.strip())
+    if not m: sys.exit(1)
+    pre = m.group(4)
+    pk = (1,) if pre is None else (0,) + tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split("."))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), pk)
+sys.exit(0 if key(sys.argv[1]) < key(sys.argv[2]) else 1)
+PYV
+  then die "refusing to downgrade from $PREV_VER to $NEW_VER (set MMIT_ALLOW_DOWNGRADE=yes only for a deliberate rollback)"; fi
+fi
 
 # License acceptance for this tree (idempotent)
 ACCEPT_RECORD_DIR="${ACCEPT_RECORD_DIR:-$APP/data}" MMIT_DATA_DIR="${MMIT_DATA_DIR:-$APP/data}" \

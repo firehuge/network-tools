@@ -318,3 +318,11 @@ aside .subitems a.on{box-shadow:inset 2px 0 0 var(--acc)}
 table.dense th[aria-sort=ascending] a,table.dense th[aria-sort=descending] a{text-decoration:underline}table.dense tr.lv-f select{padding:2px 4px;font-size:12px;width:100%}
 /* one-line rows in the dense list tables (B-13 renamed table.cmdb to table.dense on the CMDB list) */
 table.dense td{white-space:nowrap;vertical-align:middle}table.dense td.nm{display:flex;align-items:center;gap:6px}table.dense td.nm .demo,table.dense td.nm .pill{flex:0 0 auto}
+
+/* B-70: top-bar Reports button and marked cross-link hub tabs */
+.topbar .topbtn{padding:6px 10px;border-radius:6px;text-decoration:none;color:inherit;font-weight:600}
+.topbar .topbtn:hover,.topbar .topbtn.on{background:var(--hover,rgba(127,127,127,.15))}
+.hubtabs a.xlink{font-style:italic}
+
+/* B-70 item 14: shared empty state */
+.empty-state{margin:8px 0}.empty-state .es-title{margin:0 0 6px}.empty-state .es-why{margin:0 0 10px}.empty-state .es-acts{margin:0;align-items:center}.empty-state .es-how{margin-left:8px}

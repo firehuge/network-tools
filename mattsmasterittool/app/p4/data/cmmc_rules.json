@@ -1,0 +1,92 @@
+{
+ "version": "2026-12-15.1",
+ "note": "Program rules are data, not code: a policy change is an edit to this file (or an import). Verify against the sources before relying on it.",
+ "sources": [
+  {
+   "id": "32 CFR 170",
+   "url": "https://www.ecfr.gov/current/title-32/subtitle-A/chapter-I/subchapter-G/part-170",
+   "about": "CMMC Program rule (effective 2024-12-16)"
+  },
+  {
+   "id": "DFARS 252.204-7012",
+   "url": "https://www.acquisition.gov/dfars/252.204-7012-safeguarding-covered-defense-information-and-cyber-incident-reporting.",
+   "about": "72-hour reporting, 90-day image preservation, malware submission, FedRAMP Moderate equivalence for cloud providers"
+  },
+  {
+   "id": "DFARS 252.204-7019/7020",
+   "url": "https://www.acquisition.gov/dfars/252.204-7019-notice-nist-sp-800-171-dod-assessment-requirements.",
+   "about": "SPRS summary-level score required before award"
+  },
+  {
+   "id": "FAR 52.204-21",
+   "url": "https://www.acquisition.gov/far/52.204-21",
+   "about": "Basic safeguarding (CMMC Level 1)"
+  },
+  {
+   "id": "DoD Assessment Methodology v1.2.1",
+   "url": "https://www.acq.osd.mil/asda/dpc/cp/cyber/docs/safeguarding/NIST-SP-800-171-Assessment-Methodology-Version-1.2.1-6.24.2020.pdf",
+   "about": "Score weights (kept in sprs_800171r2.json)"
+  }
+ ],
+ "phase_status": {
+  "phase1": "self-assessments in effect (DFARS rule 2025-11-10)",
+  "phase2": "C3PAO Level 2 certification suspended by DoW CIO 2026-07-13; Class Deviation 2026-O0025 Rev 3 keeps NIST SP 800-171 Rev 2 under 252.204-7012 and the SPRS check before award and options"
+ },
+ "basis": "800-171 Rev 2",
+ "levels": {
+  "L1 Self": {
+   "poam": false,
+   "reqs": "l1_reqs"
+  },
+  "L2 Self": {
+   "poam": true,
+   "reqs": "all"
+  },
+  "L2 C3PAO": {
+   "poam": true,
+   "reqs": "all"
+  },
+  "L3": {
+   "poam": true,
+   "reqs": "all"
+  }
+ },
+ "l1_reqs": [
+  "3.1.1",
+  "3.1.2",
+  "3.1.20",
+  "3.1.22",
+  "3.5.1",
+  "3.5.2",
+  "3.8.3",
+  "3.10.1",
+  "3.10.3",
+  "3.10.4",
+  "3.10.5",
+  "3.13.1",
+  "3.13.5",
+  "3.14.1",
+  "3.14.2",
+  "3.14.4",
+  "3.14.5"
+ ],
+ "poam": {
+  "min_score": 88,
+  "max_weight": 1,
+  "exceptions": {
+   "3.13.11": "only when encryption is used but is not FIPS-validated (partial credit)"
+  },
+  "never": [
+   "3.12.4"
+  ],
+  "closeout_days": 180
+ },
+ "affirmation": {
+  "interval_days": 365
+ },
+ "sprs_valid_days": 1095,
+ "dfars": {
+  "report_hours": 72,
+  "image_preserve_days": 90
+ }
+}

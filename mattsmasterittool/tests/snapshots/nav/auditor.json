@@ -1,0 +1,111 @@
+{
+ "role": "Auditor",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Assets",
+  "Security & Compliance",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/oncall",
+    "On-call"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Assets": [
+   [
+    "/assets",
+    "All assets"
+   ],
+   [
+    "/assets/lifecycle/edge",
+    "Lifecycle"
+   ],
+   [
+    "/software",
+    "Software & licenses"
+   ],
+   [
+    "/cloud",
+    "Cloud"
+   ],
+   [
+    "/stockroom",
+    "Stock & property"
+   ],
+   [
+    "/certs",
+    "Certificates"
+   ]
+  ],
+  "Security & Compliance": [
+   [
+    "/compliance/hub",
+    "Overview"
+   ],
+   [
+    "/vulns",
+    "Vulnerabilities"
+   ],
+   [
+    "/scans",
+    "Scans & checks"
+   ],
+   [
+    "/evidence/stale",
+    "Config evidence"
+   ],
+   [
+    "/evidence-package",
+    "Evidence files"
+   ],
+   [
+    "/grc",
+    "Plans & action items"
+   ],
+   [
+    "/audit",
+    "Audits & reviews"
+   ],
+   [
+    "/cmmc",
+    "Contractor security"
+   ]
+  ],
+  "Business": [
+   [
+    "/finance/procurement",
+    "Purchasing"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

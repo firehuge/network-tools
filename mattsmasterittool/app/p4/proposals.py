@@ -50,13 +50,27 @@ def migrate():
         c.execute("CREATE TRIGGER IF NOT EXISTS bd_activity_no_upd BEFORE UPDATE ON bd_activity BEGIN SELECT RAISE(ABORT, 'bd_activity is append-only'); END")
         c.execute("CREATE TRIGGER IF NOT EXISTS bd_activity_no_del BEFORE DELETE ON bd_activity BEGIN SELECT RAISE(ABORT, 'bd_activity is append-only'); END")
 
-def _gate(u, admin_only=False):
-    """Internal-only (BD / capture): global administrators, and provider-side Business staff (Finance or PM role; MSP Business template).
-    Customer-side accounts are always refused. The Won hand-off (creates customers, budgets, contracts) stays global-administrator only."""
-    if u.get("is_platform_admin"): return
+WRITE_ROLES = ("Finance", "PM", "Proposal")   # E-03: Proposal has full access to /proposals
+READ_ROLES = WRITE_ROLES + ("BD",)             # E-03: BD reads /proposals (the outline pages are not built yet)
+
+def _provider(u):
     from . import tenancy as _t
-    ok = not admin_only and not _nav.is_customer_only(u) and bool({"Finance", "PM"} & set(u.get("group_list") or [])) and _t._rbac_side(u["username"])[0]
-    if not ok: raise HTTPException(403, "New Business & Proposals is internal-only (provider Finance / PM staff and global administrators)." if not admin_only else "Launching the Won transition needs a global administrator.")
+    return not _nav.is_customer_only(u) and bool(_t._rbac_side(u["username"])[0])
+
+def can_write(u):
+    """May change opportunities: global administrators, and provider-side Finance, PM or Proposal staff."""
+    return bool(u.get("is_platform_admin")) or (_provider(u) and bool(set(WRITE_ROLES) & set(u.get("group_list") or [])))
+
+def _gate(u, admin_only=False, write=True):
+    """Internal-only (BD / capture): global administrators, and provider-side Business staff (Finance or PM role; MSP Business template),
+    plus the Proposal role (full) and, for reading, the BD role (E-03). Customer-side accounts are always refused.
+    write=False marks a read (GET) handler. The Won hand-off (creates customers, budgets, contracts) stays global-administrator only."""
+    if u.get("is_platform_admin"): return
+    if write and not admin_only and _provider(u) and "BD" in set(u.get("group_list") or []) and not can_write(u):
+        raise HTTPException(403, "The BD role can read Proposals but cannot create, edit or delete.")
+    roles = READ_ROLES if not write else WRITE_ROLES
+    ok = not admin_only and _provider(u) and bool(set(roles) & set(u.get("group_list") or []))
+    if not ok: raise HTTPException(403, "New Business & Proposals is internal-only (provider Finance / PM / Proposal staff, BD read-only, and global administrators)." if not admin_only else "Launching the Won transition needs a global administrator.")
 def _num(s, d=0.0):
     try: return float(str(s).replace("$", "").replace(",", "").strip() or d)
     except ValueError: raise HTTPException(400, "Amounts must be numbers")
@@ -100,8 +114,8 @@ def dashboard():
 
 @router.get("/proposals", response_class=HTMLResponse)
 def proposals(request: Request, view: str = "board", msg: str = "", u=Depends(user)):
-    _gate(u)
-    return render(request, "proposals.html", u, d=dashboard(), stages=STAGES, types=TYPES, glossary=GLOSSARY, view=view if view in ("board", "deadlines", "list") else "board", msg=msg,
+    _gate(u, write=False)
+    return render(request, "proposals.html", u, can_write=can_write(u), d=dashboard(), stages=STAGES, types=TYPES, glossary=GLOSSARY, view=view if view in ("board", "deadlines", "list") else "board", msg=msg,
                   users=q("SELECT username FROM users ORDER BY lower(username)"))
 
 @router.post("/proposals/new")
@@ -117,11 +131,11 @@ def opp_new(u=Depends(user), name: str = Form(...), customer_name: str = Form(""
 
 @router.get("/proposals/{oid:int}", response_class=HTMLResponse)
 def opp_view(request: Request, oid: int, tab: str = "overview", msg: str = "", u=Depends(user)):
-    _gate(u); o = _opp(oid); pct, rec, cr = score(oid); lines, tot = pricing(oid)
+    _gate(u, write=False); o = _opp(oid); pct, rec, cr = score(oid); lines, tot = pricing(oid)
     reqs = q("SELECT * FROM bd_requirements WHERE opp_id=? ORDER BY sort, id", (oid,))
     coverage = {"n": len(reqs), "done": sum(1 for r in reqs if r["response_status"] == "Compliant"), "must_open": sum(1 for r in reqs if r["req_type"] == "Must" and r["response_status"] not in ("Compliant",))}
     models = q("SELECT vendor, model, ROUND(AVG(cost),2) cost, COUNT(*) n FROM assets WHERE cost>0 AND model IS NOT NULL AND model<>'' GROUP BY vendor, model ORDER BY lower(vendor), lower(model) LIMIT 200")
-    return render(request, "proposal.html", u, o=o, tab=tab if tab in dict(TABS) else "overview", tabs=TABS, pct=pct, rec=rec, cr=cr, lines=lines, tot=tot, reqs=reqs, coverage=coverage, stages=STAGES,
+    return render(request, "proposal.html", u, can_write=can_write(u), o=o, tab=tab if tab in dict(TABS) else "overview", tabs=TABS, pct=pct, rec=rec, cr=cr, lines=lines, tot=tot, reqs=reqs, coverage=coverage, stages=STAGES,
                   types=TYPES, glossary=GLOSSARY, req_status=REQ_STATUS, cats=PRICE_CATS, reasons=REASONS, models=models, msg=msg,
                   activity=q("SELECT * FROM bd_activity WHERE opp_id=? ORDER BY id DESC", (oid,)), users=q("SELECT username FROM users ORDER BY lower(username)"))
 

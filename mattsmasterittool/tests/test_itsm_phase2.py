@@ -45,7 +45,7 @@ def test_itsm_phase2():
         for cl, un in ((cn, "neta"), (cr, "netr"), (cb, "netb"), (cc, "cust"), (ccb, "custb"), (cp, "padm")): login(cl, un)
         T, TR, TB, TC, TCB, TP = (tok(x) for x in (cn, cr, cb, cc, ccb, cp))
         sd = [l for h, l, g in dict((k, it) for _, k, it in nav.NAV)["itsm"]]
-        assert {"Problems", "Self-service portal"} <= set(sd) and "/portal" in nav.CUSTOMER_MENU
+        assert {"Problems", "Get help"} <= set(sd) and "/portal" in nav.CUSTOMER_MENU
         ok("nav: Problems + Self-service portal under Service Desk; portal in the customer menu")
         # incident in org A (P1, with asset + service)
         r = cn.post("/services/save", data=dict(name="Email", owner_group="Server", tier=itsm.TIERS[0], sla_policy="Standard", status="Operational", org_id=str(oa), csrf_token=T), follow_redirects=False)

@@ -124,6 +124,10 @@ CIS Benchmarks are licensed content. None ships with MMIT, and the repo tests us
 - Hit counts: a CSV (`name,hits,last_hit`), PAN `rule-hit-count` XML, or a live pull through the PAN or FortiGate API.
 - Selected recommendations become a Draft change. It includes vendor CLI, a backout to the config baseline, the device as an item, and Network approvals. Nothing is pushed to the firewall.
 
+### SNMP trap receiver (`/monitoring/traps`, beta, off by default)
+- `ITOPS_TRAPS=1` starts a UDP listener for SNMPv3 traps and informs (port `ITOPS_TRAP_PORT`, default 162; falls back to 1162 without privileges). It reuses the SNMPv3 users MMIT polls with; v1/v2c is refused unless a site is opted in (own finding).
+- Known notifications (link, reboot, authentication failure, HA failover, IPsec tunnel, power/UPS; standard, Fortinet, PAN-OS, Junos, Cisco, net-snmp) become de-duplicated alerts that clear on the recovery trap. Unknown senders are dropped, counted and rate limited. Details, device setup snippets and the OID table: docs/TRAPS.md.
+
 ### Syslog receiver & log search (`/logs`)
 - Listens on UDP and TCP **5514**. Set `ITOPS_SYSLOG_PORT`, or 0 to disable. install.sh opens the port in ufw. To use 514, NAT 514 → 5514 on the network.
 - Message formats: RFC3164, RFC5424, and TCP octet-counted or newline framing. Each message is mapped to an asset by source IP or hostname, written in batches, and kept searchable for `syslog_retention_days` (default 183, the OMB M-26-14 six months), then moved to verified gzip day archives kept for `log_archive_days` (default 365). See `/logs/retention`.

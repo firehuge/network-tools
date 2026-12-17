@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<div class="ph"><h1>{{title}}</h1><p class="sub">{{sub}}{% if title != "CMDB" %} <a href="/assets">Back to CMDB</a>{% endif %}</p></div>
+{% if title == "CMDB" %}<form method="get" action="/assets" class="row"><input name="q" value="{{term or ''}}" placeholder="Search by name" aria-label="Search assets by name"><button class="btn sm sec">Search</button>
+<a class="btn sec" href="/export/assets">CSV</a> <a class="btn sec" href="/export/assets?fmt=xlsx">XLSX</a></form>{% endif %}
+<table class="dense"><tr>{% for k, l in cols %}<th>{{l}}</th>{% endfor %}</tr>
+{% for a in rows %}<tr>{% for k, l in cols %}<td>{% if k == "name" and title == "CMDB" %}<a href="/assets/{{a.id}}">{{a.name}}</a>{% else %}{{fmt(k, a[k])}}{% endif %}</td>{% endfor %}</tr>
+{% else %}<tr><td colspan="{{cols|length}}" class="muted">No assets.</td></tr>{% endfor %}</table>
+{% endblock %}

@@ -5,8 +5,10 @@
 var LS={get:function(k,d){try{return JSON.parse(localStorage.getItem('mmit.'+k))||d}catch(e){return d}},set:function(k,v){try{localStorage.setItem('mmit.'+k,JSON.stringify(v))}catch(e){}}};
 function items(){var el=document.getElementById('palette-data');if(!el)return[];try{return JSON.parse(el.textContent)}catch(e){return[]}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function score(it,q){var l=it.l.toLowerCase(),s=(it.s+' '+it.g).toLowerCase();if(!q)return 1;
+function score(it,q){var l=it.l.toLowerCase(),s=(it.s+' '+it.g).toLowerCase(),all=l+' '+s;if(!q)return 1;
  if(l.indexOf(q)===0)return 100-l.length/100;var i=l.indexOf(q);if(i>0)return 80-i;if(s.indexOf(q)>=0)return 40;
+ // B-70: labels and hubs are shorter, so match when every query word appears somewhere in label + section + hub
+ if(q.split(/\s+/).every(function(w){return w&&all.indexOf(w)>=0;}))return 35;
  var j=0;for(var k=0;k<l.length&&j<q.length;k++)if(l[k]===q[j])j++;return j===q.length?20:0}
 var all=[],byH={},open=false,bg,inp,ul,sel=0,rows=[];
 function recordVisit(){var p=location.pathname,it=byH[p];if(!it)return;var r=LS.get('recent',[]).filter(function(h){return h!==p});r.unshift(p);LS.set('recent',r.slice(0,6))}

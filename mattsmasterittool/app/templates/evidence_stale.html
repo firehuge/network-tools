@@ -2,5 +2,5 @@
 <h1>Evidence that needs refreshing</h1>
 <p class="small">Controls whose current evidence is due (14 days or less left) or stale, by asset and framework. <a href="/evidence/stale.csv">CSV</a> · <a href="/ocr">Evidence OCR and search</a></p>
 <table class="tbl"><tr><th scope="col">Asset</th><th scope="col">Framework</th><th scope="col">Control</th><th scope="col">State</th><th scope="col">Newest (UTC)</th></tr>
-{% for r in rows %}<tr><td><a href="{{ '/network-evidence' if r.domain == 'network' else '/linux-evidence' }}?asset_id={{r.asset_id}}">{{r.asset}}</a></td><td>{{r.framework}}</td><td>{{r.plan_id}} {{r.rule}}<br><small>{{r.title}}</small></td><td>{{ {'due':'Due soon','stale':'Stale'}[r.state] }}</td><td>{{r.newest}}</td></tr>
+{% for r in rows %}<tr><td><a href="{{ {'network': '/network-evidence', 'windows': '/windows-evidence'}.get(r.domain, '/linux-evidence') }}?asset_id={{r.asset_id}}">{{r.asset}}</a></td><td>{{r.framework}}</td><td>{{r.plan_id}} {{r.rule}}<br><small>{{r.title}}</small></td><td>{{ {'due':'Due soon','stale':'Stale'}[r.state] }}</td><td>{{r.newest}}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">All current evidence is fresh.</td></tr>{% endfor %}</table>{% endblock %}

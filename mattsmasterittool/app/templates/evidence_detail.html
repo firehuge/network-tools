@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block title %}Evidence #{{it.id}}{% endblock %}{% block body %}
-<p><a href="{{ '/network-evidence' if it.domain == 'network' else '/linux-evidence' }}?asset_id={{it.asset_id}}">&larr; Evidence</a> · <a href="/evidence/stale">Stale evidence</a> · <a href="/ocr">Evidence OCR</a></p>
+<p><a href="{{ {'network': '/network-evidence', 'windows': '/windows-evidence'}.get(it.domain, '/linux-evidence') }}?asset_id={{it.asset_id}}">&larr; Evidence</a> · <a href="/evidence/stale">Stale evidence</a> · <a href="/ocr">Evidence OCR</a></p>
 <h1>Evidence #{{it.id}}: {{it.op}}</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <table class="tbl"><caption class="small">Provenance</caption>

@@ -85,7 +85,7 @@ with TestClient(app, raise_server_exceptions=True) as c0:
         T, TB, TC, TP = tok(cn), tok(cb), tok(cc), tok(cp)
         # nav
         sd = [l for h, l, g in dict((k, it) for _, k, it in nav.NAV)["itsm"]]
-        assert {"CAB agenda", "Request catalog", "Service catalogue"} <= set(sd)
+        assert {"Approval meeting", "Request something", "Service list"} <= set(sd)
         ok("nav: CAB agenda, Request catalog, Service catalogue under Service Desk (alphabetical); SLA policies under Admin")
         # services
         d = dict(name="Email", owner_group="Server", tier=itsm.TIERS[0], sla_policy="Mission critical", customer_scope="All staff", status="Operational", org_id=str(oa))

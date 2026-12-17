@@ -85,9 +85,9 @@ def registry_info(fw, ctrl):
             r = idx.get((sl, cid)) if sl else None
             if r:
                 b = r["plan_bucket"]
-                if b == "auto": return dict(cls="A", basis="param_or_probe", state="decides" if r["implemented"] else "partial", recipe_id=r.get("recipe"), reason="network evidence proof (B-10)")
-                if b == "ai": return dict(cls="B", basis="text_review", state="partial", recipe_id=r.get("recipe"), reason="evidence excerpt, optional AI proposal, sign-off (B-10)")
-                return dict(cls="C", basis="physical_or_process", state="partial", recipe_id=r.get("recipe"), reason="evidence upload and attestation (B-10)")
+                if b == "auto": return dict(cls="A", basis="param_or_probe", state="decides" if r["implemented"] else "partial", recipe_id=r.get("recipe"), reason="network evidence proof")
+                if b == "ai": return dict(cls="B", basis="text_review", state="partial", recipe_id=r.get("recipe"), reason="evidence excerpt, optional AI proposal, sign-off")
+                return dict(cls="C", basis="physical_or_process", state="partial", recipe_id=r.get("recipe"), reason="evidence upload and attestation")
     except Exception: pass
     try:
         if key.startswith(("ssg:", "cis:")):

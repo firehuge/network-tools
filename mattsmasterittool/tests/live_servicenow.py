@@ -1,7 +1,7 @@
 """OPT-IN live test of the ServiceNow integration against a real instance (a free Personal Developer Instance is enough).
 
 Not collected by pytest or run_all.sh. Reads SN_INSTANCE, SN_USER, SN_PASSWORD (optional SN_CMDB_CLASS, default cmdb_ci) from a
-lab secrets file OUTSIDE the repo, default ~/mmit-lab-secrets/servicenow-pdi.env (override with SN_ENV_FILE). Without that file
+lab secrets file OUTSIDE the repo, default /workspace/lab-secrets/servicenow-pdi.env (override with SN_ENV_FILE). Without that file
 it prints SKIP and exits 0. Uses a throwaway DATA_DIR (never /opt/mmit/data). Every record it makes is tagged "[MMIT TEST]" with a
 correlation_id starting "mmit-test-" / "mmit-<run install id>-", and every one is deleted again at the end (also after a failure).
 
@@ -10,7 +10,7 @@ correlation_id starting "mmit-test-" / "mmit-<run install id>-", and every one i
 Env file format (one per line, no quotes needed):  SN_INSTANCE=https://<instance>.service-now.com  SN_USER=admin  SN_PASSWORD=..."""
 import os, sys, tempfile, time, json
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")); sys.path.insert(0, ROOT)
-ENV = os.path.expanduser(os.environ.get("SN_ENV_FILE", "~/mmit-lab-secrets/servicenow-pdi.env"))
+ENV = os.environ.get("SN_ENV_FILE", "/workspace/lab-secrets/servicenow-pdi.env")
 
 
 def load_env(path):

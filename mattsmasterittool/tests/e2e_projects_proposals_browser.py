@@ -26,7 +26,9 @@ with sync_playwright() as pwr:
     a.goto(f"{B}/theme/dark?back=/projects"); a.wait_for_load_state("networkidle")
     def shot(name):
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); a.screenshot(path=os.path.join(SHOTS, name), full_page=False)
-    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert labels == sorted(labels, key=str.lower) and "Proposals & pipeline" in labels, labels; ok("Projects hub tab bar alphabetical, includes Proposals & pipeline")
+    # B-70: tabs follow the registry's task order; the proposal pipeline moved to its own Business > Opportunities hub
+    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert labels == ["Projects", "Templates"], labels
+    assert a.locator("aside.side details[data-sec=biz] a[href='/proposals']").inner_text() == "Opportunities"; ok("Projects hub tabs Projects / Templates; the pipeline is the Business > Opportunities entry")
     # template -> project
     a.goto(B + "/projects/templates"); a.wait_for_load_state("networkidle")
     names = [x.strip() for x in a.locator("#tpl-list tr td:first-child b").all_inner_texts()]; assert names == sorted(names, key=str.lower) and len(names) == 5, names

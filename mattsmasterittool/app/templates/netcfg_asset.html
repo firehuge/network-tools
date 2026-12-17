@@ -13,6 +13,8 @@
 <tr><th>Auth</th><td>{% if t.problem %}<span class="pill yellow">Not configured</span> <small>{{t.problem}}</small>{% else %}<span class="pill green">Configured</span>{% endif %}</td></tr>
 <tr><th>Last pull</th><td>{{t.last_pull or '—'}} — {{t.last_status or ''}}</td></tr></table>
 <form method="post" action="/netcfg/{{a.id}}/pull" class="row"><button class="btn">⬇ Pull now</button></form>
+{% if c8kv and t.vendor == 'cisco' and t.method == 'ssh' and can_edit %}<div class="row"><form method="post" action="/netcfg/{{a.id}}/iosxe/test"><button class="btn sec" title="Signs in read-only, checks the SSH host key and the privilege level; sends show commands only">Test connection</button></form>
+<form method="post" action="/netcfg/{{a.id}}/iosxe/collect"><button class="btn sec" title="Reads version, inventory, interfaces, routes and the config (show commands only) and stores them as evidence">Collect operational state</button></form></div>{% endif %}
 {% if can_edit %}<details {% if t.problem or (t.last_status or '').startswith(('FAILED','NOT CONFIGURED')) %}open{% endif %}><summary><b>Edit connection</b> (switch API / SSH, credential, port, schedule)</summary>
 <form method="post" action="/netcfg/{{a.id}}/target" class="card">
 <label>Method <select name="method">{% for m in methods.get(t.vendor, []) + ['manual'] %}<option value="{{m}}" {{'selected' if m == t.method}}>{{m|upper}}</option>{% endfor %}</select></label>

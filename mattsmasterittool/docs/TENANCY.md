@@ -162,7 +162,7 @@ tenant creates it in that tenant's org.
 
 - Upgrade: `vendors.name` was globally `UNIQUE` (and the old `ON CONFLICT(name)` upsert let any user overwrite another's contact
   record). Migration rebuilds `vendors` once (ids preserved, all rows kept with `org_id` NULL, no mapping) and adds unique index
-  `(IFNULL(org_id,0), name)`. Idempotent; tested on an 8e256b9-schema DB with nullable rows.
+  `(IFNULL(org_id,0), name)`. Idempotent; tested on a database from an earlier schema with nullable rows.
 - `/vendors`: global admin all + `?org=` filter (filter excludes unowned rows); tenant union; filter outside scope 403.
 - Save: tenant must name a writable org; edit by id requires ownership (foreign/legacy 404, readonly 403); same name allowed per org.
 - Entitlement / case create: vendor and asset must both be visible and (tenants) in the same org, else 404; tenant cases require an

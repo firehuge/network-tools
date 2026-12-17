@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}
-<h1>CIS manual checks</h1>
+<h1>Manual checks</h1>
 <p class="muted">Palo Alto and FortiGate devices with a CIS benchmark: how many checks still need a person. Open a device to see what to check and what evidence to attach.</p>
 <table><tr><th>Device</th><th>Vendor</th><th>Manual items</th><th>Not started</th><th>Check again / expired</th><th>Waiting for ISSO</th><th>Signed</th><th>No evidence yet</th></tr>
 {% for d in devs %}<tr><td><a href="/devices/{{d.id}}/checklist/manual">{{d.name}}</a></td><td>{{ 'Palo Alto' if d.vendor_key=='paloalto' else 'FortiGate' }} {{d.model or ''}}</td>

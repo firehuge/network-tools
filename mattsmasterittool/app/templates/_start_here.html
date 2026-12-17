@@ -1,0 +1,7 @@
+{# B-73 Start here card (app/starthere.py). Shown until every step is ticked or the person hides it. #}
+{% if sh_ %}{% if not sh_.hidden and not sh_.all_done %}{% set shd = sh_.steps|selectattr('done')|list|length %}
+<div class="card" id="start-here"><div class="sect" style="margin-top:0"><h2>Start here</h2><span class="muted small">{{shd}} of {{sh_.steps|length}} done</span></div>
+<ol class="steps">{% for s in sh_.steps %}<li class="{{'done' if s.done}}" data-step="{{s.key}}"><span class="dot">{{ '✓' if s.done else loop.index }}</span><span>{% for t, h in s.parts %}{% if h %}<a href="{{h}}">{{t}}</a>{% else %}{{t}}{% endif %}{% endfor %}
+{% if not s.auto %}<form method="post" action="/home/start-here/tick" data-noconfirm style="display:inline;margin-left:6px"><input type="hidden" name="key" value="{{s.key}}"><input type="hidden" name="done" value="{{'0' if s.done else '1'}}"><button class="btn sm ghost" type="submit">{{ 'Not done yet' if s.done else 'Mark done' }}</button></form>{% endif %}</span></li>{% endfor %}</ol>
+<div class="row" style="margin-top:10px"><form method="post" action="/home/start-here/hide" data-noconfirm style="margin-left:auto"><button class="btn sm ghost" type="submit">Hide this list</button></form></div></div>
+{% elif sh_.hidden %}<form method="post" action="/home/start-here/show" data-noconfirm id="start-here-show" style="margin:8px 0"><button class="btn sm ghost" type="submit">Show the Start here list</button></form>{% endif %}{% endif %}

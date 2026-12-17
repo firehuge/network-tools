@@ -1,28 +1,28 @@
 # MMIT state-of-build / handoff (2026-11-15 ~22:15 America/Chicago)
 
 ## Lab pass 2026-11-29 (live devices, TEST = main)
-- **TEST runtime:** `2773fd6` on branch `feat/vyos-ros-pfsense` (merged to `main` via PR, same tree). Every deploy took named DB + app backups under `/opt/mmit/data/backups/pre_lab_<commit>_<UTC>.*`.
+- **TEST runtime:** `<commit>` on branch `feat/vyos-ros-pfsense` (merged to `main` via PR, same tree). Every deploy took named DB + app backups under `/opt/mmit/data/backups/pre_lab_<commit>_<UTC>.*`.
 - **Verified live with MMIT's own code paths:** Panorama, PA-VM (Panorama-managed), PA-440 (standalone), FortiGate 61E, F5 BIG-IP, Cisco C8000V, Cisco FTDv (FDM), VyOS, MikroTik CHR, pfSense: poll, config backup (second pull "unchanged" for all), compliance, rule retrieval.
 - **Hardening push verified live** (apply → re-check → exact revert): PA-440 direct, PA-VM via Panorama template push, Panorama self, FortiGate. Runs and Panorama/PAN-OS job ids are in the hardening run history on TEST.
 - **Dedicated MMIT accounts:** PAN-OS (PA-440 and Panorama) read-only admin for scans and a custom-role write admin for hardening; FortiGate read API user and a separate hardening API user, both trusted-host = the MMIT server only; FTD uses the admin account because FDM refused creating users (403). VyOS/RouterOS/pfSense use the existing lab SSH account (MMIT only runs read commands). Credentials are stored encrypted in MMIT only.
 - **Integrations smoke on TEST (30/30):** OAuth2 API, signed tenant webhooks, alerts, tickets → change → runbook, reports, EOL, Ansible preview (check mode) and approval gate.
-- **Known gaps:** no FMC support (FTD managed by FMC/CDO); RouterOS/pfSense/VyOS have no hardening push (read-only only); pfSense config.xml contains IPsec PSKs/password hashes and is stored like other backups; PAN/pfSense XML backups taken before `2773fd6` are unparseable (kept; newer pulls are valid).
+- **Known gaps:** no FMC support (FTD managed by FMC/CDO); RouterOS/pfSense/VyOS have no hardening push (read-only only); pfSense config.xml contains IPsec PSKs/password hashes and is stored like other backups; PAN/pfSense XML backups taken before `<commit>` are unparseable (kept; newer pulls are valid).
 
 ## Current status
-- **TEST runtime (code):** `72aada7` (PR #54 `fix/fw-partial-vip-stack`). Deployed 2026-11-15 21:58 America/Chicago via the maintainer workstation (`<ssh-user>` + `<ssh-key>` → `192.0.2.200` / `ittool`) with `install/server/upgrade.sh`. Rollback commit: `b9ae362`. Named backups: `/opt/mmit/data/backups/pre_fwpartial_20261116-035838.db`, `/opt/mmit/data/backups/pre_fwpartial_app_20261116-035838.tar.gz` (plus upgrade.sh snapshot `/opt/mmit/data/backups/upgrade/last_upgrade_20261116-035841`). Secrets were **not** rotated. A docs-only follow-up on this branch records this deploy; after that tip is applied, `main` = TEST at that commit (code still `72aada7`).
+- **TEST runtime (code):** `<commit>` (PR #54 `fix/fw-partial-vip-stack`). Deployed 2026-11-15 21:58 America/Chicago via the maintainer workstation (`<ssh-user>` + `<ssh-key>` → `192.0.2.200` / `ittool`) with `install/server/upgrade.sh`. Rollback commit: `<commit>`. Named backups: `/opt/mmit/data/backups/pre_fwpartial_20261116-035838.db`, `/opt/mmit/data/backups/pre_fwpartial_app_20261116-035838.tar.gz` (plus upgrade.sh snapshot `/opt/mmit/data/backups/upgrade/last_upgrade_20261116-035841`). Secrets were **not** rotated. A docs-only follow-up on this branch records this deploy; after that tip is applied, `main` = TEST at that commit (code still `<commit>`).
 - **LOGIN / counts:** LOGIN 200 before and after; service active; integrity ok; users 12 / assets 42 / tickets 5 / orgs 0 (unchanged). FortiGate saved banner opt-in on asset 15 left **on** (already 1; not flipped). Nightly vuln builtin remains disabled from #53.
 - **App version:** 0.20.0 (unreleased work under `[Unreleased]` in CHANGELOG; no tag/publish).
-- **Isolated sweep at `72aada7`:** **pass=72 fail=1 skip=5**, crawl **83 pages, 0 failures**. DATA_DIR `/tmp/mmit-e2e-UAWhaV`. The fail was `e2e_dcimx` (10 asserts then AssertionError) in the full sweep only. It is unrelated to the FortiGate parser change: a clean isolated `run_all.sh e2e_dcimx` afterward was **PASS 15 asserts**, and a direct `tests/e2e_dcimx.py` run was **ALL DCIMX PASS**. Treat as a full-sweep flake. Unit `tests/test_fwretrieve.py` **ALL FWRETRIEVE UNIT PASS** (includes the new nested-VIP case).
+- **Isolated sweep at `<commit>`:** **pass=72 fail=1 skip=5**, crawl **83 pages, 0 failures**. DATA_DIR `/tmp/mmit-e2e-UAWhaV`. The fail was `e2e_dcimx` (10 asserts then AssertionError) in the full sweep only. It is unrelated to the FortiGate parser change: a clean isolated `run_all.sh e2e_dcimx` afterward was **PASS 15 asserts**, and a direct `tests/e2e_dcimx.py` run was **ALL DCIMX PASS**. Treat as a full-sweep flake. Unit `tests/test_fwretrieve.py` **ALL FWRETRIEVE UNIT PASS** (includes the new nested-VIP case).
 - **Scheduler:** `mmit.service` on TEST; do not point isolated tests at `/opt/mmit/data`.
 - **Standing refusals:** no merges/public, no email/SMTP, no token mint, no Cloudflare bypass, no password/session/token rotation, no tenant remap, don't flip FortiGate banner, no real cloud destinations, never invent V-IDs, never let tests touch `/opt/mmit/data`. Lab FortiGate (asset 15) lifecycle dates **were accepted** on TEST this wave (see below). Asset 16 (PA-440) dates were already accepted earlier and were not changed.
 
 ## This wave (firewall Partial pulls, leftover PR close, FortiGate EOL accept)
 
-- **Leftover GitHub PRs closed (branches kept):** #2–#28 and #36–#53, 2026-11-15 21:46–21:48 America/Chicago. Each got a short comment that the change is already on `main` via the linear stack fast-forward to `b9ae362` (`main` = TEST) and that GitHub cannot mark it merged because the PR did not target `main`. #28's comment also notes the change landed via `0e56ae1` (#34). No branches were deleted. 45 closed, 0 failures; no PRs remained open afterward (until #54).
+- **Leftover GitHub PRs closed (branches kept):** #2–#28 and #36–#53, 2026-11-15 21:46–21:48 America/Chicago. Each got a short comment that the change is already on `main` via the linear stack fast-forward to `<commit>` (`main` = TEST) and that GitHub cannot mark it merged because the PR did not target `main`. #28's comment also notes the change landed via `<commit>` (#34). No branches were deleted. 45 closed, 0 failures; no PRs remained open afterward (until #54).
 - **Lab Palo Alto (asset 16):** an early retrieve was Partial because a rule used the predefined region `US`. That classification was already fixed in tree. Live read-only API retrieves through MMIT's normal path (saved device credential, no secrets printed, no device writes):
-  - Before (at `b9ae362`, retrieval #9, 21:52 America/Chicago): **Success**, 4 rules, 0 unresolved, `predefined_regions: US`, device info `PAN-OS 11.1.6-h40 PA-440`, ~1.4 s.
-  - After (at `72aada7`, retrieval #11, 21:59 America/Chicago): **Success**, same counts, ~4.3 s. SSH is not configured and was not tried. No parser change for this device.
-- **Lab FortiGate (asset 15):** SSL-VPN tunnel addresses, geography object `USA`, and the first VIP already resolved on `b9ae362`. Live read-only SSH retrieve through MMIT's normal path (saved Config-backup connection, banner opt-in left on and unchanged; API still HTTP 403 / skipped after the fix because SSH succeeded; no device permission changes):
+  - Before (at `<commit>`, retrieval #9, 21:52 America/Chicago): **Success**, 4 rules, 0 unresolved, `predefined_regions: US`, device info `PAN-OS 11.1.6-h40 PA-440`, ~1.4 s.
+  - After (at `<commit>`, retrieval #11, 21:59 America/Chicago): **Success**, same counts, ~4.3 s. SSH is not configured and was not tried. No parser change for this device.
+- **Lab FortiGate (asset 15):** SSL-VPN tunnel addresses, geography object `USA`, and the first VIP already resolved on `<commit>`. Live read-only SSH retrieve through MMIT's normal path (saved Config-backup connection, banner opt-in left on and unchanged; API still HTTP 403 / skipped after the fix because SSH succeeded; no device permission changes):
   - Before (retrieval #10, 21:53–21:54 America/Chicago, ~108 s): **Partial**, 6 unresolved VIP names (`CUST_VIP_2`, `_24`, `_30`, `_34`, `_39`, `_56`); only the first VIP was registered. 25 rules, 197 addresses.
   - Cause: FortiOS 7.4 `show full-configuration` nests `config quic` (and similar) under each VIP. The parser treated the inner `end` as leaving `config firewall vip`, so later VIP objects were never registered even though all 64 `CUST_VIP_*` objects are in the payload.
   - After (retrieval #12, 21:59–22:01 America/Chicago, ~108 s): **Success**, 0 unresolved, 25 rules, 263 addresses (all VIPs counted). Revalidating the pre-fix body with the new parser is also Success. Device info still falls back to hostname `Primary` because lab SSH dumps start at `#global_vdom=1` with no `#config-version=` header (leftover; analysis unaffected).
@@ -66,7 +66,7 @@ Items previously deferred and now done: SQLite login lockout (#46), tenant requi
 
 ## PR stack (historical; leftover open PRs closed 2026-11-15)
 
-PRs #2–#28 and #36–#53 were already on `main` via the linear fast-forward to `b9ae362`. They were closed on 2026-11-15 with a note to that effect; branches were not deleted. This table is the historical stack order, not a merge queue.
+PRs #2–#28 and #36–#53 were already on `main` via the linear fast-forward to `<commit>`. They were closed on 2026-11-15 with a note to that effect; branches were not deleted. This table is the historical stack order, not a merge queue.
 
 | PR | Branch | Role |
 |----|--------|------|
@@ -111,14 +111,14 @@ PRs #2–#28 and #36–#53 were already on `main` via the linear fast-forward to
 | #39 | `feature/cve-posture` | CVE/patch posture per customer (read-only) |
 | #40 | `feature/security-hardening` | Security hardening + optional TOTP MFA (pre-public) |
 | #41 | `feature/csrf-session-smoke` | CSRF/session smoke + fetch tokens; post-#40 form fixes |
-| #42 | `feature/upload-limits` | Upload size/type limits on every remaining import path; harness P4/scanner pin (`1b86c7f`) |
+| #42 | `feature/upload-limits` | Upload size/type limits on every remaining import path; harness P4/scanner pin (`<commit>`) |
 | #43 | `fix/login-form-body` | Fix browser login 422: CSRF middleware replays form body; friendly HTML validation errors |
 | #44 | `feature/asset-page-lifecycle` | Lifecycle lookup + Accept and fill on the CMDB asset page |
 | #45 | `feature/browser-form-sweep` | Browser-path form sweep (cookies + hidden csrf_token only) |
 | #46 | `feature/sqlite-lockout-store` | SQLite login lockout shared across workers |
 | #47 | `feature/tenant-require-mfa` | Per-tenant require_mfa opt-in (default off) |
 | #48 | `feature/snmpv3-only` | SNMPv3 only; retire leftover v2c communities (do not poll them) |
-| #49 | `feature/hw-os-eol` | Hardware EOL vs OS EOL; FortiGate 61E matching including serial (`d116df8`) |
+| #49 | `feature/hw-os-eol` | Hardware EOL vs OS EOL; FortiGate 61E matching including serial (`<commit>`) |
 | #50 | `feature/custdir-charge-codes` | Customer contact directory + charge codes; intake design note |
 | #51 | `feature/access-model-design` | Access model design only (no implementation) |
 | #52 | `feature/eol-label-e2e` | Align lifecycle e2e copy with Hardware/OS/Overall labels + this STATE_OF_BUILD handoff |
@@ -146,14 +146,14 @@ Current TEST runtime and rollback: see **Current status** below. Older notes fur
 
 ## Current status (2026-11-06 23:50 CST)
 
-- **TEST runtime:** `fb0a70b` (PR #18 vendor lifecycle, stacked on #17), deployed 2026-11-09 ~15:30 CST; previous `debc28a`. Backup `pre_life_20261109-213026` (db+app); rollback prev=`debc28a`. LOGIN 200; TRACEBACKS 0; counts 12/42/5/0. PA-440 preview-only verified (EOS 2027-03-22 / EOL 2032-03-21); CMDB not accepted.
-- **Rollback (pre-ff5e8af → `d29d022`):** DB `/opt/mmit/data/backups/pre_poam_20261109-205703.db`, app `/opt/mmit/data/backups/pre_poam_app_20261109-205703.tar.gz`. Earlier: `pre_setupfix_20261109-203843.*` (→ `e01111d`/`c1f078e`).
+- **TEST runtime:** `<commit>` (PR #18 vendor lifecycle, stacked on #17), deployed 2026-11-09 ~15:30 CST; previous `<commit>`. Backup `pre_life_20261109-213026` (db+app); rollback prev=`<commit>`. LOGIN 200; TRACEBACKS 0; counts 12/42/5/0. PA-440 preview-only verified (EOS 2027-03-22 / EOL 2032-03-21); CMDB not accepted.
+- **Rollback (pre-<commit> → `<commit>`):** DB `/opt/mmit/data/backups/pre_poam_20261109-205703.db`, app `/opt/mmit/data/backups/pre_poam_app_20261109-205703.tar.gz`. Earlier: `pre_setupfix_20261109-203843.*` (→ `<commit>`/`<commit>`).
 - **Live FortiGate SSH (asset 15, ~23:44 CST, read-only, user-saved SSH credential, banner acceptance as a per-run opt-in; saved setting left OFF; nothing persisted):** session OK in ~107 s, 1,390,434 bytes, 42,582 lines from `#global_vdom=1`/`config system global` to final `end`; collector check ok; parser: 25 policies, 163 addresses, 21 groups, 78 services, 9 NAT, 81 secrets redacted. Marked **Partial**: 10 unresolved address references (e.g. `SSLVPN_TUNNEL_ADDR1`, `USA`, `CUST_VIP_1`) — cause not investigated (parser coverage of some FortiOS object types is a candidate, unverified). Device version empty (CLI output has no `#config-version` header). To persist: tick *Accept FortiGate login banner (SSH)* in Edit connection and press *Pull now*.
 - **Legacy version #1 on asset 15** (733 bytes, 2026-11-06 23:02 CST, pre-fix collector): verified to be the login banner + `(Press 'a' to accept):` only — no configuration. Kept, now shown as *incomplete* and cannot be approved as baseline; root cause (collector stored any non-empty output) fixed.
 - **Agent install (PR #8):** wizard generated `curl -fsSL-k` (invalid) when insecure TLS was chosen — fixed to `curl -fsSL -k` (and `curl -fsSL` without it; API examples `curl -s -k`). Enrollment errors are now one actionable line; the Linux installer stops without creating the service. The agent's client identification is unchanged. Public-hostname enrollment: a Python-default probe via the public MMIT hostname got Cloudflare 403 `error code: 1010` and the user's failed attempts are absent from MMIT logs; not established as the sole cause. Internal URL works (user enrolled asset 37 on 192.0.2.45). Proxy access for `/api/agent/*` must be configured deliberately by the proxy administrator if the public hostname is wanted.
-- **Older rollback points (history):** `pre_fwbanner_20261107-051031.*` (→ `1da8f6d`), `pre_fwfallback_20261107-045805.*` (→ `7046608`), `pre_fwretrieve_20261107-041622.*` (→ `eaad431`). Stamps server-local (UTC).
-- **History — live FortiGate SSH at runtime 57214e1 (asset 15, user-attached credential, opt-in OFF, read-only, ~23:12 CST):** session reached the FortiGate prompt `(Press 'a' to accept):` and stopped as designed — "device shows a login banner that must be accepted … enable 'Accept FortiGate login banner'". Nothing was sent. The opt-in was **not** enabled on the live connection (needs the user's action under Edit connection), so a full live SSH config pull through the banner is **not yet verified**. The existing version #1 on that target (733 bytes, 23:02 CST, pulled by the pre-57214e1 collector) was not inspected; its size suggests it is not a full configuration.
-- **History — live Retrieve config at runtime 1da8f6d, Auto (read-only, operator-initiated `deploy-verify`, ~22:58 CST):**
+- **Older rollback points (history):** `pre_fwbanner_20261107-051031.*` (→ `<commit>`), `pre_fwfallback_20261107-045805.*` (→ `<commit>`), `pre_fwretrieve_20261107-041622.*` (→ `<commit>`). Stamps server-local (UTC).
+- **History — live FortiGate SSH at runtime <commit> (asset 15, user-attached credential, opt-in OFF, read-only, ~23:12 CST):** session reached the FortiGate prompt `(Press 'a' to accept):` and stopped as designed — "device shows a login banner that must be accepted … enable 'Accept FortiGate login banner'". Nothing was sent. The opt-in was **not** enabled on the live connection (needs the user's action under Edit connection), so a full live SSH config pull through the banner is **not yet verified**. The existing version #1 on that target (733 bytes, 23:02 CST, pulled by the pre-<commit> collector) was not inspected; its size suggests it is not a full configuration.
+- **History — live Retrieve config at runtime <commit>, Auto (read-only, operator-initiated `deploy-verify`, ~22:58 CST):**
   - Lab Palo Alto (16): API → **Partial** (4 rules, 25 addresses, 3 groups, 0 services, 0 NAT; reason `1 unresolved address references (e.g. US)` — "US" not found among retrieved address objects/groups, cause not investigated; device version empty). SSH: not configured (no SSH credential saved for this device) — not tried.
   - Lab Fortigate (15): Config-backup connection (SSH) → **not configured** (no credential attached); API device credential → **denied (HTTP 403)**. Result Failed; cause of the 403 not diagnosed; no device permissions changed.
   - Lab Fortigate backup target (created by the user, SSH, no credential): failed with `SSHException: No authentication methods available`. **Verified cause:** the old collector fell back to the device's *API* credential for an SSH connection, so no username/password reached paramiko. Fixed (method-strict credentials + pre-connect check); the live target was **not** edited or deleted — use *Edit connection* to pick an SSH credential or switch to API, then *Pull now*.
@@ -251,25 +251,25 @@ No SSH retries, credential/auth changes, merges, ownership mapping, device resto
 
 ## TEST deploy (2026-11-06 evening)
 
-- **Deployed:** `4680ba6` on `192.0.2.200` via `<ssh-user>` + `<ssh-key>` from the maintainer workstation; standard `install/server/install.sh`.
-- **Prior DEPLOYED_COMMIT file:** `3a051a3` (stale vs earlier KB-era tree). After clean re-extract: markers `sync_scan(org_id=None)`, `org_out_of_scope`, emit `int(org_id)` present.
+- **Deployed:** `<commit>` on `192.0.2.200` via `<ssh-user>` + `<ssh-key>` from the maintainer workstation; standard `install/server/install.sh`.
+- **Prior DEPLOYED_COMMIT file:** `<commit>` (stale vs earlier KB-era tree). After clean re-extract: markers `sync_scan(org_id=None)`, `org_out_of_scope`, emit `int(org_id)` present.
 - **Backups:** `/opt/mmit/data/backups/pre_pr3_20261106-211623.db`, `/opt/mmit/data/backups/pre_pr3_app_20261106-211623.tar.gz` (also `pre_pr3_20261106-211602.db`).
 - **Preserved counts:** users 11, assets 41, orgs 0, tickets 5, kb 0 (pre=post).
 - **Service:** `mmit` active; `/login` HTTPS 200; `/health` 303 (front-end redirect — installer reported Health HTTP 200).
 - **Session probe:** `initial_admin_password.txt` POST → 401 (password rotated; not reset). No credential changes.
 - First install attempt left root-owned `/tmp/mmit` so unzip did not refresh; **fixed with `sudo rm -rf /tmp/mmit` + reinstall**.
 
-## Licenses import scoping (after 4106b07)
+## Licenses import scoping (after <commit>)
 
 - `import_inventory()` org-scoped + role-checked; `sam_inventory.org_id` additive column. `/licenses` + `/sam` **still temporary_denied** (position/ELP/API/check/tick/products/entitlements not yet scoped).
 - `tests/e2e_licenses.py` fails at import on **baseline too**: its non-platform `Finance` user is blocked by the PR#1 module lock (legacy-role e2e, not an import regression). Needs rewrite to platform admin + tenant cases at unlock time.
-- **Not deployed** to TEST (runtime stays `4680ba6`).
+- **Not deployed** to TEST (runtime stays `<commit>`).
 
-## Licenses / SAM tenant unlock (after eb92dd0)
+## Licenses / SAM tenant unlock (after <commit>)
 
 - Ownership model: shared product catalog (NULL org) + org-owned products/entitlements/inventory/assignments (`sam_assign`)/host cores (`sam_org_hosts`). Additive migrate, no backfill.
 - All `/licenses` routes, ELP CSV, `/api/licenses/position`, import (inventory/hosts/replace), check and daily tick scoped; global admin all-view + `?org=` filter; multi-tenant ISSO union; readonly no writes.
-- Fixed regression from eb92dd0: inventory CSV cores/procs columns were no longer captured.
+- Fixed regression from <commit>: inventory CSV cores/procs columns were no longer captured.
 - Fixed pre-existing leak: `/api/licenses/position` was not under the `/licenses` lock prefix and returned global data to any VIEW-group user.
 - `tests/e2e_licenses.py` rewritten (platform admin + A/B/C + readonly + ISSO). Refuses to run if alert sinks are configured.
 - Known limit: `alerts.fire` delivers to one global sink; tenant alerts are labelled `[org]` but not routed per tenant.
@@ -285,9 +285,9 @@ No SSH retries, credential/auth changes, merges, ownership mapping, device resto
 ## Reliable full-suite baseline (tests/baseline.sh)
 
 Isolated: fresh worktree + state dir, `env -i` (an inherited `ITOPS_DB` from another shell previously broke `e2e_test`), readiness wait, per-run `E2E_NTP_DIR`/`E2E_CFG_DIR` (previously defaulted to `/tmp/p3`, breaking `e2e_ntp`/`e2e_netcfg`/`e2e_fwrules` in non-default dirs; `run_all.sh` fixed too).
-Results, same conditions: eb92dd0 vs PR #4 tip identical except `e2e_licenses` (fixed) and new `e2e_alert_scope`. `main` (6028df4) cannot start on a fresh DB (`no such column: vrf` in seed), so a pre-tenancy comparison is not possible.
+Results, same conditions: <commit> vs PR #4 tip identical except `e2e_licenses` (fixed) and new `e2e_alert_scope`. `main` (<commit>) cannot start on a fresh DB (`no such column: vrf` in seed), so a pre-tenancy comparison is not possible.
 
-Remaining failures classified (none are regressions vs eb92dd0):
+Remaining failures classified (none are regressions vs <commit>):
 | Suite | Cause | Class |
 |---|---|---|
 | e2e_p3 | `nmap` not installed on test box | fixture/env |
@@ -324,40 +324,40 @@ Suites rewritten with explicit org A/B memberships + negative cross-tenant cases
 ### Vendor lifecycle EOL lookup (PR #18, stacked on #17)
 - Preview→accept CMDB lifecycle dates (hardware + OS); curated PA-440; endoflife.date OS; Cisco EoX stub off-by-default.
 - e2e_lifecycle PASS; PA-440 TEST verify is preview-only (do not accept into live record).
-- TEST: commit `fb0a70b`; backup `pre_life_20261109-213026`; Lab Palo Alto (asset 16) preview showed EOS 2027-03-22 / EOL 2032-03-21; preview discarded; lifecycle_rows=0; eol_date unchanged.
+- TEST: commit `<commit>`; backup `pre_life_20261109-213026`; Lab Palo Alto (asset 16) preview showed EOS 2027-03-22 / EOL 2032-03-21; preview discarded; lifecycle_rows=0; eol_date unchanged.
 
 ### POA&M reopen + closed-drift retention (PR #17, stacked on #16)
 - Completed POA&M items can be reopened (Ongoing) with milestone history + comment stamp; tenant write required.
 - Config keep-N retention protects versions referenced by closed/superseded/reverted drift by default (`protect_closed_drift`, configurable per target).
-- TEST: commit `debc28a`; backup `pre_polish_20261109-212432`; LOGIN 200 / TRACEBACKS 0 / counts unchanged; protect_closed_drift column migrated.
+- TEST: commit `<commit>`; backup `pre_polish_20261109-212432`; LOGIN 200 / TRACEBACKS 0 / counts unchanged; protect_closed_drift column migrated.
 
 ### FortiGate fixes (PR #16, stacked on #15)
 - API 403/401: clear denied text with access-profile + Trusted Hosts guidance (read-only; no device/credential changes).
 - Unresolved refs: parse VIP/VIPGRP/IPPOOL + non-subnet address types + SSL-VPN tunnel/built-ins.
 - Blank version: fall back to status JSON / CLI Version / hostname+buildno when `#config-version=` missing.
 - `test_fwretrieve` + `e2e_fwretrieve` PASS.
-- TEST: commit `06f3753`; backup `/opt/mmit/data/backups/pre_forti_20261109-211909.{db,tar.gz}`; rollback to `2ac72f8`; LOGIN 200 / TRACEBACKS 0 / counts unchanged.
+- TEST: commit `<commit>`; backup `/opt/mmit/data/backups/pre_forti_20261109-211909.{db,tar.gz}`; rollback to `<commit>`; LOGIN 200 / TRACEBACKS 0 / counts unchanged.
 
 ### STIG review carry-forward (PR #15, stacked on #14)
 - Rule_Ver + SHA-256 check-digest carry-forward (STIG Manager approach, Python reimplementation with attribution; ReviewParser.js not embedded).
 - `stig_reviews` tenant-scoped via asset org_id; CKL/CKLB/XCCDF import improvements; UI badges + Carry reviews forward.
 - e2e_stig_carry (synthetic two-revision frameworks; no DISA zip). Tenancy suites re-run; stale temporary-denied assertions updated for unlocked modules.
-- TEST: commit `2ac72f8`; backup `/opt/mmit/data/backups/pre_stig_20261109-211322.{db,tar.gz}`; rollback to `ff5e8af`; LOGIN 200 / TRACEBACKS 0 / counts unchanged.
+- TEST: commit `<commit>`; backup `/opt/mmit/data/backups/pre_stig_20261109-211322.{db,tar.gz}`; rollback to `<commit>`; LOGIN 200 / TRACEBACKS 0 / counts unchanged.
 
 ### POA&M tracker (PR #14, stacked on #13)
 - DoW-template POA&M with tenant isolation, ISSO assignment, milestone history, completed sheet, XLSX/CSV export.
 - e2e_poam covers A/B isolation, readonly 403, XLSX sheet/column structure, completed move, history.
 
-### Isolated run_all dependable — TEST full sweep (tip f170b43, then 8c1d8e0)
+### Isolated run_all dependable — TEST full sweep (tip <commit>, then <commit>)
 - Full isolated `tests/run_all.sh` on TEST: **SUMMARY pass=59 fail=1 skip=5**; crawl 83 pages, 0 failures.
 - SKIP (with reason): e2e_p3 (scan capability), e2e_grc (thin NIST fixture catalog), e2e_conmon (depends on grc), e2e_selfbackup (HA standby pwfile), e2e_stigview (no seeded STIG/CIS in isolate).
-- FAIL: e2e_vulnscan offline OSV assert — host-key reset covered only 127.0.0.1 while localhost kept a stale pin / paramiko flake. Fixed in `8c1d8e0` (reset all targets + one offline retry).
+- FAIL: e2e_vulnscan offline OSV assert — host-key reset covered only 127.0.0.1 while localhost kept a stale pin / paramiko flake. Fixed in `<commit>` (reset all targets + one offline retry).
 - Backup used for that deploy: `pre_dep_20261110-001702`.
 ### Per-customer report (PR #36, stacked on #35)
 - Module `app/p4/custreport.py` + `customer_report.html`; nav Reports → Customer report; MODULE_ACCESS `/reports` tenant.
 - Global/tenant admin only; on-demand HTML + XLSX; no email/scheduling.
 - e2e_customer_report in run_all.
-### Per-customer report TEST deploy (tip ddca9fb)
+### Per-customer report TEST deploy (tip <commit>)
 - Backup: `pre_crpt_20261110-002920.{db,tar.gz}`; install via `MMIT_ACCEPT_LICENSE=yes` `install/server/install.sh`.
 - LOGIN 200; TRACEBACKS=0; counts users|12 assets|42 tickets|5 orgs|0 (unchanged).
 - `app/p4/custreport.py` present on TEST; `/reports/customer` registered (auth required).
@@ -373,7 +373,7 @@ Suites rewritten with explicit org A/B memberships + negative cross-tenant cases
 ### CVE posture (PR #39, stacked on #38)
 - Module `cveposture`: `/posture/cve` tenant-isolated open-CVE dashboard; e2e_cve_posture.
 
-### Confirmatory isolated sweep (tip 25b8fb7, after #37–#39)
+### Confirmatory isolated sweep (tip <commit>, after #37–#39)
 - TEST deploy backup `pre_tip39_20261110-004913`; LOGIN 200; #37 help docs present.
 - Full isolated `run_all`: **SUMMARY pass=63 fail=0 skip=5**; crawl 83 pages, 0 failures.
 - SKIP (reasoned only): e2e_p3, e2e_grc, e2e_conmon, e2e_selfbackup, e2e_stigview.

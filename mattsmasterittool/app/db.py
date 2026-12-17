@@ -3,12 +3,17 @@ DB_PATH = os.environ.get("ITOPS_DB", os.path.join(os.path.dirname(__file__), "..
 DATA_DIR = os.path.dirname(os.path.abspath(DB_PATH))
 from .isolation import guard_app_data_dir
 guard_app_data_dir(DATA_DIR)
-GROUPS = ["Admin", "Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "Customer", "HR"]
+GROUPS = ["Admin", "Auditor", "BD", "Contracts", "Customer", "Executive", "Finance", "FSO", "Help Desk", "HR", "ISSO", "Network", "PM", "Pricing", "Proposal", "Server", "TimeApprover"]
+# E-00 business access groups (provider-side staff; they grant no permissions of their own yet, later E pages gate on them).
+BUSINESS_GROUPS = ("BD", "Contracts", "Executive", "FSO", "Pricing", "Proposal", "TimeApprover")
 # Older / alternate spellings seen in routes, SSO claims and imports -> official role. Applied by migrate_groups() and at login.
 GROUP_ALIASES = {"helpdesk": "Help Desk", "help desk": "Help Desk", "service desk": "Help Desk", "servicedesk": "Help Desk",
                  "security": "ISSO", "systems": "Server", "sysadmin": "Server", "servers": "Server", "networks": "Network",
                  "finance": "Finance", "pm": "PM", "isso": "ISSO", "auditor": "Auditor", "customer": "Customer", "admin": "Admin",
-                 "network": "Network", "server": "Server", "hr": "HR", "human resources": "HR"}
+                 "network": "Network", "server": "Server", "hr": "HR", "human resources": "HR",
+                 "bd": "BD", "business development": "BD", "contracts": "Contracts", "executive": "Executive", "fso": "FSO",
+                 "pricing": "Pricing", "proposal": "Proposal", "proposals": "Proposal", "timeapprover": "TimeApprover",
+                 "time approver": "TimeApprover", "time_approver": "TimeApprover"}
 
 def canon_groups(groups):
     """'Helpdesk, Security' -> ['Help Desk', 'ISSO']: official names, original order, no duplicates. Unknown names are kept."""
@@ -66,12 +71,150 @@ def _keep_open():
         except sqlite3.Error:
             pass
 
-def conn():
+# ------------------------------------------------------------------ B-68: one connection per HTTP request (per thread of that request)
+# Opening a connection costs ~3 ms on this schema (every new connection re-reads the ~100 KB schema on its first statement, and
+# PRAGMA journal_mode takes a lock), and one request used to open dozens: ~60 on a sign-in, where the password-policy lookup alone
+# opened ~20, and ~190 on the home page. During a request, conn() hands out a connection kept for that request instead of opening a new one.
+# Each thread that works on the request (the endpoint's threadpool thread, a worker thread it starts) gets its own kept connection, so two
+# threads never share a transaction.
+# Each 'with conn() as c:' block is still its own transaction with the same commit/rollback rules as before:
+#   - the outermost block commits (or rolls back) when it exits, exactly like closing its own connection did;
+#   - a block opened while another block on the same thread is still open (a helper called inside a 'with conn()' block) runs in a
+#     SAVEPOINT, so its writes become durable only when the outermost block commits, and a failure rolls back only that block.
+# Code that runs outside a request (startup, background jobs) keeps opening and closing its own connection.
+import contextvars as _cv, threading as _th
+_REQ = _cv.ContextVar("mmit_request_db", default=None)
+
+class _ReqState:
+    """Connections kept for one request, one per thread."""
+    __slots__ = ("by_thread", "lock", "closed")
+    def __init__(self):
+        self.by_thread = {}; self.lock = _th.Lock(); self.closed = False
+
+class _ThreadState:
+    __slots__ = ("c", "stack", "n")
+    def __init__(self):
+        self.c = None; self.stack = []; self.n = 0
+
+def request_begin():
+    """Start per-request connection reuse for this context (called by RequestConnMiddleware). Returns a token for request_end."""
+    return _REQ.set(_ReqState())
+
+def _close_quiet(c):
+    try:
+        if c.in_transaction: c.rollback()
+    except sqlite3.Error:
+        pass
+    try: c.close()
+    except sqlite3.Error: pass
+
+def request_end(token):
+    req = _REQ.get()
+    _REQ.reset(token)
+    if req is None: return
+    with req.lock:
+        req.closed = True
+        states = list(req.by_thread.values()); req.by_thread.clear()
+    for st in states:
+        if st.c is not None: _close_quiet(st.c); st.c = None
+
+def _thread_state():
+    """The kept-connection slot of the current thread for the current request, or None outside a request."""
+    req = _REQ.get()
+    if req is None or req.closed: return None
+    tid = _th.get_ident()
+    st = req.by_thread.get(tid)
+    if st is None:
+        with req.lock:
+            st = req.by_thread.get(tid)
+            if st is None:
+                st = req.by_thread[tid] = _ThreadState()
+    return st
+
+def _open():
     _keep_open()
     c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10, factory=_Conn)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     return c
+
+class _SharedConn:
+    """One 'with conn() as c:' block on the connection kept for this request thread. Attribute access goes to the real connection."""
+    __slots__ = ("_st", "_c", "_sp", "_depth")
+    def __init__(self, st):
+        self._st = st; self._c = None; self._sp = None; self._depth = None
+    def __getattr__(self, name):
+        c = object.__getattribute__(self, "_c")
+        if c is None:
+            if object.__getattribute__(self, "_depth") is not None:
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+            st = object.__getattribute__(self, "_st")
+            if st.c is None: st.c = _open()
+            c = self._c = st.c   # used without 'with' (auditfwd): the kept connection, closed when the request ends
+        return getattr(c, name)
+    def __enter__(self):
+        st = self._st
+        if st.c is None: st.c = _open()
+        self._c = c = st.c
+        d = len(st.stack)
+        self._depth = d
+        if d:
+            st.n += 1; self._sp = f"mmit_sp_{st.n}"
+            c.execute("SAVEPOINT " + self._sp)
+        st.stack.append(self)
+        return self
+    def _release(self, exc):
+        if self._sp is not None:
+            if exc: self._c.execute("ROLLBACK TO " + self._sp)
+            self._c.execute("RELEASE " + self._sp)
+        elif exc: self._c.rollback()
+        else: self._c.commit()
+    def __exit__(self, et, ev, tb):
+        st = self._st
+        try:
+            if self._c is None: return False
+            if st.stack and st.stack[-1] is self:
+                st.stack.pop()
+                self._release(et is not None)
+            else:
+                # ended out of order (kept past its block): undo it and anything opened inside it
+                while st.stack and st.stack[-1] is not self:
+                    top = st.stack.pop(); top._release(True); top._c = None
+                if st.stack:
+                    st.stack.pop(); self._release(True)
+        finally:
+            self._c = None
+        return False
+    def close(self):
+        # an explicit close must not close the connection the rest of the request still uses; it is closed when the request ends
+        self._c = None
+
+def conn():
+    st = _thread_state()
+    if st is not None: return _SharedConn(st)
+    return _open()
+
+class RequestConnMiddleware:
+    """Pure ASGI: per-request connection reuse (B-68). Outermost, so every middleware and route inside shares the connection."""
+    def __init__(self, app): self.app = app
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        token = request_begin()
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            request_end(token)
+
+def data_version():
+    """B-68: a value that changes whenever any OTHER connection (another request, thread, process or CLI tool) commits a change to this
+    database. Read on the idle anchor connection, so it costs microseconds. None when it cannot be read (callers then skip caching)."""
+    _keep_open()
+    c = _anchor["c"]
+    if c is None or _anchor["path"] != DB_PATH: return None
+    try: return c.execute("PRAGMA data_version").fetchone()[0]
+    except sqlite3.Error: return None
+
 
 def now(): return dt.datetime.now().replace(microsecond=0).isoformat(sep=" ")
 

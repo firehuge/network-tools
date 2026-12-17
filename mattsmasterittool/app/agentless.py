@@ -64,7 +64,7 @@ GigaVUE-OS (H-series CLI): 'username svc-mmit role add monitor' (read-only), SSH
 2. Log in as svc-mmit > profile menu > API Access > Generate key. Paste below.
 Header used: Authorization: ExtraHop apikey=<key>.""",
    "fields": [("api_key", "API key", "password")]},
- "cisco": {"label": "Cisco IOS / IOS-XE / NX-OS / ASA (read-only SSH)", "type": "Switch", "methods": ["ssh", "snmp"], "port": 22,
+ "cisco": {"label": "Cisco IOS / IOS XE (incl. Catalyst 8000v) / NX-OS / ASA (read-only SSH)", "type": "Switch", "methods": ["ssh", "snmp"], "port": 22,
    "ssh": """IOS/IOS-XE:  username svc-mmit privilege 1 secret <pw>   (privilege 1 = show only)
              line vty 0 15 / access-class MMIT-MGMT in    (permit this server)
 NX-OS:       username svc-mmit password <pw> role network-operator

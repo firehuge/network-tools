@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS rbac_assign(username TEXT PRIMARY KEY, template_key T
 CREATE TABLE IF NOT EXISTS rbac_idp_map(idp_group TEXT PRIMARY KEY, template_key TEXT, ts TEXT, by_user TEXT, org_id INTEGER, scope TEXT);
 """
 
-STAFF = ("Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "HR")
+STAFF = ("Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "HR") + db.BUSINESS_GROUPS   # E-00 business groups are MSP-side
 # key, name, side, groups, tenant_role, scope, platform_admin, auditor, description   (alphabetical by name)
 TEMPLATES = [
     ("customer_admin", "Customer Admin", "customer", "Help Desk,Network,Server", "tenant_admin", "own", 0, 0,
@@ -88,7 +88,7 @@ def legacy_template(groups, platform_admin, auditor, roles):
     if auditor: return "customer_auditor", "own"
     if not (gl & set(STAFF)): return ("customer_admin" if "tenant_admin" in roles else "customer_user"), "own"
     order = [("ISSO", "msp_compliance"), ("Network", "msp_noc"), ("Server", "msp_noc"), ("Help Desk", "msp_service_desk"),
-             ("Finance", "msp_business"), ("PM", "msp_business"), ("HR", "msp_hr"), ("Auditor", "msp_readonly")]
+             ("Finance", "msp_business"), ("PM", "msp_business"), ("HR", "msp_hr"), ("Auditor", "msp_readonly")] + [(g, "msp_business") for g in db.BUSINESS_GROUPS]
     return next(k for g, k in order if g in gl), "assigned"
 
 def template(key):
@@ -219,9 +219,7 @@ def revoke_idp_access(username):
 def matrix():
     """[(section, href, label, groups)] x template -> allowed (bool) using the same nav rule the sidebar uses."""
     from .. import nav
-    rows = []
-    for name, _k, items in nav.NAV:
-        for h, l, g in items: rows.append((name, h, l, g))
+    rows = [(sec, h, l, g) for h, l, g, sec in nav.all_items()]
     out = {}
     for k, n, side, g, role, scope, pa, aud, _d in TEMPLATES:
         fake = {"username": f"tpl:{k}", "group_list": canon_groups(g), "is_platform_admin": bool(pa), "is_admin": bool(pa),
@@ -230,10 +228,11 @@ def matrix():
     return rows, out
 
 def nav_item_for(path):
-    """Longest NAV/EXTRA href that is a prefix of path (None when the path is not a menu page)."""
+    """Longest gated href (nav.gate_items(): the old NAV/EXTRA pages, B-70 registry GATED) that is a prefix of path (None when
+    the path is not a gated page)."""
     from .. import nav
     best = None
-    cands = [(h, g) for _n, _k, items in nav.NAV for h, _l, g in items] + list(nav.EXTRA.items())
+    cands = nav.gate_items()
     for h, g in cands:
         if h != "/" and (path == h or path.startswith(h.rstrip("/") + "/")) and (best is None or len(h) > len(best[0])): best = (h, g)
     return best

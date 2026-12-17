@@ -1,0 +1,302 @@
+[
+ {
+  "path": "/api/",
+  "match": "prefix",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/ha/health",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/ha/snapshot",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/ha/status",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/ocr/status.json",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/status.json",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/supply-chain/summary.json",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/topology.json",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/openapi.json",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/docs",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/docs/oauth2-redirect",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/redoc",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/status/rss",
+  "match": "exact",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/.well-known/",
+  "match": "prefix",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/scim/",
+  "match": "prefix",
+  "kind": "api",
+  "reason": "JSON or machine endpoint, no page"
+ },
+ {
+  "path": "/login",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/login/mfa",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/logout",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/forgot",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/lock",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/reset/",
+  "match": "prefix",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/setup/first-admin",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/sso/",
+  "match": "prefix",
+  "kind": "auth",
+  "reason": "sign-in, sign-out and first-run flow"
+ },
+ {
+  "path": "/me/",
+  "match": "prefix",
+  "kind": "auth",
+  "reason": "personal account pages opened from the user menu, not the sidebar"
+ },
+ {
+  "path": "/status",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "signed-out public status page"
+ },
+ {
+  "path": "/agent/",
+  "match": "prefix",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/assets.template.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/audit.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/audit.xlsx",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/certs-ca.pem",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/contacts.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/evidence/stale.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/people.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/software.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/vuln-due.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/time/reports/export",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/approvals/pubkey.pem",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/export/",
+  "match": "prefix",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/remediation/package/",
+  "match": "prefix",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/banner",
+  "match": "exact",
+  "kind": "fragment",
+  "reason": "part of another page (banner, status chip, audit head)"
+ },
+ {
+  "path": "/banner/after",
+  "match": "exact",
+  "kind": "fragment",
+  "reason": "part of another page (banner, status chip, audit head)"
+ },
+ {
+  "path": "/about/update-status",
+  "match": "exact",
+  "kind": "fragment",
+  "reason": "part of another page (banner, status chip, audit head)"
+ },
+ {
+  "path": "/audit/head",
+  "match": "exact",
+  "kind": "fragment",
+  "reason": "part of another page (banner, status chip, audit head)"
+ },
+ {
+  "path": "/audit/verify",
+  "match": "exact",
+  "kind": "fragment",
+  "reason": "part of another page (banner, status chip, audit head)"
+ },
+ {
+  "path": "/m/",
+  "match": "prefix",
+  "kind": "mobile",
+  "reason": "mobile view of a page that has a menu entry"
+ },
+ {
+  "path": "/cmdb",
+  "match": "exact",
+  "kind": "redirect",
+  "reason": "legacy URL that redirects to its page"
+ },
+ {
+  "path": "/sam",
+  "match": "exact",
+  "kind": "redirect",
+  "reason": "legacy URL that redirects to its page"
+ },
+ {
+  "path": "/static",
+  "match": "prefix",
+  "kind": "static",
+  "reason": "static files"
+ },
+ {
+  "path": "/search",
+  "match": "exact",
+  "kind": "topbar",
+  "reason": "top-bar search results and theme switch"
+ },
+ {
+  "path": "/theme/",
+  "match": "prefix",
+  "kind": "topbar",
+  "reason": "top-bar search results and theme switch"
+ }
+]

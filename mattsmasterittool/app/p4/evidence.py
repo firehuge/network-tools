@@ -91,7 +91,7 @@ def verify_chain(aid, events=None):
 # ---------------- policy and freshness ----------------
 def framework_key(r):
     if r.get("fw_id"): return (q("SELECT key FROM frameworks WHERE id=?", (r["fw_id"],), one=True) or {}).get("key") or ""
-    return "network-stig" if (r.get("domain") or "linux") == "network" else "linux"
+    return {"network": "network-stig", "windows": "windows"}.get(r.get("domain") or "linux", "linux")
 
 def max_age(severity, fk="", cid=""):
     o = q("SELECT max_age_days FROM control_evidence_policy WHERE framework_key=? AND ctrl_id=?", (fk, cid), one=True) if fk and cid else None
@@ -119,15 +119,25 @@ def worst(states):
     return min(states, key=order.index) if states else "none"
 
 # ---------------- creation hook (called by linux_evidence.save_items) ----------------
+import contextvars, contextlib
+_COLLECTOR = contextvars.ContextVar("evidence_collector", default=None)
+
+@contextlib.contextmanager
+def collecting(collector):
+    """Artifacts stored inside the block are recorded with this collector (a connector that read the device itself)."""
+    tok = _COLLECTOR.set(collector)
+    try: yield
+    finally: _COLLECTOR.reset(tok)
+
 def on_item(item_id, result_id, asset_id, op, command, collector=None, who="system"):
     r = q("SELECT * FROM linux_evid_results WHERE id=?", (result_id,), one=True) or {}
     a = q("SELECT name, org_id FROM assets WHERE id=?", (asset_id,), one=True) or {}
-    net = (r.get("domain") or "linux") == "network"
-    col = collector or ("derived" if net else "ssh"); ts = utcnow()
+    net = (r.get("domain") or "linux") in ("network", "windows")   # evidence derived from stored configuration, not pulled over SSH
+    col = collector or _COLLECTOR.get() or ("derived" if net else "ssh"); ts = utcnow()
     from .. import meta
     ex("UPDATE linux_evid_items SET collector=?, op_id=?, collected_start=COALESCE(collected_start,?), collected_end=COALESCE(collected_end,?), mmit_version=?, target_label=?, "
        "redaction_ver=?, mime='text/plain', derivation=?, max_age_days=?, tenant_id=? WHERE id=?",
-       (col, None if col == "upload" else op, ts, ts, meta.APP_VERSION, a.get("name"), 0 if col == "upload" else REDACTION_VER, "excerpt" if net and col != "upload" else None,
+       (col, None if col == "upload" else op, ts, ts, meta.APP_VERSION, a.get("name"), 0 if col == "upload" else REDACTION_VER, "excerpt" if net and col == "derived" else None,
         max_age(r.get("severity"), framework_key(r), r.get("rule")), a.get("org_id"), item_id))
     it = q("SELECT sha256, size FROM linux_evid_items WHERE id=?", (item_id,), one=True) or {}
     event(item_id, who, "created", {"sha256": it.get("sha256"), "size": it.get("size"), "collector": col, "op": op, "result": result_id},

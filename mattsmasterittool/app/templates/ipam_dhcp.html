@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<p><a href="/ipam">← IPAM</a></p><h1>DHCP scopes &amp; leases</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% extends "base.html" %}{% block body %}<p><a href="/ipam">← Addresses</a></p><h1>DHCP leases</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% if conflicts %}<div class="card"><h3>Problems</h3><table>{% for c in conflicts %}<tr><td><span class="pill {{c[0]}}">{{c[1]}}</span></td><td><b>{{c[2]}}</b></td><td>{{c[3]}}</td></tr>{% endfor %}</table></div>{% endif %}
 <h2>Scopes</h2><table><tr><th>Subnet</th><th>Range</th><th>Server</th><th>Leased</th><th></th></tr>
 {% for s in scopes %}<tr><td>{{s.cidr}}{% if s.vrf!='global' %} <span class="pill">VRF {{s.vrf}}</span>{% endif %}</td><td>{{s.start_ip}} – {{s.end_ip}} {{s.name or ''}}</td><td>{{s.server or ''}}</td>

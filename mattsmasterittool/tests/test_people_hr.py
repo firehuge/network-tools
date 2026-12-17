@@ -146,7 +146,7 @@ def test_people_hr():
     ok("Send to IT: one REQ (Help Desk) with work details, teams, customers and hardware; HR notes, details and separation reason stripped; idempotent; profile button HR / admin only")
     # ---- tenancy + nav
     assert ten.MODULE_ACCESS["/people"] == "tenant" and ten.MODULE_ACCESS["/hr"] == "tenant" and "people" in ten.ORG_TABLES
-    labels = [l for _h, l in nav.HUBS["people"]]; assert labels == sorted(labels, key=str.lower)
-    hub = [l for _h, l in __import__("app.p4.qol", fromlist=["hub_for"]).hub_for({"username": "ph_emp", "group_list": ["Network"]}, "/people")]; assert hub == ["HR requests", "Org chart", "People directory"]
+    labels = [l for _h, l in nav.HUBS["people"]]; assert labels[:3] == ["HR requests", "People directory", "Org chart"]
+    hub = [t["l"] for t in __import__("app.p4.qol", fromlist=["hub_for"]).hub_for({"username": "ph_emp", "group_list": ["Network"]}, "/people")]; assert hub == ["HR requests", "People directory", "Org chart"], hub
     assert nav.default_workspace({"username": "x", "group_list": ["HR"]}) == "people" and nav.default_workspace({"is_platform_admin": True}) == "all"
     ok("tenancy inventory, alphabetical People hub tabs, People / HR workspace (global admins stay on All Tools)")

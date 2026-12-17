@@ -228,6 +228,15 @@ def cred_label(t):
     dc = q("SELECT id FROM device_creds WHERE asset_id=? AND enabled=1 AND method=?", (t["asset_id"], t.get("method")), one=True)
     return f"device credential ({(t.get('method') or '').upper()}, Monitoring)" if dc else "none"
 
+def _connector():
+    """The optional IOS XE (C8kv) connector, app/p4/iosxe.py, or None when it is not installed (public build without it).
+    This is the only place netcfg reaches the connector, so removing that one module leaves config backup and B-64 working."""
+    try:
+        from . import iosxe
+        return iosxe
+    except ImportError:
+        return None
+
 def fetch(t, a):
     fx = os.environ.get("ITOPS_CFG_FIXTURE_DIR")  # lab/test hook: read {dir}/{asset_id}.cfg instead of touching a device
     if fx:
@@ -265,10 +274,15 @@ def fetch(t, a):
         from . import fwssh
         try: return fwssh.open_and_run(host, port or cr.get("port") or 22, cr.get("username"), cr.get("password"), SSH_CMD[v], bool(t.get("accept_banner")))
         except fwssh.SessionError as e: raise RuntimeError(str(e))
-    return scanner._ssh_shell(host, port or cr.get("port") or 22, cr.get("username"), cr.get("password"), SSH_CMD[v], **({"done": SSH_DONE[v]} if v in SSH_DONE else {}))
+    txt = scanner._ssh_shell(host, port or cr.get("port") or 22, cr.get("username"), cr.get("password"), SSH_CMD[v], **({"done": SSH_DONE[v]} if v in SSH_DONE else {}))
+    c8 = _connector()
+    if v == "cisco" and c8:   # connector present: redacted before it is stored; empty, denied or short: say plainly that the config is not readable
+        return c8.backup_text(host, port or cr.get("port") or 22, cr.get("username"), cr.get("password"), txt)
+    return txt
 
 def _pull_why(e):
     """Plain reason for a failed pull; the raw error stays at the end for support."""
+    if type(e).__name__ == "ConfigNotReadable": return str(e)
     code = getattr(getattr(e, "response", None), "status_code", None); raw = f"{type(e).__name__}: {str(e)[:160]}"
     if code in (401, 403):
         return (f"the device refused to hand over its config (HTTP {code}). The account can sign in but isn't allowed to download the "
@@ -289,13 +303,17 @@ def pull(aid, who="scheduler"):
     try: text = fetch(dict(t), a)
     except Exception as e:
         ex("UPDATE cfg_targets SET last_pull=?, last_status=?, next_pull=? WHERE asset_id=?", (now(), f"FAILED: {_pull_why(e)}", nxt, aid))
-        alerts.fire("config-backup", "Medium", f"Config backup failed for {a['name']}: {type(e).__name__} {str(e)[:120]}"); return None
+        alerts.fire("config-backup", "Medium", f"Config backup failed for {a['name']}: {type(e).__name__} {str(e)[:120]}")
+        if t["vendor"] == "cisco" and _connector(): _connector().on_pull(aid, e)
+        return None
     if len(normalize(text).strip()) < 20:
         ex("UPDATE cfg_targets SET last_pull=?, last_status=?, next_pull=? WHERE asset_id=?", (now(), "FAILED: empty config returned", nxt, aid)); return None
     why = incomplete(t["vendor"], text)
     if why:   # never store a banner/prompt fragment as a config version
         ex("UPDATE cfg_targets SET last_pull=?, last_status=?, next_pull=? WHERE asset_id=?", (now(), f"FAILED: {why} (nothing saved)", nxt, aid)); return None
-    r = store(aid, text, f"{t['method']} pull", who); ex("UPDATE cfg_targets SET next_pull=? WHERE asset_id=?", (nxt, aid)); return r
+    r = store(aid, text, f"{t['method']} pull", who); ex("UPDATE cfg_targets SET next_pull=? WHERE asset_id=?", (nxt, aid))
+    if t["vendor"] == "cisco" and t["method"] == "ssh" and _connector(): _connector().on_pull(aid)
+    return r
 
 def tick():
     for t in q("SELECT asset_id FROM cfg_targets WHERE enabled=1 AND (next_pull IS NULL OR next_pull <= ?)", (now(),)): pull(t["asset_id"])
@@ -426,7 +444,7 @@ def netcfg_asset(request: Request, aid: int, msg: str = "", u=Depends(user)):
     copies = q("SELECT c.id, c.version_id, c.status, c.last_error, c.attempts, c.updated, d.label dest_label FROM cfg_copies c LEFT JOIN cfg_destinations d ON d.id=c.dest_id WHERE c.asset_id=? ORDER BY c.id DESC LIMIT 40", (aid,))
     dests = cfgcopy._visible_dests(a.get("org_id")) if ce else []
     cur_dest = (t or {}).get("dest_id") if t else None
-    return render(request, "netcfg_asset.html", u, a=a, t=tv, can_edit=ce, ecreds=q("SELECT id, name, kind, username FROM vault_creds WHERE org_id IS ? ORDER BY name", (a["org_id"],)) if ce else [], vs=vs, b=baseline(aid),
+    return render(request, "netcfg_asset.html", u, a=a, t=tv, can_edit=ce, c8kv=bool(_connector()), ecreds=q("SELECT id, name, kind, username FROM vault_creds WHERE org_id IS ? ORDER BY name", (a["org_id"],)) if ce else [], vs=vs, b=baseline(aid),
                   drift=q("SELECT * FROM cfg_drift WHERE asset_id=? ORDER BY id DESC LIMIT 30", (aid,)), och=open_change_for(aid), vendors=VENDORS, methods=METHODS, msg=msg,
                   creds=q("SELECT id, name, kind FROM vault_creds ORDER BY name"), dests=dests, cur_dest=cur_dest, copies=copies, raw_ok=raw_allowed(u, a.get("org_id")),
                   hk=(__import__("app.sshpin", fromlist=["x"]).get(t["host"] or a["ip"], t["port"] or 22) if t and t["method"] == "ssh" else None))

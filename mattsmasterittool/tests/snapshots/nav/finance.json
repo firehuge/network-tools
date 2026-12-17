@@ -1,0 +1,49 @@
+{
+ "role": "Finance",
+ "top": [
+  "Home",
+  "Assets",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Assets": [
+   [
+    "/assets/lifecycle/eol",
+    "Lifecycle"
+   ],
+   [
+    "/stockroom",
+    "Stock & property"
+   ]
+  ],
+  "Business": [
+   [
+    "/contracts",
+    "Contracts"
+   ],
+   [
+    "/finance",
+    "Finance"
+   ],
+   [
+    "/finance/procurement",
+    "Purchasing"
+   ],
+   [
+    "/time",
+    "Time"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

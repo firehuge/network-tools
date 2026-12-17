@@ -37,7 +37,9 @@
     "132.163.97.1",
     "216.239.35.0",
     "2.2.2.2",
-    "9.0.0.1"
+    "9.0.0.1",
+    "33.2.0.3",
+    "128.0.0.1"
   ],
   "allow_emails": [],
   "skip_paths": [
@@ -114,5 +116,10 @@
       "matt",
       "firehuge"
     ]
-  }
+  },
+  "allow_public_ip_paths": [
+    "mattsmasterittool/app/compliance/linuxcfg/benchmarks.json",
+    "mattsmasterittool/app/compliance/wincfg/catalog.json",
+    "mattsmasterittool/scripts/cis_ids_wincfg.json"
+  ]
 }

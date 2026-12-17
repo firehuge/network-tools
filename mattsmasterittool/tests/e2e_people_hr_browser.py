@@ -37,7 +37,7 @@ with sync_playwright() as pwr:
     def shot(a, name):
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); a.screenshot(path=os.path.join(SHOTS, name), full_page=False)
     h = ctx(HRU, P2)
-    labels = h.locator("nav.hubtabs a").all_inner_texts(); assert labels == ["HR requests", "Org chart", "People directory"], labels; ok("People hub tab bar: HR requests / Org chart / People directory (alphabetical)")
+    labels = h.locator("nav.hubtabs a").all_inner_texts(); assert labels == ["HR requests", "People directory", "Org chart"], labels; ok("People & HR hub tab bar in the registry's task order: HR requests / People directory / Org chart")
     # directory: add a small org
     def add(name, title, dept, loc, mgr=None, login=None):
         h.goto(B + "/people"); h.wait_for_load_state("networkidle")

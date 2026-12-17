@@ -1,167 +1,13 @@
-"""Left menu: one definition, role-aware.
+"""Left menu and permissions helpers, role-aware.
 
-Each item is (href, label, groups):
-- groups: None = every signed-in user; a tuple = the user needs one of these groups (global administrators see everything);
-  "platform" = global administrators only; "tenant_admin" = global administrators or a tenant admin.
-Expanding a section shows every item the user may open, grouped under optional sub-headings (SUBS) and alphabetical
-inside each block (no nested "More" expander). Home + seven task groups since 0.37.0 (Business and Reports split out of Reports & Finance); every URL is unchanged.
-The groups mirror each page's own require() check. tests/e2e_nav_roles.py fails when a visible link would 403 or a
-hidden one would open, so the menu and the pages cannot drift apart. Labels match the page title (h1)."""
+B-70 (clean navigation): the menu, hub tab bars, Ctrl-K, breadcrumbs and the guard tests read one registry,
+app/nav_registry.py (see its docstring for the Page/Hub API). The sidebar shows Home plus six sections
+(Service Desk, Assets, Network & Servers, Security & Compliance, Business, Admin), each listing hubs only; Reports and the
+user menu are in the top bar. Every URL is unchanged. Groups mirror each page's own require() check: None = every signed-in
+staff user; a tuple = one of these groups (global administrators see everything); "platform" = global administrators only;
+"tenant_admin" = global administrators or a tenant admin. tests/e2e_nav_roles.py fails when a visible link would 403."""
 
 HD = ("Help Desk",)
-# Home + six task groups (0.36.0 information architecture). Sections are ordered by task and frequency; inside a
-# section, items sit under optional sub-headings (SUBS) and are alphabetical (case-insensitive) inside each block.
-NAV = [
-    ("Service Desk", "itsm", [
-        ("/calendar", "Change calendar", None),
-        ("/changes", "Changes", None),
-        ("/contacts", "Contact directory", None),
-        ("/hr", "HR requests", None),
-        ("/people", "People directory", None),
-        ("/kb", "Knowledge base", None),
-        ("/mir", "Major incidents", ("ISSO", "Server", "Network", "Help Desk")),
-        ("/oncall", "On-call", None),
-        ("/change/cab", "CAB agenda", None),
-        ("/catalog", "Request catalog", None),
-        ("/portal", "Self-service portal", None),
-        ("/problems", "Problems", ("ISSO", "Server", "Network", "Help Desk", "PM")),
-        ("/services", "Service catalogue", None),
-        ("/statuspage", "Status page", ("Help Desk", "Server", "Network", "ISSO")),
-        ("/tickets", "Tickets", None),
-        ("/contacts/update", "Update our contacts", None),
-        ("/vendors", "Vendors & cases", None),
-    ]),
-    ("Inventory", "assets", [
-        ("/circuits", "Circuits", None),
-        ("/cloud", "Cloud & FinOps", None),
-        ("/assets", "CMDB", None),
-        ("/cmdb/sync", "CMDB Sync", "platform"),
-        ("/dcim", "Data center (DCIM)", ("Network", "Server", "ISSO", "Help Desk")),
-        ("/dcim/library", "DCIM model library", ("Network", "Server", "ISSO", "Help Desk")),
-        ("/ipam/dhcp", "DHCP", ("Network", "Server", "ISSO", "Help Desk", "Auditor")),
-        ("/ipam/dns", "DNS audit", ("Network", "Server", "ISSO", "Help Desk", "Auditor")),
-        ("/ipam", "IPAM", None),
-        ("/ipsec", "IPsec tunnels", None),
-        ("/dcim/pdus", "PDU power", ("Network", "Server", "ISSO", "Help Desk")),
-        ("/assets/lifecycle/property", "Property register", ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO")),
-        ("/software", "Software inventory", None),
-        ("/stockroom", "Hardware stockroom", ("Finance", "PM", "Auditor", "Network", "Server", "ISSO", "Help Desk")),
-        ("/ports", "Switch ports", None),
-        ("/topology", "Topology map", ("Network", "Server", "ISSO")),
-    ]),
-    ("Operate", "ops", [
-        ("/alerts/routing", "Alert routing", ("Network", "Server", "ISSO", "Help Desk", "Auditor", "PM", "Finance")),
-        ("/alerts", "Alerts", ("Network", "Server", "ISSO", "Help Desk", "Auditor", "PM", "Finance")),
-        ("/jobs", "Automation (Ansible)", None),
-        ("/backups", "Backup jobs", ("Server", "Network", "ISSO")),
-        ("/certauto", "Certificate Automation", ("Network", "Server", "ISSO", "Auditor")),
-        ("/certs", "Certificates", None),
-        ("/netcfg/exports", "Config backup export", "platform"),
-        ("/netcfg", "Config backups", None),
-        ("/assets/lifecycle/edge", "Edge devices past end of support", ("Network", "ISSO", "Server", "Finance", "Auditor", "PM")),
-        ("/licenses", "License compliance", ("Finance", "Server", "Auditor", "ISSO", "PM")),
-        ("/assets/lifecycle/eol", "Lifecycle / EOL", ("Network", "ISSO", "Server", "Finance")),
-        ("/logs", "Logs / SIEM", None),
-        ("/monitoring/maintenance", "Maintenance windows", ("Network", "Server", "ISSO", "Help Desk", "Auditor", "PM", "Finance")),
-        ("/monitoring", "Monitoring", None),
-        ("/flows", "NetFlow / sFlow", ("Network", "Server", "ISSO")),
-        ("/noc", "NOC wallboard", ("Network", "Server", "ISSO", "Help Desk", "Auditor", "PM", "Finance")),
-        ("/netpatch", "Network patching", ("Network", "ISSO", "Server", "Auditor", "PM")),
-        ("/reminders", "Renewal & EOL reminders", ("Network", "ISSO", "Server", "Finance", "Auditor", "PM")),
-        ("/patching", "Server patching", ("Server", "ISSO", "Network", "Auditor", "PM")),
-        ("/health", "System health", None),
-        ("/monitoring/thresholds", "Threshold rules", ("Network", "Server", "ISSO", "Help Desk", "Auditor", "PM", "Finance")),
-    ]),
-    ("Security & Compliance", "sec", [
-        ("/approvals", "Approvals & e-sign", ("ISSO", "Auditor", "Network", "Server", "Finance", "PM")),
-        ("/evidence-package", "Audit evidence package", ("ISSO", "Auditor")),
-        ("/audit", "Audit log", ("ISSO", "Auditor")),
-        ("/checklists/attestations", "CIS attestations", None),
-        ("/checklists/manual", "CIS manual checks", ("ISSO", "Network", "Server", "Auditor", "PM")),
-        ("/compliance", "Compliance", None),
-        ("/compliance/hub", "Compliance Hub", None),
-        ("/compliance/coverage", "Control coverage", ("ISSO", "Network", "Server", "Auditor")),
-        ("/compliance/workspace", "Compliance workspace", ("ISSO", "Auditor", "Network", "Server")),
-        ("/conmon", "ConMon & SPRS", ("ISSO", "Auditor")),
-        ("/library", "Control libraries", None),
-        ("/vault", "Credential vault", ("ISSO", "Server", "Network")),
-        ("/vulnscan", "Credentialed scan", ("Server", "ISSO")),
-        ("/posture/cve", "CVE posture", ("Network", "ISSO", "Server", "Finance", "Auditor")),
-        ("/vulns", "CVEs", None),
-        ("/fim", "File integrity", ("ISSO", "Server", "Auditor")),
-        ("/findings", "Findings", None),
-        ("/fwrules", "Firewall rule analyzer", None),
-        ("/frameworks", "Framework rollups", None),
-        ("/isso", "ISSO remediation", ("ISSO", "Server", "Network")),
-        ("/scans/imports", "Nessus / CKL import", None),
-        ("/pam", "Privileged access", ("Network", "Server", "ISSO")),
-        ("/grc", "RMF / SSP & POA&M", ("ISSO", "Auditor")),
-        ("/sbom", "SBOM & vendor risk", ("Server", "ISSO", "Finance", "Auditor", "PM")),
-        ("/scans", "Scans", None),
-        ("/vuln-due", "Vulnerability due dates", ("Network", "Server", "ISSO", "Auditor", "PM", "Finance", "Help Desk")),
-    ]),
-    ("Business", "biz", [
-        ("/finance/capital", "Capital budget", ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO")),
-        ("/finance/tbm", "Cost showback (TBM)", ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO")),
-        ("/reports/customer", "Customer report", "tenant_admin"),
-        ("/finance", "Finance", None),
-        ("/finance/procurement", "Procurement", ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO", "Help Desk")),
-        ("/projects/templates", "Project templates", None),
-        ("/projects", "Projects", None),
-        ("/proposals", "Proposals & pipeline", ("Finance", "PM")),
-    ]),
-    ("Reports", "rep", [
-        ("/reports", "Reports", None),
-    ]),
-    ("Admin", "admin", [
-        ("/about", "About", None),
-        ("/apidocs", "API docs", "platform"),
-        ("/setup/assign", "Assign existing records", "platform"),
-        ("/auditors", "Auditor accounts", "tenant_admin"),
-        ("/settings/backup", "Backup & HA", "platform"),
-        ("/setup/customer", "Customer setup", "platform"),
-        ("/admin/crypto", "Crypto & keys (FIPS)", "platform"),
-        ("/settings/access", "Access & roles", "platform"),
-        ("/admin/users", "Users & access", "tenant_admin"),
-        ("/orgs", "Customers & API", "platform"),
-        ("/diagnostics", "Diagnostics", "platform"),
-        ("/setup/checklist", "First-run checklist", "platform"),
-        ("/legal", "Legal", None),
-        ("/integrations/servicenow", "ServiceNow (beta)", "tenant_admin"),
-        ("/settings", "Settings", "platform"),
-        ("/settings/profiles", "Compliance profiles", ("Auditor", "ISSO", "Network", "Server", "tenant_admin")),
-        ("/settings/security", "Sign-in security", "platform"),
-        ("/settings/password-policy", "Password policy", "platform"),
-        ("/settings/sessions", "Session controls", "platform"),
-        ("/settings/sso", "SSO / SCIM / CAC", "platform"),
-        ("/settings/time", "Time / NTP", "platform"),
-        ("/itsm/sla", "SLA policies", "platform"),
-    ]),
-]
-
-# Sub-headings inside a section: (section key) -> [(sub-heading, {hrefs})], in task order. Items not listed sit in an
-# unlabelled block first. The sub-headings are labels only (no extra clicks); every block is alphabetical.
-SUBS = {
-    "assets": [("Assets", {"/assets", "/cmdb/sync", "/cloud", "/assets/lifecycle/property", "/software", "/stockroom"}),
-               ("Network", {"/circuits", "/ipam/dhcp", "/ipam/dns", "/ipam", "/ipsec", "/ports", "/topology"}),
-               ("Data center", {"/dcim", "/dcim/library", "/dcim/pdus"})],
-    "ops": [("Patching", {"/netpatch", "/patching"}),
-            ("Monitoring", {"/alerts", "/alerts/routing", "/monitoring", "/monitoring/maintenance", "/monitoring/thresholds", "/logs", "/flows", "/noc", "/health"}),
-            ("Automation & backups", {"/jobs", "/backups", "/netcfg", "/netcfg/exports"}),
-            ("Lifecycle & certificates", {"/certs", "/certauto", "/assets/lifecycle/eol", "/assets/lifecycle/edge", "/licenses", "/reminders"})],
-    "biz": [("Capture & growth", {"/reports/customer", "/proposals"}),
-            ("Finance", {"/finance/capital", "/finance/tbm", "/finance", "/finance/procurement"}),
-            ("Projects", {"/projects/templates", "/projects"})],
-    "sec": [("Vulnerabilities", {"/posture/cve", "/vulns", "/vulnscan", "/fim", "/findings", "/fwrules", "/isso", "/scans/imports", "/scans", "/vuln-due"}),
-            ("Compliance & Audit", {"/approvals", "/evidence-package", "/audit", "/checklists/attestations", "/checklists/manual", "/compliance", "/compliance/coverage", "/compliance/hub", "/compliance/workspace",
-                                    "/conmon", "/library", "/frameworks", "/grc", "/sbom"}),
-            ("Access", {"/vault", "/pam"})],
-}
-
-def sub_of(key, href):
-    for name, hrefs in SUBS.get(key, ()):
-        if href in hrefs: return name
-    return ""
 
 # People whose only role is Customer (requesters at a customer) get a short, request-focused menu.
 # The other pages keep their own permission checks; this only removes clutter.
@@ -171,12 +17,48 @@ CUSTOMER_MENU = {"/portal", "/tickets", "/catalog", "/kb", "/changes", "/calenda
 # Everything else is IT-staff only and answers with the friendly 403, whatever the method.
 CUSTOMER_ALLOW = ("/", "/portal", "/search", "/tickets", "/catalog", "/kb", "/changes", "/calendar", "/statuspage", "/contacts",
                   "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/banner", "/me/timezone", "/me/password", "/me/sessions", "/lock", "/status", "/status.json", "/page", "/contacts.csv",
-                  "/api/search/quick", "/api/ui", "/api/activity", "/preview/exit")
+                  "/api/search/quick", "/api/ui", "/api/activity", "/preview/exit", "/home/start-here")
 CUSTOMER_TENANT_ADMIN_ALLOW = ("/reports/customer", "/orgs", "/admin/users")
 
 # Roles that make someone IT staff. Anyone without one of these (Customer only, no role at all, or only
 # unknown/retired role names) is a portal user: customer pages only, enforced server-side in tenancy.enforce_module_locks.
-STAFF_ROLES = frozenset({"Admin", "Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "HR"})
+STAFF_ROLES = frozenset({"Admin", "Network", "Server", "ISSO", "Help Desk", "Finance", "PM", "Auditor", "HR",
+                         "BD", "Contracts", "Executive", "FSO", "Pricing", "Proposal", "TimeApprover"})   # E-00 business groups are provider staff
+
+# E-00: users whose only staff roles are business groups are provider staff, but a narrower "MSP Business" scope, not full IT
+# staff. They may open only their own account pages, the shared staff basics and the business pages below (plus anything their
+# business group is explicitly granted later); every IT, security, compliance and admin page answers 403. Users who also hold an
+# IT staff role keep that role's access unchanged.
+BUSINESS_ROLES = frozenset({"BD", "Contracts", "Executive", "FSO", "Pricing", "Proposal", "TimeApprover"})
+IT_STAFF_ROLES = STAFF_ROLES - BUSINESS_ROLES
+BUSINESS_PAGES = ("/", "/home/start-here", "/about", "/legal", "/health", "/status", "/status.json", "/logout", "/theme", "/banner", "/settings/mfa",
+                  "/me", "/search", "/api/search", "/api/ui", "/api/activity", "/preview",
+                  "/portal", "/tickets", "/catalog", "/kb", "/changes", "/change", "/calendar", "/contacts", "/people", "/hr",
+                  "/assets", "/services", "/vendors",
+                  "/finance", "/proposals", "/projects", "/reports", "/approvals", "/contracts", "/timekeeping", "/timesheets",
+                  "/export/assets",
+                  # Business-role routes for E-01 / E-06 / E-07 / E-11 (pages not on main yet; each page keeps its own role checks,
+                  # e.g. global-admin-only feed run / search settings, Finance-only /time/codes)
+                  "/time", "/finance/budget", "/finance/rules", "/finance/requests", "/finance/attachments", "/approvals/delegations",
+                  "/proposals/capture", "/proposals/feed", "/proposals/searches", "/proposals/vehicles", "/proposals/forecasts",
+                  "/contracts/new", "/contracts/clauses", "/contracts/vehicles",
+                  # Supply-chain pages for the E-00 business groups (E-08 Executive affirmation, E-09 FSO, E-11 Contracts / FSO waivers);
+                  # each page keeps its own role checks, so other business groups still get 403 there
+                  "/cmmc", "/dfars", "/export-control", "/supply-chain",
+                  "/sprs")   # /sprs added by B-70 item 3 (its own role list, Auditor, Executive and ISSO, still decides)
+BUSINESS_DENY = ("/assets/lifecycle", "/change/cab", "/reports/iso", "/reports/qbr", "/reports/customer", "/changes/bulk")
+
+def is_business_only(u):
+    """True for provider staff whose only staff roles are E-00 business groups (no IT staff role, not a global admin)."""
+    if not u or u.get("is_platform_admin") or u.get("platform_admin"): return False
+    g = set(_groups(u))
+    return bool(g & BUSINESS_ROLES) and not (g & IT_STAFF_ROLES)
+
+def business_may_open(u, path):
+    path = path or "/"
+    hit = lambda p: path == p or (p != "/" and path.startswith(p.rstrip("/") + "/"))
+    if any(hit(p) for p in BUSINESS_DENY): return False
+    return any(hit(p) for p in BUSINESS_PAGES)
 
 def _groups(u):
     if u.get("group_list") is not None: return list(u.get("group_list") or [])
@@ -227,7 +109,8 @@ WS_EXTRA = {
     "noc": {"/change/cab", "/changes", "/fwrules", "/hr", "/kb", "/mir", "/oncall", "/people", "/problems", "/statuspage", "/tickets", "/vault"},
     "pm": {"/approvals", "/assets/lifecycle/eol", "/assets/lifecycle/property", "/calendar", "/changes", "/cloud", "/licenses", "/hr", "/people", "/compliance/hub", "/projects", "/proposals", "/services", "/tickets", "/vendors"},
 }
-WS_ROLE = {"Help Desk": "helpdesk", "ISSO": "isso", "Auditor": "isso", "Network": "noc", "Server": "noc", "PM": "pm", "Finance": "pm", "HR": "people"}
+WS_ROLE = {"Help Desk": "helpdesk", "ISSO": "isso", "Auditor": "isso", "Network": "noc", "Server": "noc", "PM": "pm", "Finance": "pm", "HR": "people",
+           "BD": "pm", "Proposal": "pm", "Pricing": "pm", "Contracts": "pm", "Executive": "pm", "FSO": "pm", "TimeApprover": "pm"}   # B-70 item 1: every business role maps
 def default_workspace(u):
     """Global admins -> All Tools. Staff whose roles map to exactly one workspace -> that workspace; mixed roles -> All Tools."""
     if not u or u.get("is_platform_admin") or u.get("is_admin"): return "all"
@@ -236,76 +119,167 @@ def default_workspace(u):
 def in_workspace(ws, key, href):
     return ws in (None, "", "all") or ws not in WS_SECTIONS or key in WS_SECTIONS[ws] or href in WS_EXTRA.get(ws, ())
 
-# Hub tab bars: sibling list pages shown as one-click tabs (labels match the menu; alphabetical).
-HUBS = {
-    "monitoring": [("/alerts/routing", "Alert routing"), ("/alerts", "Alerts"), ("/monitoring/maintenance", "Maintenance windows"), ("/monitoring", "Monitoring"), ("/monitoring/thresholds", "Threshold rules")],
-    "finance": [("/finance/capital", "Capital budget"), ("/finance/tbm", "Cost showback (TBM)"), ("/finance", "Finance"),
-                ("/finance/procurement", "Procurement"), ("/vendors", "Vendors & cases")],
-    "compliance": [("/compliance/access-reviews", "Access reviews"), ("/compliance/calendar", "Audit calendar"), ("/compliance/capa", "CAPA register"),
-                   ("/compliance/cdrl", "CDRL deliverables"), ("/compliance/cis-controls", "CIS Controls roll-up"), ("/compliance/hub", "Compliance Hub"), ("/compliance/workspace", "Compliance workspace"), ("/compliance/dr", "DR & continuity"), ("/reports/iso", "ISO/ITIL evidence"), ("/poam", "Legacy POA&M"),
-                   ("/compliance/csf", "NIST CSF 2.0"), ("/compliance/poam", "POA&M & risks"), ("/compliance/policies", "Policies & training"), ("/reports/qbr", "QBR report")],
-    "people": [("/hr", "HR requests"), ("/people/org-chart", "Org chart"), ("/people", "People directory")],
-    "projects": [("/projects/templates", "Project templates"), ("/projects", "Projects"), ("/proposals", "Proposals & pipeline")],
-    "itsm": [("/change/cab", "CAB agenda"), ("/changes", "Changes"), ("/kb", "Knowledge base"), ("/problems", "Problems"), ("/services", "Service catalogue"), ("/tickets", "Tickets")],
+# ---------------------------------------------------------------------------------------------------------------
+# B-70 menu: everything below reads the registry (app/nav_registry.py). Sidebar = Home + the six sections, each listing
+# hubs only (one entry per hub, opening its first tab the user may open); Reports and the user menu live in the top bar.
+from . import nav_registry as R
+
+BUSINESS_HELP_HUBS = ("tickets", "knowledge")   # "Get help" for business-only users (spec section 5): Service Desk shows just these
+
+def _uu(u):
+    uu = dict(u or {}); uu["is_tenant_admin"] = _tenant_admin(u) if u else False
+    return uu
+
+# Sidebar by role (spec section 5): which sections (all their hubs) or single hubs an IT role sees in the sidebar. Menu only:
+# every page the role may open stays reachable through hub tabs, search and Ctrl-K, and permissions do not change.
+# Users holding several roles see the union; global admins, tenant admins and roles not listed here see every hub they may open.
+ROLE_HUBS = {
+    "Help Desk": {"itsm", "all_assets", "monitoring"},
+    "Network": {"itsm", "assets", "ops", "vulnerabilities", "scans_checks", "config_evidence", "projects", "time"},
+    "Server": {"itsm", "assets", "ops", "vulnerabilities", "scans_checks", "config_evidence", "projects", "time"},
+    "ISSO": {"sec", "itsm", "assets", "purchasing", "projects"},
+    "Auditor": {"sec", "itsm", "assets", "purchasing", "projects"},
+    "Finance": {"finance", "purchasing", "time", "projects", "contracts", "stock_property", "lifecycle"},
+    "PM": {"projects", "contracts", "time", "finance", "itsm"},
+    "HR": {"people", "contacts_vendors", "tickets", "knowledge"},
 }
 
-def ws_hidden(M, ws):
-    """{section key: hrefs hidden by workspace ws} for a menu_for() result (the active page is never hidden)."""
-    act = (M.get("active") or (None,))[0]
-    return {s["key"]: {h for h, _l in s["links"] if h != act and not in_workspace(ws, s["key"], h)} for s in M.get("sections", [])}
+def _role_scope(u):
+    """Set of section/hub keys for the sidebar, or None = no trimming."""
+    if not u or u.get("is_platform_admin") or u.get("is_admin") or u.get("is_tenant_admin"): return None
+    g = [x for x in _groups(u) if x in IT_STAFF_ROLES]
+    if not g or any(x not in ROLE_HUBS for x in g): return None
+    out = set()
+    for x in g: out |= ROLE_HUBS[x]
+    for x in _groups(u):
+        if x in BUSINESS_ROLES: out |= {"biz", "tickets", "knowledge", "all_assets"}
+    return out
+
+def _hub_shown(u, h):
+    if is_business_only(u):   # spec 5: business roles never see Network & Servers, Security & Compliance or Admin in the sidebar
+        if h.section == "itsm": return h.key in BUSINESS_HELP_HUBS
+        if h.section == "assets": return h.key == "all_assets"
+        return h.section in ("biz", R.TOP)
+    sc = _role_scope(u)
+    return sc is None or h.section in ("admin", R.TOP) or h.section in sc or h.key in sc
+
+def visible_tabs(u, key, cross=True):
+    """[(Page, is_cross_link)] of one hub that u may open (registry order)."""
+    cust = is_customer_only(u)
+    return [(p, x) for p, x in R.tabs(key) if (cross or not x) and can_open(u, p.href) and (not cust or p.href in CUSTOMER_MENU)]
+
+def hub_entry(u, key):
+    """(href, label) of a hub's sidebar entry for u (its first own tab u may open), or None."""
+    h = R.hub(key)
+    if not h or not _hub_shown(u, h): return None
+    vis = visible_tabs(u, key, cross=False)
+    return (vis[0][0].href, h.label) if vis else None
+
+def hub_tabs(u, path):
+    """Hub tab bar for the page at path: [{"h", "l", "on", "cross"}] for the tabs u may open; [] when the page has no hub or
+    fewer than two visible tabs. Cross-link tabs (spec 3.4) are marked cross=True and open the page in its own hub."""
+    pg = R.page_for(path)
+    if not pg or not pg.hub or pg.hub == "user_menu": return []
+    vis = visible_tabs(u, pg.hub)
+    if len(vis) < 2: return []
+    return [{"h": p.href, "l": p.label, "on": p.href == pg.href, "cross": x} for p, x in vis]
+
+def hub_of(path):
+    """(Hub, Page) the path belongs to, or (None, None)."""
+    pg = R.page_for(path)
+    return (R.hub(pg.hub), pg) if pg else (None, None)
 
 def menu_for(u, path="/"):
-    """-> dict(sections=[{name, key, links:[(href,label)], subs:[{name, links}], open}], active=(href,label,section,sub) or None, tab=(href,label) of the hub tab the page sits under or None).
-    Section order is fixed; inside a section the visible items are grouped under SUBS sub-headings (task order) and
-    alphabetized by label (case-insensitive) inside each block. links is the flat list in display order."""
-    if not u: return {"sections": [], "active": None}
-    uu = dict(u)
-    if any(g == "tenant_admin" for _s, _k, it in NAV for _h, _l, g in it): uu["is_tenant_admin"] = _tenant_admin(u)
-    best = None
-    secs = []
-    if path.startswith("/change/"): path = "/changes/" + path[len("/change/"):]
-    tab = None
-    for th, tl in HUBS["compliance"]:   # Compliance Hub pages (and the legacy /poam tracker) light up one menu entry; the breadcrumb keeps the real tab
-        if (path == th or path.startswith(th + "/")) and (tab is None or len(th) > len(tab[0])): tab = (th, tl)
-    if tab and tab[0] == "/compliance/workspace": tab = None   # has its own menu entry
-    elif tab and tab[0] != "/compliance/hub": path = "/compliance/hub"
-    elif tab: tab = None
-    cust = is_customer_only(uu)
-    for name, key, items in NAV:
-        vis = [(h, l) for h, l, g in items if can_see(uu, g) and (not cust or h in CUSTOMER_MENU)]
-        if not vis: continue
-        for h, l in vis:
-            if (path == h or path.startswith(h.rstrip("/") + "/")) and (best is None or len(h) > len(best[0])): best = (h, l, name, sub_of(key, h))
-        order = [""] + [n for n, _hs in SUBS.get(key, ())]
-        subs = []
-        for sn in order:
-            blk = sorted([(h, l) for h, l in vis if sub_of(key, h) == sn], key=lambda x: x[1].lower())
-            if blk: subs.append({"name": sn, "links": blk})
-        secs.append({"name": name, "key": key, "links": [x for b in subs for x in b["links"]], "subs": subs})
-    for s in secs: s["open"] = bool(best and best[2] == s["name"])
-    return {"sections": secs, "active": best, "tab": tab if best and best[0] == "/compliance/hub" else None}
+    """-> dict(sections=[{name, key, links:[(href, hub label)], subs:[{name:"", links}], open}], active=(href, hub label,
+    section name, "", hub key) or None, tab=(href, tab label) of the current page or None, page=registry Page or None,
+    reports=(href, label) for the top-bar Reports button or None). One link per hub; the hub's tabs are the second click."""
+    if not u: return {"sections": [], "active": None, "tab": None, "page": None, "reports": None}
+    uu = _uu(u); pg = R.page_for(path); active = None; secs = []
+    for key, name in R.SECTIONS:
+        links = []
+        for h in R.hubs(key):
+            e = hub_entry(uu, h.key)
+            if not e: continue
+            links.append(e)
+            if pg and pg.hub == h.key: active = (e[0], e[1], name, "", h.key)
+        if links: secs.append({"name": name, "key": key, "links": links, "subs": [{"name": "", "links": links}], "open": False})
+    for s in secs: s["open"] = bool(active and active[2] == s["name"])
+    rep = hub_entry(uu, "reports")
+    return {"sections": secs, "active": active, "tab": (pg.href, pg.label) if pg else None, "page": pg, "reports": rep and (rep[0], "Reports")}
+
+def crumbs(u, path):
+    """Breadcrumb Home > Section > Hub > Tab as [(label, href)]; the caller adds the record name on detail pages.
+    Hub and tab collapse into one crumb when they read the same."""
+    out = [("Home", "/")]
+    pg = R.page_for(path)
+    if not pg: return out
+    uu = _uu(u)
+    if pg.section == R.TOP:
+        e = hub_entry(uu, pg.hub)
+        if pg.hub == "reports" and e: out.append(("Reports", e[0]))
+    else:
+        first = next((hub_entry(uu, h.key) for h in R.hubs(pg.section) if hub_entry(uu, h.key)), None)
+        out.append((R.section_label(pg.section), first[0] if first else None))
+        e = hub_entry(uu, pg.hub); h = R.hub(pg.hub)
+        if h and h.label != pg.label: out.append((h.label, e[0] if e else None))
+    if out[-1][0] != pg.label: out.append((pg.label, pg.href))
+    return out
 
 def palette_items(u, path="/"):
-    """Command palette (Ctrl-K / Cmd-K) entries: every page this user's menu shows, with its section and sub-heading."""
-    M = menu_for(u, path)
-    out = [{"h": "/", "l": "Home", "s": "", "g": ""}]
-    for s in M["sections"]:
-        for b in s["subs"]:
-            out += [{"h": h, "l": l, "s": s["name"], "g": b["name"]} for h, l in b["links"]]
+    """Ctrl-K entries: every page u may open, from the registry: h=href, l=label, s=section, g=hub."""
+    if not u: return []
+    uu = _uu(u); out = [{"h": "/", "l": "Home", "s": "", "g": ""}]; seen = {"/"}
+    for h in R.HUBS:
+        if is_business_only(uu) and not _hub_shown(uu, h) and h.section in ("ops", "admin", "assets", "itsm"): continue   # business roles: no IT hubs; contractor-security pages their role opens (Executive: CMMC affirmation) stay findable
+        for p, _x in visible_tabs(uu, h.key, cross=False):
+            if p.href in seen: continue
+            seen.add(p.href); out.append({"h": p.href, "l": p.label, "s": R.section_label(h.section), "g": h.label})
     return out
 
 def all_items():
-    """(href, label, groups, section) for every menu item."""
-    return [(h, l, g, name) for name, _k, items in NAV for h, l, g in items]
+    """(href, label, groups, section) for every live menu page in the registry (signature kept from 0.x)."""
+    return [(p.href, p.label, p.roles, R.section_label(p.section)) for p in R.pages()]
 
-# Extra pages linked from inside other pages (not in the menu) with their own role checks.
-_CMP_ALL = ("ISSO", "Auditor", "Network", "Server", "Help Desk", "Finance", "PM", "HR")
-EXTRA = {"/compliance/access-reviews": ("ISSO", "Auditor"), "/compliance/calendar": None, "/compliance/capa": None, "/compliance/cdrl": ("ISSO", "Auditor", "PM", "Finance"), "/compliance/cis-controls": ("ISSO", "Auditor", "Network", "Server"), "/compliance/csf": ("ISSO", "Auditor", "Network", "Server"),
-         "/compliance/dr": None, "/compliance/poam": None, "/compliance/policies": None, "/reports/iso": None, "/reports/schedules": None, "/reports/schedules/new": None, "/reports/qbr": ("ISSO", "Auditor", "PM", "Finance"),
-         "/poam": ("ISSO", "Network", "Server", "Finance"), "/people/org-chart": None, "/projects/templates": None, "/netcfg/destinations": ("Network", "ISSO"), "/mir/settings": "platform", "/approvals/verify": ("ISSO", "Auditor")}
+def gate_items():
+    """(href, groups) the server gate (rbac.gate) enforces: GATED rows only, so B-70 changes no permission."""
+    return [(h, R.PAGE_BY_HREF[h].roles) for h in sorted(R.GATED) if h in R.PAGE_BY_HREF]
+
+class _NavView(list):
+    """Read-only 0.x view [(section name, key, [(href, label, groups)])] built from the registry."""
+    def __init__(self): super().__init__()
+    def _d(self):
+        return [(name, key, [(p.href, p.label, p.roles) for p in R.pages() if p.section == key]) for key, name in R.SECTIONS + ((R.TOP, "Reports"),)]
+    def __iter__(self): return iter(self._d())
+    def __len__(self): return len(self._d())
+    def __getitem__(self, i): return self._d()[i]
+NAV = _NavView()
+SUBS = {}
+def sub_of(key, href): return ""
+EXTRA = {}   # 0.x in-page pages: now registry rows (kept so old imports work)
+
+def _hubs_view():
+    out = {h.key: [(p.href, p.label) for p, _x in R.tabs(h.key)] for h in R.HUBS}
+    return {k: v for k, v in out.items() if len(v) > 1}   # a hub with one tab is a plain menu entry (no tab bar)
+class _HubsView(dict):
+    """{hub key: [(href, tab label)]} in task order (own tabs, then cross-link tabs); recomputed on access."""
+    def _d(self): return _hubs_view()
+    def __getitem__(self, k): return self._d()[k]
+    def __contains__(self, k): return k in self._d()
+    def __iter__(self): return iter(self._d())
+    def __len__(self): return len(self._d())
+    def keys(self): return self._d().keys()
+    def values(self): return self._d().values()
+    def items(self): return self._d().items()
+    def get(self, k, d=None): return self._d().get(k, d)
+HUBS = _HubsView()
+
+def ws_hidden(M, ws):
+    """0.x workspace filter: the workspace picker is gone (B-70, menus are role-built); nothing is hidden."""
+    return {s["key"]: set() for s in M.get("sections", [])}
 
 def can_open(u, href):
     """Template helper: hide in-page links the user would only get a 403 from."""
     if is_customer_only(u) and not customer_may_open(u, href): return False
-    g = EXTRA.get(href, None) if href in EXTRA else next((g for h, _l, g, _s in all_items() if h == href), None)
+    if is_business_only(u) and not business_may_open(u, href): return False
+    p = R.PAGE_BY_HREF.get(href); g = p.roles if p else None
     return can_see(dict(u or {}, is_tenant_admin=_tenant_admin(u)) if g == "tenant_admin" and u else u, g)

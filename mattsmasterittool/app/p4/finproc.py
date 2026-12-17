@@ -21,8 +21,11 @@ from ..main_p2 import go, setting, setset
 from . import tenancy as ten
 
 router = APIRouter()
+# Optional extensions (E-11 p2p registers at import): submit(u, r) -> None | {"error"} | {"steps": [{label, group_name, assignee}]};
+# may_sign(u, r, step) -> (ok, on_behalf_of, why); inbox_match(u, row) -> bool; received(u, order, line, asset_ids).
+HOOKS = {}
 FIN_VIEW = ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO")
-PROC_VIEW = ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO", "Help Desk")
+PROC_VIEW = ("Finance", "Admin", "PM", "Auditor", "Network", "Server", "ISSO", "Help Desk", "Contracts", "Executive", "FSO")   # E-00 reviewers sign their steps
 PROC_CREATE = ("Finance", "PM", "Network", "Server", "ISSO", "Help Desk")
 RECEIVE = ("Finance", "Network", "Server", "Help Desk")
 STOCK_VIEW = ("Finance", "PM", "Auditor", "Network", "Server", "ISSO", "Help Desk")
@@ -74,6 +77,7 @@ IMMUTABLE = ("fin_events", "stock_events", "stock_disposals", "vendor_reviews")
 COLS = {"assets": [("lifecycle_state", "TEXT"), ("assigned_to", "TEXT"), ("stock_location", "TEXT"), ("asset_tag", "TEXT"), ("po_ref", "TEXT"), ("lifecycle_updated", "TEXT")],
         "contracts": [("fin_class", "TEXT"), ("order_id", "INTEGER"), ("request_id", "INTEGER")],
         "asset_property": [("order_line_id", "INTEGER")],
+        "fin_approvals": [("assignee", "TEXT"), ("on_behalf_of", "TEXT")],
         "tickets": [("vendor_id", "INTEGER"), ("vendor_case_no", "TEXT")],
         "vendors": [("rep_name", "TEXT"), ("rep_email", "TEXT"), ("rep_phone", "TEXT"), ("support_phone_24x7", "TEXT"), ("escalation_contact", "TEXT"),
                     ("sla_summary", "TEXT"), ("supplier_type", "TEXT"), ("approved", "INTEGER"), ("risk_tier", "TEXT"), ("last_review", "TEXT"), ("next_review", "TEXT")]}
@@ -179,11 +183,11 @@ def inbox_items(u):
     """Rows for approvals.inbox(): the current pending step of every PR in review whose group the user holds."""
     g = users_groups(u); out = []
     try:
-        rows = q("SELECT r.id, r.number, r.title, r.requester, r.total_est, r.total_sel, a.group_name FROM fin_requests r JOIN fin_approvals a ON a.subject_kind='request' AND a.subject_id=r.id "
+        rows = q("SELECT r.id, r.number, r.title, r.requester, r.total_est, r.total_sel, a.group_name, a.assignee FROM fin_requests r JOIN fin_approvals a ON a.subject_kind='request' AND a.subject_id=r.id "
                  "AND a.id=(SELECT id FROM fin_approvals WHERE subject_kind='request' AND subject_id=r.id AND decision='Pending' ORDER BY step LIMIT 1) WHERE r.status='In review'")
     except Exception: return []
     for r in rows:
-        if "*" in g or r["group_name"] in g:
+        if ("inbox_match" in HOOKS and HOOKS["inbox_match"](u, r)) or ("inbox_match" not in HOOKS and ("*" in g or r["group_name"] in g)):
             out.append({"kind": "finreq", "ref": r["id"], "title": f"{r['number']} {r['title']} (${amount_of(r):,.0f})", "by": r["requester"], "step": r["group_name"], "url": f"/finance/requests/{r['id']}"})
     return out
 
@@ -257,7 +261,7 @@ def pr_view(request: Request, rid: int, msg: str = "", u=Depends(user)):
     for qq in quotes: qq["delta"] = (qq["total"] or 0) - est; qq["expired"] = bool(qq["valid_until"] and qq["valid_until"] < dt.date.today().isoformat())
     steps = q("SELECT * FROM fin_approvals WHERE subject_kind='request' AND subject_id=? ORDER BY step", (rid,))
     cur = current_step(rid); g = users_groups(u)
-    can_sign = bool(r["status"] == "In review" and cur and ("*" in g or cur["group_name"] in g) and r["requester"] != u["username"]
+    can_sign = bool(r["status"] == "In review" and cur and (HOOKS["may_sign"](u, r, cur)[0] if "may_sign" in HOOKS else ("*" in g or cur["group_name"] in g)) and r["requester"] != u["username"]
                     and u["username"] not in {s["approver"] for s in steps if s["decision"] != "Pending"})
     orders = q("SELECT * FROM fin_orders WHERE request_id=? ORDER BY id", (rid,))
     from .approvals import enforced
@@ -315,11 +319,15 @@ def pr_submit(rid: int, u=Depends(user)):
     if not q("SELECT 1 FROM fin_request_lines WHERE request_id=?", (rid,), one=True): return go(f"/finance/requests/{rid}", "Add at least one line item first")
     nq = q("SELECT COUNT(*) n FROM fin_quotes WHERE request_id=?", (rid,), one=True)["n"]
     if nq and not q("SELECT 1 FROM fin_quotes WHERE request_id=? AND status='Selected'", (rid,), one=True): return go(f"/finance/requests/{rid}", "Select the winning quote before submitting")
-    steps = policy_steps(amount_of(r), r["category"], r.get("org_id"))
+    plan = HOOKS["submit"](u, r) if "submit" in HOOKS else None
+    if plan and plan.get("error"): return go(f"/finance/requests/{rid}", plan["error"])
+    chain = plan["steps"] if plan else [{"label": f"Step {i}: {g}", "group_name": g, "assignee": None} for i, g in enumerate(policy_steps(amount_of(r), r["category"], r.get("org_id")), 1)]
+    steps = [c["label"] if c.get("assignee") else c["group_name"] for c in chain]
     ex("DELETE FROM fin_approvals WHERE subject_kind='request' AND subject_id=? AND decision='Pending'", (rid,))
     base = q("SELECT COALESCE(MAX(step),0) n FROM fin_approvals WHERE subject_kind='request' AND subject_id=?", (rid,), one=True)["n"]
-    for i, g in enumerate(steps, 1):
-        ex("INSERT INTO fin_approvals(org_id, subject_kind, subject_id, step, label, group_name) VALUES(?,?,?,?,?,?)", (r.get("org_id"), "request", rid, base + i, f"Step {i}: {g}", g))
+    for i, c in enumerate(chain, 1):
+        ex("INSERT INTO fin_approvals(org_id, subject_kind, subject_id, step, label, group_name, assignee) VALUES(?,?,?,?,?,?,?)",
+           (r.get("org_id"), "request", rid, base + i, c["label"] if plan else f"Step {i}: {c['group_name']}", c["group_name"], c.get("assignee")))
     ex("UPDATE fin_requests SET status='In review', submitted_ts=? WHERE id=?", (now(), rid))
     event("request", rid, u["username"], "submitted", "approval path: " + " -> ".join(steps)); audit(u, f"purchase request {r['number']} submitted (${amount_of(r):,.2f}; steps {', '.join(steps)})")
     from . import approvals; approvals.open_request("finreq", rid, r["title"], u)
@@ -331,16 +339,20 @@ def pr_decide(rid: int, u=Depends(user), decision: str = Form(...), comment: str
     if decision not in ("Approved", "Rejected", "Returned"): raise HTTPException(400, "Unknown decision")
     cur = current_step(rid)
     if r["status"] != "In review" or not cur: return go(f"/finance/requests/{rid}", "Nothing to approve")
-    g = users_groups(u)
-    if not ("*" in g or cur["group_name"] in g): raise HTTPException(403, f"This step needs the {cur['group_name']} group")
+    g = users_groups(u); obo = None
+    if "may_sign" in HOOKS:
+        ok, obo, why = HOOKS["may_sign"](u, r, cur)
+        if not ok: raise HTTPException(403, why)
+    elif not ("*" in g or cur["group_name"] in g): raise HTTPException(403, f"This step needs the {cur['group_name']} group")
     if r["requester"] == u["username"]: return go(f"/finance/requests/{rid}", "Separation of duties: you can't approve your own request")
     if q("SELECT 1 FROM fin_approvals WHERE subject_kind='request' AND subject_id=? AND approver=? AND decision!='Pending'", (rid, u["username"]), one=True):
         return go(f"/finance/requests/{rid}", "Separation of duties: you already signed an earlier step of this request")
     if decision != "Approved" and not comment.strip(): return go(f"/finance/requests/{rid}", "A comment is required to reject or return a request")
     from . import approvals
-    rec, err = approvals.sign(u, password, "finreq", rid, decision, comment)
+    rec, err = approvals.sign(u, password, "finreq", rid, decision, (f"on behalf of {obo}" + (f": {comment}" if comment else "")) if obo else comment)
     if err: return go(f"/finance/requests/{rid}", err)
     ex("UPDATE fin_approvals SET decision=?, approver=?, ts=?, comment=?, esign_id=? WHERE id=?", (decision, u["username"], now(), comment[:1000], (rec or {}).get("id"), cur["id"]))
+    if obo: ex("UPDATE fin_approvals SET on_behalf_of=? WHERE id=?", (obo, cur["id"]))
     if decision == "Rejected": ex("UPDATE fin_requests SET status='Rejected' WHERE id=?", (rid,))
     elif decision == "Returned":
         ex("DELETE FROM fin_approvals WHERE subject_kind='request' AND subject_id=? AND decision='Pending'", (rid,)); ex("UPDATE fin_requests SET status='Draft' WHERE id=?", (rid,))
@@ -443,6 +455,7 @@ def receive_line(u, o, line, qty, serials, tags, state, site, note=""):
        (line["id"], qty, u["username"], now(), ",".join(serials[:int(qty)]), ",".join(map(str, aids)), note[:300]))
     if line.get("ref_asset_id"): ex("UPDATE fin_suggestions SET status='Completed', updated=? WHERE ref_kind='asset' AND ref_id=? AND status IN ('New','Accepted','Snoozed')", (now(), line["ref_asset_id"]))
     event("order", o["id"], u["username"], "received", f"{qty:g} x {line['description']}" + (f" -> assets {','.join(map(str, aids))}" if aids else ""))
+    if aids and "received" in HOOKS: HOOKS["received"](u, o, line, aids)
     return aids
 
 def _order_status(oid):

@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% block body %}
+<div class="sect" style="margin-top:0">{% import "_ui.html" as ui with context %}{{ ui.page_header("SNMP traps", page_help("/monitoring/traps")) }}<div class="row"><a class="btn sec sm" href="/alerts">Alerts</a><a class="btn sec sm" href="/monitoring">Monitoring</a><a class="btn sec sm" href="/alerts/routing">Alert routing</a></div></div>
+{% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
+<p class="muted">A trap is a message a device sends by itself when something happens, such as a port going down, a reboot, a failed login, a high-availability failover, a VPN (IPsec) tunnel dropping or a power fault. MMIT turns these into alerts and closes the alert when the device sends the matching "recovered" message. Only SNMPv3 traps from devices already in MMIT are accepted.</p>
+<div class="card" id="trap-status">
+{% if status.running %}<p><span class="pill green">Listening</span> on UDP port <b>{{status.port}}</b>{% if status.fallback %} (the standard port 162 needs a redirect, see below){% endif %}. Received {{status.rx}}, accepted {{status.accepted}}, alerts raised {{status.alerts}}, alerts cleared {{status.cleared}}.</p>
+{% elif status.enabled %}<p><span class="pill yellow">Not running</span> The receiver is switched on but did not start. Check the MMIT log for "SNMP trap receiver".</p>
+{% else %}<p><span class="pill grey">Off</span> Trap receiving is turned off. Ask your administrator to turn it on. Devices send to UDP 162; MMIT listens on 1162 unless you redirect 162 to it. See docs/TRAPS.md.</p>{% endif %}
+{% if status.v2c_sites %}<p><span class="pill red">Finding</span> SNMPv1/v2c traps are allowed for site(s): <b>{{status.v2c_sites|join(', ')}}</b>. They are not authenticated. Move those devices to SNMPv3.</p>{% endif %}
+</div>
+{% if unknown is not none %}<div class="card" id="unknown-sources">
+<h2 style="margin-top:0">Traps from devices not in Assets (last 24 hours)</h2>
+{% if unknown.devices or unknown.other %}<p><b>{{unknown.total}}</b> trap{{'' if unknown.total == 1 else 's'}} ignored.</p>
+<p id="unknown-line">Traps from {{unknown.devices}} device{{'' if unknown.devices == 1 else 's'}} that aren't in Assets are being ignored. <a href="/assets">Add them in Assets</a> to start receiving them.</p>
+<table class="dense keep" id="unknown-table"><thead><tr><th>Sender address</th><th>Traps ignored</th><th>Last seen</th>{% if can_add_asset %}<th><span class="sr-only">Actions</span></th>{% endif %}</tr></thead><tbody>
+{% for r in unknown.rows %}<tr><td><code>{{r.src_ip}}</code></td><td>{{r.n}}</td><td><small>{{r.last}}</small></td>{% if can_add_asset %}<td><a class="btn sm sec" href="/assets/0?ip={{r.src_ip|urlencode}}">Add as asset</a></td>{% endif %}</tr>{% endfor %}
+{% if unknown.other %}<tr><td class="muted">Other senders</td><td>{{unknown.other}}</td><td></td>{% if can_add_asset %}<td></td>{% endif %}</tr>{% endif %}</tbody></table>
+<p class="muted">Counted per sender address. Old counts are removed by the trap log retention setting.</p>
+{% else %}<p class="muted">None in the last 24 hours.</p>{% endif %}</div>{% endif %}
+{% if nocreds is not none and nocreds.devices %}<div class="card" id="nocreds-sources">
+<h2 style="margin-top:0">Traps from devices in Assets with no SNMP login saved (last 24 hours)</h2>
+<p id="nocreds-line">Traps from {{nocreds.devices}} device{{'' if nocreds.devices == 1 else 's'}} in Assets are being ignored because no SNMP login is saved for them.</p>
+<table class="dense keep" id="nocreds-table"><thead><tr><th>Device</th><th>Sender address</th><th>Traps ignored</th><th>Last seen</th>{% if can_add_asset %}<th><span class="sr-only">Actions</span></th>{% endif %}</tr></thead><tbody>
+{% for r in nocreds.rows %}<tr><td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}">{{r.device}}</a>{% else %}{{r.device}}{% endif %}</td><td><code>{{r.src_ip}}</code></td><td>{{r.n}}</td><td><small>{{r.last}}</small></td>{% if can_add_asset %}<td>{% if r.asset_id %}<a class="btn sm sec" href="/assets/{{r.asset_id}}#snmpv3">Add SNMPv3 login</a>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>{% endif %}
+<form class="card row" method="get" action="/monitoring/traps" id="trap-filter"><label>Device <select name="device"><option value="0">All devices</option>{% for d in devices %}<option value="{{d.id}}" {{'selected' if d.id==f_device}}>{{d.name}}</option>{% endfor %}</select></label>
+<label>Type <select name="family"><option value="">All types</option>{% for k,l in families %}<option value="{{k}}" {{'selected' if k==f_family}}>{{l}}</option>{% endfor %}</select></label>
+<label>Result <select name="outcome"><option value="">All results</option>{% for k,l in outcomes %}<option value="{{k}}" {{'selected' if k==f_outcome}}>{{l}}</option>{% endfor %}</select></label><button class="btn sec sm">Show</button></form>
+<div class="card"><table class="dense keep" id="trap-table"><thead><tr><th>Time</th><th>Device</th><th>What happened</th><th>Type</th><th>Result</th><th>Security</th></tr></thead><tbody>
+{% for r in rows %}<tr data-trap="{{r.id}}"><td><small>{{r.ts}}</small></td><td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}">{{r.device}}</a>{% else %}{{r.device}}{% endif %}</td><td>{{r.summary}}{% if r.tunnel %} <a href="/ipsec#tunnel-{{r.tunnel[0]}}">Open VPN tunnel {{r.tunnel[1]}}</a>{% elif r.tunnel_missing %} <small class="muted">tunnel not in IPsec inventory</small>{% endif %}</td><td>{{family_label.get(r.family, r.family)}}</td>
+<td>{% if r.held_window %}<a href="/monitoring/maintenance">Held by maintenance window</a>{% elif r.outcome=='alerted' %}<span class="pill yellow">{{outcome_label[r.outcome]}}</span>{% elif r.outcome=='cleared' %}<span class="pill green">{{outcome_label[r.outcome]}}</span>{% else %}{{outcome_label.get(r.outcome, r.outcome)}}{% endif %}</td>
+<td>{% if r.version=='v3' %}SNMPv3 {{r.sec_level}}{% elif r.version=='relay' %}HTTP relay{% else %}<span class="pill red">SNMP {{r.version}}</span>{% endif %}</td></tr>
+{% else %}{% with empty_cols=6, empty_title="No traps yet", empty_body="Traps appear here after a device is set up to send them to MMIT. The setup steps for each device are in the device's settings.", empty_actions=[("/assets", "Open Assets"), ("/alerts", "Open Alerts")] %}{% include "_empty.html" %}{% endwith %}{% endfor %}</tbody></table></div>
+<div class="card"><h2 style="margin-top:0">Devices behind address translation (NAT) or with a changed address</h2>
+<p class="muted">MMIT matches a trap to a device by the sender's IP address. If the address does not match, bind the device's SNMP engine ID instead (find it in the device's SNMP settings). MMIT also remembers the engine ID of every device it has heard from at its known address.</p>
+<table class="dense keep" id="engine-table"><thead><tr><th>Device</th><th>Engine ID</th><th>Added by</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+{% for e in engines %}<tr><td>{{e.device}}</td><td><code>{{e.engine_id}}</code></td><td>{{'You or another admin' if e.source=='admin' else 'Learned from a trap'}}</td><td>{% if can_manage %}<form method="post" action="/monitoring/traps/engines/delete"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="engine_id" value="{{e.engine_id}}"><button class="btn sm ghost">Remove</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</tbody></table>
+{% if can_manage %}<form class="row" method="post" action="/monitoring/traps/engines" id="engine-new"><input type="hidden" name="csrf_token" value="{{csrf_token}}">
+<label>Device <select name="asset_id" required>{% for d in devices %}<option value="{{d.id}}">{{d.name}}</option>{% endfor %}</select></label><label>Engine ID (hex) <input name="engine_id" required maxlength="80" placeholder="80001f8880aabbccdd"></label><button class="btn">Bind engine ID</button></form>{% endif %}</div>
+{% if admin %}<div class="card"><h2 style="margin-top:0">Traps MMIT refused (last 7 days)</h2>
+<table class="dense keep" id="drop-table"><thead><tr><th>Sender</th><th>Why</th><th>Count</th><th>Last seen</th></tr></thead><tbody>
+{% for d in drops %}<tr><td><code>{{d.src_ip}}</code></td><td>{{d.why}}</td><td>{{d.n}}</td><td><small>{{d.last}}</small></td></tr>{% else %}<tr><td colspan="4" class="muted">Nothing refused.</td></tr>{% endfor %}</tbody></table>
+<h3>Allow old SNMPv1/v2c traps</h3>
+<p class="muted">Off by default. Some devices cannot send SNMPv3 traps. List the sites (the Site field on the device) that may send SNMPv1/v2c traps. The community is a shared password sent in clear text, so this raises a finding every day it stays on.</p>
+<form class="row" method="post" action="/monitoring/traps/v2c" id="v2c-form"><input type="hidden" name="csrf_token" value="{{csrf_token}}">
+<label>Sites (comma separated) <input name="sites" value="{{v2c_sites|join(', ')}}" list="trap-sites" maxlength="300"></label><datalist id="trap-sites">{% for s in sites %}<option value="{{s}}">{% endfor %}</datalist>
+<label>Trap community <input name="community" type="password" autocomplete="off" maxlength="100" placeholder="{{'set; leave empty to keep' if v2c_sites else ''}}"></label>
+<label><input type="checkbox" name="confirm" value="1"> I understand these traps are not authenticated</label><button class="btn">Save</button></form></div>{% endif %}
+<details class="card"><summary><b>Notifications MMIT recognises</b></summary>
+<p class="muted">Anything else is stored here as "Logged only" and never raises an alert. "Closes the alert" means a matching recovered message resolves the open alert.</p>
+<table class="dense keep" id="catalogue"><thead><tr><th>Type</th><th>Vendor</th><th>Notification</th><th>Effect</th><th>OID</th></tr></thead><tbody>
+{% for c in catalogue %}<tr><td>{{family_label[c.family]}}</td><td>{{c.vendor}}</td><td>{{c.name}}</td><td>{{ 'Raises an alert' if c.state=='problem' else ('Closes the alert' if c.state=='clear' else 'Alerts once, then repeats are counted') }}</td><td><code>{{c.oid}}</code></td></tr>{% endfor %}</tbody></table></details>
+<style nonce="{{ csp_nonce() }}">#engine-new,#v2c-form,#trap-filter{align-items:flex-end;flex-wrap:wrap}#engine-new label,#v2c-form label,#trap-filter label{display:flex;flex-direction:column;font-size:12.5px;gap:2px}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+{% endblock %}

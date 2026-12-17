@@ -67,6 +67,14 @@ Ed25519 signature from the MMIT release key built into MMIT (`install/keys/mmit-
 matches it; a mismatch is refused and deleted. Then run the safe upgrade above from the unpacked folder (the page shows the
 exact commands). CLI: `python -m app.updates [--pre] [--download] [--from DIR]`.
 
+Only a release **newer** than the installed version is ever offered, downloaded or installed. If the newest published
+release is older than this install (for example a private or development build), About says so and offers nothing. The
+same rule is checked again by the Install request, by the root install helper just before it runs (an install request
+made on an older version is refused after an upgrade), by `python -m app.updates --from`, and by `upgrade.sh`, which
+refuses an older version unless a root administrator sets `MMIT_ALLOW_DOWNGRADE=yes` for a deliberate rollback (restore
+the matching database backup too). A build that is not a published release shows a **Private build** warning: installing a
+published release replaces it, and features that exist only in that build may be removed.
+
 Offline or air-gapped: the click shows a clear message and the **Get the latest version** link; copy the release files over
 and run `python -m app.updates --from DIR` (same checks, no network). Proxy: `MMIT_UPDATE_PROXY` or `HTTPS_PROXY`.
 `MMIT_UPDATE_DISABLED=true` turns the button off. Maintainers build a signed release with `scripts/release.sh`.

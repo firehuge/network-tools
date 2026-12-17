@@ -20,7 +20,7 @@ No customer data, real secrets or instance names are stored here. Test records a
 
 ## Running the live test
 
-1. Create `~/mmit-lab-secrets/servicenow-pdi.env` (outside the repo; never commit it) with:
+1. Create `/workspace/lab-secrets/servicenow-pdi.env` (outside the repo; never commit it) with:
 
        SN_INSTANCE=https://<instance>.service-now.com
        SN_USER=admin

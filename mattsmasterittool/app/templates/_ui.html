@@ -1,0 +1,20 @@
+{# B-70 item 14: shared page header and empty state. Import with {% import "_ui.html" as ui with context %}.
+
+page_header(title, purpose="", badge=None, primary=None): one h1 per page (equals the menu label; the record name on detail
+  pages), an optional badge (one style everywhere, e.g. "Beta"), a one-line purpose (<= 140 characters) and at most one primary
+  button (href, label), shown only when the user may open it.
+empty_state(title, why="", actions=(), how=None, kind="none"): "No <things> yet." + why it matters + buttons + "How it works".
+  actions = [(href, label)], the first is the primary; links the user cannot open are dropped, so variant 2 ("Ask a Contracts
+  user to add one") is written by the caller in why. kind: none | cannot_add | off | filtered | waiting (spec 8.2). #}
+{% macro page_header(title, purpose="", badge=None, primary=None) -%}
+<div class="ph"><h1>{{ title }}{% if badge %} <span class="pill grey badge">{{ badge }}</span>{% endif %}</h1>
+{% if primary and can_open(u, primary[0].split("?")[0]) %}<div class="acts"><a class="btn" href="{{ primary[0] }}">{{ primary[1] }}</a></div>{% endif %}
+{% if purpose %}<p class="sub purpose">{{ purpose }}</p>{% endif %}</div>
+{%- endmacro %}
+{% macro empty_state(title, why="", actions=(), how=None, kind="none") -%}
+<div class="card empty-state" data-empty="{{ kind }}" role="status"><p class="es-title"><b>{{ title }}</b></p>
+{% if why %}<p class="muted es-why">{{ why }}</p>{% endif %}
+{% set acts = [] %}{% for href, label in actions %}{% if can_open(u, href.split("?")[0].split("#")[0]) %}{% set _ = acts.append((href, label)) %}{% endif %}{% endfor %}
+{% if acts or how %}<p class="row es-acts">{% for href, label in acts %}<a class="btn sm{{ ' sec' if not loop.first else '' }}" href="{{ href }}">{{ label }}</a> {% endfor %}{% if how %}<a class="es-how" href="{{ how }}">How it works</a>{% endif %}</p>{% endif %}
+</div>
+{%- endmacro %}

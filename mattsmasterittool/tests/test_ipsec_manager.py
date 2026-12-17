@@ -84,7 +84,7 @@ with TestClient(app, raise_server_exceptions=True) as c:
     a1 = ex("INSERT INTO assets(name,type,vendor,model,ip) VALUES('UT-PA','Firewall','Palo Alto Networks','PA-440','203.0.113.1')")
     a2 = ex("INSERT INTO assets(name,type,vendor,model,ip) VALUES('UT-FG','Firewall','Fortinet','FG-61E','198.51.100.2:443')")
     pg = c.get("/ipsec/new?mode=managed").text
-    assert "UT-PA" in pg and "Generate 32-char PSK" in pg and "Generic / Other (vendor-neutral)" in pg and pg.index("Cisco FTD") < pg.index("Generic / Other") < pg.index("VyOS"); ok("new managed form: CMDB devices, PSK generator, alphabetical vendors")
+    assert "UT-PA" in pg and ("Generate 32-char PSK" in pg or "Generate 32-char shared key" in pg) and "Generic / Other (vendor-neutral)" in pg and pg.index("Cisco FTD") < pg.index("Generic / Other") < pg.index("VyOS"); ok("new managed form: CMDB devices, shared key generator, alphabetical vendors")
     base = dict(id="0", mode="managed", name="UT-MM", status="Planning", vendor="paloalto", b_vendor="fortigate", routing="route", ike_version="IKEv2",
                 phase1_enc="aes-256-gcm", phase1_auth="sha256", phase1_dh="14", phase1_lifetime="28800", phase2_enc="aes-256-gcm", phase2_auth="sha256",
                 phase2_pfs="14", phase2_lifetime="3600", dpd="1", dpd_interval="10", asset_id=str(a1), b_asset_id=str(a2), local_ts="10.1.0.0/24", remote_ts="10.2.0.0/24",

@@ -42,9 +42,9 @@ with sync_playwright() as pwr:
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); a.screenshot(path=os.path.join(SHOTS, name), full_page=full)
     def go(a, path): a.goto(B + path); a.wait_for_load_state("networkidle")
     a = ctx("admin", pw)
-    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert labels == sorted(labels, key=str.lower) and len(labels) == 14 and "Compliance Hub" in labels and "Legacy POA&M" in labels, labels
+    labels = a.locator("nav.hubtabs a").all_inner_texts(); assert len(labels) == 8 and labels[0] == "Overview" and "Device checks" in labels, labels   # B-70/B-72: one registry tab bar; the roll-up is the first tab
     assert a.locator("nav.side a.on, .side a[aria-current=page]").count() >= 0
-    ok("Compliance Hub: 11 alphabetical hub tabs (incl. Legacy POA&M); overview KPIs render")
+    ok("Security & Compliance: eight registry tabs, Overview (the roll-up) first")
     # POA&M
     go(a, "/compliance/poam")
     if not a.is_visible("#poam-new input[name=title]"): a.click("details.card summary:has-text('Add a POA')")

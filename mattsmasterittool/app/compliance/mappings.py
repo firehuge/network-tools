@@ -192,6 +192,24 @@ def resolve_targets(rule_id: str, assigned_frameworks: list[dict]) -> list[dict]
             })
     return out
 
+# STIG rows whose verdict comes only from the deterministic B-64 evidence (rule:b64, signed by a person).
+# The scanner checks named here still run and still show as their own findings and as a rule artifact on the row, but they no longer set the row's status.
+B64_OWNED_STIG = {
+    "PAN-01": {"PANW-NM-000046"},
+    "PAN-02": {"PANW-NM-000046"},
+    "PAN-04": {"PANW-AG-000052"},
+    "FGT-04": {"FGFW-ND-000295", "FNFG-FW-000105"},
+    "IOS-04": {"CASA-ND-000690"},
+    "IOS-05": {"CISC-ND-001450"},
+    "F5-03": {"F5BI-DM-300057"},
+    "F5-04": {"F5BI-DM-300057"},
+    "F5-13": {"F5BI-AP-300159", "F5BI-VN-300040"},
+}
+
+def b64_owned(rule_id: str, ctrl_id) -> bool:
+    """True when the scanner check rule_id must not set the status of this STIG row."""
+    return str(ctrl_id or "") in B64_OWNED_STIG.get(rule_id, ())
+
 def unique_title_fallback(rule_id: str, title_rx: Optional[str], controls: list[dict], kind_filter: str) -> list[dict]:
     """Safe title-regex fallback: returns 0 or 1 control; refuses multi-hit."""
     if not title_rx:

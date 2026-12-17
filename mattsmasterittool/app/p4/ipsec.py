@@ -222,12 +222,85 @@ def _ctx(u, **kw):
 
 
 @router.get("/ipsec", response_class=HTMLResponse)
-def ipsec_list(request: Request, msg: str = "", org: int = 0, u=Depends(user)):
+def ipsec_list(request: Request, msg: str = "", org: int = 0, down: int = 0, u=Depends(user)):
     migrate()
     rows = q("""SELECT t.*, a.name asset_name, b.name b_asset_name FROM ipsec_tunnels t LEFT JOIN assets a ON a.id=t.asset_id
                 LEFT JOIN assets b ON b.id=t.b_asset_id ORDER BY lower(t.name)""")
     if org and u.get("is_platform_admin"): rows = [r for r in rows if r.get("org_id") == org]
-    return render(request, "ipsec.html", u, **_ctx(u, rows=rows, msg=msg, filter_org=org or 0))
+    for r in rows: r["down_now"] = is_down(r); r["tunnel_state"] = tunnel_state(r)
+    n_down = sum(1 for r in rows if r["down_now"])
+    total = len(rows)
+    if down: rows = [r for r in rows if r["down_now"]]
+    rows.sort(key=lambda r: (not r["down_now"], (r.get("name") or "").lower()))  # down tunnels first, then by name
+    return render(request, "ipsec.html", u, **_ctx(u, rows=rows, msg=msg, filter_org=org or 0, down_only=bool(down), n_down=n_down, n_total=total))
+
+
+def is_down(r):
+    """A tunnel is down now when its last read-only check said Down, or someone marked it Down."""
+    return (r.get("last_status") or "") == "Down" or (r.get("status") or "") == "Down"
+
+
+def tunnel_state(r):
+    """Plain status for the list: Down, Up, Unknown, or Not checked yet."""
+    if is_down(r): return "Down"
+    if r.get("last_status") in ("Up", "Unknown"): return r["last_status"]
+    return "Not checked yet"
+
+
+def _name_in(name, text):
+    n = (name or "").strip().lower()
+    return bool(n) and re.search(r"(?<![\w.-])" + re.escape(n) + r"(?![\w.-])", text) is not None
+
+def _pan_alias_names(asset_id, names):
+    """Explicit PAN-OS mapping: gateway-style names that the trap receiver paired with one of these tunnel names
+    (snmp_trap_pan_alias: name -> canon). -> {other name in the group: tunnel name}."""
+    out = {}
+    try:
+        rows = q("SELECT name, canon FROM snmp_trap_pan_alias WHERE asset_id=?", (asset_id,))
+    except Exception:
+        return out
+    parent = {r["name"]: r["canon"] for r in rows}
+    def root(n):
+        seen = set()
+        while n in parent and n not in seen: seen.add(n); n = parent[n]
+        return n
+    groups = {}
+    for n in list(parent) + list(parent.values()):
+        groups.setdefault(root(n).lower(), set()).update({n.lower(), root(n).lower()})
+    want = {(n or "").strip().lower(): n for n in names if (n or "").strip()}
+    for members in groups.values():
+        hits = [want[m] for m in members if m in want]
+        if len(set(hits)) != 1: continue
+        for m in members:
+            if m not in want: out[m] = hits[0]
+    return out
+
+def trap_tunnel_matches(u, traps):
+    """Map trap id -> (tunnel id, tunnel name) for tunnel traps that name exactly one tunnel the viewer may see.
+    A link needs an exact tunnel-name match in the trap, or an explicitly mapped PAN-OS gateway name. Never falls back
+    to another tunnel on the same firewall or to an IP-address match."""
+    out = {}
+    cand = [r for r in traps if r.get("family") == "ipsec"]
+    if not cand: return out
+    try:
+        migrate()
+        tuns = q("SELECT id, name, org_id, asset_id, b_asset_id, peer_ip, local_ip FROM ipsec_tunnels")
+    except Exception: return out
+    if not u.get("is_platform_admin"):
+        allowed = {o["id"] for o in _orgs_for(u)}
+        tuns = [t for t in tuns if t.get("org_id") in allowed]
+    for r in cand:
+        aid = r.get("asset_id")
+        if not aid: continue
+        text = " ".join(str(r.get(k) or "") for k in ("summary", "varbinds")).lower()
+        named = [t for t in tuns if _name_in(t.get("name"), text)]
+        if not named:
+            aliases = _pan_alias_names(aid, [t.get("name") for t in tuns])
+            mapped = {tun.lower() for alias, tun in aliases.items() if _name_in(alias, text)}
+            named = [t for t in tuns if (t.get("name") or "").strip().lower() in mapped]
+        ids = {t["id"] for t in named}
+        if len(ids) == 1: out[r["id"]] = (named[0]["id"], named[0]["name"])
+    return out
 
 
 @router.get("/ipsec/new", response_class=HTMLResponse)
@@ -235,7 +308,8 @@ def ipsec_new(request: Request, mode: str = "managed", u=Depends(user)):
     migrate()
     t = dict(DEFAULTS, mode=mode if mode in MODES else "managed")
     if t["mode"] == "partner": t.update(b_vendor="", status="Planning")
-    return render(request, "ipsec.html", u, **_ctx(u, tun=t, assets=_assets_for(u), form_mode=True, cfg=None))
+    return render(request, "ipsec.html", u, **_ctx(u, tun=t, assets=_assets_for(u), form_mode=True, cfg=None, basic_split=True,
+                  presets=PRESETS, default_preset=default_preset()))
 
 
 @router.get("/ipsec/{tid}", response_class=HTMLResponse)
@@ -249,6 +323,40 @@ def ipsec_detail(request: Request, tid: int, msg: str = "", u=Depends(user)):
     except ValueError: pass
     return render(request, "ipsec.html", u, **_ctx(u, msg=msg, tun=t, assets=_assets_for(u, t.get("org_id"), keep=(t.get("asset_id"), t.get("b_asset_id"))),
                   show_psk=bool(u.get("is_platform_admin")), cfg=cfg, status_detail=detail, form_mode=True))
+
+
+# Tunnel builder presets. "standard" is the long-standing default crypto. "fips" (FIPS-strict) uses only
+# approved algorithms: IKEv2, AES-256-GCM, SHA-384 and DH group 20. SHA-1 is never offered or accepted (G.INTEGS).
+PRESETS = {
+    "standard": {"label": "Standard", "summary": "IKEv2, AES-256-GCM, SHA-256, DH group 14", "crypto": {}},
+    "fips": {"label": "FIPS-strict", "summary": "IKEv2, AES-256-GCM, SHA-384, DH group 20",
+             "crypto": {"ike_version": "IKEv2", "phase1_enc": "aes-256-gcm", "phase1_auth": "sha384", "phase1_dh": "20",
+                        "phase2_enc": "aes-256-gcm", "phase2_auth": "sha384", "phase2_pfs": "20"}},
+}
+_STD_CRYPTO = {"ike_version": "IKEv2", "phase1_enc": "aes-256-gcm", "phase1_auth": "sha256", "phase1_dh": "14",
+               "phase2_enc": "aes-256-gcm", "phase2_auth": "sha256", "phase2_pfs": "14"}
+
+
+def default_preset():
+    try:
+        from .. import fips
+        return "fips" if fips.strict_enabled() else "standard"
+    except Exception:
+        return "standard"
+
+
+def apply_preset(f, fields):
+    """Apply the chosen preset to crypto fields the user left at the standard defaults; anything changed under Advanced wins.
+    SHA-1 is refused whatever the preset."""
+    p = (f.get("preset") or "").strip()
+    for k in ("phase1_auth", "phase2_auth"):
+        if (f.get(k) or "").strip().lower().replace("-", "").replace("_", "") in ("sha1", "md5"):
+            fields[k] = "sha384" if p == "fips" else "sha256"
+    if p not in PRESETS: return fields
+    for k, v in PRESETS[p]["crypto"].items():
+        posted = (f.get(k) or "").strip()
+        if not posted or posted == _STD_CRYPTO[k]: fields[k] = v
+    return fields
 
 
 def _norm_fields(f):
@@ -286,6 +394,13 @@ async def ipsec_save(request: Request, u=Depends(user)):
     f = dict(await request.form())
     tid = int(f.get("id") or 0)
     fields = _norm_fields(f)
+    apply_preset(f, fields)
+    if not fields["name"] and f.get("basic_split") and not tid:
+        peer = fields["customer_name"]
+        if fields["mode"] == "managed" and str(f.get("b_asset_id") or "").isdigit():
+            bb = q("SELECT name FROM assets WHERE id=?", (int(f["b_asset_id"]),), one=True); peer = (bb or {}).get("name") or peer
+        peer = peer or fields["peer_ip"]
+        fields["name"] = ("Tunnel to " + peer) if peer else ""
     if not fields["name"]: return go("/ipsec/new", "Tunnel name required")
     org_raw = f.get("org_id") or ""
     if tid:

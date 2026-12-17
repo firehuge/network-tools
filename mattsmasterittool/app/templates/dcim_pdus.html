@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<h1>PDU power polling</h1><p class="muted">MMIT reads each PDU's live load over SNMP every {{interval}} minutes, updates the rack's measured power, and alerts at 90% and 100% of the circuit's derated capacity. <a href="/dcim/power">Circuits</a> · <a href="/dcim/library">Device library</a></p>
+<h1>Rack power</h1><p class="muted">MMIT reads each PDU's live load over SNMP every {{interval}} minutes, updates the rack's measured power, and alerts at 90% and 100% of the circuit's derated capacity. <a href="/dcim/power">Circuits</a> · <a href="/dcim/library">Device library</a></p>
 <table><tr><th>PDU</th><th>Rack</th><th>Circuit capacity</th><th>Load now</th><th>Trend</th><th>Polling</th></tr>
 {% for p in pdus %}<tr><td><b>{{p.name}}</b> ({{p.feed}})</td><td><a href="/dcim/racks/{{p.rack_id}}">{{p.rack}}</a></td><td>{{p.cap_w|round|int}} W <small>{{p.panel or ''}} {{p.circuit or ''}}</small></td>
 <td>{% if p.measured_w is not none %}<b style="color:{{ '#c33' if p.cap_w and p.measured_w > p.cap_w else '#c90' if p.cap_w and p.measured_w > 0.9*p.cap_w else 'inherit' }}">{{p.measured_w|int}} W</b>{% if p.cap_w %} ({{(100*p.measured_w/p.cap_w)|round|int}}%){% endif %}{% else %}—{% endif %}

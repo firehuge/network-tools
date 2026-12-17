@@ -92,6 +92,8 @@ with TestClient(app) as c:
 # ---- root helper + upgrade.sh progress writers (real scripts, stub package)
 from cryptography.hazmat.primitives import serialization as ser
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+def app_dir(W, ver="0.41.0-beta.1"):
+    a = W / "app-root"; a.mkdir(exist_ok=True); (a / "VERSION").write_text(ver + "\n"); return a
 def run_helper(upgrade_ok, tag):
     W = pathlib.Path(tempfile.mkdtemp(prefix="mmit-hp-")); upd = W / "updates"; lib = W / "lib"; upd.mkdir(); lib.mkdir()
     shutil.copy(ROOT / "app/toolupdate.py", lib); shutil.copy(ROOT / "install/server/mmit-update-verify.py", lib / "verify.py")
@@ -105,7 +107,7 @@ def run_helper(upgrade_ok, tag):
     subprocess.run(["tar", "-czf", str(tgz), "-C", str(W / "mk"), f"mmit-src-{v}"], check=True)
     sums = f"{hashlib.sha256(tgz.read_bytes()).hexdigest()}  mmit-src-{v}.tar.gz\n".encode(); (pkg / "SHA256SUMS").write_bytes(sums); (pkg / "SHA256SUMS.sig").write_text(b64.b64encode(k.sign(sums)).decode())
     (upd / "install-request.json").write_text(json.dumps({"version": v, "when": 0, "requested_by": "t", "requested_at": 1}))
-    p = subprocess.run(["sh", str(ROOT / "install/server/mmit-update-apply")], env={**os.environ, "MMIT_UPDATE_DATA": str(upd), "MMIT_UPDATE_LIB": str(lib)}, capture_output=True, text=True)
+    p = subprocess.run(["sh", str(ROOT / "install/server/mmit-update-apply")], env={**os.environ, "MMIT_UPDATE_DATA": str(upd), "MMIT_UPDATE_LIB": str(lib), "MMIT_APP": str(app_dir(W))}, capture_output=True, text=True)
     return p, upd, v
 p, upd, v = run_helper(True, "ok"); assert p.returncode == 0, p.stderr
 prog = json.loads((upd / "install-progress.json").read_text()); res = json.loads((upd / "install-result.json").read_text())
@@ -115,7 +117,7 @@ p, upd, v = run_helper(False, "fail"); assert p.returncode == 0, p.stderr
 prog = json.loads((upd / "install-progress.json").read_text()); res = json.loads((upd / "install-result.json").read_text())
 assert prog["stage"] == "failed" and prog["rolled_back"] is True and "rolled back" in prog["message"] and res["status"] == "failed"; ok("root helper: failed upgrade with ROLLBACK in the log -> failed + rolled_back true")
 h = (ROOT / "install/server/mmit-update-apply").read_text(); sh = (ROOT / "install/server/upgrade.sh").read_text()
-assert "set -C" in h and "MMIT_PROGRESS_FILE=\"$PRG\"" in h and h.index("verifying 25") < h.index("verify.py"); ok("helper writes progress atomically (O_EXCL temp + rename) and reports verifying before the root re-verify")
+assert "set -C" in h and "MMIT_PROGRESS_FILE=\"$PRG\"" in h and h.index("verifying 25") < h.index('verify.py" "$W"'); ok("helper writes progress atomically (O_EXCL temp + rename) and reports verifying before the root re-verify")
 for st in ("backing_up 45", "installing 70", "restarting 90"): assert f"progress {st}" in sh
 assert sh.index('progress backing_up 45') < sh.index('sqlite3 "$APP/data/itops.db" ".backup') < sh.index('progress installing 70') < sh.index('log "stop mmit"') < sh.index('progress restarting 90') < sh.index('\nsystemctl start mmit'); ok("upgrade.sh reports backing_up, installing and restarting at the right milestones")
 svc = (ROOT / "install/server/mmit.service").read_text(); assert "User=mmit" in svc and "User=root" not in svc

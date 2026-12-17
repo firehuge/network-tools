@@ -118,7 +118,7 @@ ro.post(f"/ipsec/{tid}/delete")
 assert db.execute("SELECT id FROM ipsec_tunnels WHERE id=?", (tid,)).fetchone(); ok("readonly cannot delete")
 
 # nav present
-assert "IPsec tunnels" in plat.get("/tickets").text; ok("nav label present")
+assert "VPN tunnels" in plat.get("/ipsec").text; ok("menu label present (VPN tunnels)")
 
 # cleanup
 adm.post(f"/ipsec/{tid}/delete")

@@ -1,0 +1,57 @@
+{
+ "role": "Executive",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Assets",
+  "Business"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ]
+  ],
+  "Assets": [
+   [
+    "/assets",
+    "All assets"
+   ]
+  ],
+  "Business": [
+   [
+    "/proposals/capture",
+    "Opportunities"
+   ],
+   [
+    "/contracts",
+    "Contracts"
+   ],
+   [
+    "/finance",
+    "Finance"
+   ],
+   [
+    "/approvals/delegations",
+    "Purchasing"
+   ],
+   [
+    "/time",
+    "Time"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ],
+   [
+    "/hr",
+    "People & HR"
+   ]
+  ]
+ }
+}

@@ -1,0 +1,119 @@
+{
+ "role": "ISSO",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Assets",
+  "Security & Compliance",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/problems",
+    "Incidents & problems"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/oncall",
+    "On-call"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Assets": [
+   [
+    "/assets",
+    "All assets"
+   ],
+   [
+    "/assets/lifecycle/eol",
+    "Lifecycle"
+   ],
+   [
+    "/software",
+    "Software & licenses"
+   ],
+   [
+    "/cloud",
+    "Cloud"
+   ],
+   [
+    "/stockroom",
+    "Stock & property"
+   ],
+   [
+    "/certs",
+    "Certificates"
+   ],
+   [
+    "/dcim",
+    "Racks & power"
+   ]
+  ],
+  "Security & Compliance": [
+   [
+    "/compliance/hub",
+    "Overview"
+   ],
+   [
+    "/vulns",
+    "Vulnerabilities"
+   ],
+   [
+    "/scans",
+    "Scans & checks"
+   ],
+   [
+    "/network-evidence",
+    "Config evidence"
+   ],
+   [
+    "/evidence-package",
+    "Evidence files"
+   ],
+   [
+    "/grc",
+    "Plans & action items"
+   ],
+   [
+    "/audit",
+    "Audits & reviews"
+   ],
+   [
+    "/cmmc",
+    "Contractor security"
+   ]
+  ],
+  "Business": [
+   [
+    "/finance/procurement",
+    "Purchasing"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

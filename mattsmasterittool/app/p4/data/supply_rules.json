@@ -1,0 +1,160 @@
+{
+ "version": "2026-12-15.1",
+ "note": "Seed lists name the companies in the cited FAR clauses. Clause text changes (RFO deviations, new FASCSA orders): verify against the current FAR before relying on a result. FASCSA orders are not seeded; a global administrator imports them.",
+ "sources": {
+  "52.204-23": "https://www.acquisition.gov/far/52.204-23",
+  "52.204-24": "https://www.acquisition.gov/far/52.204-24",
+  "52.204-25": "https://www.acquisition.gov/far/52.204-25",
+  "52.204-26": "https://www.acquisition.gov/far/52.204-26",
+  "52.204-27": "https://www.acquisition.gov/far/52.204-27",
+  "52.204-29": "https://www.acquisition.gov/far/52.204-29",
+  "52.204-30": "https://www.acquisition.gov/far/52.204-30",
+  "52.225-5": "https://www.acquisition.gov/far/52.225-5",
+  "SSDF": "https://csrc.nist.gov/projects/ssdf",
+  "SBOM": "https://www.cisa.gov/sbom"
+ },
+ "statutory_rules": [
+  "PROHIBITED"
+ ],
+ "review_valid_days": 365,
+ "prohibited_seed": [
+  {
+   "name": "Kaspersky Lab",
+   "aliases": [
+    "Kaspersky",
+    "AO Kaspersky Lab",
+    "Kaspersky Lab Inc"
+   ],
+   "clause": "52.204-23",
+   "scope": "Hardware, software and services"
+  },
+  {
+   "name": "Huawei Technologies Company",
+   "aliases": [
+    "Huawei",
+    "Huawei Technologies",
+    "HiSilicon"
+   ],
+   "clause": "52.204-25",
+   "scope": "Covered telecommunications equipment or services"
+  },
+  {
+   "name": "ZTE Corporation",
+   "aliases": [
+    "ZTE",
+    "Zhongxing Telecommunications Equipment"
+   ],
+   "clause": "52.204-25",
+   "scope": "Covered telecommunications equipment or services"
+  },
+  {
+   "name": "Hytera Communications Corporation",
+   "aliases": [
+    "Hytera"
+   ],
+   "clause": "52.204-25",
+   "scope": "Covered telecommunications equipment or services"
+  },
+  {
+   "name": "Hangzhou Hikvision Digital Technology Company",
+   "aliases": [
+    "Hikvision",
+    "Hikvision Digital Technology"
+   ],
+   "clause": "52.204-25",
+   "scope": "Video surveillance and telecommunications"
+  },
+  {
+   "name": "Dahua Technology Company",
+   "aliases": [
+    "Dahua",
+    "Zhejiang Dahua Technology"
+   ],
+   "clause": "52.204-25",
+   "scope": "Video surveillance and telecommunications"
+  },
+  {
+   "name": "ByteDance Limited",
+   "aliases": [
+    "ByteDance",
+    "TikTok"
+   ],
+   "clause": "52.204-27",
+   "scope": "Covered application"
+  }
+ ],
+ "questions": [
+  {
+   "id": "sbom",
+   "text": "Provides a software bill of materials (SPDX or CycloneDX) on request",
+   "weight": 3,
+   "critical": false
+  },
+  {
+   "id": "ssdf",
+   "text": "Provides a secure software development attestation (NIST SSDF)",
+   "weight": 4,
+   "critical": false
+  },
+  {
+   "id": "psirt",
+   "text": "Publishes a vulnerability disclosure or PSIRT process",
+   "weight": 3,
+   "critical": false
+  },
+  {
+   "id": "patch",
+   "text": "Commits to security patches for the supported lifetime and publishes end-of-life dates",
+   "weight": 2,
+   "critical": false
+  },
+  {
+   "id": "audit",
+   "text": "Has an independent assessment (SOC 2, ISO 27001 or FedRAMP authorization)",
+   "weight": 4,
+   "critical": false
+  },
+  {
+   "id": "crypto",
+   "text": "Encrypts data in transit and at rest with validated cryptographic modules",
+   "weight": 3,
+   "critical": false
+  },
+  {
+   "id": "notify",
+   "text": "Notifies the customer of a security incident within 72 hours",
+   "weight": 4,
+   "critical": true
+  },
+  {
+   "id": "rep889",
+   "text": "Represents that it does not provide or use covered telecommunications equipment or services (Section 889)",
+   "weight": 5,
+   "critical": true
+  },
+  {
+   "id": "foci",
+   "text": "Discloses ownership, control and foreign influence",
+   "weight": 3,
+   "critical": false
+  },
+  {
+   "id": "flowdown",
+   "text": "Passes security requirements down to its own subcontractors and suppliers",
+   "weight": 2,
+   "critical": false
+  },
+  {
+   "id": "provenance",
+   "text": "Sells hardware only through authorized channels (counterfeit and tampering controls)",
+   "weight": 3,
+   "critical": false
+  },
+  {
+   "id": "mfa",
+   "text": "Requires multi-factor authentication for administrative access to the service or product",
+   "weight": 3,
+   "critical": false
+  }
+ ]
+}

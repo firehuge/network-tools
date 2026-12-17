@@ -1,0 +1,190 @@
+{
+ "role": "Global admin",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Assets",
+  "Network & Servers",
+  "Security & Compliance",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/problems",
+    "Incidents & problems"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/oncall",
+    "On-call"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Assets": [
+   [
+    "/assets",
+    "All assets"
+   ],
+   [
+    "/assets/lifecycle/eol",
+    "Lifecycle"
+   ],
+   [
+    "/software",
+    "Software & licenses"
+   ],
+   [
+    "/cloud",
+    "Cloud"
+   ],
+   [
+    "/stockroom",
+    "Stock & property"
+   ],
+   [
+    "/certs",
+    "Certificates"
+   ],
+   [
+    "/dcim",
+    "Racks & power"
+   ]
+  ],
+  "Network & Servers": [
+   [
+    "/monitoring",
+    "Monitoring"
+   ],
+   [
+    "/netpatch",
+    "Patching"
+   ],
+   [
+    "/netcfg",
+    "Backups & configs"
+   ],
+   [
+    "/topology",
+    "Network map"
+   ],
+   [
+    "/ipam",
+    "IP addresses"
+   ],
+   [
+    "/logs",
+    "Logs"
+   ],
+   [
+    "/vault",
+    "Passwords & access"
+   ],
+   [
+    "/jobs",
+    "Automation"
+   ]
+  ],
+  "Security & Compliance": [
+   [
+    "/compliance/hub",
+    "Overview"
+   ],
+   [
+    "/vulns",
+    "Vulnerabilities"
+   ],
+   [
+    "/scans",
+    "Scans & checks"
+   ],
+   [
+    "/network-evidence",
+    "Config evidence"
+   ],
+   [
+    "/evidence-package",
+    "Evidence files"
+   ],
+   [
+    "/grc",
+    "Plans & action items"
+   ],
+   [
+    "/audit",
+    "Audits & reviews"
+   ],
+   [
+    "/cmmc",
+    "Contractor security"
+   ]
+  ],
+  "Business": [
+   [
+    "/proposals",
+    "Opportunities"
+   ],
+   [
+    "/contracts",
+    "Contracts"
+   ],
+   [
+    "/finance",
+    "Finance"
+   ],
+   [
+    "/finance/procurement",
+    "Purchasing"
+   ],
+   [
+    "/time",
+    "Time"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ],
+   [
+    "/hr",
+    "People & HR"
+   ]
+  ],
+  "Admin": [
+   [
+    "/admin/users",
+    "Users & access"
+   ],
+   [
+    "/settings/security",
+    "Sign-in security"
+   ],
+   [
+    "/orgs",
+    "Customers"
+   ],
+   [
+    "/integrations/servicenow",
+    "Connections"
+   ],
+   [
+    "/settings",
+    "System"
+   ]
+  ]
+ }
+}

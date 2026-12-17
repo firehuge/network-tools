@@ -24,12 +24,23 @@ progress() { put "$PRG" "$(printf '{"version":"%s","stage":"%s","percent":%s,"me
 result() { put "$RES" "$(printf '{"version":"%s","ts":"%s","status":"%s","message":"%s"}' "$VER" "$(date -u +%FT%TZ)" "$1" "$2")"; }
 [ -n "$VER" ] || { result refused "bad version in request"; progress failed 100 "Bad version in the install request"; rm -f "$REQ"; exit 1; }
 [ "$WHEN" -le "$NOW" ] || exit 0          # scheduled for later: the timer comes back
+# Never install an older or the same release: an install request can outlive the version it was made on.
+INST=""
+if [ -f "$APP/VERSION" ]; then INST=$(tr -d ' \n' < "$APP/VERSION"); fi
+if [ -z "$INST" ] && [ -f "$APP/data/VERSION" ]; then INST=$(tr -d ' \n' < "$APP/data/VERSION"); fi
+if [ -z "$INST" ] && [ -f "$APP/app/meta.py" ]; then INST=$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' "$APP/app/meta.py" | head -1); fi
+SHOWV="$INST"; [ -n "$SHOWV" ] || SHOWV=unknown
+if ! "$PY" "$LIB/verify.py" --version-only "$VER" --installed "$INST" >/dev/null 2>&1; then
+  result refused "MMIT $VER is not newer than the installed $SHOWV; nothing installed"
+  progress failed 100 "Refused: MMIT $VER is not newer than the installed $SHOWV. Nothing was installed."
+  rm -f "$REQ"; exit 1
+fi
 D="$UPD/$VER"
 [ -f "$D/mmit-src-$VER.tar.gz" ] || { result refused "package missing: download and verify again"; progress failed 100 "Package missing: download and verify again"; rm -f "$REQ"; exit 1; }
 rm -f "$REQ"; result running "re-verifying signature and hash"; progress verifying 25 "Re-verifying Ed25519 signature and SHA-256 checksum"
 W=$(mktemp -d /var/tmp/mmit-update-XXXXXX); chmod 700 "$W"; trap 'rm -rf "$W"' EXIT
 cp "$D/SHA256SUMS" "$D/SHA256SUMS.sig" "$D/mmit-src-$VER.tar.gz" "$W/" 2>/dev/null || { result refused "package files missing"; progress failed 100 "Package files missing: download and verify again"; exit 1; }
-"$PY" "$LIB/verify.py" "$W" "$VER" >/dev/null 2>&1 || { result refused "signature or SHA-256 check failed (root re-verify); nothing installed"; progress failed 100 "Signature or SHA-256 check failed on re-verify. Nothing was installed."; exit 1; }
+"$PY" "$LIB/verify.py" "$W" "$VER" --installed "$INST" >/dev/null 2>&1 || { result refused "signature or SHA-256 check failed (root re-verify); nothing installed"; progress failed 100 "Signature or SHA-256 check failed on re-verify. Nothing was installed."; exit 1; }
 mkdir "$W/src"; tar -xzf "$W/mmit-src-$VER.tar.gz" -C "$W/src"
 if MMIT_PROGRESS_FILE="$PRG" MMIT_ACCEPT_LICENSE=yes bash "$W/src/mmit-src-$VER/install/server/upgrade.sh" > "$UPD/install-$VER.log" 2>&1; then
   progress completed 100 "Updated to v$VER"; result installed "MMIT $VER installed (upgrade log: install-$VER.log)"

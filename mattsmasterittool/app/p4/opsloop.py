@@ -19,7 +19,7 @@ log = logging.getLogger("mmit.opsloop")
 def migrate():
     with conn() as c:
         ac = [r[1] for r in c.execute("PRAGMA table_info(alerts)")]
-        for col, typ in (("asset_id", "INTEGER"), ("ticket_id", "INTEGER"), ("resolved_ts", "TEXT")):
+        for col, typ in (("asset_id", "INTEGER"), ("ticket_id", "INTEGER"), ("resolved_ts", "TEXT"), ("dedupe_key", "TEXT")):
             if col not in ac: c.execute(f"ALTER TABLE alerts ADD COLUMN {col} {typ}")
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='vs_findings'").fetchone():
             if "ticket_id" not in [r[1] for r in c.execute("PRAGMA table_info(vs_findings)")]: c.execute("ALTER TABLE vs_findings ADD COLUMN ticket_id INTEGER")

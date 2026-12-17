@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block title %}Overview{% endblock %}{% block body %}
+<style nonce="{{ csp_nonce() }}">.ru-n{text-align:right;font-variant-numeric:tabular-nums}.ru-sc{font-size:28px;font-weight:700}.ru-grp td,.ru-grp th{border-top:2px solid var(--line)}.ru-crumb{margin:0 0 8px}</style>
+{% import "_ui.html" as ui with context %}{{ ui.page_header("Overview", purpose) }}
+{% if due %}<div class="notice warn" id="my-acks">You have {{due|length}} policy / training acknowledgement(s) due: {{due|join(', ')}}.{% if links.policies %} <a href="/compliance/policies">Acknowledge now</a>{% endif %}</div>{% endif %}
+<p class="legend">{% if can_edit %}Open a device to review or fix its checks.{% else %}Read-only view for review. Numbers are live from MMIT.{% endif %}</p>
+{% if state == "empty" %}
+<div id="ru-empty">{{ ui.empty_state("No devices to report on yet.", "This page rolls up check results by device type. Add your devices, import a security guide (STIG) or CIS benchmark and assign it to them, then record the first results.", [("/assets", "Add devices"), ("/library", "Import a security guide (STIG) or CIS benchmark"), ("/compliance", "Open Device checks")], None, "none") }}</div>
+{% else %}
+{% if state == "nodata" %}<div id="ru-nodata">{{ ui.empty_state("No checks have been recorded yet.", "Devices are added, but scores appear only after the first results. Open Device checks to record them, or assign a security guide (STIG) or CIS benchmark to your devices.", [("/compliance", "Open Device checks"), ("/library", "Assign a security guide (STIG) or CIS benchmark")], None, "waiting") }}</div>{% endif %}
+<div class="kpis" id="ru-cards" aria-label="Organization totals">
+<div class="kpi"><span class="kl">Devices</span><span class="kn">{{org.devices}}</span></div>
+<div class="kpi"><span class="kl">Score</span><span class="kn ru-sc">{{ (org.score ~ '%') if org.score is not none else 'No score yet' }}</span></div>
+<div class="kpi {{'warn' if org.fail}}"><span class="kl">Failing checks</span><span class="kn">{{org.fail}}</span></div>
+<div class="kpi"><span class="kl">Needs review</span><span class="kn">{{org.review}}</span></div>
+<div class="kpi {{'warn' if org.crit}}"><span class="kl">Critical vulnerabilities</span><span class="kn">{{org.crit}}</span></div>
+<div class="kpi {{'warn' if org.stale}}"><span class="kl">Stale evidence</span><span class="kn">{{org.stale}}</span></div></div>
+<div class="card" id="ru-top"><h2 style="margin-top:0">Top 5 to fix</h2>
+{% if top %}<ol>{% for d in top %}<li><a href="/compliance/{{d.id}}">{{d.name}}</a> <span class="muted">({{d.group}})</span>: {{d.why}}{% if links.checks %} · <a href="/compliance/{{d.id}}">{{ 'Fix checks' if can_edit else 'View checks' }}</a>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p>Nothing to fix right now. No failing checks, critical vulnerabilities or stale evidence.</p>{% endif %}</div>
+{% if typ %}
+<p class="ru-crumb"><a href="/compliance/hub{{ '?by=framework' if by_fw }}">All device types</a> &rsaquo; <b>{{typ}}</b></p>
+<h2>{{typ}}, worst first</h2>
+<table class="dense" id="ru-devices"><caption class="sr-only">Devices in {{typ}}, worst first</caption><thead><tr><th scope="col">Device</th><th scope="col" class="ru-n">Score</th><th scope="col" class="ru-n">Failing</th><th scope="col" class="ru-n">Needs review</th><th scope="col" class="ru-n">Critical vulns</th><th scope="col" class="ru-n">Stale evidence</th>
+{% if by_fw %}<th scope="col" class="ru-n">Security guide (STIG) failing / review</th><th scope="col" class="ru-n">CIS failing / review</th><th scope="col" class="ru-n">Open vulns</th>{% endif %}<th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>
+{% for d in mine %}<tr><td><a href="/compliance/{{d.id}}">{{d.name}}</a></td><td class="ru-n">{{ (d.score ~ '%') if d.score is not none else 'No score yet' }}</td><td class="ru-n">{{d.fail}}</td><td class="ru-n">{{d.review}}</td>
+<td class="ru-n">{% if d.crit and links.findings %}<a href="/findings?asset={{d.id}}&amp;sev=Critical,CAT%20I">{{d.crit}}</a>{% else %}{{d.crit}}{% endif %}</td><td class="ru-n">{% if d.stale and links.stale %}<a href="/evidence/stale">{{d.stale}}</a>{% else %}{{d.stale}}{% endif %}</td>
+{% if by_fw %}<td class="ru-n">{{d.stig.f}} / {{d.stig.r}}</td><td class="ru-n">{{d.cis.f}} / {{d.cis.r}}</td><td class="ru-n">{{d.vulns}}</td>{% endif %}
+<td><a href="/compliance/{{d.id}}">{{ 'Review and fix checks' if can_edit else 'View checks' }}</a></td></tr>{% endfor %}</tbody></table>
+{% else %}
+<h2>By device type, worst first</h2>
+<p class="row">{% if by_fw %}<a class="btn sec sm" id="ru-fw-toggle" href="/compliance/hub">Hide by framework</a>{% else %}<a class="btn sec sm" id="ru-fw-toggle" href="/compliance/hub?by=framework">Show by framework</a>{% endif %}</p>
+<table class="dense" id="ru-types"><caption class="sr-only">Device types, worst first</caption><thead><tr><th scope="col">Device type</th><th scope="col" class="ru-n">Devices</th><th scope="col" class="ru-n">Score</th><th scope="col" class="ru-n">Failing</th><th scope="col" class="ru-n">Needs review</th><th scope="col" class="ru-n">Critical vulns</th><th scope="col" class="ru-n">Stale evidence</th>
+{% if by_fw %}<th scope="col" class="ru-n">Security guide (STIG) pass / fail / review</th><th scope="col" class="ru-n">CIS pass / fail / review</th><th scope="col" class="ru-n">Open vulns</th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="/compliance/hub?type={{r.name|urlencode}}{{ '&by=framework' if by_fw }}">{{r.name}}</a></td><td class="ru-n">{{r.devices}}</td><td class="ru-n">{{ (r.score ~ '%') if r.score is not none else 'No score yet' }}</td><td class="ru-n">{{r.fail}}</td><td class="ru-n">{{r.review}}</td><td class="ru-n">{{r.crit}}</td><td class="ru-n">{{r.stale}}</td>
+{% if by_fw %}<td class="ru-n">{{r.stig.p}} / {{r.stig.f}} / {{r.stig.r}}</td><td class="ru-n">{{r.cis.p}} / {{r.cis.f}} / {{r.cis.r}}</td><td class="ru-n">{{r.vulns}}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+<p class="muted small">Select a device type to see its devices. Score is passing checks out of passing plus failing checks; items marked not applicable or not yet reviewed are not scored.</p>
+{% endif %}
+{% endif %}
+<p class="row" aria-label="Related pages"><b>Related pages:</b> <a href="/compliance/workspace">Compliance workspace</a> · <a href="/compliance/poam">Plans &amp; action items</a> · <a href="/compliance/calendar">Compliance calendar</a></p>
+{% endblock %}

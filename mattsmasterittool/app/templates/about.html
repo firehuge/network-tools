@@ -53,6 +53,7 @@ Offline or air-gapped? Use <b>Get the latest version</b>, then <code>python -m a
   </div>
 </div>
 {% if update_result %}<div style="margin-top:1rem">{{ update_html|safe }}</div>
+{% if update_result.private_warning %}<div class="upd-msg warn" id="upd-private" role="note" style="margin-top:0.5rem"><b>Private build.</b> {{ update_result.private_warning }}</div>{% endif %}
 {% if update_result.status == 'update-available' and update_result.signed %}
 <form method="post" action="/about/update-check#updates" data-busy="Downloading &amp; verifying SHA-256 + Ed25519 signature…" style="margin-top:0.75rem"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if update_pre else '' }}"><button class="btn sm">Download and verify</button></form>
 {% endif %}{% endif %}

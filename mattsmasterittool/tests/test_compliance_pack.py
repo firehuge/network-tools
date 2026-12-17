@@ -21,7 +21,7 @@ def test_compliance_pack():
     from app import nav
     CP.migrate(); CP.migrate(); PE.migrate()
     assert q("SELECT COUNT(*) n FROM cmp_policies", one=True)["n"] == 4; ok("migrations idempotent (run twice): 4 starter policies seeded once")
-    labels = [l for _h, l in nav.HUBS["compliance"]]; assert labels == sorted(labels, key=str.lower) and len(labels) == 14; ok("Compliance Hub tab bar alphabetical (14 tabs: the 11 original plus CIS Controls, NIST CSF and the workspace)")
+    labels = [l for _h, l in nav.HUBS["compliance"]]; assert labels[0] == "Overview" and "Workspace" in labels and len(labels) <= 8; ok("B-70: Compliance overview hub in task order (Overview first, <= 8 tabs); the other old tabs moved to Plans & action items and Audits & reviews")
     oa = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('CP Org A', NULL, '2026-01-01')"); ob = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('CP Org B', NULL, '2026-01-01')")
     for un, grp, plat in (("cp_adm", "Admin", 1), ("cp_isso", "ISSO", 0), ("cp_net", "Network", 0), ("cp_hd", "Help Desk", 0), ("cp_cust", "Customer", 0), ("cp_custb", "Customer", 0), ("cp_old", "Server", 0)):
         ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,?)", (un, hashpw(PW), un, un + "@x.invalid", grp, plat))
@@ -176,21 +176,21 @@ def test_compliance_pack():
     import html as _h
     def crumbs(un, path):
         t = C[un].get(path).text; m = re.search(r'<nav class="crumbs".*?</nav>', t, re.S); assert m, path
-        return re.sub(r"\s+", " ", _h.unescape(re.sub(r"<[^>]+>", " ", m.group(0)))).replace(" / ", "/").replace(" /", "/").replace("/ ", "/").strip()
-    SC = "MMIT/Security & Compliance/Compliance Hub"
-    assert crumbs("cp_isso", "/compliance/hub") == SC, crumbs("cp_isso", "/compliance/hub")
-    for pth, tab in (("/compliance/poam", "POA&M & risks"), ("/compliance/cdrl", "CDRL deliverables"), ("/compliance/capa", "CAPA register"), ("/compliance/dr", "DR & continuity"),
-                     ("/compliance/policies", "Policies & training"), ("/compliance/calendar", "Audit calendar"), ("/compliance/access-reviews", "Access reviews"),
-                     ("/reports/iso", "ISO/ITIL evidence"), ("/reports/qbr", "QBR report"), ("/poam", "Legacy POA&M")):
-        assert crumbs("cp_isso", pth) == f"{SC}/{tab}", (pth, crumbs("cp_isso", pth))
-    assert crumbs("cp_isso", f"/compliance/poam/{pid}") == f"{SC}/POA&M & risks/{it['poam_key']}", crumbs("cp_isso", f"/compliance/poam/{pid}")
-    assert crumbs("cp_isso", f"/compliance/cdrl/{cid}") == f"{SC}/CDRL deliverables/A001", crumbs("cp_isso", f"/compliance/cdrl/{cid}")
-    assert crumbs("cp_isso", f"/compliance/access-reviews/{cam}") == f"{SC}/Access reviews/Q4 review", crumbs("cp_isso", f"/compliance/access-reviews/{cam}")
-    ok("breadcrumbs: every Compliance Hub list + detail page shows the full trail (MMIT / Security & Compliance / Compliance Hub / tab / item), no truncated segments")
+        return re.sub(r"\s+", " ", _h.unescape(re.sub(r"<[^>]+>", " ", m.group(0)))).replace(" › ", "/").replace(" ›", "/").replace("› ", "/").strip()
+    from app import nav_registry as _R   # B-70: Home > Section > Hub > Tab from the registry
+    isso_u = {"username": "cp_isso", "group_list": ["ISSO"]}
+    exp = lambda pth: "/".join(l for l, _h in nav.crumbs(isso_u, pth))
+    assert crumbs("cp_isso", "/compliance/hub") == "Home/Security & Compliance/Overview", crumbs("cp_isso", "/compliance/hub")
+    for pth in ("/compliance/poam", "/compliance/cdrl", "/compliance/capa", "/compliance/dr", "/compliance/policies", "/compliance/calendar", "/compliance/access-reviews", "/reports/iso", "/reports/qbr", "/poam"):
+        assert crumbs("cp_isso", pth) == exp(pth) and exp(pth).endswith(_R.PAGE_BY_HREF[pth].label), (pth, crumbs("cp_isso", pth), exp(pth))
+    assert crumbs("cp_isso", f"/compliance/poam/{pid}") == exp("/compliance/poam") + f"/{it['poam_key']}", crumbs("cp_isso", f"/compliance/poam/{pid}")
+    assert crumbs("cp_isso", f"/compliance/cdrl/{cid}") == exp("/compliance/cdrl") + "/A001", crumbs("cp_isso", f"/compliance/cdrl/{cid}")
+    assert crumbs("cp_isso", f"/compliance/access-reviews/{cam}") == exp("/compliance/access-reviews") + "/Q4 review", crumbs("cp_isso", f"/compliance/access-reviews/{cam}")
+    ok("breadcrumbs: every Compliance Hub list + detail page shows the full trail (Home › Security & Compliance › hub › tab › item), no truncated segments")
     side = C["cp_isso"].get("/compliance/hub").text; side = side[side.index('<aside class="side'):side.index("</aside>")]
     side = re.sub(r"<script.*?</script>", "", side, flags=re.S)
     assert 'href="/poam"' not in side and "POA&amp;M tracker" not in side and side.count('href="/compliance/hub"') == 1, "sidebar must hold ONE Compliance Hub entry, no second POA&M entry"
-    assert C["cp_isso"].get("/poam").status_code == 200 and "legacy-poam" in C["cp_isso"].get("/poam").text and not any(h == "/poam" for h, *_ in nav.all_items())
+    assert C["cp_isso"].get("/poam").status_code == 200 and "legacy-poam" in C["cp_isso"].get("/poam").text and "/poam" not in {h for s_ in nav.menu_for({"username": "x", "group_list": ["ISSO"]}, "/")["sections"] for h, _l in s_["links"]}
     assert nav.can_open({"username": "x", "group_list": ["ISSO"]}, "/poam") and not nav.can_open({"username": "x", "group_list": ["Help Desk"]}, "/poam")
     ok("sidebar: one Compliance Hub entry (no second POA&M entry); legacy /poam still opens (ISSO) and is a labelled hub tab")
     tb = TestClient(app); login(tb, "cp_tb"); assert "Monthly status report" not in tb.get("/compliance/cdrl").text and tb.get(f"/compliance/cdrl/{cid}").status_code == 404

@@ -333,7 +333,7 @@ def r_propose(rid: int, force: str = Form(""), u=Depends(user)):
     base = ev_page(r)
     return RedirectResponse(f"/ai/runs/{run_id}?msg={msg}" if run_id else f"{base}?asset_id={r['asset_id']}&msg=AI review not run: {msg}", 303)
 
-def ev_page(r): return "/network-evidence" if (r.get("domain") or "linux") == "network" else "/linux-evidence"
+def ev_page(r): return {"network": "/network-evidence", "windows": "/windows-evidence"}.get(r.get("domain") or "linux", "/linux-evidence")
 
 @router.get("/ai/runs")
 def r_runs(u=Depends(user)):

@@ -1,0 +1,61 @@
+{
+ "role": "PM",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/problems",
+    "Incidents & problems"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/oncall",
+    "On-call"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Business": [
+   [
+    "/contracts",
+    "Contracts"
+   ],
+   [
+    "/finance",
+    "Finance"
+   ],
+   [
+    "/time",
+    "Time"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

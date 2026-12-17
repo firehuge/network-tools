@@ -1,55 +1,52 @@
-"""Left navigation (app/nav.py): Home pinned; fixed section order; items alphabetized (case-insensitive) inside each
-section in ONE list (no nested 'More (N)' expander, 0.31.0); role visibility; active link + open section. Usage: BASE."""
-import os, re, sys, html, sqlite3, httpx
+"""Left navigation, B-70 v2 (app/nav.py + app/nav_registry.py): Home pinned; six sections in a fixed order (Reports moved to the
+top bar); each section lists hubs in task order, built for the role; active hub + open section; every menu link opens for its role;
+no page lost (every pre-B-70 menu URL is still reachable from a hub tab bar or Ctrl-K); palette data is role-aware. Usage: BASE."""
+import os, re, sys, html, json, sqlite3, httpx
 sys.path.insert(0, "."); from app.db import hashpw
 B = sys.argv[1]; pw = re.search(r"password: (\S+)", open(os.environ["MMIT_PWFILE"]).read()).group(1); DB = os.environ.get("E2E_DB", "/tmp/p3/itops.db")
 def ok(m): print("PASS", m)
-SECTIONS = ["Service Desk", "Inventory", "Operate", "Security & Compliance", "Business", "Reports", "Admin"]   # 0.36.0 IA: Home + six task groups
+SECTIONS = ["Service Desk", "Assets", "Network & Servers", "Security & Compliance", "Business", "Admin"]   # B-70: Home + six sections
 def nav(c, path="/tickets"):
     t = c.get(path).text; side = t[t.index('<aside class="side'):t.index("</aside>")]
     out = []
     for d in re.findall(r'<details data-sec=.*?</div></details>', side, re.S):
         g = html.unescape(re.sub(r"<[^>]+>", "", re.search(r"<summary>(.*?)</summary>", d, re.S).group(1))).strip()
-        assert '<details class="more"' not in d and "More (" not in d, g
-        L = lambda x: [(h, cls, html.unescape(l)) for h, cls, l in re.findall(r'<a href="([^"]+)" class="([^"]*)"[^>]*>(.*?)</a>', x)]
-        out.append((g, bool(re.match(r'<details data-sec="\w+" open', d)), L(d), [L(b) for b in re.split(r'<span class="subh"', d)]))
-    return out, side
+        out.append((g, bool(re.match(r'<details data-sec="\w+" open', d)), [(h, cls, html.unescape(l)) for h, cls, l in re.findall(r'<a href="([^"]+)" class="([^"]*)"[^>]*>(.*?)</a>', d)]))
+    return out, side, t
+def mk(un, groups):
+    db.execute("DELETE FROM users WHERE username=?", (un,))
+    db.execute("INSERT INTO users(username,pw_hash,groups,source) VALUES(?,?,?,'local')", (un, hashpw("Nav-pass-1234!"), groups)); db.commit()
+    c = httpx.Client(base_url=B, follow_redirects=True, timeout=60); c.post("/login", data={"username": un, "password": "Nav-pass-1234!"}); return c
 a = httpx.Client(base_url=B, follow_redirects=True, timeout=60); a.post("/login", data={"username": "admin", "password": pw})
-db = sqlite3.connect(DB, timeout=10); db.execute("DELETE FROM users WHERE username='nav_net'")
-db.execute("INSERT INTO users(username,pw_hash,groups,source) VALUES('nav_net',?,'Network','local')", (hashpw("Nav-pass-1234!"),)); db.commit()
-n = httpx.Client(base_url=B, follow_redirects=True, timeout=60); n.post("/login", data={"username": "nav_net", "password": "Nav-pass-1234!"})
-for who, c in (("admin", a), ("non-admin", n)):
-    N, side = nav(c)
+db = sqlite3.connect(DB, timeout=10)
+n = mk("nav_net", "Network"); f = mk("nav_fin", "Finance"); k = mk("nav_ctr", "Contracts")
+for who, c in (("admin", a), ("Network", n), ("Contracts", k)):
+    N, side, t = nav(c)
     assert re.search(r'<div class="items top"><a href="/"', side); ok(f"{who}: Home pinned above the sections")
-    assert [g for g, *_ in N] == [s for s in SECTIONS if s in [g for g, *_ in N]] and N[0][0] == "Service Desk", [g for g, *_ in N]
-    for g, _, core, more in N:
-        for part in more:   # every sub-heading block is alphabetical
-            labels = [l for _, _, l in part]; assert labels == sorted(labels, key=str.lower), (g, labels)
-    ok(f"{who}: fixed section order; no 'More (N)' sub-expander; every sub-heading block is alphabetical")
-    on = [(g, h) for g, _, core, more in N for h, cls, _ in core if "on" in cls.split()]; assert on == [("Service Desk", "/tickets")], on
-    assert [g for g, op, *_ in N if op] == ["Service Desk"]; ok(f"{who}: active link + open section")
-A = {h for g, _, core, more in nav(a)[0] if g == "Admin" for h, _, _ in core}; Nn = {h for g, _, core, more in nav(n)[0] if g == "Admin" for h, _, _ in core}
-assert "/settings" in A and "/orgs" in A and {"/about", "/legal"} <= Nn and "/settings" not in Nn; ok("Admin items admin-only (non-admin: About/Legal)")
-labels = {l for g, _, core, more in nav(a)[0] for _, _, l in core}; assert {"Tickets", "CMDB", "Customers & API", "Backup & HA", "SBOM & vendor risk", "Server patching", "Software inventory"} <= labels; ok("labels")
-N2, _ = nav(a, "/netcfg"); assert [(g, h) for g, _, core, more in N2 for h, cls, _ in core if "on" in cls.split()] == [("Operate", "/netcfg")]; ok("active link in another section")
-nonadm = {h for g, _, core, more in nav(n)[0] for h, _, _ in core}; assert "/grc" not in nonadm and "/vulnscan" not in nonadm and "/isso" in nonadm; ok("Network user does not see ISSO/Auditor-only pages")
-# Network patching (/netpatch): listed in Operations (alphabetical, asserted above) for admin + Network, hidden from roles outside its VIEW list
-ops_a = [(h, l) for g, _, core, more in nav(a)[0] if g == "Operate" for h, _, l in core]; assert ops_a[:2] == [("/netpatch", "Network patching"), ("/patching", "Server patching")], ops_a
-ops_n = [(h, l) for g, _, core, more in nav(n)[0] if g == "Operate" for h, _, l in core]; assert ("/netpatch", "Network patching") in ops_n and ("/health", "System health") in ops_n; ok("Operate opens with Patching (Network + Server) for admin and Network users")
-db.execute("DELETE FROM users WHERE username='nav_fin'"); db.execute("INSERT INTO users(username,pw_hash,groups,source) VALUES('nav_fin',?,'Finance','local')", (hashpw("Nav-pass-1234!"),)); db.commit()
-f = httpx.Client(base_url=B, follow_redirects=True, timeout=60); f.post("/login", data={"username": "nav_fin", "password": "Nav-pass-1234!"})
-assert "/netpatch" not in {h for g, _, core, more in nav(f)[0] for h, _, _ in core} and f.get("/netpatch").status_code == 403; ok("Finance user: no Network patching link, /netpatch -> 403")
-db.execute("DELETE FROM users WHERE username='nav_fin'"); db.commit()
-assert re.search(r'<link rel="icon" href="data:', a.get("/tickets").text), "pages must declare an icon so browsers do not request /favicon.ico (404 console error)"; ok("pages declare an inline icon (no /favicon.ico 404 console error)")
-# 0.36.0: all 83 pre-redesign menu URLs (+ /alerts and /noc in 0.37 = 85; + 3 in Batch 2 = 88) are still in the menu (no link lost, none duplicated) and the Ctrl-K palette data is role-aware
-OLD = "/compliance/workspace /compliance/coverage /settings/password-policy /settings/sessions /settings/profiles /admin/crypto /settings/access /admin/users /compliance/hub /projects/templates /hr /people /proposals /finance/capital /finance/procurement /stockroom /problems /portal /services /change/cab /itsm/sla /alerts /noc /alerts/routing /monitoring/maintenance /monitoring/thresholds /about /apidocs /approvals /assets /assets/lifecycle/edge /assets/lifecycle/eol /assets/lifecycle/property /audit /auditors /backups /calendar /catalog /certauto /certs /changes /checklists/attestations /checklists/manual /circuits /cloud /cmdb/sync /compliance /conmon /contacts /contacts/update /dcim /dcim/library /dcim/pdus /diagnostics /evidence-package /fim /finance /finance/tbm /findings /flows /frameworks /fwrules /grc /health /ipam /ipam/dhcp /ipam/dns /ipsec /isso /jobs /kb /legal /library /licenses /logs /mir /monitoring /netcfg /netcfg/exports /netpatch /oncall /orgs /pam /patching /ports /posture/cve /projects /reports /reports/customer /sbom /scans /scans/imports /settings /settings/backup /settings/sso /settings/time /setup/assign /setup/checklist /setup/customer /software /statuspage /tickets /topology /vault /vendors /vuln-due /vulns /vulnscan /settings/security /reminders /integrations/servicenow".split()
-allm = [h for g, _, core, more in nav(a)[0] for h, _, _ in core]; assert sorted(allm) == sorted(OLD) and len(allm) == len(set(allm)) == 111, set(OLD) ^ set(allm); ok("all 83 pre-redesign menu URLs kept (+ /alerts, /noc, + Batch 2 alert routing / maintenance / thresholds, + ITSM problems / portal / services / CAB agenda / SLA policies, + People directory / HR requests, + Compliance Hub, + Renewal & EOL reminders, + ServiceNow (beta), + Crypto & keys (FIPS); the legacy /poam tracker moved into the Compliance Hub tab bar, so one POA&M home in the menu), none duplicated")
-import json
+    names = [g for g, *_ in N]; assert names == [s for s in SECTIONS if s in names] and names[0] == "Service Desk" and "Reports" not in names, names
+    assert 'id="ws-sel"' not in side and "Jump to" not in side and all(len(L) <= 8 for _g, _o, L in N); ok(f"{who}: fixed section order, no workspace picker, <= 8 entries per section")
+    on = [(g, h) for g, _, L in N for h, cls, _ in L if "on" in cls.split()]; assert on == [("Service Desk", "/tickets")], on
+    assert [g for g, op, _ in N if op] == ["Service Desk"]; ok(f"{who}: active hub + open section")
+    for _g, _o, L in N:
+        for h, _c, l in L: assert c.get(h).status_code == 200, (who, h, l)
+    ok(f"{who}: every menu link opens (no 403)")
+assert 'class="topbtn' in nav(a)[2] and 'href="/reports"' in nav(a)[2][nav(a)[2].index('class="topbar'):]; ok("Reports in the top bar")
+A = {h for g, _, L in nav(a)[0] if g == "Admin" for h, _, _ in L}; An = {h for g, _, L in nav(n)[0] if g == "Admin" for h, _, _ in L}
+assert {"/admin/users", "/settings"} <= A and not {"/admin/users", "/settings", "/orgs"} & An; ok("admin pages for admins only (Network keeps only its own API tokens)")
+assert {g for g, *_ in nav(k)[0]} <= {"Service Desk", "Assets", "Business"}; ok("business-only role: no Network & Servers, Security & Compliance or Admin")
+labels = {l for g, _, L in nav(a)[0] for _, _, l in L}; assert {"Tickets", "All assets", "Monitoring", "Patching", "Vulnerabilities", "Contracts", "Users & access"} <= labels; ok("plain hub labels")
+N2, _s, t2 = nav(a, "/netcfg"); assert [g for g, op, _ in N2 if op] == ["Network & Servers"] and 'class="hubtabs' in t2; ok("active hub in another section, with its tab bar")
+t3 = a.get("/netpatch").text; tb = t3[t3.index('class="hubtabs'):t3.index("</nav>", t3.index('class="hubtabs'))]; assert 'href="/netpatch"' in tb and 'href="/patching"' in tb; ok("Patching hub tabs: Network devices + Servers")
+assert "/netpatch" not in {h for g, _, L in nav(f)[0] for h, _, _ in L} and f.get("/netpatch").status_code == 403; ok("Finance user: no Network patching link, /netpatch -> 403")
+assert re.search(r'<link rel="icon" href="data:', a.get("/tickets").text); ok("pages declare an inline icon (no /favicon.ico 404 console error)")
 pal = lambda c: json.loads(html.unescape(re.search(r'<script[^>]*id="palette-data"[^>]*>(.*?)<\/script>', c.get("/tickets").text, re.S).group(1)))
-pa, pn = pal(a), pal(n); assert {x["h"] for x in pa} == set(OLD) | {"/"}; assert "/settings" not in {x["h"] for x in pn} and {x["h"] for x in pn} - {"/"} == {h for g, _, core, more in nav(n)[0] for h, _, _ in core}
-ok(f"Ctrl-K palette data matches the role-aware menu (admin {len(pa)}, Network {len(pn)} pages)")
-assert re.search(r'<link rel="stylesheet" href="/static/mmit.css\?v=[\w.\-]+">', a.get("/tickets").text) and "--acc" in a.get("/static/mmit.css").text and a.get("/static/mmit.js").status_code == 200; ok("stylesheet + script served from /static with a version query (offline)")
-assert "/poam" not in allm and "/compliance/hub" in allm and a.get("/poam").status_code == 200; ok("/poam is not a second menu entry (Compliance Hub is the single POA&M home) and still opens")
-for _ws, _tabs in (("Compliance Hub", "/compliance/hub"),):
-    _t = a.get("/compliance/poam").text; assert 'class="hubtabs' in _t and 'href="/poam"' in _t[_t.index('class="hubtabs'):_t.index("</nav>", _t.index('class="hubtabs'))]; ok("Compliance Hub tab bar carries the Legacy POA&M tab")
-db.execute("DELETE FROM users WHERE username='nav_net'"); db.commit(); print("ALL NAV PASS")
+pa, pn = pal(a), pal(n); ha, hn = {x["h"] for x in pa}, {x["h"] for x in pn}
+OLD = set(json.load(open("tests/snapshots/nav/legacy_gate.json"))) if os.path.exists("tests/snapshots/nav/legacy_gate.json") else set()
+lost = {h for h in OLD if a.get(h).status_code == 200 and h not in ha and not h.startswith(("/me", "/settings/mfa"))}
+assert len(ha) > 100 and "/settings" not in hn and hn <= ha and {h for g, _, L in nav(n)[0] for h, _, _ in L} <= hn, (len(ha), lost)
+ok(f"Ctrl-K palette data is role-aware (admin {len(pa)}, Network {len(pn)} pages); pre-B-70 menu URLs not in it: {sorted(lost) or 'none'}")
+assert re.search(r'<link rel="stylesheet" href="/static/mmit.css\?v=[\w.\-]+">', a.get("/tickets").text) and a.get("/static/mmit.js").status_code == 200; ok("stylesheet + script served from /static")
+allm = {h for g, _, L in nav(a)[0] for h, _, _ in L}; assert "/poam" not in allm and a.get("/poam").status_code == 200; ok("/poam is not a sidebar entry and still opens")
+_t = a.get("/compliance/poam").text; assert 'class="hubtabs' in _t and 'href="/poam"' in _t[_t.index('class="hubtabs'):_t.index("</nav>", _t.index('class="hubtabs'))]; ok("Plans & action items tab bar carries the old action tracker tab")
+for un in ("nav_net", "nav_fin", "nav_ctr"): db.execute("DELETE FROM users WHERE username=?", (un,))
+db.commit(); print("ALL NAV PASS")

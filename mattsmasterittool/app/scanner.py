@@ -1231,7 +1231,7 @@ def compliance_network(job, a):
         job.log(f"  {a['name']}: config payload insufficient — checklist not auto-filled as pass")
         return False
     try:
-        from .compliance.mappings import resolve_targets, unique_title_fallback
+        from .compliance.mappings import resolve_targets, unique_title_fallback, b64_owned
         assigned = [dict(x) for x in q(
             "SELECT f.id, f.key, f.version, f.kind FROM asset_frameworks x JOIN frameworks f ON f.id=x.framework_id WHERE x.asset_id=?",
             (a["id"],))]
@@ -1251,6 +1251,7 @@ def compliance_network(job, a):
         bound = False
         if resolve_targets:
             for tgt in resolve_targets(r.id, assigned):
+                if tgt["kind"] == "stig" and b64_owned(r.id, tgt["ctrl_id"]): bound = True; continue   # B-64 owns this STIG row's verdict
                 fills.append(dict(
                     ctrl_id=tgt["ctrl_id"],
                     fw_kind=tgt["kind"] if tgt["kind"] in ("cis", "stig", "fips") else None,
@@ -1267,6 +1268,7 @@ def compliance_network(job, a):
                     hit = True
             if r.stig_rx:
                 for h in unique_title_fallback(r.id, r.stig_rx, ctl_rows, "stig"):
+                    if b64_owned(r.id, h["ctrl_id"]): hit = True; continue   # B-64 owns this STIG row's verdict
                     fills.append(dict(ctrl_id=h["ctrl_id"], fw_kind="stig", status=st,
                                       details=det + " [unique stig title_rx fallback]"))
                     hit = True
@@ -1299,6 +1301,9 @@ def compliance_network(job, a):
         except Exception as e:
             job.log(f"  CIS attestation recheck skipped: {type(e).__name__}")
     n = content.auto_fill(a["id"], fills, "config-audit") + nreg
+    try:   # B-64 owns some STIG rows: an unsigned proposal there means needs review
+        from .compliance import linux_evidence as _le; _le.reset_scanner_status(a["id"])
+    except Exception as e: job.log(f"  deterministic-rule ownership check skipped: {type(e).__name__}")
     if reg:
         from collections import Counter as _C
         job.log(f"  {a['name']}: CIS registry {len(reg)} checks: " + ", ".join(f"{k} {v}" for k, v in sorted(_C(r.result for _x, _c, r in reg).items())))

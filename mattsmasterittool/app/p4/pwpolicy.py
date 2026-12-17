@@ -88,8 +88,24 @@ def _stricter(rule, a, b):
     else: pick = a if (va and (not vb or va <= vb)) else (b if vb else a)   # max_age: the shorter non-zero period
     return pick
 
-def policy(org_ids=(), osets=None, oparams=None):
-    """{rule: (value, source)} for a user in these organizations (strictest wins); () = platform only."""
+# B-68: cache of computed policies, keyed by (database, organizations). An entry is reused only while db.data_version() is unchanged, i.e. while
+# no other connection has committed anything, so a saved setting, an applied or reverted profile, or an organization change is seen by the very
+# next lookup. Writes made on this thread that are not committed yet are not visible to other connections either; the entry is stored under the
+# version read before computing, so a commit that lands meanwhile makes the next lookup recompute.
+_POL = {"key": None, "v": {}}
+_POL_MAX = 512
+
+def _uncommitted_writes():
+    """True when this thread is inside a 'with conn()' block that has written but not committed: that block sees its own new values,
+    which no committed-state cache knows about, so the policy is computed fresh."""
+    try:
+        from ..db import _thread_state
+        st = _thread_state()
+        return bool(st is not None and st.c is not None and st.stack and st.c.in_transaction)
+    except Exception:
+        return True
+
+def _policy_compute(org_ids, osets, oparams):
     osets, oparams = osets or {}, oparams or {}
     out = {}
     for rule in RULES:
@@ -97,6 +113,26 @@ def policy(org_ids=(), osets=None, oparams=None):
         for oid in org_ids: best = _stricter(rule, best, _one(rule, oid, osets, oparams))
         out[rule] = best
     return out
+
+def policy(org_ids=(), osets=None, oparams=None):
+    """{rule: (value, source)} for a user in these organizations (strictest wins); () = platform only."""
+    if not osets and not oparams:
+        from ..db import DB_PATH, data_version
+        ver = None if _uncommitted_writes() else data_version()
+        if ver is not None:
+            from . import profiles as _P
+            # the lookup functions are part of the key, so replacing them in-process (tests do) is never served a cached result either
+            key = (DB_PATH, tuple(sorted(set(org_ids or ()))), _P.active, _P.param, _P.resolve)
+            if _POL["key"] != (DB_PATH, ver):
+                _POL["key"] = (DB_PATH, ver); _POL["v"] = {}
+            hit = _POL["v"].get(key)
+            if hit is not None: return {r: tuple(v) for r, v in hit.items()}
+            out = _policy_compute(org_ids, osets, oparams)
+            if _POL["key"] == (DB_PATH, ver):
+                if len(_POL["v"]) >= _POL_MAX: _POL["v"].clear()
+                _POL["v"][key] = {r: tuple(v) for r, v in out.items()}
+            return out
+    return _policy_compute(org_ids, osets, oparams)
 
 def orgs_of(u): return [r["org_id"] for r in q("SELECT org_id FROM org_members WHERE username=?", (u.get("username"),))]
 def policy_for(u): return policy(orgs_of(u)) if u else policy()
@@ -208,15 +244,17 @@ def profile_requires_mfa(u):
     return mode == "all" or (mode == "admins" and ag.is_admin_row(u))
 
 # ------------------------------------------------------------------ lockout parameters (used by authguard.setting only when no setting is saved)
-_LK = {"t": 0.0, "v": {}}
+_LK = {"t": 0.0, "v": {}, "ver": None}
 def lockout_param(key):
-    if time.time() - _LK["t"] > 10:
+    from ..db import data_version
+    ver = data_version()   # B-68: a committed change (profile applied/reverted) refreshes at once instead of after up to 10 s
+    if time.time() - _LK["t"] > 10 or ver != _LK["ver"]:
         from . import profiles as P
         v = {}
         for pk, sk in (("lockout_attempts", "sec_lock_threshold_account"), ("lockout_seconds", "sec_lock_max_minutes")):
             val, src = P.param(None, pk, None)
             if src != "baseline" and isinstance(val, int) and val > 0: v[sk] = val if pk == "lockout_attempts" else max(1, math.ceil(val / 60))
-        _LK.update(t=time.time(), v=v)
+        _LK.update(t=time.time(), v=v, ver=ver)
     return _LK["v"].get(key)
 
 # ------------------------------------------------------------------ profile adapters (profiles.live/write call these for the pw_* settings)

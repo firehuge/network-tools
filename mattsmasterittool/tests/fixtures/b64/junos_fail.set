@@ -1,0 +1,30 @@
+set version 21.4R3
+set system host-name srx-doc
+set system authentication-order password
+set system root-authentication encrypted-password "$6$FAKEHASH9fixture$abcdefabcdef"
+set system login class noidle permissions view
+set system login class ops idle-timeout 30
+set system login class ops permissions maintenance
+set system login class ops permissions view
+set system login user alice class ops
+set system login user bob class super-user
+set system login user carol uid 2003
+set system services ssh
+set system services telnet
+set system services web-management http
+set system syslog file messages any any
+set system syslog file messages archive world-readable
+set snmp community FAKESNMPcomm authorization read-only
+set security zones security-zone trust
+set security zones security-zone untrust host-inbound-traffic system-services all
+set security zones security-zone vpn interfaces st0.0
+set security policies default-policy permit-all
+set security policies from-zone untrust to-zone trust policy open match source-address any
+set security policies from-zone untrust to-zone trust policy open match destination-address any
+set security policies from-zone untrust to-zone trust policy open match application any
+set security policies from-zone untrust to-zone trust policy open then permit
+set security policies from-zone trust to-zone vpn policy vpn-any match source-address any
+set security policies from-zone trust to-zone vpn policy vpn-any match destination-address any
+set security policies from-zone trust to-zone vpn policy vpn-any match application any
+set security policies from-zone trust to-zone vpn policy vpn-any then permit tunnel ipsec-vpn VPN1
+set security ike gateway GW1 address 192.0.2.77

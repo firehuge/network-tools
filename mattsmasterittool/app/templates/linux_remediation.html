@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}
-<div class="rec-hdr"><div><div class="rec-kind">Remediation</div><h1>Linux fixes (per finding)</h1></div></div>
+<div class="rec-hdr"><div><div class="rec-kind">Remediation</div><h1>Linux fixes</h1></div></div>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<p><small>Each failed OpenSCAP rule (and the evidence-plan findings that have a safe fix) has its own fix. Select findings to export a playbook or script for <b>only those rules</b>. Exporting changes nothing on a host. Fixes run only through a change that an administrator creates, the change is approved, and Settings → Ansible live is on.</small></p>
+<p><small>Each failed Linux security scan (OpenSCAP) rule (and the evidence-plan findings that have a safe fix) has its own fix. Select findings to export a playbook or script for <b>only those rules</b>. Exporting changes nothing on a host. Fixes run only through a change that an administrator creates, the change is approved, and Settings → Ansible live is on.</small></p>
 <form method="post" action="/linux-remediation/export">{% if asset_id %}<input type="hidden" name="asset_id" value="{{asset_id}}">{% endif %}
 <table class="tbl"><tr><th></th><th>Host</th><th>Rule</th><th>Severity</th><th>Fix</th><th>Risk</th></tr>
 {% for r in rows %}<tr><td>{% if r.fx.gate != 'blocked' %}<input type="checkbox" name="fid" value="{{r.id}}">{% endif %}</td><td><a href="/assets/{{r.asset_id}}">{{r.asset}}</a></td>

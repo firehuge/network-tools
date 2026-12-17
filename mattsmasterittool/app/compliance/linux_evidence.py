@@ -208,7 +208,7 @@ def _ev_fips(o, c):
         if pol and not pol.upper().startswith("FIPS"): warn += f"; note: crypto policy is {pol}, not FIPS"
         return "pass", "FIPS mode is ON: /proc/sys/crypto/fips_enabled = 1; " + extra + warn
     return "fail", "FIPS mode is OFF: /proc/sys/crypto/fips_enabled = 0 (authoritative kernel flag); " + extra + ". MMIT never enables FIPS: it needs an approved change and a reboot."
-BUCKET_LABEL = {"auto": "Automated", "ai": "AI-assisted (human sign-off)", "manual": "Manual (attestation)"}
+BUCKET_LABEL = {"auto": "Automated", "ai": "Needs a person to review (sign-off)", "b64": "Deterministic from config (proposed; human e-sign)", "manual": "Manual (attestation)"}
 for _r, _p in PLANS.items():
     for _op, _c in _p["ops"]: assert_read_only(_c.replace("@S@", "sudo -n "))
 
@@ -274,12 +274,13 @@ def manifest(outs):
     """The manifest hash save_items would store for these outputs (so callers can skip a result whose evidence did not change)."""
     return _sha("\n".join(f"{op}:{_sha(txt.encode())}" for op, (rc, txt, cmd) in outs.items()).encode())
 
-def store_result(asset_id, job_id, rule, plan_id, bucket, verdict, reason, outs, meta, ai=None, domain="linux"):
+def store_result(asset_id, job_id, rule, plan_id, bucket, verdict, reason, outs, meta, ai=None, domain="linux", proposal=None):
     """Insert one result row with its artifacts (files + SHA-256 + manifest) and carry a sign-off forward when the evidence is identical.
     outs: {op: (rc, text, command)}. Shared by the Linux plans and the network proofs (domain='network')."""
     rid = ex("INSERT INTO linux_evid_results(asset_id,job_id,rule,plan_id,bucket,verdict,reason,ai_verdict,ai_reason,ai_model,ctrl_ids,fw_id,title,severity,ts,domain) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
              (asset_id, job_id, rule, plan_id, bucket, verdict, reason, *(ai or (None, None, None)), json.dumps(meta.get("ctrl_ids") or []), meta.get("fw_id"), meta.get("title") or plan_id, meta.get("severity") or "Medium", now(), domain))
     man = save_items(rid, asset_id, job_id, rule, outs); ex("UPDATE linux_evid_results SET manifest_sha=? WHERE id=?", (man, rid))
+    if bucket == "b64": ex("UPDATE linux_evid_results SET proposed_verdict=?, proposed_by=? WHERE id=?", (proposal, "rule:b64", rid))   # B-64: pre-filled, a person e-signs
     prev = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND rule=? AND id<? AND signoff_by IS NOT NULL AND manifest_sha=? ORDER BY id DESC LIMIT 1", (asset_id, rule, rid, man), one=True)
     if prev and prev.get("signoff_expires") is not None:   # identical evidence keeps the e-signature reference and the original expiry
         ex("UPDATE linux_evid_results SET signoff_esign_id=?, signoff_expires=?, signoff_state=? WHERE id=?", (prev.get("signoff_esign_id"), prev.get("signoff_expires"), prev.get("signoff_state"), rid))
@@ -319,12 +320,27 @@ def effective(r):
     """The verdict that counts: a person's sign-off wins; otherwise the deterministic verdict (pass/fail/na), else review/attest."""
     return r.get("signoff_verdict") or r["verdict"]
 
+def reset_scanner_status(asset_id):
+    """B-64 owns some STIG rows (mappings.B64_OWNED_STIG). While the newest B-64 result for such a row is unsigned, a status that an earlier
+    scanner run (source config-audit) left there goes back to Not_Reviewed. A person's manual status, and a signed B-64 verdict, are left alone."""
+    from .mappings import B64_OWNED_STIG
+    owned = {c for cs in B64_OWNED_STIG.values() for c in cs}
+    n = 0
+    for cid in sorted(owned):
+        last = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND rule=? AND domain='network' ORDER BY id DESC LIMIT 1", (asset_id, cid), one=True)
+        if not last or last["bucket"] != "b64" or last["signoff_by"] or effective(last) not in ("review", "attest"): continue
+        for x in q("SELECT k.control_pk, k.status, k.source, k.who FROM checklist k JOIN fw_controls c ON c.id=k.control_pk JOIN frameworks f ON f.id=c.framework_id WHERE k.asset_id=? AND c.ctrl_id=? AND f.kind='stig'", (asset_id, cid)):
+            if x["source"] == "auto" and x["who"] == "config-audit" and x["status"] != "Not_Reviewed":
+                from .. import content
+                content.set_status(asset_id, x["control_pk"], "Not_Reviewed", "network-evidence", "auto", details=f"NEEDS REVIEW - config evidence proposal for {cid} is not signed yet"); n += 1
+    return n
+
 def apply_result(rid, who="linux-evidence"):
     """Push the effective verdict into the checklist (SSG framework row + DISA STIG rows) and findings. Needs-review rows stay Not_Reviewed."""
     from .. import content, scanner, remed
     r = q("SELECT * FROM linux_evid_results WHERE id=?", (rid,), one=True)
     if not r: return None
-    net = (r.get("domain") or "linux") == "network"; src = "network-evidence" if net else "linux-evidence"; label = "Network evidence" if net else "Linux evidence"
+    dom = r.get("domain") or "linux"; src = {"network": "network-evidence", "windows": "windows-evidence"}.get(dom, "linux-evidence"); label = {"network": "Network evidence", "windows": "Windows evidence"}.get(dom, "Linux evidence")
     v = effective(r); st = STATUS.get(v, "Not_Reviewed"); manual = bool(r["signoff_by"]); ids = json.loads(r["ctrl_ids"] or "[]"); who = r["signoff_by"] or who
     d = f"{label} {r['plan_id']} ({'signed off by ' + r['signoff_by'] if manual else v}): {(r['signoff_note'] or r['reason'] or '')[:300]} [manifest {str(r['manifest_sha'])[:12]}]"
     if v in ("review", "attest"): d = f"NEEDS {'ATTESTATION' if v == 'attest' else 'REVIEW'} - evidence attached ({r['plan_id']}): {r['reason'][:300]}"
@@ -340,7 +356,7 @@ def apply_result(rid, who="linux-evidence"):
         fid = scanner.upsert_finding(r["asset_id"], "compliance", src, r["rule"], (f"FIPS mode is not enabled on this Linux host (FIPS-01): {r['reason'][:300]}" if fips else f"{r['title']} [{r['plan_id']}]"), "High" if fips else r["severity"], r["job_id"] or 0,
                                      solution=("Enable FIPS mode only through an approved change (fips=1 on the kernel command line / fips-mode-setup --enable) with a reboot and a rollback plan; MMIT does not enable FIPS. Evidence attached." if fips else "See the collected evidence; remediate per the matching SSG/STIG rule."),
                                      evidence=r["reason"][:1000],
-                                     remed=(None if net else linux_remediation.store_curated(r["asset_id"], r["job_id"] or 0, r["rule"])))
+                                     remed=(None if dom != "linux" else linux_remediation.store_curated(r["asset_id"], r["job_id"] or 0, r["rule"])))
         note = f"{src} manifest {str(r['manifest_sha'])[:16]}"
         if not q("SELECT 1 FROM finding_evidence WHERE finding_id=? AND note=?", (fid, note), one=True):
             blob = "\n".join(f"### {i['op']}  (rc={i['rc']}, {i['ts']}, sha256={i['sha256']})\n$ {i['command']}\n" + open(i["path"], errors="replace").read() for i in q("SELECT * FROM linux_evid_items WHERE result_id=?", (rid,)))

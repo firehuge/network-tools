@@ -12,8 +12,8 @@ from .db import q
 
 COLS = [("hostname", "Hostname"), ("ip", "IP address"), ("type", "Device type"), ("status", "Status"), ("collection", "Collection")]
 SORTS = {k for k, _ in COLS}
-STATUSES = ["Down", "Stale", "Warning", "Unknown", "Not monitored", "Up"]          # also the status sort order (worst first)
-STATUS_COLOR = {"Up": "green", "Warning": "yellow", "Down": "red", "Unknown": "grey", "Stale": "grey", "Not monitored": "grey"}
+STATUSES = ["Down", "Stale", "Warning", "Unknown", "Not polled", "Can't log in to this device by SNMP", "Not monitored", "Up"]          # also the status sort order (worst first)
+STATUS_COLOR = {"Up": "green", "Warning": "yellow", "Down": "red", "Unknown": "grey", "Stale": "grey", "Not polled": "yellow", "Can't log in to this device by SNMP": "yellow", "Not monitored": "grey"}
 METHODS = ["Agent", "API", "SSH", "SNMP"]
 COLLECTIONS = METHODS + ["Multiple", "Not configured"]
 STALE_MIN = 15
@@ -27,7 +27,9 @@ SQL = """SELECT a.id, a.name, a.ip, a.type, a.status, a.last_seen, a.demo, a.cpu
   (SELECT g.hostname FROM agents g WHERE g.asset_id=a.id AND g.revoked=0 ORDER BY g.last_seen DESC LIMIT 1) agent_host,
   CASE WHEN EXISTS(SELECT 1 FROM agents g WHERE g.asset_id=a.id AND g.revoked=0)
          OR EXISTS(SELECT 1 FROM metrics m WHERE m.asset_id=a.id AND m.source='agent') THEN 1 ELSE 0 END has_agent,
-  (SELECT group_concat(d.method) FROM device_creds d WHERE d.asset_id=a.id AND d.enabled=1) methods
+  (SELECT group_concat(d.method) FROM device_creds d WHERE d.asset_id=a.id AND d.enabled=1) methods,
+  CASE WHEN (a.snmp_trap_v3 IS NOT NULL AND a.snmp_trap_v3!='') OR a.snmp_trap_cred_id IS NOT NULL THEN 1 ELSE 0 END has_trap,
+  COALESCE(a.snmp_login_failed, 0) snmp_login_failed
 FROM assets a"""
 
 def norm_type(t):
@@ -59,6 +61,10 @@ def derive(r, now=None):
     m = methods_of(r)
     host = (r.get("agent_host") or "").strip()
     st = status_of(r.get("status"), r.get("last_seen"), r.get("demo"), bool(m), now)
+    if not m and r.get("has_trap") and not r.get("demo"):
+        st = "Not polled"   # sends traps only: MMIT has no polling login for it, so it is never "down"
+    if r.get("snmp_login_failed") and not r.get("demo") and st != "Not polled":
+        st = "Can't log in to this device by SNMP"
     return dict(id=r["id"], hostname=host or (r.get("name") or "").strip() or (r.get("ip") or "").strip() or f"asset {r['id']}",
                 host_src="agent" if host else "name", name=r.get("name") or "", ip=(r.get("ip") or "").strip(),
                 type=norm_type(r.get("type")), status=st, color=STATUS_COLOR[st], methods=m,

@@ -28,6 +28,7 @@ assert al and al["resolved_ts"] is None, al
 from app.main_p2 import _new_ticket
 tid = _new_ticket("LAB-SRV-01 down", "x", "P2", "Server", "tester", aid)
 opsloop.link_alert_ticket(al["id"], tid)
+assert monitor.record(aid, "agent", {"cpu": 5, "mem": 20, "disk": 30}) == "down"   # one good check-in is not a recovery yet
 monitor.record(aid, "agent", {"cpu": 5, "mem": 20, "disk": 30})
 al = q("SELECT * FROM alerts WHERE id=?", (al["id"],), one=True)
 assert al["resolved_ts"] and al["ticket_id"] == tid, al
@@ -67,14 +68,19 @@ M.record(a2, "agent-timeout", {"down": True})
 d1 = q("SELECT * FROM alerts WHERE kind='DEVICE_DOWN' AND asset_id=? ORDER BY id DESC", (a2,), one=True)
 assert d1["message"].startswith("Agent stopped: LAB-SRV-02") and "may still be up" in d1["message"], d1["message"]
 t2 = _new_ticket("LAB-SRV-02 agent", "x", "P2", "Server", "tester", a2); opsloop.link_alert_ticket(d1["id"], t2)
-M.record(a2, "agent", {"cpu": 1})
+M.record(a2, "agent", {"cpu": 1}); M.record(a2, "agent", {"cpu": 1})   # recovered after 2 good check-ins
 rec = q("SELECT * FROM alerts WHERE kind='DEVICE_RECOVERED' AND asset_id=? ORDER BY id DESC", (a2,), one=True)
 assert rec["ticket_id"] == t2 and rec["resolved_ts"], dict(rec)
-M.record(a2, "snmp", {"down": True, "error": "timeout"})
+for _ in range(3): M.record(a2, "snmp", {"down": True, "error": "timeout"})   # down after 3 missed polls
+# down again within 15 min of recovery: the same alert is reopened and counted, not a new pair
+d2 = q("SELECT * FROM alerts WHERE kind='DEVICE_DOWN' AND asset_id=? ORDER BY id DESC", (a2,), one=True)
+assert d2["id"] == d1["id"] and d2["resolved_ts"] is None and d2["repeat_count"] == 1, dict(d2)
+ex("UPDATE alerts SET resolved_ts=datetime('now','localtime','-20 minutes') WHERE id=?", (d1["id"],)); ex("UPDATE assets SET status='up' WHERE id=?", (a2,))
+for _ in range(3): M.record(a2, "snmp", {"down": True, "error": "timeout"})
 d2 = q("SELECT * FROM alerts WHERE kind='DEVICE_DOWN' AND asset_id=? ORDER BY id DESC", (a2,), one=True)
 assert d2["id"] != d1["id"] and d2["message"].startswith("Host unreachable: LAB-SRV-02") and "SNMP" in d2["message"], d2["message"]
 assert M.AGENT_DOWN_MINUTES == 3
-print("PASS 'Agent stopped' vs 'Host unreachable' wording; recovery alert links the incident; a repeat outage within the hour is a new alert")
+print("PASS 'Agent stopped' vs 'Host unreachable' wording; recovery alert links the incident; a repeat outage within 15 min reopens the alert; a later one is a new alert")
 print("ALL OPSLOOP WAVE2 PASS")
 
 # --- agent OS string follows check-ins; a hand-typed OS is kept

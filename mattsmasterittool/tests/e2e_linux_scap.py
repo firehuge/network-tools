@@ -82,7 +82,7 @@ d, scan, warn, stig, logs = run("E2E-LS-normal", "rocky", "9.9", GOOD)
 if (scan.get("summary") or "").startswith("SCAN NOT VALID") or warn: fail(f"normal scan wrongly flagged: {scan}")
 ok("normal scan (1 of 3 notapplicable) is not flagged")
 
-REAL = os.environ.get("MMIT_SCAP_REAL_DIR", "/nonexistent-mmit-scap-real-dir")
+REAL = os.environ.get("MMIT_SCAP_REAL_DIR", "/workspace/handoff/compliance/linux-openscap")
 import glob; r9 = (sorted(glob.glob(os.path.join(REAL, "rocky9-*"))) or [REAL])[0]
 if os.path.exists(os.path.join(r9, "rl9-mmitds-stig-results.xml")):
     for fn, want_flag in (("rl9-mmitds-stig-results.xml", True), ("rl9-stig-results.xml", False)):

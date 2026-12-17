@@ -1,5 +1,5 @@
 """A customer's own operator (tenant member, not a global admin) can do the everyday loop over HTTP, the way the
-fresh-install walkthrough found it broken on 20b7a3a:
+fresh-install walkthrough found it broken on an earlier build:
 - ticket -> "New change from this ticket" keeps the ticket's customer (it was a NULL-org change -> 500 in set_steps);
 - "Scan this asset now" (no org_id in the form) runs for the device's own customer (it was 400 'org_id is required');
 - a scan mixing two customers' devices is refused with a plain message; another customer's device is never scanned;

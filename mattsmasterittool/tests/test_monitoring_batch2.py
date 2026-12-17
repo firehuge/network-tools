@@ -23,9 +23,8 @@ with TestClient(app, raise_server_exceptions=True) as c:
     for t in ("mon_thresholds", "maint_windows", "alert_suppressions", "notify_routes", "notify_route_log"): assert t in ten.ORG_TABLES
     ok("schema: Batch 2 tables + assets.parent_asset_id + ipsec monitor columns; migrate idempotent (global defaults seeded once)")
 
-    ops = dict((k, items) for _, k, items in nav.NAV)["ops"]
-    blk = [l for h, l, g in ops if nav.sub_of("ops", h) == "Monitoring"]
-    assert {"Alert routing", "Maintenance windows", "Threshold rules"} <= set(blk) and blk == sorted(blk, key=str.casefold), blk
+    blk = [l for _h, l in nav.HUBS["monitoring"]]
+    assert {"Alert routing", "Maintenance windows", "Alert thresholds"} <= set(blk) and len(blk) <= 8, blk
     ok("nav: Alert routing, Maintenance windows, Threshold rules under Operate > Monitoring (alphabetical)")
 
     oa = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('Org A', NULL, '2026-01-01')"); ob = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('Org B', NULL, '2026-01-01')")
@@ -118,17 +117,19 @@ with TestClient(app, raise_server_exceptions=True) as c:
 
         # ---- DEVICE_DOWN paging + consecutive
         pol = ex("INSERT INTO esc_policies(name, group_name, steps, repeat, org_id) VALUES('Net', 'Network', ?, 1, ?)", (json.dumps([{"targets": ["user:neta"], "delay_min": 5, "channels": ["email"]}]), oa))
+        assert monitor.record(leaf, "snmp", {"down": True, "error": "timeout"}) == "up"   # default: down only after 3 missed polls
+        monitor.record(leaf, "snmp", {"down": True, "error": "timeout"})
         assert monitor.record(leaf, "snmp", {"down": True, "error": "timeout"}) == "down"
         pg = q("SELECT * FROM pages WHERE dedup=?", (f"device-down-{leaf}",), one=True)
         assert pg and pg["org_id"] == oa and pg["policy_id"] == pol and pg["severity"] == "Critical"
         ok("DEVICE_DOWN pages the owning team's on-call policy immediately (tenant-owned page, dedup per device)")
-        monitor.record(leaf, "snmp", {"cpu": 5})
+        monitor.record(leaf, "snmp", {"cpu": 5}); monitor.record(leaf, "snmp", {"cpu": 5})   # recovered after 2 good polls
         assert q("SELECT status FROM pages WHERE id=?", (pg["id"],), one=True)["status"] == "Resolved"
         ok("recovery resolves the DEVICE_DOWN page")
         with conn() as k: k.execute("INSERT INTO mon_thresholds(org_id, asset_id, metric, consecutive, enabled, page) VALUES(?,?,?,?,1,0)", (oa, leaf, "device_down", 3))
         assert monitor.record(leaf, "snmp", {"down": True}) == "up" and monitor.record(leaf, "snmp", {"down": True}) == "up" and monitor.record(leaf, "snmp", {"down": True}) == "down"
         assert q("SELECT COUNT(*) n FROM pages WHERE dedup=? AND status!='Resolved'", (f"device-down-{leaf}",), one=True)["n"] == 0
-        monitor.record(leaf, "snmp", {"cpu": 5})
+        monitor.record(leaf, "snmp", {"cpu": 5}); monitor.record(leaf, "snmp", {"cpu": 5})
         ok("device_down rule: N consecutive failed polls before DOWN; page=off does not page")
 
         # ---- parent-child suppression
@@ -137,10 +138,10 @@ with TestClient(app, raise_server_exceptions=True) as c:
         assert cn.post(f"/assets/{leaf}/parent", data={"parent_id": str(core), "csrf_token": T}, follow_redirects=False).status_code == 303
         assert cn.post(f"/assets/{core}/parent", data={"parent_id": str(leaf), "csrf_token": T}, follow_redirects=False).status_code == 400
         assert cn.post(f"/assets/{leaf}/parent", data={"parent_id": str(leaf), "csrf_token": T}, follow_redirects=False).status_code == 400
-        monitor.record(core, "snmp", {"down": True})
+        for _ in range(3): monitor.record(core, "snmp", {"down": True})
         n0 = q("SELECT COUNT(*) n FROM alerts WHERE asset_id=? AND kind='DEVICE_DOWN'", (leaf,), one=True)["n"]
         with conn() as k: k.execute("DELETE FROM mon_thresholds WHERE asset_id=? AND metric='device_down'", (leaf,))
-        monitor.record(leaf, "snmp", {"down": True})
+        for _ in range(3): monitor.record(leaf, "snmp", {"down": True})
         assert q("SELECT COUNT(*) n FROM alerts WHERE asset_id=? AND kind='DEVICE_DOWN'", (leaf,), one=True)["n"] == n0
         s = q("SELECT * FROM alert_suppressions WHERE asset_id=? ORDER BY id DESC", (leaf,), one=True); assert s and "parent b2-core is down" in s["reason"] and s["parent_id"] == core
         assert "b2-core" in cn.get("/monitoring/maintenance").text.split("supp-table")[1]

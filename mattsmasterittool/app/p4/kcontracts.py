@@ -1,0 +1,572 @@
+"""E-06 Contracts v2 (BETA): vehicles -> contracts / task orders -> CLINs, funding by modification only, burn and run-out, options, subcontracts
+with flowdown checks, a FAR / DFARS clause library (eCFR text cached by date, plus a "deviation in force" layer), CPARS and alerts.
+
+* fin_customer_contracts (created by the proposals Won wizard) gains vehicle, parent task-order link, contract number, agency, type, ceiling,
+  period of performance, CO / COR, small-business plan flag, prime / sub, export and CUI flags and an assigned PM. The migration copies the
+  Won wizard's start / end / value into pop_start / pop_end / ceiling, so nothing is lost.
+* Funding only changes through k_mods (append-only): a database trigger refuses any k_clins.funded value that is not the sum of the funding mods.
+* Burn per CLIN and month = labor (E-07 timesheet hours on charge codes mapped to the CLIN x the CLIN rate, when E-07 is installed) + ODC / other
+  entries (k_burn) + received POs charged to the CLIN (E-11, when fin_requests.clin_id exists). Run-out = funded remaining / 3-month average burn.
+* Alerts (k_alerts, idempotent keys): 75 % of funding used, run-out within the notification lead time (default 60 days), CPARS rebuttal window
+  open. Option exercise-by dates and CPARS rebuttal deadlines also feed the milestone reminder engine (kinds k_option, k_cpars).
+* Clause library: codified text from the eCFR versioner API (title 48) on demand, cached per date with SHA-256; class deviations are entered by
+  Contracts staff with their acquisition.gov reference and shown over the codified text. No AI; nothing needs the network except a text fetch.
+Customer-side accounts get 403 (they keep seeing only their CDRLs in the portal)."""
+import datetime as dt, hashlib, json, re, urllib.error, urllib.parse, urllib.request
+from fastapi import APIRouter, Request, Depends, HTTPException, Form
+from fastapi.responses import HTMLResponse
+from ..db import q, ex, now, conn
+from ..main import user, render, audit
+from ..main_p2 import go, setting
+from . import entroles as R
+
+router = APIRouter()
+ECFR = "https://www.ecfr.gov"
+CONTRACT_TYPES = ["", "BPA", "CPAF", "CPFF", "FFP", "IDIQ", "LH", "T&M"]
+CLIN_TYPES = ["FFP", "T&M", "LH", "cost", "ODC"]
+MOD_KINDS = ["Administrative", "Funding", "Scope", "Option exercise", "Bilateral"]
+OPTION_STATUS = ["Pending", "Exercised", "Not exercised"]
+CLAUSE_SOURCES = ["FAR", "DFARS", "Agency", "Deviation"]
+TABS = [("overview", "Overview"), ("clins", "CLINs and funding"), ("mods", "Mods"), ("options", "Options"), ("deliverables", "Deliverables"),
+        ("subs", "Subcontracts"), ("clauses", "Clauses"), ("cpars", "CPARS")]
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_clins(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, clin TEXT NOT NULL, slin TEXT, description TEXT, type TEXT, period TEXT DEFAULT 'Base',
+  ceiling REAL DEFAULT 0, funded REAL DEFAULT 0, unit TEXT, rate REAL, charge_code_id INTEGER, UNIQUE(contract_id, clin));
+CREATE TABLE IF NOT EXISTS k_mods(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, mod_no TEXT NOT NULL, kind TEXT, effective TEXT, description TEXT, funding_delta TEXT DEFAULT '{}',
+  option_id INTEGER, doc_ref TEXT, doc_sha256 TEXT, who TEXT, ts TEXT, UNIQUE(contract_id, mod_no));
+CREATE TABLE IF NOT EXISTS k_options(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, period TEXT, start TEXT, end TEXT, value REAL, exercise_by TEXT, status TEXT DEFAULT 'Pending');
+CREATE TABLE IF NOT EXISTS k_subs(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, sub_uei TEXT, sub_name TEXT, value REAL, sb_type TEXT, flowdowns TEXT DEFAULT '[]', status TEXT DEFAULT 'Active');
+CREATE TABLE IF NOT EXISTS k_clauses(id INTEGER PRIMARY KEY, number TEXT NOT NULL, title TEXT, source TEXT DEFAULT 'FAR', ecfr_ref TEXT, deviation_ref TEXT, deviation_text TEXT, effective TEXT,
+  text_ref TEXT, obligations TEXT DEFAULT '[]', flowdown_required INTEGER DEFAULT 0, UNIQUE(number, source));
+CREATE TABLE IF NOT EXISTS k_contract_clauses(contract_id INTEGER NOT NULL, clause_id INTEGER NOT NULL, fill_ins TEXT, date_in_contract TEXT, PRIMARY KEY(contract_id, clause_id));
+CREATE TABLE IF NOT EXISTS k_clause_text(number TEXT NOT NULL, as_of TEXT NOT NULL, text TEXT, sha256 TEXT, url TEXT, fetched_ts TEXT, PRIMARY KEY(number, as_of));
+CREATE TABLE IF NOT EXISTS k_cpars(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, period TEXT, due TEXT, interim_or_final TEXT, notice_date TEXT, ratings TEXT DEFAULT '{}',
+  narrative_ref TEXT, rebuttal_deadline TEXT, status TEXT DEFAULT 'Open');
+CREATE TABLE IF NOT EXISTS k_burn(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, clin_id INTEGER NOT NULL, month TEXT NOT NULL, source TEXT DEFAULT 'ODC', amount REAL, note TEXT, who TEXT, ts TEXT);
+CREATE TABLE IF NOT EXISTS k_alerts(id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, contract_id INTEGER, clin_id INTEGER, kind TEXT, text TEXT, ts TEXT, ack_by TEXT);
+"""
+K_COLS = [("vehicle_id", "INTEGER"), ("parent_id", "INTEGER"), ("contract_no", "TEXT"), ("agency_path", "TEXT"), ("contract_type", "TEXT"), ("ceiling", "REAL"),
+          ("pop_start", "TEXT"), ("pop_end", "TEXT"), ("co_name", "TEXT"), ("cor_name", "TEXT"), ("sb_plan_required", "INTEGER DEFAULT 0"), ("prime_or_sub", "TEXT DEFAULT 'prime'"),
+          ("export_flag", "INTEGER DEFAULT 0"), ("cui_flag", "INTEGER DEFAULT 0"), ("pm_owner", "TEXT")]
+INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts")
+try:
+    from . import tenancy as _ten
+    for _t in INTERNAL: _ten.EXTRA_TABLE_RULES[_t] = "in_scope(-1)"   # contract structure, funding and burn: provider staff only
+    _ten.MODULE_ACCESS.setdefault("/contracts", "system_only")
+except Exception: pass
+
+
+def _cols(t):
+    try: return {r["name"] for r in q(f"PRAGMA table_info({t})")}
+    except Exception: return set()
+
+
+def _date(s):
+    s = (s or "").strip()
+    if not s: return None
+    try: return dt.date.fromisoformat(s[:10]).isoformat()
+    except ValueError: raise HTTPException(400, "Dates must be YYYY-MM-DD")
+
+
+def _num(s, d=None):
+    s = str(s if s is not None else "").replace("$", "").replace(",", "").strip()
+    if not s: return d
+    try: return float(s)
+    except ValueError: raise HTTPException(400, "Amounts must be numbers")
+
+
+def _money(v): return "$" + f"{(v or 0):,.0f}"
+
+
+# ---------------- milestone sources ----------------
+def _option_items():
+    out = []
+    for o in q("SELECT o.*, c.name, c.org_id FROM k_options o JOIN fin_customer_contracts c ON c.id=o.contract_id WHERE o.status='Pending' AND o.exercise_by IS NOT NULL AND o.exercise_by!=''"):
+        out.append((o["id"], None, dt.date.fromisoformat(o["exercise_by"][:10]), f"Option {o['period']} on contract '{o['name']}' exercise deadline"))
+    return out
+
+
+def _cpars_items():
+    out = []
+    for p in q("SELECT p.*, c.name FROM k_cpars p JOIN fin_customer_contracts c ON c.id=p.contract_id WHERE p.status='Open' AND p.rebuttal_deadline IS NOT NULL"):
+        out.append((p["id"], None, dt.date.fromisoformat(p["rebuttal_deadline"][:10]), f"CPARS rebuttal for '{p['name']}' ({p['period']})"))
+    return out
+
+
+try:
+    from . import milestones as _ms
+    _ms.KINDS.setdefault("k_option", ("Contract options (exercise by)", 1)); _ms.SOURCES["k_option"] = _option_items
+    _ms.KINDS.setdefault("k_cpars", ("CPARS rebuttal deadlines", 1)); _ms.SOURCES["k_cpars"] = _cpars_items
+except Exception: pass
+
+
+def migrate():
+    with conn() as c:
+        c.executescript(SCHEMA)
+        c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
+        have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
+        for col, decl in K_COLS:
+            if col not in have: c.execute(f"ALTER TABLE fin_customer_contracts ADD COLUMN {col} {decl}")
+        c.execute("UPDATE fin_customer_contracts SET pop_start=start WHERE pop_start IS NULL AND start IS NOT NULL")
+        c.execute("UPDATE fin_customer_contracts SET pop_end=end_date WHERE pop_end IS NULL AND end_date IS NOT NULL")
+        c.execute("UPDATE fin_customer_contracts SET ceiling=value WHERE ceiling IS NULL AND value IS NOT NULL")
+        cd = {r[1] for r in c.execute("PRAGMA table_info(cmp_cdrl)").fetchall()}
+        if cd:
+            if "contract_id" not in cd: c.execute("ALTER TABLE cmp_cdrl ADD COLUMN contract_id INTEGER")
+            if "clin_id" not in cd: c.execute("ALTER TABLE cmp_cdrl ADD COLUMN clin_id INTEGER")
+        for t in ("k_mods",):
+            c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_upd BEFORE UPDATE ON {t} BEGIN SELECT RAISE(ABORT, '{t} is append-only'); END")
+            c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_del BEFORE DELETE ON {t} BEGIN SELECT RAISE(ABORT, '{t} is append-only'); END")
+        # funded may only ever equal the sum of the funding mods for that CLIN (direct edits refused by the database)
+        c.execute("""CREATE TRIGGER IF NOT EXISTS k_clins_funded_by_mods BEFORE UPDATE OF funded ON k_clins
+            WHEN NEW.funded IS NOT (SELECT ROUND(COALESCE(SUM(CAST(json_extract(m.funding_delta, '$."' || OLD.clin || '"') AS REAL)), 0), 2) FROM k_mods m WHERE m.contract_id=OLD.contract_id)
+            BEGIN SELECT RAISE(ABORT, 'funded changes only through a funding modification'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS k_clins_funded_insert BEFORE INSERT ON k_clins WHEN COALESCE(NEW.funded, 0) != 0
+            BEGIN SELECT RAISE(ABORT, 'a new CLIN starts unfunded; add a funding modification'); END""")
+        c.execute("INSERT OR IGNORE INTO settings(k, v) VALUES('k_runout_days', '60')")
+
+
+# ---------------- access ----------------
+def _gate(u):
+    if not (R.has_role(u, "Contracts", "Executive") or R.has_role(u, "Finance", "PM")):
+        raise HTTPException(403, "Contracts is internal-only (Contracts, Finance, PM and Executive staff).")
+
+
+def can_write(u): return R.has_role(u, "Contracts")
+def can_fund(u): return R.has_role(u, "Contracts", "Finance")
+
+
+def visible(u, k):
+    """Contracts / Finance / Executive (and global admins) see every contract; a PM sees the contracts assigned to them."""
+    if R.has_role(u, "Contracts", "Executive", "Finance"): return True
+    return R.has_role(u, "PM") and k.get("pm_owner") == u["username"]
+
+
+def _contract(u, kid, write=None):
+    k = q("SELECT * FROM fin_customer_contracts WHERE id=?", (kid,), one=True)
+    if not k or not visible(u, k): raise HTTPException(404, "Contract not found")
+    if write == "contracts" and not can_write(u): raise HTTPException(403, f"Needs the {R.label('Contracts')} role")
+    if write == "funding" and not can_fund(u): raise HTTPException(403, "Needs the Contracts or Finance role")
+    return k
+
+
+# ---------------- funding, burn, run-out ----------------
+def funded_by_mods(kid, clin):
+    r = q("""SELECT ROUND(COALESCE(SUM(CAST(json_extract(funding_delta, '$."' || ? || '"') AS REAL)), 0), 2) s FROM k_mods WHERE contract_id=?""", (clin, kid), one=True)
+    return float(r["s"] or 0)
+
+
+def add_mod(u, kid, mod_no, kind, effective, description, deltas=None, option_id=None, doc_ref="", doc_sha256=""):
+    """Append a modification. deltas {clin: amount}. Funding mods update CLIN funded (the only path); an Option exercise mod exercises its option."""
+    if kind not in MOD_KINDS: raise HTTPException(400, "Unknown modification kind")
+    deltas = {str(k): round(float(v), 2) for k, v in (deltas or {}).items() if float(v or 0)}
+    clins = {c["clin"]: c for c in q("SELECT * FROM k_clins WHERE contract_id=?", (kid,))}
+    for k in deltas:
+        if k not in clins: raise HTTPException(400, f"CLIN {k} is not on this contract")
+    if deltas and kind not in ("Funding", "Option exercise", "Bilateral"): raise HTTPException(400, "Only Funding, Option exercise or Bilateral mods change funding")
+    if q("SELECT 1 FROM k_mods WHERE contract_id=? AND mod_no=?", (kid, mod_no), one=True): raise HTTPException(409, f"Mod {mod_no} already exists")
+    with conn() as c:
+        mid = c.execute("INSERT INTO k_mods(contract_id, mod_no, kind, effective, description, funding_delta, option_id, doc_ref, doc_sha256, who, ts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        (kid, mod_no[:40], kind, effective, (description or "")[:2000], json.dumps(deltas, sort_keys=True), option_id, doc_ref[:300], doc_sha256[:64], u["username"], now())).lastrowid
+        for k in deltas:
+            tot = c.execute("""SELECT ROUND(COALESCE(SUM(CAST(json_extract(funding_delta, '$."' || ? || '"') AS REAL)), 0), 2) FROM k_mods WHERE contract_id=?""", (k, kid)).fetchone()[0]
+            if tot < -0.005: raise HTTPException(400, f"CLIN {k} funding can't go below zero")
+            if clins[k]["ceiling"] and tot > clins[k]["ceiling"] + 0.005: raise HTTPException(400, f"CLIN {k} funding would exceed its ceiling {_money(clins[k]['ceiling'])}")
+            c.execute("UPDATE k_clins SET funded=? WHERE id=?", (tot, clins[k]["id"]))
+        if kind == "Option exercise" and option_id:
+            c.execute("UPDATE k_options SET status='Exercised' WHERE id=? AND contract_id=?", (option_id, kid))
+    audit(u, f"contract #{kid} mod {mod_no} ({kind}) {json.dumps(deltas)}")
+    return mid
+
+
+def _month(d): return str(d)[:7]
+
+
+def burn_rows(kid, clin_id=None):
+    """-> {(clin_id, 'YYYY-MM'): {'labor', 'odc', 'po'}}"""
+    out = {}
+    def add(cid, m, k, v):
+        if v: out.setdefault((cid, m), {"labor": 0.0, "odc": 0.0, "po": 0.0})[k] += float(v)
+    clins = {c["id"]: c for c in q("SELECT * FROM k_clins WHERE contract_id=?", (kid,)) if clin_id in (None, c["id"])}
+    for b in q("SELECT clin_id, month, source, amount FROM k_burn WHERE contract_id=?", (kid,)):
+        if b["clin_id"] in clins: add(b["clin_id"], b["month"], "labor" if b["source"] == "Labor" else "po" if b["source"] == "PO" else "odc", b["amount"])
+    if "clin_id" in _cols("charge_codes") and _cols("ts_entries"):   # E-07 timesheets (labor hours x CLIN rate)
+        for r in q("SELECT c.clin_id, substr(e.day,1,7) m, SUM(e.hours) h FROM ts_entries e JOIN charge_codes c ON c.id=e.code_id WHERE c.clin_id IS NOT NULL GROUP BY c.clin_id, m"):
+            if r["clin_id"] in clins: add(r["clin_id"], r["m"], "labor", (r["h"] or 0) * float(clins[r["clin_id"]]["rate"] or 0))
+    if "clin_id" in _cols("fin_requests"):   # E-11 received POs charged to the CLIN
+        for r in q("SELECT r.clin_id, substr(COALESCE(o.received_date, o.issued_date),1,7) m, SUM(o.total) t FROM fin_orders o JOIN fin_requests r ON r.id=o.request_id "
+                   "WHERE r.clin_id IS NOT NULL AND o.status IN ('Received','Closed','Partially received') GROUP BY r.clin_id, m"):
+            if r["clin_id"] in clins and r["m"]: add(r["clin_id"], r["m"], "po", r["t"])
+    return out
+
+
+def clin_status(kid, today=None):
+    today = today or dt.date.today(); rows = burn_rows(kid); out = []
+    for c in q("SELECT * FROM k_clins WHERE contract_id=? ORDER BY clin, slin", (kid,)):
+        months = sorted({m for (cid, m) in rows if cid == c["id"]})
+        used = sum(sum(rows[(c["id"], m)].values()) for m in months)
+        last3 = [m for m in months if m < _month(today)][-3:]
+        avg = sum(sum(rows[(c["id"], m)].values()) for m in last3) / 3 if last3 else 0
+        remaining = round((c["funded"] or 0) - used, 2)
+        runout = (today + dt.timedelta(days=int(remaining / avg * 30.4375))).isoformat() if avg > 0 and remaining > 0 else (today.isoformat() if remaining <= 0 and used else None)
+        out.append({**c, "used": round(used, 2), "remaining": remaining, "avg3": round(avg, 2), "runout": runout,
+                    "pct": round(100 * used / c["funded"], 1) if c["funded"] else 0, "months": {m: rows[(c["id"], m)] for m in months}})
+    return out
+
+
+def _alert(c, key, kid, cid, kind, text):
+    return c.execute("INSERT OR IGNORE INTO k_alerts(key, contract_id, clin_id, kind, text, ts) VALUES(?,?,?,?,?,?)", (key, kid, cid, kind, text[:500], now())).rowcount
+
+
+def check_alerts(today=None):
+    """Idempotent: each alert key fires once. -> new alert count."""
+    today = today or dt.date.today(); new = 0
+    try: lead = int(setting("k_runout_days", "60"))
+    except ValueError: lead = 60
+    for k in q("SELECT id, name FROM fin_customer_contracts"):
+        with conn() as c:
+            for s in clin_status(k["id"], today):
+                if s["funded"] and s["used"] >= 0.75 * s["funded"]:
+                    new += _alert(c, f"funded75:{s['id']}:{s['funded']}", k["id"], s["id"], "Funding 75%", f"{k['name']} CLIN {s['clin']}: {s['pct']}% of funding used ({_money(s['used'])} of {_money(s['funded'])})")
+                if s["runout"] and s["runout"] <= (today + dt.timedelta(days=lead)).isoformat():
+                    new += _alert(c, f"runout:{s['id']}:{s['funded']}", k["id"], s["id"], "Run-out", f"{k['name']} CLIN {s['clin']}: funding runs out about {s['runout']} (within {lead} days)")
+            for o in c.execute("SELECT * FROM k_options WHERE contract_id=? AND status='Pending' AND exercise_by IS NOT NULL", (k["id"],)).fetchall():
+                dl = (dt.date.fromisoformat(o["exercise_by"][:10]) - today).days
+                for w in (30, 60, 90):
+                    if 0 <= dl <= w: new += _alert(c, f"option{w}:{o['id']}", k["id"], None, "Option", f"{k['name']} option {o['period']}: exercise by {o['exercise_by']} ({dl} days)"); break
+            for p in c.execute("SELECT * FROM k_cpars WHERE contract_id=? AND status='Open' AND rebuttal_deadline IS NOT NULL", (k["id"],)).fetchall():
+                if today.isoformat() <= p["rebuttal_deadline"]:
+                    new += _alert(c, f"cpars:{p['id']}", k["id"], None, "CPARS", f"{k['name']} CPARS {p['period']}: rebuttal window open until {p['rebuttal_deadline']}")
+    return new
+
+
+_last = {"day": None}
+def tick():
+    d = dt.date.today().isoformat()
+    if _last["day"] != d: _last["day"] = d; check_alerts()
+
+
+# ---------------- subcontracts, CPARS, clauses ----------------
+def flowdown_gaps(kid, sub):
+    req = {r["clause_id"]: r["number"] for r in q("SELECT cc.clause_id, k.number FROM k_contract_clauses cc JOIN k_clauses k ON k.id=cc.clause_id WHERE cc.contract_id=? AND k.flowdown_required=1", (kid,))}
+    try: have = {int(x) for x in json.loads(sub.get("flowdowns") or "[]")}
+    except (ValueError, TypeError): have = set()
+    return sorted(n for i, n in req.items() if i not in have)
+
+
+def add_cpars(u, kid, period, interim_or_final, notice_date, due=""):
+    nd = dt.date.fromisoformat(notice_date[:10])
+    pid = ex("INSERT INTO k_cpars(contract_id, period, due, interim_or_final, notice_date, rebuttal_deadline, status) VALUES(?,?,?,?,?,?, 'Open')",
+             (kid, period[:40], due or None, interim_or_final if interim_or_final in ("Interim", "Final") else "Interim", nd.isoformat(), (nd + dt.timedelta(days=14)).isoformat()))
+    audit(u, f"contract #{kid} CPARS {period} notice {nd} (rebuttal by {(nd + dt.timedelta(days=14)).isoformat()})")
+    return pid
+
+
+def _http_get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "MMIT clause library", "Accept": "application/xml"})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, r.read(5 * 1024 * 1024)
+
+
+def _strip_xml(x):
+    x = re.sub(r"(?s)<(HEAD|head)>(.*?)</(HEAD|head)>", r"\2\n", x)
+    x = re.sub(r"</(P|p|FP|HD)>", "\n", x); x = re.sub(r"<[^>]+>", "", x)
+    import html; return re.sub(r"\n{3,}", "\n\n", html.unescape(x)).strip()
+
+
+def clause_text(number, as_of=None, fetch=True):
+    """Codified text of a 48 CFR section (e.g. 52.204-21) as of a date: cache first, else the eCFR versioner API. -> row or None."""
+    as_of = as_of or dt.date.today().isoformat()
+    r = q("SELECT * FROM k_clause_text WHERE number=? AND as_of=?", (number, as_of), one=True)
+    if r or not fetch: return r
+    if not re.match(r"^\d{1,2}\.\d{3}(-\d{1,4})?$", number): raise HTTPException(400, "Clause numbers look like 52.204-21")
+    url = f"{setting('k_ecfr_base', ECFR).rstrip('/')}/api/versioner/v1/full/{as_of}/title-48.xml?" + urllib.parse.urlencode({"section": number})
+    code, body = _http_get(url)
+    if code != 200: raise HTTPException(502, f"eCFR returned HTTP {code}")
+    txt = _strip_xml(body.decode("utf-8", errors="replace"))
+    ex("INSERT OR REPLACE INTO k_clause_text(number, as_of, text, sha256, url, fetched_ts) VALUES(?,?,?,?,?,?)", (number, as_of, txt, hashlib.sha256(body).hexdigest(), url, now()))
+    return q("SELECT * FROM k_clause_text WHERE number=? AND as_of=?", (number, as_of), one=True)
+
+
+def effective_text(clause_id, as_of=None):
+    """-> {'text', 'source'}: a deviation in force shows over the codified text, labeled with its reference."""
+    k = q("SELECT * FROM k_clauses WHERE id=?", (clause_id,), one=True)
+    if not k: return None
+    if (k.get("deviation_text") or "").strip(): return {"text": k["deviation_text"], "source": f"Deviation in force: {k.get('deviation_ref') or 'no reference'}"}
+    t = clause_text(k["number"], as_of, fetch=False) or q("SELECT * FROM k_clause_text WHERE number=? ORDER BY as_of DESC LIMIT 1", (k["number"],), one=True)
+    return {"text": (t or {}).get("text") or "", "source": f"eCFR 48 CFR {k['number']} as of {(t or {}).get('as_of', '-')}" if t else "Not fetched yet"}
+
+
+# ---------------- pages ----------------
+def _render(request, u, title, sections, msg="", tabs=None, cards=None, subtitle=""):
+    return render(request, "ent_page.html", u, title=title, sections=sections, msg=msg, tabs=tabs or [], cards=cards or [], subtitle=subtitle, beta=True)
+
+
+TOP = [("/contracts", "Contracts"), ("/contracts/clauses", "Clause library"), ("/contracts/vehicles", "Contract vehicles")]
+
+
+@router.get("/contracts", response_class=HTMLResponse)
+def contracts(request: Request, status: str = "", msg: str = "", u=Depends(user)):
+    _gate(u)
+    ks = [k for k in q("SELECT * FROM fin_customer_contracts ORDER BY COALESCE(pop_end, end_date, '9999'), id") if visible(u, k) and (not status or k.get("status") == status)]
+    rows = []; backlog = 0.0
+    for k in ks:
+        cs = clin_status(k["id"]); funded = sum(c["funded"] or 0 for c in cs); used = sum(c["used"] for c in cs)
+        bl = (k.get("ceiling") or k.get("value") or 0) - used; backlog += max(bl, 0)
+        rows.append([{"href": f"/contracts/{k['id']}", "text": k.get("contract_no") or f"#{k['id']}"}, k["name"], k.get("contract_type") or k.get("kind") or "", k.get("agency_path") or "",
+                     f"{k.get('pop_start') or ''} - {k.get('pop_end') or ''}", _money(k.get("ceiling") or k.get("value")), _money(funded), _money(used), _money(bl), k.get("pm_owner") or "", k.get("status") or ""])
+    al = q("SELECT * FROM k_alerts WHERE ack_by IS NULL ORDER BY id DESC LIMIT 20")
+    al = [a for a in al if any(k["id"] == a["contract_id"] for k in ks)]
+    secs = [{"h": "Contracts and task orders", "table": {"cols": ["Contract", "Name", "Type", "Agency", "Period of performance", "Ceiling", "Funded", "Burned", "Backlog", "PM", "Status"], "rows": rows,
+             "empty": {"title": "No contracts yet.", "why": "Contracts track money, deadlines and deliverables. A won opportunity creates one; a Contracts user can add one with the form below."}}}]
+    if al: secs.append({"h": "Open alerts", "table": {"cols": ["When", "Kind", "Alert"], "rows": [[a["ts"], {"text": a["kind"], "pill": "yellow"}, a["text"]] for a in al]}})
+    if can_write(u):
+        secs[0]["forms"] = [{"action": "/contracts/new", "title": "Add a contract or task order", "button": "Add", "fields": [
+            {"name": "name", "label": "Name", "required": True}, {"name": "contract_no", "label": "Contract no.", "size": 14},
+            {"name": "contract_type", "label": "Type", "type": "select", "options": CONTRACT_TYPES, "value": "FFP"}, {"name": "parent_id", "label": "Parent IDIQ/BPA id", "size": 4},
+            {"name": "ceiling", "label": "Ceiling", "size": 10}, {"name": "pop_start", "label": "PoP start", "type": "date"}, {"name": "pop_end", "label": "PoP end", "type": "date"}]}]
+    return _render(request, u, "Contracts", secs, msg, [(h, l, h == "/contracts") for h, l in TOP], [{"label": "Contracts", "value": len(ks)}, {"label": "Backlog (ceiling - burned)", "value": _money(backlog), "tone": "green"},
+                                                                                                        {"label": "Open alerts", "value": len(al), "tone": "yellow" if al else "grey"}])
+
+
+@router.post("/contracts/new")
+def contract_new(u=Depends(user), name: str = Form(...), contract_no: str = Form(""), contract_type: str = Form(""), parent_id: str = Form(""), ceiling: str = Form(""),
+                 pop_start: str = Form(""), pop_end: str = Form("")):
+    _gate(u)
+    if not can_write(u): raise HTTPException(403, f"Needs the {R.label('Contracts')} role")
+    pid = int(parent_id) if parent_id.strip().isdigit() and q("SELECT 1 FROM fin_customer_contracts WHERE id=?", (int(parent_id),), one=True) else None
+    kid = ex("INSERT INTO fin_customer_contracts(name, kind, start, end_date, value, status, created, contract_no, contract_type, parent_id, ceiling, pop_start, pop_end) VALUES(?,?,?,?,?, 'Active',?,?,?,?,?,?,?)",
+             (name.strip()[:200], contract_type or "Contract", _date(pop_start), _date(pop_end), _num(ceiling, 0), now(), contract_no[:60], contract_type if contract_type in CONTRACT_TYPES else "", pid, _num(ceiling, 0), _date(pop_start), _date(pop_end)))
+    audit(u, f"contract #{kid} {name.strip()[:60]} created"); return go(f"/contracts/{kid}", "Contract created")
+
+
+@router.get("/contracts/{kid:int}", response_class=HTMLResponse)
+def contract_view(request: Request, kid: int, tab: str = "overview", msg: str = "", u=Depends(user)):
+    _gate(u); k = _contract(u, kid); tab = tab if tab in dict(TABS) else "overview"
+    cw, cf = can_write(u), can_fund(u); secs = []
+    cs = clin_status(kid)
+    if tab == "overview":
+        rows = [[lbl, k.get(f) if k.get(f) is not None else ""] for f, lbl in (("contract_no", "Contract no."), ("name", "Name"), ("contract_type", "Type"), ("agency_path", "Agency"), ("ceiling", "Ceiling"),
+                ("pop_start", "PoP start"), ("pop_end", "PoP end"), ("co_name", "Contracting officer"), ("cor_name", "COR"), ("prime_or_sub", "Prime / sub"), ("vehicle_id", "Vehicle id"),
+                ("parent_id", "Parent contract"), ("sb_plan_required", "Small-business plan required"), ("export_flag", "Export controlled"), ("cui_flag", "CUI"), ("pm_owner", "Assigned PM"), ("opp_id", "From opportunity"))]
+        secs.append({"h": "Overview", "table": {"cols": ["Field", "Value"], "rows": rows}, "forms": [{"action": f"/contracts/{kid}/edit", "title": "Edit", "button": "Save", "fields": [
+            {"name": "contract_no", "label": "Contract no.", "value": k.get("contract_no") or "", "size": 14}, {"name": "agency_path", "label": "Agency", "value": k.get("agency_path") or "", "size": 20},
+            {"name": "contract_type", "label": "Type", "type": "select", "options": CONTRACT_TYPES, "value": k.get("contract_type") or ""},
+            {"name": "ceiling", "label": "Ceiling", "value": k.get("ceiling") or "", "size": 10}, {"name": "pop_start", "label": "PoP start", "type": "date", "value": k.get("pop_start") or ""},
+            {"name": "pop_end", "label": "PoP end", "type": "date", "value": k.get("pop_end") or ""}, {"name": "co_name", "label": "CO", "value": k.get("co_name") or "", "size": 12},
+            {"name": "cor_name", "label": "COR", "value": k.get("cor_name") or "", "size": 12}, {"name": "pm_owner", "label": "Assigned PM (username)", "value": k.get("pm_owner") or "", "size": 12},
+            {"name": "prime_or_sub", "label": "Prime / sub", "type": "select", "options": ["prime", "sub"], "value": k.get("prime_or_sub") or "prime"},
+            {"name": "sb_plan_required", "label": "SB plan", "type": "checkbox", "value": k.get("sb_plan_required")}, {"name": "export_flag", "label": "Export", "type": "checkbox", "value": k.get("export_flag")},
+            {"name": "cui_flag", "label": "CUI", "type": "checkbox", "value": k.get("cui_flag")}]}] if cw else []})
+    elif tab == "clins":
+        rows = [[c["clin"], c.get("slin") or "", c.get("description") or "", c.get("type") or "", c.get("period") or "", _money(c["ceiling"]), _money(c["funded"]), _money(c["used"]), _money(c["remaining"]),
+                 f"{c['pct']}%", _money(c["avg3"]), c["runout"] or "-", c.get("rate") or ""] for c in cs]
+        burn = [[c["clin"], m, _money(v["labor"]), _money(v["odc"]), _money(v["po"]), _money(sum(v.values()))] for c in cs for m, v in c["months"].items()]
+        forms = []
+        if cw: forms.append({"action": f"/contracts/{kid}/clins", "title": "Add a CLIN (starts unfunded)", "button": "Add", "fields": [
+            {"name": "clin", "label": "CLIN", "size": 6, "required": True}, {"name": "slin", "label": "SLIN", "size": 6}, {"name": "description", "label": "Description", "size": 20},
+            {"name": "type", "label": "Type", "type": "select", "options": CLIN_TYPES, "value": "T&M"}, {"name": "period", "label": "Period", "value": "Base", "size": 10},
+            {"name": "ceiling", "label": "Ceiling", "size": 10}, {"name": "rate", "label": "Rate (T&M / LH)", "size": 6}, {"name": "charge_code_id", "label": "Charge code id", "size": 4}]})
+        if cf: forms.append({"action": f"/contracts/{kid}/burn", "title": "Record ODC / other burn", "button": "Record", "secondary": True, "fields": [
+            {"name": "clin", "label": "CLIN", "type": "select", "options": [c["clin"] for c in cs], "value": cs[0]["clin"] if cs else ""}, {"name": "month", "label": "Month (YYYY-MM)", "size": 7},
+            {"name": "source", "label": "Kind", "type": "select", "options": ["ODC", "Labor", "PO", "Other"], "value": "ODC"}, {"name": "amount", "label": "Amount", "size": 10}, {"name": "note", "label": "Note", "size": 20}]})
+        secs += [{"h": "CLINs and funding", "note": "Funded changes only through a funding modification (Mods tab). Run-out = funded remaining / average burn of the last 3 full months.",
+                  "table": {"cols": ["CLIN", "SLIN", "Description", "Type", "Period", "Ceiling", "Funded", "Burned", "Remaining", "Used", "3-mo avg burn", "Run-out", "Rate"], "rows": rows}, "forms": forms},
+                 {"h": "Burn by month", "table": {"cols": ["CLIN", "Month", "Labor", "ODC / other", "POs", "Total"], "rows": burn, "empty": "No burn recorded yet."}}]
+    elif tab == "mods":
+        rows = [[m["mod_no"], m["kind"], m.get("effective") or "", m.get("description") or "", ", ".join(f"{k2}: {_money(v)}" for k2, v in json.loads(m["funding_delta"] or "{}").items()), m.get("doc_ref") or "", m["who"], m["ts"]]
+                for m in q("SELECT * FROM k_mods WHERE contract_id=? ORDER BY id", (kid,))]
+        secs.append({"h": "Modifications (append-only)", "table": {"cols": ["Mod", "Kind", "Effective", "Description", "Funding change", "Document", "By", "When"], "rows": rows},
+                     "forms": [{"action": f"/contracts/{kid}/mods", "title": "Add a modification", "button": "Add mod", "fields": [
+                         {"name": "mod_no", "label": "Mod no.", "size": 8, "required": True}, {"name": "kind", "label": "Kind", "type": "select", "options": MOD_KINDS, "value": "Funding"},
+                         {"name": "effective", "label": "Effective", "type": "date"}, {"name": "description", "label": "Description", "size": 20},
+                         {"name": "funding", "label": "Funding change (CLIN=amount, ...)", "size": 24}, {"name": "option_id", "label": "Option id (exercise)", "size": 4},
+                         {"name": "doc_ref", "label": "Document ref", "size": 14}]}] if cf else []})
+    elif tab == "options":
+        rows = [[o["id"], o["period"], o.get("start") or "", o.get("end") or "", _money(o.get("value")), o.get("exercise_by") or "", o["status"]] for o in q("SELECT * FROM k_options WHERE contract_id=? ORDER BY start, id", (kid,))]
+        secs.append({"h": "Options", "note": "Exercise an option with an 'Option exercise' modification. Exercise-by dates feed the reminder engine (90 / 60 / 30 days).",
+                     "table": {"cols": ["Id", "Period", "Start", "End", "Value", "Exercise by", "Status"], "rows": rows}, "forms": [{"action": f"/contracts/{kid}/options", "title": "Add an option", "button": "Add", "fields": [
+                         {"name": "period", "label": "Period", "value": "Option 1", "size": 10}, {"name": "start", "label": "Start", "type": "date"}, {"name": "end", "label": "End", "type": "date"},
+                         {"name": "value", "label": "Value", "size": 10}, {"name": "exercise_by", "label": "Exercise by", "type": "date"}]}] if cw else []})
+    elif tab == "deliverables":
+        rows = []
+        if "contract_id" in _cols("cmp_cdrl"):
+            rows = [[d["cdrl_no"], d["title"], d.get("frequency") or "", d.get("due_date") or "", d.get("status") or "", d.get("owner") or ""] for d in q("SELECT * FROM cmp_cdrl WHERE contract_id=? ORDER BY due_date", (kid,))]
+        secs.append({"h": "Deliverables (CDRLs)", "note": "CDRLs live in the Compliance hub; link one here by its id.", "table": {"cols": ["CDRL", "Title", "Frequency", "Due", "Status", "Owner"], "rows": rows},
+                     "forms": [{"action": f"/contracts/{kid}/cdrl", "title": "Link a CDRL", "button": "Link", "fields": [{"name": "cdrl_id", "label": "CDRL id", "size": 5}, {"name": "clin", "label": "CLIN", "size": 6}]}]})
+    elif tab == "subs":
+        rows = []
+        for s in q("SELECT * FROM k_subs WHERE contract_id=? ORDER BY id", (kid,)):
+            gaps = flowdown_gaps(kid, s)
+            rows.append([s["id"], s.get("sub_name") or "", s.get("sub_uei") or "", _money(s.get("value")), s.get("sb_type") or "", {"text": "Missing: " + ", ".join(gaps), "pill": "red"} if gaps else {"text": "Complete", "pill": "green"}, s["status"]])
+        secs.append({"h": "Subcontracts", "note": "Every clause on this contract marked 'flowdown required' must be listed on each subcontract.", "table": {"cols": ["Id", "Subcontractor", "UEI", "Value", "SB type", "Flowdowns", "Status"], "rows": rows},
+                     "forms": [{"action": f"/contracts/{kid}/subs", "title": "Add a subcontract", "button": "Add", "fields": [
+                         {"name": "sub_name", "label": "Name", "size": 16}, {"name": "sub_uei", "label": "UEI", "size": 12}, {"name": "value", "label": "Value", "size": 10},
+                         {"name": "sb_type", "label": "SB type", "size": 8}, {"name": "flowdowns", "label": "Flowed-down clause numbers", "size": 24}]}] if cw else []})
+    elif tab == "clauses":
+        rows = [[c["number"], c.get("title") or "", c["source"], "yes" if c["flowdown_required"] else "", c.get("deviation_ref") or "", c.get("fill_ins") or ""]
+                for c in q("SELECT k.*, cc.fill_ins FROM k_contract_clauses cc JOIN k_clauses k ON k.id=cc.clause_id WHERE cc.contract_id=? ORDER BY k.number", (kid,))]
+        secs.append({"h": "Clauses in this contract", "table": {"cols": ["Number", "Title", "Source", "Flowdown", "Deviation", "Fill-ins"], "rows": rows},
+                     "forms": [{"action": f"/contracts/{kid}/clauses", "title": "Add from the library", "button": "Add", "fields": [{"name": "number", "label": "Clause number", "size": 12}, {"name": "fill_ins", "label": "Fill-ins", "size": 20}]}] if cw else []})
+    elif tab == "cpars":
+        rows = [[p["period"], p.get("interim_or_final") or "", p.get("notice_date") or "", p.get("rebuttal_deadline") or "", p["status"]] for p in q("SELECT * FROM k_cpars WHERE contract_id=? ORDER BY id", (kid,))]
+        secs.append({"h": "CPARS", "note": "A notice opens a 14-day rebuttal window with a reminder.", "table": {"cols": ["Period", "Interim / final", "Notice", "Rebuttal deadline", "Status"], "rows": rows},
+                     "forms": [{"action": f"/contracts/{kid}/cpars", "title": "Record a CPARS notice", "button": "Record", "fields": [
+                         {"name": "period", "label": "Period", "size": 10}, {"name": "interim_or_final", "label": "Kind", "type": "select", "options": ["Interim", "Final"], "value": "Interim"},
+                         {"name": "notice_date", "label": "Notice date", "type": "date"}]}] if cw else []})
+    return _render(request, u, f"{k.get('contract_no') or '#' + str(kid)} {k['name']}", secs, msg, [(f"/contracts/{kid}?tab={t}", l, t == tab) for t, l in TABS],
+                   [{"label": "Funded", "value": _money(sum(c["funded"] or 0 for c in cs))}, {"label": "Burned", "value": _money(sum(c["used"] for c in cs))},
+                    {"label": "Earliest run-out", "value": min([c["runout"] for c in cs if c["runout"]] or ["-"]), "tone": "yellow"}])
+
+
+@router.post("/contracts/{kid:int}/edit")
+def contract_edit(kid: int, u=Depends(user), contract_no: str = Form(""), agency_path: str = Form(""), contract_type: str = Form(""), ceiling: str = Form(""), pop_start: str = Form(""),
+                  pop_end: str = Form(""), co_name: str = Form(""), cor_name: str = Form(""), pm_owner: str = Form(""), prime_or_sub: str = Form("prime"), sb_plan_required: str = Form(""),
+                  export_flag: str = Form(""), cui_flag: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    ex("UPDATE fin_customer_contracts SET contract_no=?, agency_path=?, contract_type=?, ceiling=?, pop_start=?, pop_end=?, co_name=?, cor_name=?, pm_owner=?, prime_or_sub=?, sb_plan_required=?, export_flag=?, cui_flag=? WHERE id=?",
+       (contract_no[:60], agency_path[:300], contract_type if contract_type in CONTRACT_TYPES else "", _num(ceiling), _date(pop_start), _date(pop_end), co_name[:120], cor_name[:120], pm_owner.strip()[:80] or None,
+        "sub" if prime_or_sub == "sub" else "prime", 1 if sb_plan_required else 0, 1 if export_flag else 0, 1 if cui_flag else 0, kid))
+    audit(u, f"contract #{kid} updated"); return go(f"/contracts/{kid}", "Saved")
+
+
+@router.post("/contracts/{kid:int}/clins")
+def clin_add(kid: int, u=Depends(user), clin: str = Form(...), slin: str = Form(""), description: str = Form(""), type: str = Form("T&M"), period: str = Form("Base"),
+             ceiling: str = Form(""), rate: str = Form(""), charge_code_id: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    if not re.match(r"^[A-Za-z0-9]{1,8}$", clin.strip()): return go(f"/contracts/{kid}?tab=clins", "CLIN numbers are 1-8 letters or digits")
+    if q("SELECT 1 FROM k_clins WHERE contract_id=? AND clin=?", (kid, clin.strip()), one=True): return go(f"/contracts/{kid}?tab=clins", "That CLIN already exists")
+    ex("INSERT INTO k_clins(contract_id, clin, slin, description, type, period, ceiling, rate, charge_code_id) VALUES(?,?,?,?,?,?,?,?,?)",
+       (kid, clin.strip(), slin[:10], description[:300], type if type in CLIN_TYPES else "T&M", period[:20] or "Base", _num(ceiling, 0), _num(rate), int(charge_code_id) if charge_code_id.strip().isdigit() else None))
+    if charge_code_id.strip().isdigit() and "clin_id" in _cols("charge_codes"):
+        cid = q("SELECT id FROM k_clins WHERE contract_id=? AND clin=?", (kid, clin.strip()), one=True)["id"]
+        ex("UPDATE charge_codes SET clin_id=?, contract_id=? WHERE id=?", (cid, kid, int(charge_code_id)))
+    audit(u, f"contract #{kid} CLIN {clin.strip()} added"); return go(f"/contracts/{kid}?tab=clins", "CLIN added (unfunded until a funding mod)")
+
+
+def parse_funding(text):
+    out = {}
+    for part in re.split(r"[,;\n]+", text or ""):
+        if not part.strip(): continue
+        if "=" not in part: raise HTTPException(400, "Funding changes look like 0001=100000, 0002=-5000")
+        k, v = part.split("=", 1); out[k.strip()] = _num(v, 0)
+    return out
+
+
+@router.post("/contracts/{kid:int}/mods")
+def mod_add(kid: int, u=Depends(user), mod_no: str = Form(...), kind: str = Form("Funding"), effective: str = Form(""), description: str = Form(""), funding: str = Form(""),
+            option_id: str = Form(""), doc_ref: str = Form("")):
+    _gate(u); _contract(u, kid, "funding")
+    if not mod_no.strip(): return go(f"/contracts/{kid}?tab=mods", "A mod number is required")
+    oid = int(option_id) if option_id.strip().isdigit() else None
+    if kind == "Option exercise" and not (oid and q("SELECT 1 FROM k_options WHERE id=? AND contract_id=? AND status='Pending'", (oid, kid), one=True)): return go(f"/contracts/{kid}?tab=mods", "Pick a pending option of this contract")
+    add_mod(u, kid, mod_no.strip(), kind, _date(effective) or dt.date.today().isoformat(), description, parse_funding(funding), oid, doc_ref)
+    return go(f"/contracts/{kid}?tab=mods", f"Mod {mod_no.strip()} recorded")
+
+
+@router.post("/contracts/{kid:int}/burn")
+def burn_add(kid: int, u=Depends(user), clin: str = Form(...), month: str = Form(...), source: str = Form("ODC"), amount: str = Form(...), note: str = Form("")):
+    _gate(u); _contract(u, kid, "funding")
+    c = q("SELECT id FROM k_clins WHERE contract_id=? AND clin=?", (kid, clin), one=True)
+    if not c or not re.match(r"^\d{4}-\d{2}$", month.strip()): return go(f"/contracts/{kid}?tab=clins", "Pick a CLIN and a month as YYYY-MM")
+    ex("INSERT INTO k_burn(contract_id, clin_id, month, source, amount, note, who, ts) VALUES(?,?,?,?,?,?,?,?)", (kid, c["id"], month.strip(), source if source in ("ODC", "Labor", "PO", "Other") else "ODC", _num(amount, 0), note[:300], u["username"], now()))
+    audit(u, f"contract #{kid} burn {clin} {month} {amount}"); return go(f"/contracts/{kid}?tab=clins", "Burn recorded")
+
+
+@router.post("/contracts/{kid:int}/options")
+def option_add(kid: int, u=Depends(user), period: str = Form("Option 1"), start: str = Form(""), end: str = Form(""), value: str = Form(""), exercise_by: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    ex("INSERT INTO k_options(contract_id, period, start, end, value, exercise_by, status) VALUES(?,?,?,?,?,?, 'Pending')", (kid, period[:20], _date(start), _date(end), _num(value, 0), _date(exercise_by)))
+    audit(u, f"contract #{kid} option {period} added"); return go(f"/contracts/{kid}?tab=options", "Option added")
+
+
+@router.post("/contracts/{kid:int}/subs")
+def sub_add(kid: int, u=Depends(user), sub_name: str = Form(""), sub_uei: str = Form(""), value: str = Form(""), sb_type: str = Form(""), flowdowns: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    ids = [r["id"] for n in re.split(r"[,\s]+", flowdowns) if n.strip() for r in q("SELECT id FROM k_clauses WHERE number=?", (n.strip(),))]
+    sid = ex("INSERT INTO k_subs(contract_id, sub_uei, sub_name, value, sb_type, flowdowns) VALUES(?,?,?,?,?,?)", (kid, sub_uei[:20], sub_name[:200], _num(value, 0), sb_type[:20], json.dumps(sorted(set(ids)))))
+    gaps = flowdown_gaps(kid, q("SELECT * FROM k_subs WHERE id=?", (sid,), one=True))
+    audit(u, f"contract #{kid} subcontract #{sid} added"); return go(f"/contracts/{kid}?tab=subs", ("Flagged: missing flowdown " + ", ".join(gaps)) if gaps else "Subcontract added")
+
+
+@router.post("/contracts/{kid:int}/clauses")
+def contract_clause(kid: int, u=Depends(user), number: str = Form(...), fill_ins: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    c = q("SELECT id FROM k_clauses WHERE number=? ORDER BY CASE source WHEN 'Deviation' THEN 0 ELSE 1 END LIMIT 1", (number.strip(),), one=True)
+    if not c: return go(f"/contracts/{kid}?tab=clauses", "Add the clause to the library first")
+    ex("INSERT OR REPLACE INTO k_contract_clauses(contract_id, clause_id, fill_ins, date_in_contract) VALUES(?,?,?,?)", (kid, c["id"], fill_ins[:500], dt.date.today().isoformat()))
+    audit(u, f"contract #{kid} clause {number.strip()} added"); return go(f"/contracts/{kid}?tab=clauses", "Clause added")
+
+
+@router.post("/contracts/{kid:int}/cpars")
+def cpars_add(kid: int, u=Depends(user), period: str = Form(...), interim_or_final: str = Form("Interim"), notice_date: str = Form(...)):
+    _gate(u); _contract(u, kid, "contracts")
+    add_cpars(u, kid, period, interim_or_final, _date(notice_date) or dt.date.today().isoformat()); check_alerts()
+    return go(f"/contracts/{kid}?tab=cpars", "CPARS notice recorded; rebuttal deadline set 14 days out")
+
+
+@router.post("/contracts/{kid:int}/cdrl")
+def cdrl_link(kid: int, u=Depends(user), cdrl_id: str = Form(...), clin: str = Form("")):
+    _gate(u); k = _contract(u, kid)
+    if not (can_write(u) or (R.has_role(u, "PM") and k.get("pm_owner") == u["username"])): raise HTTPException(403, "Contracts staff or the assigned PM")
+    if "contract_id" not in _cols("cmp_cdrl") or not cdrl_id.strip().isdigit(): return go(f"/contracts/{kid}?tab=deliverables", "Unknown CDRL")
+    c = q("SELECT id FROM k_clins WHERE contract_id=? AND clin=?", (kid, clin.strip()), one=True) if clin.strip() else None
+    ex("UPDATE cmp_cdrl SET contract_id=?, clin_id=? WHERE id=?", (kid, (c or {}).get("id"), int(cdrl_id)))
+    audit(u, f"contract #{kid} CDRL #{cdrl_id} linked"); return go(f"/contracts/{kid}?tab=deliverables", "CDRL linked")
+
+
+@router.get("/contracts/clauses", response_class=HTMLResponse)
+def clauses(request: Request, show: int = 0, msg: str = "", u=Depends(user)):
+    _gate(u)
+    rows = [[c["id"], c["number"], c.get("title") or "", c["source"], c.get("effective") or "", c.get("deviation_ref") or "", "yes" if c["flowdown_required"] else "",
+             {"href": f"/contracts/clauses?show={c['id']}", "text": "Text"}] for c in q("SELECT * FROM k_clauses ORDER BY number, source")]
+    secs = [{"h": "Clause library", "note": "Codified FAR / DFARS text comes from the eCFR (title 48) on demand and is cached by date. Class deviations are not in the eCFR: enter them with their acquisition.gov reference; they show over the codified text.",
+             "table": {"cols": ["Id", "Number", "Title", "Source", "Effective", "Deviation", "Flowdown", ""], "rows": rows}}]
+    if show:
+        t = effective_text(show)
+        if t: secs.append({"h": f"Clause text ({t['source']})", "table": {"cols": ["Text"], "rows": [[t["text"][:20000] or "(not fetched yet)"]]}})
+    if can_write(u):
+        secs[0]["forms"] = [{"action": "/contracts/clauses", "title": "Add or update a clause", "button": "Save", "fields": [
+            {"name": "number", "label": "Number", "size": 12, "required": True}, {"name": "title", "label": "Title", "size": 24}, {"name": "source", "label": "Source", "type": "select", "options": CLAUSE_SOURCES, "value": "FAR"},
+            {"name": "effective", "label": "Effective", "type": "date"}, {"name": "deviation_ref", "label": "Deviation ref", "size": 16}, {"name": "deviation_text", "label": "Deviation text", "type": "textarea", "rows": 2},
+            {"name": "flowdown_required", "label": "Flowdown required", "type": "checkbox"}]},
+            {"action": "/contracts/clauses/fetch", "title": "Fetch codified text from the eCFR", "button": "Fetch", "secondary": True, "fields": [{"name": "number", "label": "Number", "size": 12}, {"name": "as_of", "label": "As of", "type": "date"}]}]
+    return _render(request, u, "Clause library", secs, msg, [(h, l, h == "/contracts/clauses") for h, l in TOP])
+
+
+@router.post("/contracts/clauses")
+def clause_save(u=Depends(user), number: str = Form(...), title: str = Form(""), source: str = Form("FAR"), effective: str = Form(""), deviation_ref: str = Form(""), deviation_text: str = Form(""), flowdown_required: str = Form("")):
+    _gate(u)
+    if not can_write(u): raise HTTPException(403, f"Needs the {R.label('Contracts')} role")
+    if not re.match(r"^[A-Za-z0-9.\-]{3,30}$", number.strip()): return go("/contracts/clauses", "Clause numbers look like 52.204-21")
+    src = source if source in CLAUSE_SOURCES else "FAR"
+    ex("""INSERT INTO k_clauses(number, title, source, ecfr_ref, deviation_ref, deviation_text, effective, flowdown_required) VALUES(?,?,?,?,?,?,?,?)
+          ON CONFLICT(number, source) DO UPDATE SET title=excluded.title, deviation_ref=excluded.deviation_ref, deviation_text=excluded.deviation_text, effective=excluded.effective, flowdown_required=excluded.flowdown_required""",
+       (number.strip(), title[:300], src, f"48 CFR {number.strip()}" if src in ("FAR", "DFARS") else None, deviation_ref[:200] or None, deviation_text[:20000] or None, _date(effective), 1 if flowdown_required else 0))
+    audit(u, f"clause {number.strip()} ({src}) saved"); return go("/contracts/clauses", "Clause saved")
+
+
+@router.post("/contracts/clauses/fetch")
+def clause_fetch(u=Depends(user), number: str = Form(...), as_of: str = Form("")):
+    _gate(u)
+    if not can_write(u): raise HTTPException(403, f"Needs the {R.label('Contracts')} role")
+    try: r = clause_text(number.strip(), _date(as_of))
+    except (OSError, urllib.error.URLError) as e: return go("/contracts/clauses", f"eCFR fetch failed: {str(e)[:150]} (import text offline by adding a Deviation / Agency entry)")
+    audit(u, f"clause {number.strip()} text fetched from eCFR as of {r['as_of']} (sha256 {r['sha256'][:12]})")
+    return go("/contracts/clauses", f"Fetched {number.strip()} as of {r['as_of']}")
+
+
+@router.get("/contracts/vehicles", response_class=HTMLResponse)
+def vehicles(request: Request, u=Depends(user)):
+    _gate(u)
+    from .. import nav as _nav   # B-70 item 5: one register, homed in Opportunities; people who can open it go there
+    if _nav.can_open(u, "/proposals/vehicles"):
+        from fastapi.responses import RedirectResponse as _RR
+        return _RR("/proposals/vehicles", 303)
+    rows = []
+    if _cols("bd_vehicles"):
+        for v in q("SELECT * FROM bd_vehicles ORDER BY lower(name)"):
+            ks = [k for k in q("SELECT * FROM fin_customer_contracts WHERE vehicle_id=?", (v["id"],)) if visible(u, k)]
+            rows.append([v["name"], v.get("kind") or "", v.get("role") or "", v.get("contract_no") or "", _money(v.get("ceiling")), v.get("ordering_end") or "", len(ks)])
+    return _render(request, u, "Contract vehicles", [{"h": "Vehicles and their task orders", "note": "The vehicle register is kept under Business > Opportunities > Contract vehicles; this read-only view lists each vehicle's task orders.",
+                   "table": {"cols": ["Vehicle", "Kind", "Our role", "Contract no.", "Ceiling", "Ordering ends", "Task orders"], "rows": rows, "empty": "No contract vehicles yet. Ask a business development user to add one under Opportunities > Contract vehicles."}}],
+                   tabs=[(h, l, h == "/contracts/vehicles") for h, l in TOP])

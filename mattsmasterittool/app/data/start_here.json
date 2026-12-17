@@ -1,0 +1,1996 @@
+{
+ "source": "B-73 Start here lists by role (Lab - Admin Task, 2026-12-15); wording kept as written",
+ "roles": {
+  "Global admin": [
+   {
+    "parts": [
+     [
+      "Follow the ",
+      null
+     ],
+     [
+      "Set-up guide",
+      "/setup/checklist"
+     ],
+     [
+      " to finish the basic settings.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/setup/checklist"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Add your ",
+      null
+     ],
+     [
+      "Customers",
+      "/orgs"
+     ],
+     [
+      ", or use ",
+      null
+     ],
+     [
+      "Customer set-up",
+      "/setup/customer"
+     ],
+     [
+      " to add a customer and its first admin.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/orgs",
+     "/setup/customer"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Add the people who will use MMIT and give each one a role in ",
+      null
+     ],
+     [
+      "Users",
+      "/admin/users"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/admin/users"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Add your first device from ",
+      null
+     ],
+     [
+      "Assets",
+      "/assets"
+     ],
+     [
+      " with the guided Add device steps, then press Test connection.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/assets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Run your first scan from ",
+      null
+     ],
+     [
+      "Scans",
+      "/scans"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/scans"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Make a backup and save the key backup separately, from ",
+      null
+     ],
+     [
+      "Backup and restore",
+      "/settings/backup"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/settings/backup"
+    ]
+   }
+  ],
+  "Tenant admin": [
+   {
+    "parts": [
+     [
+      "Check that your people are listed and have the right roles in ",
+      null
+     ],
+     [
+      "Users",
+      "/admin/users"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/admin/users"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Add your first device from ",
+      null
+     ],
+     [
+      "Assets",
+      "/assets"
+     ],
+     [
+      " with the guided Add device steps, then press Test connection.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/assets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Run your first scan from ",
+      null
+     ],
+     [
+      "Scans",
+      "/scans"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/scans"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See what needs attention on ",
+      null
+     ],
+     [
+      "Needs attention",
+      "/health"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/health"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Keep your contact list up to date in ",
+      null
+     ],
+     [
+      "Update contacts",
+      "/contacts/update"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/contacts/update"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Set a second sign-in step for yourself in ",
+      null
+     ],
+     [
+      "My sign-in security",
+      "/settings/mfa"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/settings/mfa"
+    ]
+   }
+  ],
+  "Network": [
+   {
+    "parts": [
+     [
+      "Add your first network device from ",
+      null
+     ],
+     [
+      "Assets",
+      "/assets"
+     ],
+     [
+      " with the guided Add device steps, then press Test connection.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/assets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check that your devices show as up on ",
+      null
+     ],
+     [
+      "Devices",
+      "/monitoring"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/monitoring"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Look at ",
+      null
+     ],
+     [
+      "Alerts",
+      "/alerts"
+     ],
+     [
+      " and fix or snooze anything that needs attention.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/alerts"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Save a copy of each device's settings in ",
+      null
+     ],
+     [
+      "Device configs",
+      "/netcfg"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/netcfg"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Collect proof of device settings in ",
+      null
+     ],
+     [
+      "Network devices",
+      "/network-evidence"
+     ],
+     [
+      " under Config evidence.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/network-evidence"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "Server": [
+   {
+    "parts": [
+     [
+      "Add your first server from ",
+      null
+     ],
+     [
+      "Assets",
+      "/assets"
+     ],
+     [
+      ", and install the MMIT server program if you use it.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/assets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Run your first scan from ",
+      null
+     ],
+     [
+      "Server scans",
+      "/vulnscan"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/vulnscan"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See which servers are missing updates in ",
+      null
+     ],
+     [
+      "Servers",
+      "/patching"
+     ],
+     [
+      " under Patching.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/patching"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check that backups ran in ",
+      null
+     ],
+     [
+      "Backup jobs",
+      "/backups"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/backups"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See failed checks and suggested fixes in ",
+      null
+     ],
+     [
+      "Linux servers",
+      "/linux-evidence"
+     ],
+     [
+      " or ",
+      null
+     ],
+     [
+      "Windows computers",
+      "/windows-evidence"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/linux-evidence",
+     "/windows-evidence"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "ISSO": [
+   {
+    "parts": [
+     [
+      "See how the whole organization is doing on ",
+      null
+     ],
+     [
+      "Overview",
+      "/compliance/hub"
+     ],
+     [
+      ", then open the device type that is doing worst.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/compliance/hub"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Run or review scans on ",
+      null
+     ],
+     [
+      "Scans",
+      "/scans"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/scans"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See what needs fixing, worst first, in the ",
+      null
+     ],
+     [
+      "Fix queue",
+      "/isso"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/isso"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Give each open problem an owner and a due date in ",
+      null
+     ],
+     [
+      "Action items",
+      "/compliance/poam"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/compliance/poam"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review evidence that is too old in ",
+      null
+     ],
+     [
+      "Out of date",
+      "/evidence/stale"
+     ],
+     [
+      ", and refresh it.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/evidence/stale"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check your CMMC status in ",
+      null
+     ],
+     [
+      "CMMC assessments",
+      "/cmmc"
+     ],
+     [
+      " and your ",
+      null
+     ],
+     [
+      "SPRS score",
+      "/sprs"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/cmmc",
+     "/sprs"
+    ]
+   }
+  ],
+  "Auditor": [
+   {
+    "parts": [
+     [
+      "See how the whole organization is doing on ",
+      null
+     ],
+     [
+      "Overview",
+      "/compliance/hub"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/compliance/hub"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review the checks for each device in ",
+      null
+     ],
+     [
+      "Device checks",
+      "/compliance"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/compliance"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review open problems in ",
+      null
+     ],
+     [
+      "Findings",
+      "/findings"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/findings"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review the evidence files in ",
+      null
+     ],
+     [
+      "Audit package",
+      "/evidence-package"
+     ],
+     [
+      " and download the package if you need it.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/evidence-package"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check that approvals were signed properly with ",
+      null
+     ],
+     [
+      "Verify a signature",
+      "/approvals/verify"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/approvals/verify"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See who did what in the ",
+      null
+     ],
+     [
+      "Audit log",
+      "/audit"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/audit"
+    ]
+   }
+  ],
+  "Help Desk": [
+   {
+    "parts": [
+     [
+      "Open your queue on ",
+      null
+     ],
+     [
+      "Tickets",
+      "/tickets"
+     ],
+     [
+      " and start with the most urgent ticket.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/tickets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Create a ticket for someone who called or emailed, from ",
+      null
+     ],
+     [
+      "Tickets",
+      "/tickets"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/tickets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Look for an answer or a how-to in the ",
+      null
+     ],
+     [
+      "Knowledge base",
+      "/kb"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/kb"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check ",
+      null
+     ],
+     [
+      "Service status",
+      "/statuspage"
+     ],
+     [
+      " before telling people about an outage.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/statuspage"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Look up a device's details in ",
+      null
+     ],
+     [
+      "Assets",
+      "/assets"
+     ],
+     [
+      " when a ticket names one.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/assets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Ask for something on someone's behalf from ",
+      null
+     ],
+     [
+      "Request something",
+      "/catalog"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/catalog"
+    ]
+   }
+  ],
+  "Finance": [
+   {
+    "parts": [
+     [
+      "See budget, spending, and upcoming costs on ",
+      null
+     ],
+     [
+      "Overview",
+      "/finance"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/finance"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Compare planned and actual spending in ",
+      null
+     ],
+     [
+      "Budget",
+      "/finance/budget"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/finance/budget"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review purchase requests waiting for approval in ",
+      null
+     ],
+     [
+      "Purchase requests",
+      "/finance/procurement"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/finance/procurement"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See who has not sent a timesheet in ",
+      null
+     ],
+     [
+      "Time reports",
+      "/time/reports"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time/reports"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check equipment coming up for renewal in ",
+      null
+     ],
+     [
+      "Renewals",
+      "/reminders"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/reminders"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "PM": [
+   {
+    "parts": [
+     [
+      "See your projects and upcoming milestones in ",
+      null
+     ],
+     [
+      "Projects",
+      "/projects"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/projects"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check your contracts, their end dates, and deliverables in ",
+      null
+     ],
+     [
+      "Contracts",
+      "/contracts"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/contracts"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See deliverables that are due in ",
+      null
+     ],
+     [
+      "Required deliverables",
+      "/compliance/cdrl"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/compliance/cdrl"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Approve or send back your team's timesheets in ",
+      null
+     ],
+     [
+      "Approvals",
+      "/time/approve"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time/approve"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Ask to buy something with a ",
+      null
+     ],
+     [
+      "Purchase requests",
+      "/finance/procurement"
+     ],
+     [
+      " request.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/finance/procurement"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "HR": [
+   {
+    "parts": [
+     [
+      "See HR requests waiting for you in ",
+      null
+     ],
+     [
+      "HR requests",
+      "/hr"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/hr"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Add or update staff details in the ",
+      null
+     ],
+     [
+      "People directory",
+      "/people"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/people"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check reporting lines in the ",
+      null
+     ],
+     [
+      "Org chart",
+      "/people/org-chart"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/people/org-chart"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Keep customer contacts current in ",
+      null
+     ],
+     [
+      "Customer contacts",
+      "/contacts"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/contacts"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Submit an HR request of your own from ",
+      null
+     ],
+     [
+      "HR requests",
+      "/hr"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/hr"
+    ]
+   }
+  ],
+  "BD": [
+   {
+    "parts": [
+     [
+      "Check new notices in the ",
+      null
+     ],
+     [
+      "Opportunity feed",
+      "/proposals/feed"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/feed"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Add or update the opportunities you are pursuing in ",
+      null
+     ],
+     [
+      "Opportunities",
+      "/proposals/capture"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/capture"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See your pipeline by stage on ",
+      null
+     ],
+     [
+      "Pipeline",
+      "/proposals"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Save a search so the feed brings in notices that match your business, in ",
+      null
+     ],
+     [
+      "Saved searches",
+      "/proposals/searches"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/searches"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check which contract vehicles you can bid through in ",
+      null
+     ],
+     [
+      "Contract vehicles",
+      "/proposals/vehicles"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/vehicles"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "Proposal": [
+   {
+    "parts": [
+     [
+      "Open the opportunities that are in proposal in ",
+      null
+     ],
+     [
+      "Opportunities",
+      "/proposals/capture"
+     ],
+     [
+      " and note each deadline.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/capture"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Find reusable text and past performance in the ",
+      null
+     ],
+     [
+      "Content library",
+      "/content"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/content"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Work through the requirements of a solicitation in the ",
+      null
+     ],
+     [
+      "Proposal workspace",
+      "/proposals/{id}/shred"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/{id}/shred"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Look up answers and how-to articles in the ",
+      null
+     ],
+     [
+      "Knowledge base",
+      "/kb"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/kb"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "Pricing": [
+   {
+    "parts": [
+     [
+      "Find pursuits that need pricing in ",
+      null
+     ],
+     [
+      "Opportunities",
+      "/proposals/capture"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/capture"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Build the price from labor rates and costs in ",
+      null
+     ],
+     [
+      "Rates and pricing",
+      "/pricing/rates"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/pricing/rates"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check partner arrangements in ",
+      null
+     ],
+     [
+      "Teaming",
+      "/teaming"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/teaming"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Ask IT for help from ",
+      null
+     ],
+     [
+      "Tickets",
+      "/tickets"
+     ],
+     [
+      " if something does not work.",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/tickets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "Contracts": [
+   {
+    "parts": [
+     [
+      "Add your first contract in ",
+      null
+     ],
+     [
+      "Contracts",
+      "/contracts"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/contracts"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check contract clauses and where they apply in the ",
+      null
+     ],
+     [
+      "Clause library",
+      "/contracts/clauses"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/contracts/clauses"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See the contract vehicles your contracts sit under in ",
+      null
+     ],
+     [
+      "Contract vehicles",
+      "/proposals/vehicles"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/vehicles"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review supplier checks and waiver requests in ",
+      null
+     ],
+     [
+      "Supply-chain screening",
+      "/supply-chain"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/supply-chain"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See deliverables that are due in ",
+      null
+     ],
+     [
+      "Required deliverables",
+      "/compliance/cdrl"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/compliance/cdrl"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "Executive": [
+   {
+    "parts": [
+     [
+      "See the pipeline and win chances in ",
+      null
+     ],
+     [
+      "Opportunities",
+      "/proposals/capture"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/proposals/capture"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See contract backlog and end dates in ",
+      null
+     ],
+     [
+      "Contracts",
+      "/contracts"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/contracts"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Compare spending with the budget in ",
+      null
+     ],
+     [
+      "Budget",
+      "/finance/budget"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/finance/budget"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review CMMC status and sign the yearly affirmation in ",
+      null
+     ],
+     [
+      "CMMC assessments",
+      "/cmmc"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/cmmc"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Approve requests waiting for you in ",
+      null
+     ],
+     [
+      "Approvals & e-signatures",
+      "/approvals"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/approvals"
+    ]
+   }
+  ],
+  "FSO": [
+   {
+    "parts": [
+     [
+      "Check staff clearances and review dates in ",
+      null
+     ],
+     [
+      "Clearances",
+      "/fso/people"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/fso/people"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review supplier checks and decide waiver requests in ",
+      null
+     ],
+     [
+      "Supply-chain screening",
+      "/supply-chain"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/supply-chain"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Review export-controlled items in ",
+      null
+     ],
+     [
+      "Export and clearances",
+      "/export-control"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/export-control"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Keep the US-person records up to date from ",
+      null
+     ],
+     [
+      "Export and clearances",
+      "/export-control"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/export-control"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Ask IT for help from ",
+      null
+     ],
+     [
+      "Tickets",
+      "/tickets"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/tickets"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Log your hours for the week in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   }
+  ],
+  "TimeApprover": [
+   {
+    "parts": [
+     [
+      "Open timesheets waiting for you in ",
+      null
+     ],
+     [
+      "Approvals",
+      "/time/approve"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time/approve"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Approve each one, or send it back with a note saying what to fix.",
+      null
+     ]
+    ],
+    "hrefs": []
+   },
+   {
+    "parts": [
+     [
+      "See who has not submitted in ",
+      null
+     ],
+     [
+      "Time reports",
+      "/time/reports"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time/reports"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Fill in and submit your own hours in ",
+      null
+     ],
+     [
+      "My timesheet",
+      "/time"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/time"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Look up answers in the ",
+      null
+     ],
+     [
+      "Knowledge base",
+      "/kb"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/kb"
+    ]
+   }
+  ],
+  "Customer": [
+   {
+    "parts": [
+     [
+      "Ask for help from ",
+      null
+     ],
+     [
+      "Get help",
+      "/portal"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/portal"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Check on your requests from ",
+      null
+     ],
+     [
+      "Get help",
+      "/portal"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/portal"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "See whether a service is down on ",
+      null
+     ],
+     [
+      "Service status",
+      "/statuspage"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/statuspage"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Find answers yourself in the ",
+      null
+     ],
+     [
+      "Knowledge base",
+      "/kb"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/kb"
+    ]
+   },
+   {
+    "parts": [
+     [
+      "Request something new, like access or equipment, from ",
+      null
+     ],
+     [
+      "Request something",
+      "/catalog"
+     ],
+     [
+      ".",
+      null
+     ]
+    ],
+    "hrefs": [
+     "/catalog"
+    ]
+   }
+  ]
+ }
+}

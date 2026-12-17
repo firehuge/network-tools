@@ -23,9 +23,8 @@ with TestClient(app, raise_server_exceptions=True) as c:
     ok("schema: alert inbox columns + metrics.rollup added; migrate is idempotent")
 
     # nav: Alerts + NOC wallboard live under Operate > Monitoring, alphabetical in the block
-    ops = dict((k, items) for _, k, items in nav.NAV)["ops"]
-    mon_block = [l for h, l, g in ops if nav.sub_of("ops", h) == "Monitoring"]
-    assert "Alerts" in mon_block and "NOC wallboard" in mon_block and mon_block == sorted(mon_block, key=str.casefold), mon_block
+    mon_block = [l for _h, l in nav.HUBS["monitoring"]]
+    assert "Alerts" in mon_block and "Wall display" in mon_block, mon_block
     assert ten.MODULE_ACCESS["/alerts"] == "tenant" and ten.MODULE_ACCESS["/noc"] == "tenant"
     assert 'href="/alerts">Alerts inbox' in (ROOT / "app/templates/dashboard.html").read_text()
     ok("nav: Alerts and NOC wallboard in Operate > Monitoring (alphabetical); Home 'Latest alerts' links to /alerts")
@@ -175,7 +174,7 @@ with TestClient(app, raise_server_exceptions=True) as c:
 
         # /noc
         h = cn.get("/noc").text
-        assert "NOC wallboard" in h and 'id="nb-data"' in h and "noc-fw1" in h and "noc-b-only" not in h and "http" not in re.sub(r'(href|src)="/[^"]*"', "", h).split("<body>")[1][:0]
+        assert "Wall display" in h and 'id="nb-data"' in h and "noc-fw1" in h and "noc-b-only" not in h and "http" not in re.sub(r'(href|src)="/[^"]*"', "", h).split("<body>")[1][:0]
         assert not re.search(r'(src|href)="https?://', h)
         d = cn.get("/noc/data.json").json(); assert d["k"]["down"] == 1 and d["k"]["warn"] == 0 and any(n["name"] for n in d["topo"]["nodes"])
         assert all(x["hostname"] != "noc-b-only" for x in d["bad"])

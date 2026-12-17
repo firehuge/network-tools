@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<config version="11.1.0">
+  <mgt-config>
+    <users>
+      <entry name="admin">
+        <phash>$5$fixturesalt$FAKEPHASHVALUEfixture0000000000000000000</phash>
+        <permissions><role-based><superuser>yes</superuser></role-based></permissions>
+      </entry>
+    </users>
+  </mgt-config>
+  <shared>
+    <log-settings>
+      <syslog><entry name="SYS1"><server><entry name="s1"><server>192.0.2.50</server></entry></server></entry></syslog>
+
+    </log-settings>
+  </shared>
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig>
+        <system>
+          <login-banner>Authorized use only</login-banner>
+          <ntp-servers><primary-ntp-server><ntp-server-address>192.0.2.123</ntp-server-address><authentication-type><symmetric-key><key-id>1</key-id><algorithm><sha1><authentication-key>FAKENTPKEYfixture</authentication-key></sha1></algorithm></symmetric-key></authentication-type></primary-ntp-server></ntp-servers>
+          <update-schedule><threats><recurring><daily><at>02:00</at><action>download-and-install</action></daily></recurring></threats><anti-virus><recurring><daily><at>03:00</at><action>download-and-install</action></daily></recurring></anti-virus></update-schedule>
+        </system>
+        <setting><session><timeout-tcp>900</timeout-tcp><timeout-udp>30</timeout-udp></session><management><idle-timeout>10</idle-timeout></management></setting>
+      </deviceconfig>
+      <network>
+        <profiles><interface-management-profile><entry name="MGMT"><ssh>yes</ssh><https>yes</https><permitted-ip><entry name="192.0.2.0/27"/></permitted-ip></entry></interface-management-profile><zone-protection-profile><entry name="ZP1"><flood><tcp-syn><enable>yes</enable></tcp-syn><udp><enable>yes</enable></udp></flood></entry></zone-protection-profile></profiles>
+        <ike><gateway><entry name="peer1"><authentication><pre-shared-key><key>FAKEPSKfixture123</key></pre-shared-key></authentication></entry></gateway></ike>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <zone>
+            <entry name="dmz"><network><layer3><member>ethernet1/3</member></layer3></network></entry>
+            <entry name="trust"><network><layer3><member>ethernet1/2</member></layer3></network></entry>
+            <entry name="untrust"><network><layer3><member>ethernet1/1</member></layer3><zone-protection-profile>ZP1</zone-protection-profile></network></entry>
+          </zone>
+          <profiles>
+            <vulnerability><entry name="VULN1"><rules><entry name="crit-high"><severity><member>critical</member><member>high</member></severity><action><reset-both/></action></entry></rules></entry></vulnerability>
+          </profiles>
+          <profile-group><entry name="PG1"><virus><member>default</member></virus><spyware><member>strict</member></spyware><vulnerability><member>VULN1</member></vulnerability><wildfire-analysis><member>default</member></wildfire-analysis></entry></profile-group>
+          <log-settings><profiles><entry name="FWD"><match-list>
+            <entry name="traffic"><log-type>traffic</log-type><send-syslog><member>SYS1</member></send-syslog></entry>
+            <entry name="threat"><log-type>threat</log-type><send-syslog><member>SYS1</member></send-syslog></entry>
+          </match-list></entry></profiles></log-settings>
+          <rulebase>
+            <security><rules>
+              <entry name="web-in"><from><member>untrust</member></from><to><member>dmz</member></to><source><member>any</member></source><destination><member>192.0.2.10</member></destination><application><member>web-browsing</member></application><service><member>application-default</member></service><action>allow</action><log-setting>FWD</log-setting><profile-setting><group><member>PG1</member></group></profile-setting></entry>
+              <entry name="trust-dmz"><from><member>trust</member></from><to><member>dmz</member></to><source><member>192.0.2.0/25</member></source><destination><member>192.0.2.10</member></destination><application><member>ssl</member></application><service><member>application-default</member></service><action>allow</action><log-setting>FWD</log-setting><profile-setting><group><member>PG1</member></group></profile-setting></entry>
+              <entry name="trust-out"><from><member>trust</member></from><to><member>untrust</member></to><source><member>192.0.2.0/25</member></source><destination><member>any</member></destination><application><member>dns</member></application><service><member>application-default</member></service><action>allow</action><log-setting>FWD</log-setting><profile-setting><group><member>PG1</member></group></profile-setting></entry>
+              <entry name="deny-all"><from><member>any</member></from><to><member>any</member></to><source><member>any</member></source><destination><member>any</member></destination><application><member>any</member></application><service><member>any</member></service><action>deny</action><log-end>yes</log-end><log-setting>FWD</log-setting></entry>
+            </rules></security>
+            <default-security-rules><rules><entry name="intrazone-default"><action>allow</action><log-end>yes</log-end></entry><entry name="interzone-default"><action>deny</action><log-end>yes</log-end></entry></rules></default-security-rules>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>
+

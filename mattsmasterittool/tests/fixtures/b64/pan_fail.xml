@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<config version="11.1.0">
+  <mgt-config>
+    <users>
+      <entry name="admin">
+        <phash>$5$fixturesalt$FAKEPHASHVALUEfixture0000000000000000000</phash>
+        <permissions><role-based><superuser>yes</superuser></role-based></permissions>
+      </entry>
+    </users>
+  </mgt-config>
+  <shared>
+    <log-settings>
+      <syslog><entry name="SYS1"><server><entry name="s1"><server>192.0.2.50</server></entry></server></entry></syslog>
+
+    </log-settings>
+  </shared>
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig>
+        <system>
+          <login-banner>Authorized use only</login-banner>
+          <ntp-servers><primary-ntp-server><ntp-server-address>192.0.2.123</ntp-server-address><authentication-type><symmetric-key><key-id>1</key-id><algorithm><sha1><authentication-key>FAKENTPKEYfixture</authentication-key></sha1></algorithm></symmetric-key></authentication-type></primary-ntp-server></ntp-servers>
+        </system>
+        <setting><management><idle-timeout>60</idle-timeout></management></setting>
+      </deviceconfig>
+      <network>
+        <profiles><interface-management-profile><entry name="OPEN"><telnet>yes</telnet><http>yes</http><ping>yes</ping></entry></interface-management-profile></profiles>
+        <ike><gateway><entry name="peer1"><authentication><pre-shared-key><key>FAKEPSKfixture123</key></pre-shared-key></authentication></entry></gateway></ike>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <zone>
+            <entry name="dmz"><network><layer3><member>ethernet1/3</member></layer3></network></entry>
+            <entry name="trust"><network><layer3><member>ethernet1/2</member></layer3></network></entry>
+            <entry name="untrust"><network><layer3><member>ethernet1/1</member></layer3></network></entry>
+          </zone>
+          <profiles>
+            <virus><entry name="AV1"><decoder><entry name="http"><action>allow</action></entry></decoder></entry></virus>
+            <vulnerability><entry name="VWEAK"><rules><entry name="low"><severity><member>low</member></severity><action><alert/></action></entry></rules></entry></vulnerability>
+          </profiles>
+          <log-settings><profiles><entry name="TRAF"><match-list><entry name="traffic"><log-type>traffic</log-type><send-email><member>MAIL1</member></send-email></entry></match-list></entry></profiles></log-settings>
+          <rulebase>
+            <security><rules>
+              <entry name="allow-any"><from><member>trust</member></from><to><member>untrust</member></to><source><member>any</member></source><destination><member>any</member></destination><application><member>any</member></application><service><member>any</member></service><action>allow</action><log-end>no</log-end></entry>
+              <entry name="in-any"><from><member>untrust</member></from><to><member>trust</member></to><source><member>any</member></source><destination><member>192.0.2.20</member></destination><application><member>ssh</member></application><service><member>service-ssh</member></service><action>allow</action><profile-setting><profiles><virus><member>AV1</member></virus><vulnerability><member>VWEAK</member></vulnerability></profiles></profile-setting></entry>
+              <entry name="int-nolog"><from><member>trust</member></from><to><member>dmz</member></to><source><member>any</member></source><destination><member>any</member></destination><application><member>ssl</member></application><service><member>application-default</member></service><action>allow</action><log-end>no</log-end></entry>
+              <entry name="deny-quiet"><from><member>untrust</member></from><to><member>dmz</member></to><source><member>any</member></source><destination><member>any</member></destination><application><member>any</member></application><service><member>any</member></service><action>drop</action><log-end>no</log-end><log-setting>TRAF</log-setting></entry>
+              <entry name="last-allow"><from><member>dmz</member></from><to><member>untrust</member></to><source><member>any</member></source><destination><member>any</member></destination><application><member>web-browsing</member></application><service><member>application-default</member></service><action>allow</action></entry>
+            </rules></security>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>
+

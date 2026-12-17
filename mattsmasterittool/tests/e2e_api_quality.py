@@ -44,7 +44,12 @@ ok("errors arrive as exceptions with the code and a request id")
 try: c.create_ticket("AQ-x", key="aq-run-0001-step-1", priority="P1"); raise SystemExit("expected reuse error")
 except MmitError as e: assert e.code == "idempotency_key_reuse" and e.status == 422; ok("a reused key with another body is refused")
 form("/apitokens/limits", {"rate": "10", "max_days": "365", "log_days": "90"}); h = httpx.Client(base_url=B, timeout=30, headers={"Authorization": "Bearer " + PAT}); time.sleep(0.2)
-codes = [h.get("/api/v1/assets?limit=1").status_code for _ in range(14)]; r = h.get("/api/v1/assets?limit=1")
+# the limit is a fixed one-minute window: a burst that straddles the minute boundary is split across two windows, so send up to
+# 2 x limit + 1 requests (one window must then go over) and check the first refusal instead of a fixed request number
+codes = []
+for _ in range(21):
+    r = h.get("/api/v1/assets?limit=1"); codes.append(r.status_code)
+    if r.status_code == 429: break
 assert 429 in codes and r.status_code == 429 and int(r.headers["retry-after"]) >= 1 and r.json()["error"]["code"] == "rate_limited"; ok("the rate limit answers 429 with Retry-After")
 form("/apitokens/limits", {"rate": "600", "max_days": "365", "log_days": "90"}); db.execute("DELETE FROM settings WHERE k='api_rate_per_min'"); db.commit()
 spec = httpx.get(B + "/api/v1/openapi.json").json(); static = json.load(open("docs/api/openapi-v1.json")); assert spec == static; ok("the served OpenAPI document is the committed release copy")

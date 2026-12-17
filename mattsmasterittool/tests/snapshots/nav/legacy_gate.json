@@ -1,0 +1,453 @@
+{
+ "/about": null,
+ "/admin/crypto": "platform",
+ "/admin/users": "tenant_admin",
+ "/alerts": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/alerts/routing": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/apidocs": "platform",
+ "/approvals": [
+  "ISSO",
+  "Auditor",
+  "Network",
+  "Server",
+  "Finance",
+  "PM"
+ ],
+ "/approvals/verify": [
+  "ISSO",
+  "Auditor"
+ ],
+ "/assets": null,
+ "/assets/lifecycle/edge": [
+  "Network",
+  "ISSO",
+  "Server",
+  "Finance",
+  "Auditor",
+  "PM"
+ ],
+ "/assets/lifecycle/eol": [
+  "Network",
+  "ISSO",
+  "Server",
+  "Finance"
+ ],
+ "/assets/lifecycle/property": [
+  "Finance",
+  "Admin",
+  "PM",
+  "Auditor",
+  "Network",
+  "Server",
+  "ISSO"
+ ],
+ "/audit": [
+  "ISSO",
+  "Auditor"
+ ],
+ "/auditors": "tenant_admin",
+ "/backups": [
+  "Server",
+  "Network",
+  "ISSO"
+ ],
+ "/calendar": null,
+ "/catalog": null,
+ "/certauto": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Auditor"
+ ],
+ "/certs": null,
+ "/change/cab": null,
+ "/changes": null,
+ "/checklists/attestations": null,
+ "/checklists/manual": [
+  "ISSO",
+  "Network",
+  "Server",
+  "Auditor",
+  "PM"
+ ],
+ "/circuits": null,
+ "/cloud": null,
+ "/cmdb/sync": "platform",
+ "/compliance": null,
+ "/compliance/access-reviews": [
+  "ISSO",
+  "Auditor"
+ ],
+ "/compliance/calendar": null,
+ "/compliance/capa": null,
+ "/compliance/cdrl": [
+  "ISSO",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/compliance/cis-controls": [
+  "ISSO",
+  "Auditor",
+  "Network",
+  "Server"
+ ],
+ "/compliance/coverage": [
+  "ISSO",
+  "Network",
+  "Server",
+  "Auditor"
+ ],
+ "/compliance/csf": [
+  "ISSO",
+  "Auditor",
+  "Network",
+  "Server"
+ ],
+ "/compliance/dr": null,
+ "/compliance/hub": null,
+ "/compliance/poam": null,
+ "/compliance/policies": null,
+ "/compliance/workspace": [
+  "ISSO",
+  "Auditor",
+  "Network",
+  "Server"
+ ],
+ "/conmon": [
+  "ISSO",
+  "Auditor"
+ ],
+ "/contacts": null,
+ "/contacts/update": null,
+ "/dcim": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk"
+ ],
+ "/dcim/library": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk"
+ ],
+ "/dcim/pdus": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk"
+ ],
+ "/diagnostics": "platform",
+ "/evidence-package": [
+  "ISSO",
+  "Auditor"
+ ],
+ "/fim": [
+  "ISSO",
+  "Server",
+  "Auditor"
+ ],
+ "/finance": null,
+ "/finance/capital": [
+  "Finance",
+  "Admin",
+  "PM",
+  "Auditor",
+  "Network",
+  "Server",
+  "ISSO"
+ ],
+ "/finance/procurement": [
+  "Finance",
+  "Admin",
+  "PM",
+  "Auditor",
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk"
+ ],
+ "/finance/tbm": [
+  "Finance",
+  "Admin",
+  "PM",
+  "Auditor",
+  "Network",
+  "Server",
+  "ISSO"
+ ],
+ "/findings": null,
+ "/flows": [
+  "Network",
+  "Server",
+  "ISSO"
+ ],
+ "/frameworks": null,
+ "/fwrules": null,
+ "/grc": [
+  "ISSO",
+  "Auditor"
+ ],
+ "/health": null,
+ "/hr": null,
+ "/integrations/servicenow": "tenant_admin",
+ "/ipam": null,
+ "/ipam/dhcp": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor"
+ ],
+ "/ipam/dns": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor"
+ ],
+ "/ipsec": null,
+ "/isso": [
+  "ISSO",
+  "Server",
+  "Network"
+ ],
+ "/itsm/sla": "platform",
+ "/jobs": null,
+ "/kb": null,
+ "/legal": null,
+ "/library": null,
+ "/licenses": [
+  "Finance",
+  "Server",
+  "Auditor",
+  "ISSO",
+  "PM"
+ ],
+ "/linux-evidence": [
+  "ISSO",
+  "Server",
+  "Network"
+ ],
+ "/logs": null,
+ "/mir": [
+  "ISSO",
+  "Server",
+  "Network",
+  "Help Desk"
+ ],
+ "/mir/settings": "platform",
+ "/monitoring": null,
+ "/monitoring/maintenance": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/monitoring/thresholds": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/monitoring/traps": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/netcfg": null,
+ "/netcfg/destinations": [
+  "Network",
+  "ISSO"
+ ],
+ "/netcfg/exports": "platform",
+ "/netpatch": [
+  "Network",
+  "ISSO",
+  "Server",
+  "Auditor",
+  "PM"
+ ],
+ "/network-evidence": [
+  "ISSO",
+  "Network",
+  "Server"
+ ],
+ "/noc": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/oncall": null,
+ "/orgs": "platform",
+ "/pam": [
+  "Network",
+  "Server",
+  "ISSO"
+ ],
+ "/patching": [
+  "Server",
+  "ISSO",
+  "Network",
+  "Auditor",
+  "PM"
+ ],
+ "/people": null,
+ "/people/org-chart": null,
+ "/poam": [
+  "ISSO",
+  "Network",
+  "Server",
+  "Finance"
+ ],
+ "/portal": null,
+ "/ports": null,
+ "/posture/cve": [
+  "Network",
+  "ISSO",
+  "Server",
+  "Finance",
+  "Auditor"
+ ],
+ "/problems": [
+  "ISSO",
+  "Server",
+  "Network",
+  "Help Desk",
+  "PM"
+ ],
+ "/projects": null,
+ "/projects/templates": null,
+ "/proposals": [
+  "Finance",
+  "PM",
+  "Proposal",
+  "BD"
+ ],
+ "/reminders": [
+  "Network",
+  "ISSO",
+  "Server",
+  "Finance",
+  "Auditor",
+  "PM"
+ ],
+ "/reports": null,
+ "/reports/customer": "tenant_admin",
+ "/reports/iso": null,
+ "/reports/qbr": [
+  "ISSO",
+  "Auditor",
+  "PM",
+  "Finance"
+ ],
+ "/reports/schedules": null,
+ "/reports/schedules/new": null,
+ "/sbom": [
+  "Server",
+  "ISSO",
+  "Finance",
+  "Auditor",
+  "PM"
+ ],
+ "/scans": null,
+ "/scans/imports": null,
+ "/services": null,
+ "/settings": "platform",
+ "/settings/access": "platform",
+ "/settings/backup": "platform",
+ "/settings/password-policy": "platform",
+ "/settings/profiles": [
+  "Auditor",
+  "ISSO",
+  "Network",
+  "Server",
+  "tenant_admin"
+ ],
+ "/settings/security": "platform",
+ "/settings/sessions": "platform",
+ "/settings/sso": "platform",
+ "/settings/time": "platform",
+ "/settings/webauthn": "platform",
+ "/setup/assign": "platform",
+ "/setup/checklist": "platform",
+ "/setup/customer": "platform",
+ "/software": null,
+ "/statuspage": [
+  "Help Desk",
+  "Server",
+  "Network",
+  "ISSO"
+ ],
+ "/stockroom": [
+  "Finance",
+  "PM",
+  "Auditor",
+  "Network",
+  "Server",
+  "ISSO",
+  "Help Desk"
+ ],
+ "/tickets": null,
+ "/topology": [
+  "Network",
+  "Server",
+  "ISSO"
+ ],
+ "/vault": [
+  "ISSO",
+  "Server",
+  "Network"
+ ],
+ "/vendors": null,
+ "/vuln-due": [
+  "Network",
+  "Server",
+  "ISSO",
+  "Auditor",
+  "PM",
+  "Finance",
+  "Help Desk"
+ ],
+ "/vulns": null,
+ "/vulnscan": [
+  "Server",
+  "ISSO"
+ ],
+ "/windows-evidence": [
+  "ISSO",
+  "Server",
+  "Network"
+ ]
+}

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<h1>ISSO remediation</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% extends "base.html" %}{% block body %}<h1>Fix queue</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="legend">Identified → Assigned (ticket) → Change → Fixed (verification rescan or evidence) → Verified (ISSO sign-off). <a class="btn sm sec" href="/isso/poam.xlsx">⬇ POA&amp;M ({{poam}} open items)</a> <a class="btn sm sec" href="/reports/view/finding_links">Links report</a></p>
 <div class="tiles">{% for s in order %}<div class="card"><div class="muted">{{s}}</div><div style="font-size:30px;font-weight:700">{{stats[s].n}}</div><small>{% for b in buckets %}{{b}}: <b>{{stats[s].age[loop.index0]}}</b>{% if not loop.last %} · {% endif %}{% endfor %}</small></div>{% endfor %}</div>
 <p class="muted small">Ages are days since the finding was first seen. Verified shows the last 30 days.</p>

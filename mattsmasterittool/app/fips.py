@@ -56,7 +56,7 @@ def detect():
     except Exception: cv, cssl = "?", "?"
     k, h, c = kernel_fips(), hashlib_fips(), cryptography_fips()
     if k and h and c: level, why = "fips", "kernel, Python ssl/hashlib OpenSSL and cryptography's OpenSSL all report FIPS mode"
-    elif k and h: level, why = "partial", "the host and Python's OpenSSL are in FIPS mode, but cryptography's OpenSSL is not (pip wheels bundle their own OpenSSL; build cryptography against the system OpenSSL - B-20)"
+    elif k and h: level, why = "partial", "the host and Python's OpenSSL are in FIPS mode, but cryptography's OpenSSL is not (pip wheels bundle their own OpenSSL; build cryptography against the system OpenSSL)"
     elif k: level, why = "partial", "the kernel is in FIPS mode but Python's OpenSSL does not report it (check the OpenSSL FIPS provider / crypto policy)"
     elif h or c: level, why = "partial", "an OpenSSL layer runs with the FIPS provider but the kernel flag is off"
     else: level, why = "off", "no FIPS mode on this host (normal for development and most installs)"

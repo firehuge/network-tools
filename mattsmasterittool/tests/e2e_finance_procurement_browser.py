@@ -39,7 +39,9 @@ with sync_playwright() as pwr:
     def shot(pg, name):
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.screenshot(path=os.path.join(SHOTS, name), full_page=False)
     # hub tabs
-    assert fin.locator("nav.hubtabs a").count() >= 5 and fin.locator("nav.hubtabs a.on").inner_text() == "Procurement"; ok("Finance hub tab bar on Procurement (active tab marked)")
+    # B-70: purchase requests have their own Business > Purchasing hub (registry order); Finance overview pages are the Finance hub
+    assert fin.locator("nav.hubtabs a").all_inner_texts()[:2] == ["Purchase requests", "Approval delegations"] and fin.locator("nav.hubtabs a.on").inner_text() == "Purchase requests"
+    assert fin.locator("aside.side details[data-sec=biz] a.on[href='/finance/procurement']").inner_text() == "Purchasing"; ok("Purchasing hub tab bar on Purchase requests (active tab and sidebar entry marked)")
     # PR
     (fin.is_visible("#pr-new input[name=title]") or fin.click("details.card summary")); fin.fill("#pr-new input[name=title]", tag + " access switches"); fin.select_option("#pr-new select[name=org_id]", str(oid))
     fin.fill("#pr-new input[name=description]", "24-port access switch"); fin.fill("#pr-new input[name=qty]", "2"); fin.fill("#pr-new input[name=unit_cost]", "450"); fin.click("#pr-new button")

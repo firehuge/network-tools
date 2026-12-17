@@ -21,8 +21,8 @@ def test_enterprise_qol():
     tabs = {r[0] for r in conn().execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"ui_prefs", "activity_jobs"} <= tabs; ok("migrations idempotent (run twice): ui_prefs + activity_jobs")
     assert [l for _k, l in nav.WORKSPACES] == ["All Tools", "Business", "Helpdesk / ITSM", "ISSO / Compliance", "NOC / Network", "People / HR"]
-    for hub in nav.HUBS.values(): assert [l for _h, l in hub] == sorted([l for _h, l in hub], key=str.lower)
-    ok("workspace presets: All Tools first then alphabetical; hub tabs alphabetical")
+    for hub in nav.HUBS.values(): assert len(hub) <= 8 and len({h for h, _l in hub}) == len(hub)
+    ok("workspace presets: All Tools first then alphabetical; hub tabs in task order (B-70 registry), <= 8, no duplicates")
     oa = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('QE Org A', NULL, '2026-01-01')"); ob = ex("INSERT INTO orgs(name, parent_id, ts) VALUES('QE Org B', NULL, '2026-01-01')")
     for un, grp, plat in (("qe_padm", "Admin", 1), ("qe_neta", "Network", 0), ("qe_netb", "Network", 0), ("qe_hd", "Help Desk", 0), ("qe_cust", "Customer", 0), ("qe_custb", "Customer", 0)):
         ex("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,?)", (un, hashpw(PW), un, un + "@x.invalid", grp, plat))
@@ -41,15 +41,15 @@ def test_enterprise_qol():
         J = lambda t: {"X-CSRF-Token": t, "Content-Type": "application/json"}
         # ---- workspaces
         adm = ca.get("/tickets").text; side = adm[adm.index('<aside class="side'):adm.index("</aside>")]
-        assert "ws-off" not in side and 'value="all" selected' in side; ok("global admin defaults to All Tools: no link hidden")
+        assert "ws-off" not in side and 'id="ws-sel"' not in side and 'href="/admin/users"' in side; ok("B-70: no workspace picker; global admin sees every section")
         net = cn.get("/tickets").text; side = net[net.index('<aside class="side'):net.index("</aside>")]
-        assert 'value="noc" selected' in side and 'href="/tickets" class="on"' in side and re.search(r'href="/kb" class="[^"]*"', side) and re.search(r'href="/approvals" class="[^"]*ws-off', side) is not None
-        assert re.search(r'href="/calendar" class=" ws-off"', side) and 'href="/netcfg" class=""' in side
-        assert 'value="helpdesk" selected' in ch.get("/tickets").text; ok("role-scoped staff default to their workspace (Network -> NOC, Help Desk -> Helpdesk); links hidden visually only")
+        assert "ws-off" not in side and 'href="/tickets" class="on"' in side and 'href="/admin/users"' not in side
+        hd = ch.get("/tickets").text; side = hd[hd.index('<aside class="side'):hd.index("</aside>")]; assert 'href="/netcfg"' not in side
+        ok("role-built sidebar: Network and Help Desk see their own hubs (no hidden-link workspaces)")
         n0 = q("SELECT COUNT(*) n FROM ui_prefs", one=True)["n"]
         r = cn.post("/api/ui/workspace", json={"workspace": "all"}, headers={"X-CSRF-Token": "forged"}); assert r.status_code >= 400 and q("SELECT COUNT(*) n FROM ui_prefs", one=True)["n"] == n0
         assert cn.post("/api/ui/workspace", json={"workspace": "nope"}, headers=J(TN)).status_code == 400
-        assert cn.post("/api/ui/workspace", json={"workspace": "isso"}, headers=J(TN)).json()["workspace"] == "isso" and 'value="isso" selected' in cn.get("/tickets").text
+        assert cn.post("/api/ui/workspace", json={"workspace": "isso"}, headers=J(TN)).json()["workspace"] == "isso"
         assert cn.post("/api/ui/workspace", data={"workspace": "noc", "back": "/kb", "csrf_token": TN}, follow_redirects=False).headers["location"] == "/kb"
         ok("workspace preference: CSRF required, validated, persisted per user (JSON + form)")
         # ---- pins
@@ -63,8 +63,10 @@ def test_enterprise_qol():
         # ---- hub tabs
         t = ca.get("/alerts").text; assert '<nav class="hubtabs' in t and 'href="/monitoring/thresholds"' in t[t.index("hubtabs"):t.index("hubtabs") + 900]
         t = ca.get("/problems").text; hub = t[t.index('class="hubtabs'):t.index("</nav>", t.index('class="hubtabs'))]
-        assert 'href="/problems" class="on"' in hub and all(h in hub for h in ("/tickets", "/changes", "/change/cab", "/services", "/kb"))
-        ok("hub tab bars on Monitoring + ITSM list pages (current tab marked)")
+        assert 'href="/problems" class="on"' in hub and all(h in hub for h in ("/mir",))
+        t = ca.get("/changes").text; hub = t[t.index('class="hubtabs'):t.index("</nav>", t.index('class="hubtabs'))]
+        assert 'href="/changes" class="on"' in hub and all(h in hub for h in ("/calendar", "/change/cab"))
+        ok("hub tab bars from the B-70 registry on Monitoring, Incidents & problems and Changes (current tab marked)")
         # ---- records
         tA = ex("INSERT INTO tickets(title,requester,group_name,priority,status,created,org_id) VALUES('qolx printer jam A','qe_cust','Help Desk','P3','New',datetime('now'),?)", (oa,))
         tA2 = ex("INSERT INTO tickets(title,requester,group_name,priority,status,created,org_id) VALUES('qolx other requester A','someone','Help Desk','P3','New',datetime('now'),?)", (oa,))
@@ -151,7 +153,7 @@ def test_enterprise_qol():
         assert ca.post("/preview/start", data={"role": "network", "csrf_token": "forged"}, headers={"X-CSRF-Token": "forged"}).status_code >= 400
         assert ca.post("/preview/start", data={"role": "root", "csrf_token": TA}).status_code == 400
         r = ca.post("/preview/start", data={"role": "network", "csrf_token": TA}, follow_redirects=False); assert r.status_code == 303
-        t = ca.get("/tickets").text; assert "Previewing UI as <b>Network</b>" in t and "Exit Preview" in t and 'value="noc" selected' in t and 'action="/preview/start"' not in t
+        t = ca.get("/tickets").text; assert "Previewing UI as <b>Network</b>" in t and "Exit Preview" in t and 'action="/preview/start"' not in t
         assert ca.get("/settings").status_code == 403 and ca.get("/orgs").status_code in (200, 403)
         assert ca.post("/api/ui/workspace", json={"workspace": "all"}, headers=J(TA)).status_code == 403 and ca.post(f"/netcfg/drift/{did}/unauthorized", data={"csrf_token": TA}).status_code == 403
         assert q("SELECT status FROM cfg_drift WHERE id=?", (did,), one=True)["status"] == "Authorized"

@@ -36,25 +36,24 @@ with sync_playwright() as pwr:
     def shot(name):
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.screenshot(path=os.path.join(SHOTS, name), full_page=False)
     pg.goto(f"{B}/theme/dark?back=/monitoring"); pg.wait_for_load_state("networkidle")
-    # workspace switcher
-    assert pg.locator("#ws-sel").input_value() == "all" and pg.locator("aside.side a[href='/calendar']").count() == 1
-    pg.select_option("#ws-sel", "noc"); pg.wait_for_load_state("networkidle")
-    assert pg.locator("#ws-sel").input_value() == "noc" and not pg.locator("aside.side a[href='/calendar']").is_visible() and pg.locator("aside.side a[href='/netcfg']").count() == 1
-    assert pg.locator(".ws-note").is_visible(); ok("workspace switcher: NOC / Network hides non-network links (persisted after reload), All Tools default for admins")
+    # B-70: no workspace picker; the sidebar is built from the nav registry by role (a global admin sees every section, one link per hub)
+    from app import nav_registry as NR
+    secs = pg.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec]')].map(d => d.dataset.sec)")
+    assert pg.locator("#ws-sel").count() == 0 and secs == [k for k, _l in NR.SECTIONS] and pg.locator("aside.side details[data-sec=ops] a[href='/netcfg']").count() == 1
+    ok("sidebar: no workspace picker; global admin sees every registry section (Backups & configs under Network & Servers)")
     # pins
     pg.goto(f"{B}/alerts"); pg.wait_for_load_state("networkidle"); pg.click("#pinpage"); pg.wait_for_selector("#pinned a[href='/alerts']")
     pg.goto(f"{B}/monitoring"); pg.wait_for_load_state("networkidle"); pg.click("#pinpage"); pg.wait_for_selector("#pinned a[href='/monitoring']"); pg.wait_for_timeout(400)
     pg.reload(); pg.wait_for_load_state("networkidle")
     assert pg.locator("#pinned a[href='/alerts']").count() == 1 and pg.locator("#pinned a[href='/monitoring']").count() == 1 and pg.locator("#pinpage").inner_text() == "★"; ok("pinned favorites: star toggle pins pages; persisted server-side across reloads")
     # hubs
-    hub = pg.locator("nav.hubtabs a"); assert hub.count() == 5 and pg.locator("nav.hubtabs a.on").inner_text() == "Monitoring"
-    pg.click("nav.hubtabs a:has-text('Threshold rules')"); pg.wait_for_url("**/monitoring/thresholds"); assert pg.locator("nav.hubtabs a.on").inner_text() == "Threshold rules"
-    pg.click("nav.hubtabs a:has-text('Alerts')"); pg.wait_for_url("**/alerts"); pg.wait_for_load_state("networkidle")
-    ok("Monitoring hub tabs: 5 sibling pages, one click, active tab marked")
+    hub = pg.locator("nav.hubtabs a"); assert hub.count() >= 5 and hub.all_inner_texts()[:2] == ["Devices", "Alerts"] and pg.locator("nav.hubtabs a.on").inner_text() == "Devices"
+    pg.click("nav.hubtabs a:has-text('Alert thresholds')"); pg.wait_for_url("**/monitoring/thresholds"); assert pg.locator("nav.hubtabs a.on").inner_text() == "Alert thresholds"
+    pg.click("nav.hubtabs a:text-is('Alerts')"); pg.wait_for_url("**/alerts"); pg.wait_for_load_state("networkidle")
+    ok("Monitoring hub tabs (registry order, Devices first): one click, active tab marked")
     shot("01-workspace-pinned-hubtabs-dark.png")
-    pg.goto(f"{B}/tickets"); pg.wait_for_load_state("networkidle"); assert pg.locator("nav.hubtabs a").count() == 6 and pg.locator("nav.hubtabs a.on").inner_text() == "Tickets"
-    pg.click("nav.hubtabs a:has-text('Problems')"); pg.wait_for_url("**/problems"); ok("ITSM hub tabs: 6 sibling pages (CAB, Changes, KB, Problems, Services, Tickets)")
-    pg.select_option("#ws-sel", "all"); pg.wait_for_load_state("networkidle"); assert pg.locator("aside.side a[href='/calendar']").is_visible()
+    pg.goto(f"{B}/tickets"); pg.wait_for_load_state("networkidle"); assert pg.locator("nav.hubtabs a").count() >= 3 and pg.locator("nav.hubtabs a.on").inner_text() == "Tickets"
+    pg.click("nav.hubtabs a:has-text('Service list')"); pg.wait_for_url("**/services"); ok("Tickets hub tabs: sibling pages one click away (Service list)")
     # Ctrl-K live
     pg.keyboard.press("Control+k"); pg.locator(".pal input").fill(tag)
     pg.wait_for_selector(".pal li[data-rec]"); pg.wait_for_timeout(300)
@@ -76,10 +75,10 @@ with sync_playwright() as pwr:
     ok("1-click Export Evidence Pack on a change downloads the ZIP (HTML + JSON + SHA-256 manifest)")
     # view as role
     pg.click("summary[aria-label='Account menu']"); pg.select_option("#vas-role", "helpdesk"); pg.click(".vas button"); pg.wait_for_load_state("networkidle")
-    assert pg.locator(".preview-banner").is_visible() and "Help Desk" in pg.inner_text(".preview-banner") and pg.locator("#ws-sel").input_value() == "helpdesk"
+    assert pg.locator(".preview-banner").is_visible() and "Help Desk" in pg.inner_text(".preview-banner") and pg.locator("aside.side details[data-sec=sec]").count() == 0
     pg.goto(f"{B}/tickets"); pg.wait_for_load_state("networkidle"); shot("04-view-as-role-banner-dark.png")
     pg.click(".preview-banner button"); pg.wait_for_load_state("networkidle"); assert pg.locator(".preview-banner").count() == 0
-    ok("View as role: banner 'Previewing UI as Help Desk - Read-only preview', helpdesk workspace, Exit Preview restores")
+    ok("View as role: banner 'Previewing UI as Help Desk - Read-only preview', Help Desk sidebar (no Security & Compliance), Exit Preview restores")
     for h in ("/alerts", "/monitoring"):   # leave the admin's pins clean for other suites
         pg.goto(B + h); pg.wait_for_load_state("networkidle"); pg.click("#pinpage"); pg.wait_for_timeout(300)
     br.close()

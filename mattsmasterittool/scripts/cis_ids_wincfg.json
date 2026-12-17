@@ -1,0 +1,833 @@
+{
+ "controls": {
+  "audit-account-lockout-failure": [
+   {
+    "id": "17.5.1",
+    "level": "L1"
+   }
+  ],
+  "audit-authentication-policy-change-success": [
+   {
+    "id": "17.7.2",
+    "level": "L1"
+   }
+  ],
+  "audit-authorization-policy-change-success": [
+   {
+    "id": "17.7.3",
+    "level": "L1"
+   }
+  ],
+  "audit-credential-validation-failure": [
+   {
+    "id": "17.1.1",
+    "level": "L1"
+   }
+  ],
+  "audit-credential-validation-success": [
+   {
+    "id": "17.1.1",
+    "level": "L1"
+   }
+  ],
+  "audit-detailed-file-share-failure": [
+   {
+    "id": "17.6.1",
+    "level": "L1"
+   }
+  ],
+  "audit-file-share-failure": [
+   {
+    "id": "17.6.2",
+    "level": "L1"
+   }
+  ],
+  "audit-file-share-success": [
+   {
+    "id": "17.6.2",
+    "level": "L1"
+   }
+  ],
+  "audit-group-membership-success": [
+   {
+    "id": "17.5.2",
+    "level": "L1"
+   }
+  ],
+  "audit-ipsec-driver-failure": [
+   {
+    "id": "17.9.1",
+    "level": "L1"
+   }
+  ],
+  "audit-ipsec-driver-success": [
+   {
+    "id": "17.9.1",
+    "level": "L1"
+   }
+  ],
+  "audit-logoff-success": [
+   {
+    "id": "17.5.3",
+    "level": "L1"
+   }
+  ],
+  "audit-logon-failure": [
+   {
+    "id": "17.5.4",
+    "level": "L1"
+   }
+  ],
+  "audit-logon-success": [
+   {
+    "id": "17.5.4",
+    "level": "L1"
+   }
+  ],
+  "audit-mpssvc-rule-level-policy-change-failure": [
+   {
+    "id": "17.7.4",
+    "level": "L1"
+   }
+  ],
+  "audit-mpssvc-rule-level-policy-change-success": [
+   {
+    "id": "17.7.4",
+    "level": "L1"
+   }
+  ],
+  "audit-other-logon-logoff-events-failure": [
+   {
+    "id": "17.5.5",
+    "level": "L1"
+   }
+  ],
+  "audit-other-logon-logoff-events-success": [
+   {
+    "id": "17.5.5",
+    "level": "L1"
+   }
+  ],
+  "audit-other-object-access-events-failure": [
+   {
+    "id": "17.6.3",
+    "level": "L1"
+   }
+  ],
+  "audit-other-object-access-events-success": [
+   {
+    "id": "17.6.3",
+    "level": "L1"
+   }
+  ],
+  "audit-other-policy-change-events-failure": [
+   {
+    "id": "17.7.5",
+    "level": "L1"
+   }
+  ],
+  "audit-other-system-events-failure": [
+   {
+    "id": "17.9.2",
+    "level": "L1"
+   }
+  ],
+  "audit-other-system-events-success": [
+   {
+    "id": "17.9.2",
+    "level": "L1"
+   }
+  ],
+  "audit-process-creation-failure": [
+   {
+    "id": "17.3.2",
+    "level": "L1"
+   }
+  ],
+  "audit-process-creation-success": [
+   {
+    "id": "17.3.2",
+    "level": "L1"
+   }
+  ],
+  "audit-removable-storage-failure": [
+   {
+    "id": "17.6.4",
+    "level": "L1"
+   }
+  ],
+  "audit-removable-storage-success": [
+   {
+    "id": "17.6.4",
+    "level": "L1"
+   }
+  ],
+  "audit-security-group-management-success": [
+   {
+    "id": "17.2.2",
+    "level": "L1"
+   }
+  ],
+  "audit-security-state-change-success": [
+   {
+    "id": "17.9.3",
+    "level": "L1"
+   }
+  ],
+  "audit-security-system-extension-success": [
+   {
+    "id": "17.9.4",
+    "level": "L1"
+   }
+  ],
+  "audit-sensitive-privilege-use-failure": [
+   {
+    "id": "17.8.1",
+    "level": "L1"
+   }
+  ],
+  "audit-sensitive-privilege-use-success": [
+   {
+    "id": "17.8.1",
+    "level": "L1"
+   }
+  ],
+  "audit-special-logon-success": [
+   {
+    "id": "17.5.6",
+    "level": "L1"
+   }
+  ],
+  "audit-system-integrity-failure": [
+   {
+    "id": "17.9.5",
+    "level": "L1"
+   }
+  ],
+  "audit-system-integrity-success": [
+   {
+    "id": "17.9.5",
+    "level": "L1"
+   }
+  ],
+  "audit-user-account-management-failure": [
+   {
+    "id": "17.2.3",
+    "level": "L1"
+   }
+  ],
+  "audit-user-account-management-success": [
+   {
+    "id": "17.2.3",
+    "level": "L1"
+   }
+  ],
+  "pol-cleartextpassword": [
+   {
+    "id": "1.1.7",
+    "level": "L1"
+   }
+  ],
+  "pol-enableguestaccount": [
+   {
+    "id": "2.3.1.1",
+    "level": "L1"
+   }
+  ],
+  "pol-lockoutbadcount": [
+   {
+    "id": "1.2.2",
+    "level": "L1"
+   }
+  ],
+  "pol-lockoutduration": [
+   {
+    "id": "1.2.1",
+    "level": "L1"
+   }
+  ],
+  "pol-lsaanonymousnamelookup": [
+   {
+    "id": "2.3.10.1",
+    "level": "L1"
+   }
+  ],
+  "pol-maximumpasswordage-le180": [
+   {
+    "id": "1.1.2",
+    "level": "L1"
+   }
+  ],
+  "pol-maximumpasswordage-le60": [
+   {
+    "id": "1.1.2",
+    "level": "L1"
+   }
+  ],
+  "pol-minimumpasswordage": [
+   {
+    "id": "1.1.3",
+    "level": "L1"
+   }
+  ],
+  "pol-minimumpasswordlength": [
+   {
+    "id": "1.1.4",
+    "level": "L1"
+   }
+  ],
+  "pol-newadministratorname": [
+   {
+    "id": "2.3.1.3",
+    "level": "L1"
+   }
+  ],
+  "pol-newguestname": [
+   {
+    "id": "2.3.1.4",
+    "level": "L1"
+   }
+  ],
+  "pol-passwordcomplexity": [
+   {
+    "id": "1.1.5",
+    "level": "L1"
+   }
+  ],
+  "pol-passwordhistorysize": [
+   {
+    "id": "1.1.1",
+    "level": "L1"
+   }
+  ],
+  "pol-resetlockoutcount": [
+   {
+    "id": "1.2.4",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-everyoneincludesanonymous": [
+   {
+    "id": "2.3.10.5",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-limitblankpassworduse": [
+   {
+    "id": "2.3.1.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-nolmhash": [
+   {
+    "id": "2.3.11.5",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-restrictanonymous": [
+   {
+    "id": "2.3.10.3",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-restrictanonymoussam": [
+   {
+    "id": "2.3.10.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-scenoapplylegacyauditpolicy": [
+   {
+    "id": "2.3.2.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-lsa-usemachineid": [
+   {
+    "id": "2.3.11.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-control-session-manager-protectionmode": [
+   {
+    "id": "2.3.15.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-lanmanserver-parameters-smb1": [
+   {
+    "id": "18.4.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-lsa-msv1-0-allownullsessionfallback": [
+   {
+    "id": "2.3.11.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-lsa-pku2u-allowonlineid": [
+   {
+    "id": "2.3.11.3",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-microsoft-microsoftaccount-disableuserauth": [
+   {
+    "id": "18.10.42.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-microsoft-windows-defender-puaprotection": [
+   {
+    "id": "18.10.43.16",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-microsoft-windowsinkworkspace-allowwindowsinkworkspace": [
+   {
+    "id": "18.10.80.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-netbt-parameters-nonamereleaseondemand": [
+   {
+    "id": "18.5.6",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-policies-explorer-noautorun": [
+   {
+    "id": "18.10.8.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-policies-system-enablelua": [
+   {
+    "id": "2.3.17.6",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-policies-system-msaoptional": [
+   {
+    "id": "18.10.6.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-services-ldap-ldapclientintegrity": [
+   {
+    "id": "2.3.11.9",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-tcpip-parameters-enableicmpredirect": [
+   {
+    "id": "18.5.4",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-datacollection-allowtelemetry": [
+   {
+    "id": "18.10.16.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-datacollection-allowtelemetry-2": [
+   {
+    "id": "18.10.16.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-datacollection-allowtelemetry-3": [
+   {
+    "id": "18.10.16.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-defender-features-passiveremediation": [
+   {
+    "id": "18.10.43.4.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-defender-scan-disableemailscanning": [
+   {
+    "id": "18.10.43.13.5",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-defender-spynet-spynetreporting": [
+   {
+    "id": "18.10.43.5.2",
+    "level": "L2"
+   }
+  ],
+  "reg-hklm-windows-explorer-noautoplayfornonvolume": [
+   {
+    "id": "18.10.8.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-explorer-nodataexecutionprevention": [
+   {
+    "id": "18.10.29.3",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-installer-alwaysinstallelevated": [
+   {
+    "id": "18.10.81.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-installer-enableusercontrol": [
+   {
+    "id": "18.10.81.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-installer-safeforscripting": [
+   {
+    "id": "18.10.81.3",
+    "level": "L2"
+   }
+  ],
+  "reg-hklm-windows-nt-printers-disablehttpprinting": [
+   {
+    "id": "18.9.20.1.6",
+    "level": "L2"
+   }
+  ],
+  "reg-hklm-windows-nt-printers-disablewebpnpdownload": [
+   {
+    "id": "18.9.20.1.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-nt-rpc-restrictremoteclients": [
+   {
+    "id": "18.9.36.2",
+    "level": "L2"
+   }
+  ],
+  "reg-hklm-windows-nt-rpc-restrictremoteclients-2": [
+   {
+    "id": "18.9.36.2",
+    "level": "L2"
+   }
+  ],
+  "reg-hklm-windows-nt-terminal-services-fallowtogethelp": [
+   {
+    "id": "18.9.35.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-nt-terminal-services-fdisablecdm": [
+   {
+    "id": "18.10.57.3.3.3",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-personalization-nolockscreencamera": [
+   {
+    "id": "18.1.1.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-system-allowdomainpinlogon": [
+   {
+    "id": "18.9.28.4",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windows-system-dontdisplaynetworkselectionui": [
+   {
+    "id": "18.9.28.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-windowsfirewall-publicprofile-enablefirewall-and-1-more": [
+   {
+    "id": "9.3.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-winrm-client-allowbasic": [
+   {
+    "id": "18.10.89.1.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-winrm-client-allowdigest": [
+   {
+    "id": "18.10.89.1.3",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-winrm-client-allowunencryptedtraffic": [
+   {
+    "id": "18.10.89.1.2",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-winrm-service-allowbasic": [
+   {
+    "id": "18.10.89.2.1",
+    "level": "L1"
+   }
+  ],
+  "reg-hklm-winrm-service-disablerunas": [
+   {
+    "id": "18.10.89.2.4",
+    "level": "L1"
+   }
+  ],
+  "ur-seauditprivilege-only": [
+   {
+    "id": "2.2.23",
+    "level": "L1"
+   }
+  ],
+  "ur-sebackupprivilege-only": [
+   {
+    "id": "2.2.7",
+    "level": "L1"
+   }
+  ],
+  "ur-secreateglobalprivilege-only": [
+   {
+    "id": "2.2.12",
+    "level": "L1"
+   }
+  ],
+  "ur-secreateglobalprivilege-only-2": [
+   {
+    "id": "2.2.12",
+    "level": "L1"
+   }
+  ],
+  "ur-secreatepagefileprivilege-only": [
+   {
+    "id": "2.2.10",
+    "level": "L1"
+   }
+  ],
+  "ur-secreatepermanentprivilege-none": [
+   {
+    "id": "2.2.13",
+    "level": "L1"
+   }
+  ],
+  "ur-secreatesymboliclinkprivilege-only": [
+   {
+    "id": "2.2.14",
+    "level": "L1"
+   }
+  ],
+  "ur-secreatetokenprivilege-none": [
+   {
+    "id": "2.2.11",
+    "level": "L1"
+   }
+  ],
+  "ur-sedebugprivilege-only": [
+   {
+    "id": "2.2.15",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenybatchlogonright-include": [
+   {
+    "id": "2.2.17",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenybatchlogonright-member-include": [
+   {
+    "id": "2.2.17",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenyinteractivelogonright-include": [
+   {
+    "id": "2.2.19",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenyinteractivelogonright-member-include": [
+   {
+    "id": "2.2.19",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenynetworklogonright-include": [
+   {
+    "id": "2.2.16",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenynetworklogonright-member-include": [
+   {
+    "id": "2.2.16",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenyremoteinteractivelogonright-include": [
+   {
+    "id": "2.2.20",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenyremoteinteractivelogonright-member-include": [
+   {
+    "id": "2.2.20",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenyservicelogonright-include": [
+   {
+    "id": "2.2.18",
+    "level": "L1"
+   }
+  ],
+  "ur-sedenyservicelogonright-member-include": [
+   {
+    "id": "2.2.18",
+    "level": "L1"
+   }
+  ],
+  "ur-seenabledelegationprivilege-member-none": [
+   {
+    "id": "2.2.21",
+    "level": "L1"
+   }
+  ],
+  "ur-seenabledelegationprivilege-none": [
+   {
+    "id": "2.2.21",
+    "level": "L1"
+   }
+  ],
+  "ur-seimpersonateprivilege-only": [
+   {
+    "id": "2.2.24",
+    "level": "L1"
+   }
+  ],
+  "ur-seimpersonateprivilege-only-2": [
+   {
+    "id": "2.2.24",
+    "level": "L1"
+   }
+  ],
+  "ur-seimpersonateprivilege-only-3": [
+   {
+    "id": "2.2.24",
+    "level": "L1"
+   }
+  ],
+  "ur-seincreasebasepriorityprivilege-only": [
+   {
+    "id": "2.2.25",
+    "level": "L1"
+   }
+  ],
+  "ur-seinteractivelogonright-only": [
+   {
+    "id": "2.2.5",
+    "level": "L1"
+   }
+  ],
+  "ur-seinteractivelogonright-only-2": [
+   {
+    "id": "2.2.5",
+    "level": "L1"
+   }
+  ],
+  "ur-seloaddriverprivilege-only": [
+   {
+    "id": "2.2.26",
+    "level": "L1"
+   }
+  ],
+  "ur-selockmemoryprivilege-none": [
+   {
+    "id": "2.2.27",
+    "level": "L1"
+   }
+  ],
+  "ur-semanagevolumeprivilege-only": [
+   {
+    "id": "2.2.31",
+    "level": "L1"
+   }
+  ],
+  "ur-senetworklogonright-member-only": [
+   {
+    "id": "2.2.2",
+    "level": "L1"
+   }
+  ],
+  "ur-senetworklogonright-only": [
+   {
+    "id": "2.2.2",
+    "level": "L1"
+   }
+  ],
+  "ur-seprofilesingleprocessprivilege-only": [
+   {
+    "id": "2.2.32",
+    "level": "L1"
+   }
+  ],
+  "ur-seremoteshutdownprivilege-only": [
+   {
+    "id": "2.2.22",
+    "level": "L1"
+   }
+  ],
+  "ur-serestoreprivilege-only": [
+   {
+    "id": "2.2.35",
+    "level": "L1"
+   }
+  ],
+  "ur-sesecurityprivilege-only": [
+   {
+    "id": "2.2.28",
+    "level": "L1"
+   }
+  ],
+  "ur-sesystemenvironmentprivilege-only": [
+   {
+    "id": "2.2.30",
+    "level": "L1"
+   }
+  ],
+  "ur-sesystemtimeprivilege-only": [
+   {
+    "id": "2.2.8",
+    "level": "L1"
+   }
+  ],
+  "ur-setakeownershipprivilege-only": [
+   {
+    "id": "2.2.37",
+    "level": "L1"
+   }
+  ],
+  "ur-setcbprivilege-none": [
+   {
+    "id": "2.2.3",
+    "level": "L1"
+   }
+  ],
+  "ur-setrustedcredmanaccessprivilege-none": [
+   {
+    "id": "2.2.1",
+    "level": "L1"
+   }
+  ]
+ },
+ "source": "CIS Microsoft Windows Server 2025 Stand-alone Benchmark v1.0.0 (section ids and levels only)"
+}

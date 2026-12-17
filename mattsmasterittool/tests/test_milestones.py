@@ -40,7 +40,7 @@ ok("schedule input validation")
 # ---- migration idempotent and never overwrites an admin edit
 ex("UPDATE ms_schedules SET offsets='[10, 5]', updated_by='admin' WHERE kind='contract'")
 M.migrate(); M.migrate()
-assert q("SELECT COUNT(*) n FROM ms_schedules", one=True)["n"] == 4 and M.schedules()["contract"]["offsets"] == [10, 5]
+assert q("SELECT COUNT(*) n FROM ms_schedules", one=True)["n"] == len(M.KINDS) and M.schedules()["contract"]["offsets"] == [10, 5]
 ex("UPDATE ms_schedules SET offsets=? WHERE kind='contract'", (str(D),))
 assert M.schedules()["cert"]["enabled"] is False and M.covers("eol") and M.covers("contract") and M.covers("license") and not M.covers("cert")
 ok("migration is idempotent, keeps admin edits; certificates default off")

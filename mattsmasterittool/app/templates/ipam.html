@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("ipam_subnets") }}<h1>IP Addresses (IPAM)</h1><p>{% if can_open(u, '/ipam/dns') %}<a href="/ipam/dns">DNS audit &amp; zone export</a>{% endif %} · {% if can_open(u, '/ipam/dhcp') %}<a href="/ipam/dhcp">DHCP scopes &amp; leases</a>{% endif %}</p>
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("ipam_subnets") }}<h1>Addresses</h1><p>{% if can_open(u, '/ipam/dns') %}<a href="/ipam/dns">DNS check</a>{% endif %} · {% if can_open(u, '/ipam/dhcp') %}<a href="/ipam/dhcp">DHCP leases</a>{% endif %}</p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="legend">🟢 under 75% used · 🟡 75–89% · 🔴 90%+ or conflict. Click a subnet to see every IP and grab the next free one.</p>
 <p class="muted"><b>Tenant-owned</b> subnets require an org. <b>Shared/facility</b> subnets (no org) are global-administrator only and stay invisible to tenants.</p>

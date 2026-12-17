@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<h1>Data center (DCIM)</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% extends "base.html" %}{% block body %}<h1>Racks</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="row" style="margin-bottom:16px"><a class="btn sec" href="/dcim/power">Power circuits</a><a class="btn sec" href="/dcim/cables">Cables &amp; trace</a><a class="btn sec" href="/dcim/reports">Capacity reports</a><a class="btn sec" href="/topology">Topology map</a></div>
 <div class="tiles">
 <a class="tile blue" href="#tree"><div class="n">{{kpi.sites}} / {{kpi.racks}}</div><div class="l">Sites / racks</div></a>

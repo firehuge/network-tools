@@ -8,6 +8,12 @@ for k in ("ITOPS_POLLER", "ITOPS_SCANNER", "ITOPS_RUNNER", "ITOPS_P4"): os.envir
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient
 from app.main import app
+try:   # E-11 screens every submit; this test covers fin_policy routing, so stand in a passing screen when the supply-chain module is not installed
+    __import__("importlib").import_module("app.p4.supplychain")  # not 'import app.p4.supplychain': that rebinds the name app (the FastAPI app above) to the package
+except ImportError:
+    import types as _types, app.p4 as _p4pkg
+    _sc = _types.ModuleType("app.p4.supplychain"); _sc.screen_request = lambda *a, **k: {"status": "Pass", "findings": [], "steps": []}
+    sys.modules["app.p4.supplychain"] = _sc; _p4pkg.supplychain = _sc
 from app.db import ex, hashpw, q, conn
 def ok(m): print("PASS", m)
 PW = "Pw-12345678!x"
@@ -163,8 +169,8 @@ def test_finance_procurement():
                 f"/finance/requests/{rid}", f"/finance/orders/{oid}", "/stockroom", "/vendors", f"/vendors/{v1}", "/finance"):
         r = C["fp_adm"].get(url); assert r.status_code == 200, url; assert "http://" not in r.text.replace("http://www.w3.org", "")
     t = C["fp_adm"].get("/finance/procurement").text; hub = t[t.index('class="hubtabs'):t.index("</nav>", t.index('class="hubtabs'))]
-    assert all(h in hub for h in ("/finance/capital", "/finance", "/vendors")) and 'href="/finance/procurement" class="on"' in hub
-    from app import nav; assert [l for _h, l in nav.HUBS["finance"]] == sorted([l for _h, l in nav.HUBS["finance"]], key=str.lower)
+    assert all(h in hub for h in ("/supply-chain",)) and 'href="/finance/procurement" class="on"' in hub   # B-70: Purchasing hub
+    from app import nav; assert nav.HUBS["finance"][0] == ("/finance", "Overview") and ("/finance/procurement", "Purchase requests") in nav.HUBS["purchasing"]
     ok("all new pages render (no external URLs), Finance hub tab bar (alphabetical, active tab marked)")
     ev = q("SELECT COUNT(*) n FROM fin_events", one=True)["n"]; assert ev >= 15
   print("ALL FINANCE PROCUREMENT UNIT PASS")

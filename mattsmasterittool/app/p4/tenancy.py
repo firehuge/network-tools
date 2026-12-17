@@ -299,6 +299,8 @@ def enforce_module_locks(request, u):
     from .. import nav as _nav
     if _nav.is_customer_only(u) and not _nav.customer_may_open(u, path):
         raise HTTPException(403, "This page is for IT staff. Customer accounts can use Tickets, the Service catalog, the Knowledge base and the Contact directory.")
+    if _nav.is_business_only(u) and not _nav.business_may_open(u, path):
+        raise HTTPException(403, "This page is for IT staff. Business roles can use their own tenant's records and the business pages.")
     from . import rbac as _rbac
     _rbac.gate(request, u)   # hidden == forbidden: same NAV rule as the sidebar
 
@@ -377,11 +379,16 @@ def current():
     return sc
 
 _tables = {}
+# Enterprise business modules (E-01 / E-06 / E-07 / E-11) register their own tables here at import time (table -> SQL condition),
+# so each module ships its scoping rule with its schema instead of editing the chain below.
+EXTRA_TABLE_RULES = {}
 def tables():
     if not _tables:
         for t in [r["name"] for r in q_raw("SELECT name FROM sqlite_master WHERE type='table'")]:
             cols = {c["name"] for c in q_raw(f"PRAGMA table_info({t})")}
-            if t == "dcim_mounts" and "org_id" in cols:
+            if t in EXTRA_TABLE_RULES:
+                _tables[t] = EXTRA_TABLE_RULES[t]
+            elif t == "dcim_mounts" and "org_id" in cols:
                 _tables[t] = ("(asset_id IS NOT NULL AND asset_id IN (SELECT id FROM main.assets WHERE in_scope(org_id))"
                               " OR (asset_id IS NULL AND (org_id IS NULL OR in_scope(org_id))))")
             elif t == "dcim_cables":

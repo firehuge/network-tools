@@ -165,7 +165,7 @@ with TestClient(app) as plat, TestClient(app) as na, TestClient(app) as nb, Test
     netcfg.store(A1, ASA, "test", "tester")   # fix: second syslog server added
     assert q("SELECT status FROM checklist WHERE asset_id=? AND control_pk=?", (A1, ctl), one=True)["status"] == "NotAFinding"
     assert q("SELECT status FROM findings WHERE fkey LIKE ?", (f"{A1}|compliance|network-evidence|CASA-ND-001410|%",), one=True)["status"] == "Fixed"; ok("a later pass sets NotAFinding and closes the finding")
-    rev = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND domain='network' AND verdict='review' AND bucket='ai' ORDER BY id LIMIT 1", (A1,), one=True); assert rev and not rev["ai_verdict"]; ok("AI is off by default: no proposal stored")
+    rev = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND domain='network' AND verdict='review' AND bucket IN ('ai','b64') ORDER BY id LIMIT 1", (A1,), one=True); assert rev and not rev["ai_verdict"]; ok("AI is off by default: no proposal stored")
 
     # pages, roles, tenancy
     assert plat.get("/network-evidence").status_code == 200 and "Coverage of the manual-style network rules" in plat.get("/network-evidence").text; ok("page loads with coverage table")
@@ -184,7 +184,9 @@ with TestClient(app) as plat, TestClient(app) as na, TestClient(app) as nb, Test
     netcfg.store(A1, ASA + "! comment only\nntp server 192.0.2.1\n", "test", "t"); nxt = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND rule=? ORDER BY id DESC LIMIT 1", (A1, rev["rule"]), one=True)
     assert nxt["id"] == rev["id"] and nxt["signoff_by"] == "neta" and q("SELECT COUNT(*) n FROM linux_evid_results WHERE asset_id=? AND rule=?", (A1, rev["rule"]), one=True)["n"] == 1; ok("identical evidence keeps its sign-off (no new row)")
     if True:
-        ex("UPDATE linux_evid_results SET manifest_sha='changed' WHERE id=?", (rev["id"],)); netcfg.store(A1, ASA + "ntp server 192.0.2.9" + chr(10), "test", "t")
+        ex("UPDATE linux_evid_results SET manifest_sha='changed' WHERE id=?", (rev["id"],))
+        for it_ in q("SELECT path FROM linux_evid_items WHERE result_id=? AND op='b64-record'", (rev["id"],)): open(it_["path"], "w").write("{}")   # B-64 rows compare the signed decision record
+        netcfg.store(A1, ASA + "ntp server 192.0.2.9" + chr(10), "test", "t")
         n2 = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND rule=? ORDER BY id DESC LIMIT 1", (A1, rev["rule"]), one=True); assert n2["id"] != rev["id"] and not n2["signoff_by"]; ok("changed evidence needs a new sign-off")
     # params + run
     assert na.post("/network-evidence/params", data={"max_mgmt_sessions": "2", "csrf_token": csrf(na)}).status_code == 403; ok("limits are global-admin only")
@@ -199,7 +201,10 @@ with TestClient(app) as plat, TestClient(app) as na, TestClient(app) as nb, Test
     for k, v in (("linux_ai_enabled", "1"), ("linux_ai_endpoint", "http://127.0.0.1:9/v1/chat/completions"), ("linux_ai_model", "m")): ex("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
     seen = []
     le.AI_POST = lambda url, body: (seen.append(body["messages"][0]["content"]) or '{"verdict":"pass","reasoning":"looks fine"}')
+    from app.compliance import cfgevidence as cev_   # every ASA AI-assisted rule now has B-64 code; hide it here so the AI path for rules without code is still tested
+    held = {k: cev_.RULES.pop(k) for k in [k for k in cev_.RULES if cev_.handles(k, "asa")]}
     netcfg.store(A1, ASA + "access-list OUTSIDE extended permit ip any any" + chr(10) + "access-group OUTSIDE in interface outside" + chr(10), "test", "t")
+    cev_.RULES.update(held)
     aiv = q("SELECT * FROM linux_evid_results WHERE asset_id=? AND domain='network' AND ai_verdict IS NOT NULL ORDER BY id DESC LIMIT 1", (A1,), one=True)
     assert aiv and aiv["ai_verdict"] == "pass" and aiv["verdict"] == "review" and le.effective(aiv) == "review" and seen and "hunter2" not in seen[0]; ok("AI proposal stored beside the evidence; the verdict stays 'review' until a person signs")
     le.AI_POST = None

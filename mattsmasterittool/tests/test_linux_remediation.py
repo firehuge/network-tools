@@ -67,7 +67,7 @@ def test_curated_evidence_fixes_are_valid_yaml_and_warn():
     assert "DROP" in lr.CURATED["configured_firewalld_default_deny"]["ansible"] and "ssh" in lr.CURATED["configured_firewalld_default_deny"]["ansible"]
     assert "crypto_policy_not_overridden" not in lr.CURATED          # never a generated crypto-policy fix
 
-REAL = (sorted(glob.glob(os.environ.get("MMIT_SCAP_REAL_DIR", "/nonexistent-mmit-scap-real-dir") + "/rocky9-*/rl9-stig-results.xml")) or [None])[0]
+REAL = (sorted(glob.glob(os.environ.get("MMIT_SCAP_REAL_DIR", "/workspace/handoff/compliance/linux-openscap") + "/rocky9-*/rl9-stig-results.xml")) or [None])[0]
 @pytest.mark.skipif(not REAL or subprocess.run(["which", "oscap"], capture_output=True).returncode != 0, reason="real Rocky results / oscap not available")
 def test_real_stig_results_split_and_export(tmp_path):
     failed = re.findall(r'idref="xccdf_org.ssgproject.content_rule_(\w+)"[^>]*>\s*<result>fail<', open(REAL).read())

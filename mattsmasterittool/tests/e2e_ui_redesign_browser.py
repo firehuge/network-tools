@@ -43,9 +43,13 @@ with sync_playwright() as pwr:
     theme("dark")
     # ---- sidebar
     secs = page.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec]')].map(d => d.querySelector('summary').textContent.trim())")
-    assert secs == ["Service Desk", "Inventory", "Operate", "Security & Compliance", "Business", "Reports", "Admin"], secs
-    subs = page.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec=sec] .subh')].map(s => s.textContent)")
-    assert subs == ["Vulnerabilities", "Compliance & Audit", "Access"], subs; ok("sidebar: Home + six groups; Security & Compliance sub-headings")
+    from app import nav_registry as NR   # B-70: the registry is the single source for sections and hubs (Reports moved to the top bar)
+    assert secs == [label for _k, label in NR.SECTIONS], secs
+    subs = page.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec=sec] .subh')].length")
+    hubs = page.evaluate("() => [...document.querySelectorAll('aside.side details[data-sec=sec] .items a')].map(a => a.textContent.trim())")
+    assert subs == 0 and hubs == [h.label for h in NR.HUBS if h.section == "sec"], (subs, hubs)
+    assert page.locator(".topbar a[href='/reports'], header a[href='/reports']").count() >= 1
+    ok("sidebar: Home + six registry sections, one link per hub (no sub-headings); Reports in the top bar")
     # ---- Ctrl-K palette
     page.goto("/tickets"); page.wait_for_load_state("networkidle")
     page.keyboard.press("Control+k"); pal = page.locator(".pal"); assert pal.count() == 1 and pal.locator("input").evaluate("e => e === document.activeElement")

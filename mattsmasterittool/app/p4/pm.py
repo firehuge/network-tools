@@ -341,7 +341,7 @@ def task_delete(tid: int, u=Depends(user)):
     ph = ",".join("?" * len(ids)); a = tuple(ids)
     with conn() as c:
         for sql in (f"DELETE FROM pm_deps WHERE pred_id IN ({ph}) OR succ_id IN ({ph})", f"DELETE FROM pm_links WHERE task_id IN ({ph})", f"DELETE FROM raci WHERE task_id IN ({ph})",
-                    f"DELETE FROM pm_gates WHERE task_id IN ({ph})", f"DELETE FROM time_entries WHERE task_id IN ({ph})", f"DELETE FROM tasks WHERE id IN ({ph})"):
+                    f"DELETE FROM pm_gates WHERE task_id IN ({ph})", f"DELETE FROM tasks WHERE id IN ({ph})"):   # time is never deleted (E-07: timesheets are append-only)
             c.execute(sql, a + a if sql.count(ph) == 2 else a)
     renumber(pid); log(u, pid, "task deleted", f"{t['wbs']} {t['name']} (+{len(ids) - 1} subtasks)")
     return go(f"/projects/{pid}", f"Deleted {t['name']}" + (f" and {len(ids) - 1} subtask(s)" if len(ids) > 1 else ""))

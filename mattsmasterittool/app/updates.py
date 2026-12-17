@@ -47,9 +47,50 @@ def updates_dir() -> Path:
     return Path(DATA_DIR) / "updates"
 
 
+def _not_newer_message(ver: str) -> str:
+    return (f"MMIT {ver} is not newer than the installed MMIT {meta.APP_VERSION}. "
+            "Check for updates only offers newer releases; an older or the same release is never downloaded or installed.")
+
+
+def private_build(release_versions) -> bool:
+    """True when the installed version is not one of the published releases (a private or development build)."""
+    try:
+        cur = T.parse_version(meta.APP_VERSION)
+        return not any(T.parse_version(v) == cur for v in release_versions)
+    except T.UpdateError:
+        return True
+
+
+PRIVATE_BUILD_WARNING = ("This server runs a build that is not a published release (MMIT {cur}, commit {commit}). "
+                         "Only a published release newer than {cur} is offered. Installing a published release replaces this build, "
+                         "and features that exist only in this build may be removed.")
+
+
+def _list_versions(http_get=None):
+    try:
+        return [x["version"] for x in T.list_releases(spec(), http_get)]
+    except T.UpdateError:
+        return None
+
+
 def check(pre=None, http_get=None) -> dict:
+    """The shared check, plus MMIT's own rules: never offer an older or the same release, and warn on a private build."""
     r = T.check(spec(), pre=pre, http_get=http_get)
     r["kind"] = detect_kind()
+    latest = (r.get("latest") or {}).get("version")
+    if r.get("status") in ("update-available", "up-to-date") and latest:
+        r["newer"] = [x for x in (r.get("newer") or []) if T._safe_newer(x["version"], meta.APP_VERSION)]
+        if not T._safe_newer(latest, meta.APP_VERSION):
+            r["newer"] = []
+            r["status"] = "up-to-date"
+            if T._safe_newer(meta.APP_VERSION, latest):
+                r["status"] = "ahead"
+                r["message"] = (f"MMIT {meta.APP_VERSION} is newer than the newest published release ({latest}). "
+                                "Nothing to install: older releases are never offered.")
+        vers = _list_versions(http_get)
+        if vers is not None and private_build(vers):
+            r["private_build"] = True
+            r["private_warning"] = PRIVATE_BUILD_WARNING.format(cur=meta.APP_VERSION, commit=meta.build_info().get("git_commit", "unknown"))
     return r
 
 
@@ -58,6 +99,8 @@ def download_latest(pre=None, http_get=None, dest=None) -> dict:
     if r["status"] != "update-available":
         return r
     rel = r["latest"]
+    if not T._safe_newer(rel["version"], meta.APP_VERSION):
+        return {**r, "status": "refused", "message": _not_newer_message(rel["version"])}
     try:
         v = T.download(spec(), rel, r["kind"], Path(dest or updates_dir()) / rel["version"], http_get=http_get)
     except T.UpdateError as e:
@@ -103,6 +146,11 @@ def request_install(version: str, ack: bool, when: str, at_epoch, who: str, now_
     import time
     if not ack:
         return {"ok": False, "message": "Tick the box to acknowledge the disclaimer before installing."}
+    try:
+        if not T.newer(version, meta.APP_VERSION):
+            return {"ok": False, "message": _not_newer_message(version)}
+    except T.UpdateError:
+        return {"ok": False, "message": "That is not a valid MMIT version. Download and verify again."}
     v = verified_ready()
     if not v or v["version"] != version:
         return {"ok": False, "message": "Install is only offered after a verified download of a newer version. Download and verify again."}
@@ -247,6 +295,9 @@ def main(argv=None) -> int:
         except T.UpdateError as e:
             print(f"refused: {e}")
             return 2
+        if v.get("version") and not T._safe_newer(v["version"], meta.APP_VERSION):
+            print("refused: " + _not_newer_message(v["version"]))
+            return 3
         print(f"verified {v['asset']} {v.get('version') or ''} (signature {v['key_id']})")
         for line in T.steps(s, kind, v):
             print("  " + line)
@@ -257,9 +308,11 @@ def main(argv=None) -> int:
     else:
         print(f"installed: MMIT {s.current} ({kind})")
         T.cli_print(r)
+        if r.get("private_warning"):
+            print("WARNING: " + r["private_warning"])
         for line in (r.get("verified") or {}).get("steps", []):
             print("  " + line)
-    return {"update-available": 10, "up-to-date": 0, "downloaded": 0, "no-release": 0}.get(r["status"], 1)
+    return {"update-available": 10, "up-to-date": 0, "ahead": 0, "downloaded": 0, "no-release": 0}.get(r["status"], 1)
 
 
 if __name__ == "__main__":

@@ -36,5 +36,5 @@ c.post("/netcfg/targets", data={"asset_id": aid, "vendor": "paloalto", "method":
 r = c.post("/fwrules/run", data={"asset_id": aid, "use_backup": "1", "fmt": "auto"}); F = finds(fid_of(r))
 assert ("r2", "shadowed") in F and ("r1", "any-any") in F, F; assert "config backup version" in r.text; ok("PAN set format from config backup: shadowed + any-any")
 assert "Could not parse" in c.post("/fwrules/run", data={"text": "garbage text"}).text; ok("bad input rejected")
-assert "Firewall rule analyzer" in c.get("/fwrules").text; ok("list page")
+assert "Firewall rules" in c.get("/fwrules").text; ok("list page (title is the menu label, B-73)")
 print("ALL FWRULES PASS")

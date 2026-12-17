@@ -15,7 +15,7 @@ backup passphrase). Keys are never shown and are never in MMIT backups: export t
 <p class="muted">MMIT does not switch the host into FIPS mode. FIPS-strict makes MMIT itself refuse non-approved algorithms: MD5/SHA-1 for security uses
 (SNMPv3 SHA-1, legacy PKCS#12), TLS below 1.2 and non-AES-GCM/CBC-SHA2 suites on its own outbound connections, non-approved SSH algorithms
 (curve25519, ChaCha20, ML-KEM hybrids, Ed25519 host keys) on its own SSH sessions, and the Fernet cipher for new secrets. Sign-in password hashing (bcrypt) is
-reported, not blocked, until B-20.</p>
+reported, not blocked, until sign-in cookie signing is upgraded.</p>
 <form method="post" action="/admin/crypto/policy"><label><input type="checkbox" name="strict" value="1" {% if det.strict %}checked{% endif %}> FIPS-strict</label>
 <label>Vault cipher for new secrets</label><select name="cipher">{% for c,l in [('aesgcm','AES-256-GCM (FIPS-approved)'),('auto','Automatic (AES-256-GCM on a FIPS host or in strict, else Fernet)'),('fernet','Fernet (AES-128-CBC + HMAC, legacy)')] %}<option value="{{c}}" {% if c==cipher %}selected{% endif %}>{{l}}</option>{% endfor %}</select>
 <label>Password hashing for new and re-hashed passwords</label><select name="pwhash_t">{% for c,l in [('auto','Automatic (PBKDF2-SHA256 on a FIPS host or in strict, else bcrypt)'),('pbkdf2','PBKDF2-HMAC-SHA256 (FIPS-approved)'),('bcrypt','bcrypt (legacy)')] %}<option value="{{c}}" {% if c==pwt %}selected{% endif %}>{{l}}</option>{% endfor %}</select>

@@ -64,6 +64,22 @@
    "default": 10,
    "unit": "minutes"
   },
+  "asa_f5_idle_max_min": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 5,
+   "min": 1,
+   "max": 1440,
+   "unit": "minutes"
+  },
+  "backup_max_age_days": {
+   "applies_to": "SYSLOG",
+   "type": "int",
+   "default": 7,
+   "min": 1,
+   "max": 365,
+   "unit": "days"
+  },
   "cisco_password_type_min": {
    "applies_to": "PWD",
    "type": "enum",
@@ -93,6 +109,14 @@
    "default": 480,
    "min": 1,
    "max": 10080,
+   "unit": "minutes"
+  },
+  "junos_idle_max_min": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 10,
+   "min": 1,
+   "max": 1440,
    "unit": "minutes"
   },
   "lockout_attempts": {
@@ -188,6 +212,14 @@
    "applies_to": "NTP",
    "type": "int",
    "default": 2
+  },
+  "pan_session_idle_max_min": {
+   "applies_to": "IDLE",
+   "type": "int",
+   "default": 15,
+   "min": 1,
+   "max": 1440,
+   "unit": "minutes"
   },
   "password_complexity": {
    "applies_to": "PWD",

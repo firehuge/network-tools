@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS notify_route_log(id INTEGER PRIMARY KEY, ts TEXT, rou
 
 METRICS = {"cpu": "CPU %", "device_down": "Device down", "disk": "Disk %", "if_errors": "Interface errors per poll",
            "if_util": "Interface utilization %", "mem": "Memory %"}          # labels alphabetical
-DEFAULTS = {"cpu": (90, 95, 1), "mem": (90, 95, 1), "disk": (90, 95, 1), "if_util": (80, 95, 2), "if_errors": (10, 100, 1), "device_down": (None, None, 1)}
+DEFAULTS = {"cpu": (90, 95, 1), "mem": (90, 95, 1), "disk": (90, 95, 1), "if_util": (80, 95, 2), "if_errors": (10, 100, 1), "device_down": (None, None, 3)}
 SEV_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 SEVERITIES = ["critical", "high", "info", "warning"]
 TARGET_TYPES = ["email", "oncall", "webhook"]
@@ -51,6 +51,9 @@ def migrate():
     ten._ensure_col("assets", "parent_asset_id", "INTEGER")
     ten._ensure_col("ipsec_tunnels", "monitor", "INTEGER DEFAULT 0")
     ten._ensure_col("ipsec_tunnels", "monitor_status", "TEXT")
+    ten._ensure_col("alerts", "repeat_count", "INTEGER DEFAULT 0")
+    with conn() as c:   # device down: default is 3 consecutive failed polls (was 1, so one missed poll raised DEVICE_DOWN)
+        c.execute("UPDATE mon_thresholds SET consecutive=3 WHERE metric='device_down' AND org_id IS NULL AND asset_id IS NULL AND who='system' AND consecutive=1")
     with conn() as c:
         if not c.execute("SELECT 1 FROM mon_thresholds WHERE org_id IS NULL AND asset_id IS NULL LIMIT 1").fetchone():
             for m, (w, cr, n) in sorted(DEFAULTS.items()):
@@ -103,12 +106,19 @@ def down_confirmed(a, data):
     """device_down rule: DOWN only after N consecutive failed polls (previous failures are in metrics.raw)."""
     r = rule_for(a, "device_down")
     n = max(1, int(r.get("consecutive") or 1))
+    if n == 1 and r.get("id") is None: n = 3   # built-in default: 3 consecutive missed polls
     if n == 1: return True
-    prev = raw("SELECT raw FROM metrics WHERE asset_id=? AND COALESCE(rollup,0)=0 ORDER BY id DESC LIMIT ?", (a["id"], n - 1))
-    def isdown(x):
-        try: return bool(json.loads(x["raw"] or "{}").get("down"))
-        except ValueError: return False
-    return len(prev) >= n - 1 and all(isdown(x) for x in prev)
+    # count back over this device's poll results; login failures / unreadable replies are skipped (neither a miss nor a success)
+    prev = raw("SELECT raw FROM metrics WHERE asset_id=? AND COALESCE(rollup,0)=0 ORDER BY id DESC LIMIT ?", (a["id"], 4 * n))
+    seen = 0
+    for x in prev:
+        try: d = json.loads(x["raw"] or "{}")
+        except ValueError: d = {}
+        if d.get("snmp_error"): continue
+        if not d.get("down"): return False
+        seen += 1
+        if seen >= n - 1: return True
+    return False
 
 
 def describe(a, br):

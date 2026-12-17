@@ -503,7 +503,7 @@ def r_result(request: Request, rid: int, msg: str = "", u=Depends(user)):
     return render(request, "ocr_result.html", u, r=r, a=a, items=items, sup=sup, prop=prop, run=run, cites=json.loads(run["citations"] or "[]") if run else [], ai_on=aieval.on(), label=ev.label(rid), msg=msg,
                   page=le_page(dom), can_write=can_write, eng=engine(), fresh_note=(not enabled()))
 
-def le_page(dom): return "/network-evidence" if dom == "network" else "/linux-evidence"
+def le_page(dom): return {"network": "/network-evidence", "windows": "/windows-evidence"}.get(dom, "/linux-evidence")
 
 @router.get("/ocr/result/{rid:int}/support.json")
 def r_support_json(rid: int, u=Depends(user)):

@@ -12,11 +12,11 @@ from app import nav, agents, agentless
 def ok(m): print("PASS", m)
 
 adm = {"username": "x", "is_platform_admin": True, "is_admin": True, "group_list": ["Admin"]}
-sec = [s for s in nav.menu_for(adm, "/cmdb/sync")["sections"] if s["name"] == "Inventory"][0]
-labels = [l for _h, l in sec["links"]]; assert "CMDB Sync" in labels and all([l for _h, l in b["links"]] == sorted([l for _h, l in b["links"]], key=str.lower) for b in sec["subs"])
+from app import nav_registry as _R
+assert _R.PAGE_BY_HREF["/cmdb/sync"].parent == "/assets" and nav.can_open(adm, "/cmdb/sync")   # B-70: Sync sources button on All assets
 srv = {"username": "s", "is_platform_admin": False, "is_admin": False, "group_list": ["Server"]}
-assert "/cmdb/sync" not in {h for s in nav.menu_for(srv, "/")["sections"] for h, _l in s["links"]}
-ok("nav: CMDB Sync under Assets & Network, alphabetical, admins only")
+assert not nav.can_open(srv, "/cmdb/sync")
+ok("nav: Sync sources opens from All assets, global admins only")
 
 with TestClient(app, raise_server_exceptions=True) as c:
     from app.p4 import cmdbsync as S, patching
@@ -156,7 +156,7 @@ with TestClient(app, raise_server_exceptions=True) as c:
         time.sleep(0.1)
     assert {r["asset_id"] for r in q("SELECT asset_id FROM cmdb_sync_results WHERE run_id=? AND asset_id IS NOT NULL", (rid,))} == {FW} and all(h == "198.51.100.20" for _k, h in seen)
     ok("Sync Now on /assets/<id> refreshes only that asset")
-    assert "Sync All to CMDB" in c.get("/assets").text and "Sync All to CMDB" in c.get("/monitoring").text; ok("Sync All to CMDB entry points on CMDB + Monitoring")
+    assert "Sync sources" in c.get("/assets").text and "Sync All to CMDB" in c.get("/monitoring").text; ok("sync entry points on All assets (Sync sources, B-70) + Monitoring")
 
     # ---- scope filter
     rid = S.start_run(["snmp", "api"], {"site": "Lab-B"}, False, "manual", "padm", wait=True)

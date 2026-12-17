@@ -93,6 +93,7 @@ def login(br, user, pwd):
     assert "/login" not in page.url, (user, page.url)
     return ctx, page
 
+from app import nav as _nav
 def sidebar(page):
     return page.evaluate("""() => [...document.querySelectorAll('aside.side details[data-sec]')].map(d => ({sec: d.querySelector('summary').textContent.trim(),
         links: [...d.querySelectorAll('a')].map(a => ({h: a.getAttribute('href'), t: a.textContent.trim()})), more: !!d.querySelector('details.more')}))""")
@@ -105,11 +106,11 @@ with sync_playwright() as pwr:
     ctx, page = login(br, "admin", pw)
     # ---- sidebar
     page.goto("/netpatch"); S = sidebar(page)
-    ops = next(s for s in S if s["sec"].startswith("Operate"))
-    labels = [l["t"] for l in ops["links"]][:2]   # Operate opens with its Patching block (alphabetical inside the block)
-    assert "Network patching" in labels and labels == sorted(labels, key=str.lower) and not any(s["more"] for s in S), labels
-    assert any(l["h"] == "/netpatch" for l in ops["links"]) and page.locator("aside.side a.on[href='/netpatch']").count() == 1
-    assert "More (" not in page.locator("aside.side").text_content(); ok("sidebar: Operations lists Network patching, alphabetical, active link, no 'More' expander")
+    ops = next(s for s in S if s["sec"] == "Network & Servers")   # B-70: one sidebar link per hub; the hub's tab bar lists its pages
+    assert {"h": "/netpatch", "t": "Patching"} in ops["links"] and not any(s["more"] for s in S), ops["links"]
+    assert page.locator("aside.side details[data-sec] a.on[href='/netpatch']").count() == 1   # the section link (a pin of the page may also be marked)
+    assert page.locator("nav.hubtabs a").all_inner_texts() == ["Network devices", "Servers"] and page.locator("nav.hubtabs a.on").inner_text() == "Network devices"
+    assert "More (" not in page.locator("aside.side").text_content(); ok("sidebar: Network & Servers > Patching is the active link, tab bar Network devices / Servers, no 'More' expander")
     # ---- seed assets through the real asset form
     def add_asset(name, typ, vendor, model, osv):
         page.goto("/assets/0"); page.fill("#f_name", name); page.fill("#f_type", typ); page.fill("#f_vendor", vendor); page.fill("#f_model", model)
@@ -292,7 +293,8 @@ with sync_playwright() as pwr:
         c2, p2 = login(br, u, PW); t = csrf(p2); p2.goto("/netpatch"); t = csrf(p2)
         assert all(code(c2, "GET", f"/netpatch?tab={x}") == 200 for x in ("overview", "baselines", "groups", "plans", "reports")), u
         ex_ = [code(c2, "GET", "/netpatch/report.csv?by=vendor"), code(c2, "GET", "/netpatch/report.json"), code(c2, "GET", f"/netpatch/plans/{plan}/runbook.txt"), code(c2, "GET", f"/netpatch/plans/{plan}")]; assert ex_ == [200] * 4, (u, ex_)
-        navl = [l["t"] for s in sidebar(p2) for l in s["links"]]; assert "Network patching" in navl, (u, navl)
+        # B-70: the hub link is labelled Patching; ROLE_HUBS may hide the Network & Servers section for a role that can still open the page
+        navl = [l["t"] for s in sidebar(p2) for l in s["links"]]; assert ("Patching" in navl) == (_nav.hub_entry({"username": u, "group_list": [g]}, "patching") is not None), (u, navl)
         w = [code(c2, "POST", p, d, t) for p, d in wr]; b = code(c2, "POST", *bl, tok=t)
         if g == "Network": assert all(x in (302, 303) for x in w + [b]), (u, w, b)
         elif g == "ISSO": assert w == [403] * 3 and b in (302, 303), (u, w, b)

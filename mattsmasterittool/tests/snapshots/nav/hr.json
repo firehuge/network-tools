@@ -1,0 +1,37 @@
+{
+ "role": "HR",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Business": [
+   [
+    "/hr",
+    "People & HR"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

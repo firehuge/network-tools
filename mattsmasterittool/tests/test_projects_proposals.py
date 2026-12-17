@@ -169,7 +169,7 @@ def test_projects_proposals():
     ok("Ctrl-K: projects (tenant-scoped) and proposals (provider Business staff and global admin only; never for customers or Network staff)")
     # ---- nav
     from app import nav
-    assert ("/proposals", "Proposals & pipeline") in nav.HUBS["projects"] and "/proposals" in nav.WS_EXTRA["pm"] and [l for _h, l in nav.HUBS["projects"]] == sorted([l for _h, l in nav.HUBS["projects"]], key=str.lower)
+    assert ("/proposals", "Pipeline") in nav.HUBS["opportunities"] and "/proposals" in nav.WS_EXTRA["pm"] and nav.HUBS["projects"][0] == ("/projects", "Projects")
     assert C["pp_pm"].get(f"/projects/{pid}?tab=board").status_code == 200 and 'class="kboard"' in C["pp_pm"].get(f"/projects/{pid}?tab=board").text
     for tab in ("wbs", "gantt", "raid", "gates", "links", "raci", "reports"): assert C["pp_pm"].get(f"/projects/{pid}?tab={tab}").status_code == 200, tab
     assert C["pp_pm"].get(f"/projects/{pid0}").status_code in (200, 403, 404) and C["pp_adm"].get(f"/projects/{pid0}/export?fmt=xml").status_code == 200

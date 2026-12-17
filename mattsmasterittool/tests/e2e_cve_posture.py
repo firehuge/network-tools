@@ -48,7 +48,7 @@ db.execute("INSERT INTO asset_cves(asset_id,cve_id,status,confidence) VALUES(?,?
 db.commit()
 
 r = A.get("/posture/cve")
-assert r.status_code == 200 and "CVE / patch posture" in r.text
+assert r.status_code == 200 and "<h1>Patch status</h1>" in r.text   # B-70: page title equals the menu label (nav_registry)
 assert "CVEPOS Acme" in r.text and "CVEPOS Globex" not in r.text
 ok("tenant form lists only own customer")
 

@@ -137,7 +137,7 @@ def tiles(u, scope="assets", org=""):
     poam_open, poam_over = kp.get("poam_open"), kp.get("poam_over") or 0
     L = lambda *x: _links(u, x)
     # CIS
-    cis = _benchmark_tile(u, "cis", "CIS (Benchmarks and Controls v8.1)", _fw("kind='cis'"), vis, scope, L(("/checklists/attestations", "CIS attestations"), ("/checklists/manual", "CIS manual checks"), ("/compliance/cis-controls", "CIS Controls roll-up"), ("/library", "Control libraries")), kind="cis")
+    cis = _benchmark_tile(u, "cis", "CIS (Benchmarks and Controls v8.1)", _fw("kind='cis'"), vis, scope, L(("/checklists/attestations", "Check sign-offs"), ("/checklists/manual", "Manual checks"), ("/compliance/cis-controls", "CIS Controls roll-up"), ("/library", "Control libraries")), kind="cis")
     ro = _optional("cisrollup")
     if ro and cis["numbers"] is not None and cis["status"] != ST_NOTREV and scope == "assets":
         try:
@@ -160,7 +160,7 @@ def tiles(u, scope="assets", org=""):
     fr = q("SELECT id FROM grc_systems WHERE remed_policy='fedramp2026'") if _has("grc_systems") else []
     last = (q("SELECT month, ts FROM conmon_runs ORDER BY ts DESC LIMIT 1", one=True) if _has("conmon_runs") else None)
     out.append(_tile("fedramp", "FedRAMP", status_of(True, len(fr), 0, poam_over if fr else 0), [("Systems on the FedRAMP due-date rule", len(fr), "/grc"), ("Latest ConMon package", (last or {}).get("month") or "none", "/conmon")] if fr or last else [],
-                     L(("/conmon", "ConMon & SPRS"), ("/grc", "RMF / SSP & POA&M"), ("/vuln-due", "Vulnerability due dates"))))
+                     L(("/conmon", "Monthly monitoring"), ("/grc", "Security plans"), ("/vuln-due", "Vulnerability due dates"))))
     # FIPS
     fips = _benchmark_tile(u, "fips", "FIPS 140-3", _fw("key='fips:140-3'"), vis, scope, L(("/findings", "Findings"), ("/frameworks", "Framework rollups"), ("/library", "Control libraries")))
     if fips["numbers"] and scope == "assets":
@@ -179,15 +179,15 @@ def tiles(u, scope="assets", org=""):
     sysn = {r["baseline"]: r["n"] for r in q("SELECT baseline, COUNT(*) n FROM grc_systems GROUP BY baseline")} if _has("grc_systems") else {}
     nums = ([("RMF systems", sum(sysn.values()), "/grc")] + [(f"{k.title()} baseline", v, "") for k, v in sorted((str(k or ""), v) for k, v in sysn.items())]) if sysn else []
     if poam_open is not None and (nist or sysn): nums += [("POA&M open / past due", f"{poam_open} / {poam_over}", "/compliance/poam")]
-    out.append(_tile("nist53", "NIST SP 800-53 Rev 5 and RMF", status_of(bool(nist or sysn), sum(sysn.values()) or n["assets"] or (scope == "library"), 0, poam_over, n["stale"]), nums, L(("/compliance/poam", "POA&M & risks"), ("/frameworks", "Framework rollups"), ("/grc", "RMF / SSP & POA&M"), ("/library", "Control libraries"))))
+    out.append(_tile("nist53", "NIST SP 800-53 Rev 5 and RMF", status_of(bool(nist or sysn), sum(sysn.values()) or n["assets"] or (scope == "library"), 0, poam_over, n["stale"]), nums, L(("/compliance/poam", "POA&M & risks"), ("/frameworks", "Framework rollups"), ("/grc", "Security plans"), ("/library", "Control libraries"))))
     # MMIT itself
     out.append(_tile("own", "MMIT itself", ST_NODATA, (), (), None, note="DRAFT: no self-assessment run yet. The security documents pack (docs/compliance/mmit-security/) is linked here once it ships."))
     # 800-171 and SPRS
     sp = q("SELECT id, ts, score, name FROM sprs_assess ORDER BY ts DESC LIMIT 1", one=True) if _has("sprs_assess") else None
     sc = _cnt("SELECT COUNT(*) n FROM sprs_assess") if sp else 0
-    out.append(_tile("r171", "NIST SP 800-171 and SPRS", status_of(True, bool(sp), 0, poam_over if sp else 0), [("Latest SPRS score", sp["score"], f"/sprs/{sp['id']}"), ("Assessed", str(sp["ts"])[:10], ""), ("Assessments", sc, "/sprs")] if sp else [], L(("/conmon", "ConMon & SPRS"), ("/sprs", "SPRS assessments"))))
+    out.append(_tile("r171", "NIST SP 800-171 and SPRS", status_of(True, bool(sp), 0, poam_over if sp else 0), [("Latest SPRS score", sp["score"], f"/sprs/{sp['id']}"), ("Assessed", str(sp["ts"])[:10], ""), ("Assessments", sc, "/sprs")] if sp else [], L(("/conmon", "Monthly monitoring"), ("/sprs", "SPRS assessments"))))
     # STIG
-    out.append(_benchmark_tile(u, "stig", "DISA STIG and SRG", _fw("kind='stig'"), vis, scope, L(("/checklists/manual", "CIS manual checks"), ("/findings", "Findings"), ("/frameworks", "Framework rollups"), ("/library", "Control libraries"), ("/vuln-due", "Vulnerability due dates")), kind="stig"))
+    out.append(_benchmark_tile(u, "stig", "DISA STIG and SRG", _fw("kind='stig'"), vis, scope, L(("/checklists/manual", "Manual checks"), ("/findings", "Findings"), ("/frameworks", "Framework rollups"), ("/library", "Control libraries"), ("/vuln-due", "Vulnerability due dates")), kind="stig"))
     for t_ in out:
         for n_ in t_["numbers"]:
             if n_[2] and not _ok_href(u, n_[2]): n_[2] = ""
@@ -239,7 +239,7 @@ def take_snapshot(u, org=""):
     return ov.get("pct")
 
 # ---------------- page ----------------
-STRIP = [("/compliance/hub", "Compliance Hub KPIs"), ("/compliance/coverage", "Coverage dashboard"), ("/evidence-package", "Evidence package"), ("/harden", "Hardening"), ("/settings/profiles", "Profiles"), ("/sbom", "SBOM"), ("/vuln-due", "Vulnerability due dates")]
+STRIP = [("/compliance/hub", "Overview"), ("/compliance/poam", "Plans and action items"), ("/compliance/calendar", "Compliance calendar"), ("/compliance/coverage", "Coverage dashboard"), ("/evidence-package", "Evidence package"), ("/harden", "Hardening"), ("/settings/profiles", "Profiles"), ("/sbom", "SBOM"), ("/vuln-due", "Vulnerability due dates")]
 
 def _scope(request, u):
     p = request.query_params; scope = p.get("scope", "assets"); scope = scope if scope in ("assets", "library") else "assets"

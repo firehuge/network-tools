@@ -14,6 +14,8 @@ Checks (all of them fail the run):
     ("private_ok_paths"); inside those paths they are allowed as examples.
   * Public IPv4 addresses outside the RFC 5737 / RFC 2544 documentation ranges
     and a small allowlist of well-known public DNS servers.
+    Files under "allow_public_ip_paths" (benchmark catalogs whose section ids look
+    like dotted quads, e.g. CIS 18.9.36.2) skip only this public-address check.
   * 12- and 15-digit serial numbers that do not look synthetic (synthetic =
     four or more identical digits in a row, or 0123456789).
   * E-mail addresses other than example.com / example.org / *.noreply addresses.
@@ -29,7 +31,7 @@ import io, ipaddress, json, os, re, subprocess, sys, tarfile, zipfile
 
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
 CFG_PATH = os.path.join(ROOT, ".public-guard.json")
-CFG = {"private_ok_paths": [], "allow_public_ips": ["8.8.8.8", "8.8.4.4", "1.1.1.1", "9.9.9.9"],
+CFG = {"private_ok_paths": [], "allow_public_ip_paths": [], "allow_public_ips": ["8.8.8.8", "8.8.4.4", "1.1.1.1", "9.9.9.9"],
        "allow_emails": [], "allow_email_paths": [], "allow_192_168_paths": [], "allow_terms_in_paths": {}, "skip_terms_paths": [], "skip_paths": [".public-guard.json", "scripts/public_guard.py"]}
 if os.path.exists(CFG_PATH):
     CFG.update(json.load(open(CFG_PATH)))
@@ -116,7 +118,7 @@ def main():
                     elif ip.is_private:
                         if not priv_ok:
                             problems.append((name, ln, "private address outside example paths " + s))
-                    elif s not in CFG["allow_public_ips"] and not re.search(r"\d+\.\d+\.\d+\.\d+/\d+|version|v\d|detail-version|\d+\.\d+\.\d+\.\d+-", line[max(0, m.start() - 12):m.end() + 12]):
+                    elif s not in CFG["allow_public_ips"] and not any(path.startswith(q) for q in CFG["allow_public_ip_paths"]) and not re.search(r"\d+\.\d+\.\d+\.\d+/\d+|version|v\d|detail-version|\d+\.\d+\.\d+\.\d+-", line[max(0, m.start() - 12):m.end() + 12]):
                         if not re.search(r"(?i)version|release|content|panos|pan-os|app-id|threat|build", line):
                             problems.append((name, ln, "public address outside documentation ranges " + s))
                 for m in SERIAL.finditer(line):

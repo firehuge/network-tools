@@ -23,19 +23,22 @@ def _mark(v):
     return "<redacted:" + hmac.new(_key(), v.encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:6] + ">"
 
 _S = r"[ \t]+"                     # same-line whitespace only
-_VAL = r"(\"[^\"\n]*\"|'[^'\n]*'|\S+)"
+_PAM = r"(?!(?:required|requisite|sufficient|optional|include|substack)(?:[ \t]|$)|\[)"   # "password requisite pam_pwquality.so" (Linux PAM): the control word is syntax, not a secret (B-64 Linux)
+_VAL = r"(?![\[\]{};]+(?:[ \t\r\n]|$))(\"[^\"\n]*\"|'[^'\n]*'|\S+)"   # a value of only brackets/braces/semicolons is syntax, not a secret (Junos "[ tacplus password ]")
 _I = re.I | re.M
 # (pattern, group index that holds the secret); group 1 is the kept prefix
 _LINE = [
     # --- PEM private keys (multi-line)
     (re.compile(r"(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(.*?)(-----END [A-Z0-9 ]*PRIVATE KEY-----)", re.S), "pem"),
     # --- Cisco IOS / NX-OS / ASA / Arista: secret|password [level n] [0|5|7|8|9] value, enable, username, line, ppp, ospf, bgp neighbor, etc.
-    (re.compile(r"(\b(?:enable" + _S + r")?(?:secret|password)" + _S + r"(?:level" + _S + r"\d+" + _S + r")?(?:ENC" + _S + r")?(?:\d" + _S + r")?)" + _VAL, _I), 2),
+    (re.compile(r"(\b(?:enable" + _S + r")?(?:secret|password)" + _S + r"(?:level" + _S + r"\d+" + _S + r")?(?:ENC" + _S + r")?(?:\d" + _S + r")?)" + _PAM + _VAL, _I), 2),   # _PAM: not a Linux PAM stack line
     (re.compile(r"(\b(?:key-string|authentication-key|message-digest-key" + _S + r"\d+" + _S + r"md5|ntp" + _S + r"authentication-key" + _S + r"\d+" + _S + r"md5|isakmp" + _S + r"key|(?:radius|tacacs)(?:-server)?(?:" + _S + r"host" + _S + r"\S+)?" + _S + r"key)" + _S + r"(?:\d" + _S + r")?)" + _VAL, _I), 2),
-    (re.compile(r"(\bsnmp(?:-server)?" + _S + r"community" + _S + r")" + _VAL, _I), 2),
+    (re.compile(r"(\bsnmp(?:-server)?" + _S + r"community" + _S + r"(?:[067]" + _S + r")?)" + _VAL, _I), 2),   # optional encryption type 0/6/7 before the string
     (re.compile(r"(\bsnmp-server" + _S + r"user" + _S + r"\S+" + _S + r"\S+" + _S + r"(?:v3" + _S + r")?(?:auth" + _S + r"\S+" + _S + r"))" + _VAL, _I), 2),
     (re.compile(r"(\bpriv" + _S + r"(?:\S+" + _S + r")?(?:\d+" + _S + r")?)" + _VAL, _I), 2),
     (re.compile(r"(\b(?:authentication|encryption)-(?:password|key)" + _S + r")" + _VAL, _I), 2),
+    # --- Cisco named TACACS/RADIUS server blocks: an indented key line
+    (re.compile(r"(^[ \t]+key" + _S + r"(?:\d" + _S + r")?)(?!\d+\s*$)" + _VAL, _I), 2),   # 'key 1' inside a key chain is an id, not a secret
     # --- Junos / VyOS / F5 tmsh: encrypted-password "..", authentication-key, secret, ascii-text/hexadecimal, pre-shared-secret, passphrase, community-name, ...
     (re.compile(r"(\b(?:encrypted-password|plaintext-password|authentication-key|auth-password-encrypted|priv-password-encrypted|auth-password|privacy-password|shared-secret|pre-shared-secret|passphrase|community-name|prv-key|ascii-text|hexadecimal)" + _S + r")" + _VAL, _I), 2),
     # --- FortiGate: set password|passwd|psksecret|secret|key|... [ENC] value
@@ -65,9 +68,30 @@ def redact(text, vendor=None):
         out = _sub(rx, kind, out)
     out = _HASH.sub(lambda m: _mark(m.group(0)), out)
     out = _contexts(out)
+    out = _cert_hex(out)
     return out
 
 def _already(v): return v.startswith("<redacted:")
+
+_CERT_HDR = re.compile(r"^\s*certificate\s+(?:self-signed\s+|ca\s+|rollover\s+)?[0-9A-Fa-f]+\s*$|^\s*(?:certificate|hexdata)\s*$", re.I)
+_HEXLINE = re.compile(r"^(\s*)([0-9A-Fa-f]{2,}(?:\s+[0-9A-Fa-f]{2,})*)(\s*(?:quit)?\s*)$")
+
+def _cert_hex(text):
+    """IOS 'crypto pki certificate chain' blocks: the hex lines between 'certificate ...' and 'quit' become one marker."""
+    res, mode = [], False
+    for line in text.split("\n"):
+        st = line.strip()
+        if mode:
+            if st.lower() == "quit" or (st and not re.fullmatch(r"[0-9A-Fa-f\s]+(?:quit)?", st)):
+                mode = False
+                res.append(line); continue
+            m = _HEXLINE.match(line)
+            if m and not st.lower().startswith("<redacted"):
+                res.append(m.group(1) + _mark(m.group(2)) + (" quit" if st.lower().endswith("quit") else "")); continue
+            res.append(line); continue
+        res.append(line)
+        if _CERT_HDR.match(line): mode = True
+    return "\n".join(res)
 
 def _contexts(text):
     """Stateful rules where the secret is a bare name: FortiGate 'config system snmp community' blocks, Junos 'snmp { community X {', RouterOS '/snmp community'."""

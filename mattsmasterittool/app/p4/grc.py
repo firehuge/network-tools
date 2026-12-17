@@ -4,6 +4,9 @@ workbooks (Control Information + POA&M)."""
 import io, json, re, uuid, datetime as dt
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
+# Defined before the app imports below: importing this module first loads app.main, which loads conmon,
+# which reads grc.VIEW while this module is still partially initialized.
+VIEW = ("ISSO", "Auditor")
 from ..db import q, ex, now
 from ..main import user, require, render, audit
 from ..main_p2 import go, setting
@@ -219,7 +222,6 @@ def _sys(sid):
     s = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True)
     if not s: raise HTTPException(404)
     return s
-VIEW = ("ISSO", "Auditor")
 
 @router.get("/grc")
 def grc_home(request: Request, msg: str = "", u=Depends(user)):

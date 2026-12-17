@@ -1,0 +1,150 @@
+{
+ "role": "Network + BD",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Assets",
+  "Network & Servers",
+  "Security & Compliance",
+  "Business",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/problems",
+    "Incidents & problems"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/oncall",
+    "On-call"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Assets": [
+   [
+    "/assets",
+    "All assets"
+   ],
+   [
+    "/assets/lifecycle/eol",
+    "Lifecycle"
+   ],
+   [
+    "/software",
+    "Software & licenses"
+   ],
+   [
+    "/cloud",
+    "Cloud"
+   ],
+   [
+    "/stockroom",
+    "Stock & property"
+   ],
+   [
+    "/certs",
+    "Certificates"
+   ],
+   [
+    "/dcim",
+    "Racks & power"
+   ]
+  ],
+  "Network & Servers": [
+   [
+    "/monitoring",
+    "Monitoring"
+   ],
+   [
+    "/netpatch",
+    "Patching"
+   ],
+   [
+    "/netcfg",
+    "Backups & configs"
+   ],
+   [
+    "/topology",
+    "Network map"
+   ],
+   [
+    "/ipam",
+    "IP addresses"
+   ],
+   [
+    "/logs",
+    "Logs"
+   ],
+   [
+    "/vault",
+    "Passwords & access"
+   ],
+   [
+    "/jobs",
+    "Automation"
+   ]
+  ],
+  "Security & Compliance": [
+   [
+    "/vulns",
+    "Vulnerabilities"
+   ],
+   [
+    "/scans",
+    "Scans & checks"
+   ],
+   [
+    "/network-evidence",
+    "Config evidence"
+   ]
+  ],
+  "Business": [
+   [
+    "/proposals",
+    "Opportunities"
+   ],
+   [
+    "/finance",
+    "Finance"
+   ],
+   [
+    "/finance/procurement",
+    "Purchasing"
+   ],
+   [
+    "/time",
+    "Time"
+   ],
+   [
+    "/projects",
+    "Projects"
+   ],
+   [
+    "/hr",
+    "People & HR"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

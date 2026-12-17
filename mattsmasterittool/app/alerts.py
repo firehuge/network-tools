@@ -41,9 +41,9 @@ def _raw(sql, args=()):
 
 # Non-urgent, condition-based reminders re-checked on every scheduler tick: one alert/email per identical message per day
 # (urgent kinds such as P1, DEVICE_DOWN, IPSEC_TUNNEL_DOWN keep the 1-hour window). Milestone schedules (p4/milestones.py, 0.39) replace EOL / RENEWAL / LICENSE expiry here while their schedule is on.
-DAILY_KINDS = {"BUDGET_FORECAST", "BUDGET_OVERRUN", "CAPTURE_DUE", "CERT_WEAK", "EOL", "EVIDENCE_SIGNOFF_EXPIRED", "EVIDENCE_STALE", "KEV", "LICENSE", "PROFILE_DEVIATION_EXPIRED", "REMINDER_DIGEST", "RENEWAL", "pam-rotation"}
+DAILY_KINDS = {"BUDGET_FORECAST", "BUDGET_OVERRUN", "CAPTURE_DUE", "CERT_WEAK", "EOL", "EVIDENCE_SIGNOFF_EXPIRED", "EVIDENCE_STALE", "KEV", "LICENSE", "PROFILE_DEVIATION_EXPIRED", "REMINDER_DIGEST", "RENEWAL", "TRAP_V2C_ENABLED", "pam-rotation"}
 
-def fire(kind, severity, message, org_id=None, asset_id=None):
+def fire(kind, severity, message, org_id=None, asset_id=None, dedupe_key=None):
     """Record an alert (owned by org_id / owner_org()) and deliver it to the platform-managed MSP-wide
     sinks (settings webhook / Splunk HEC / SMTP — only a global admin can configure these).
     Tenant-owned webhooks are fed by tenancy.emit with the same owner (subtree match only).
@@ -55,9 +55,23 @@ def fire(kind, severity, message, org_id=None, asset_id=None):
     st = single_team_org()
     if oid is None and st is not None: oid = st
     if (kind == "DEVICE_DOWN" and asset_id) or kind == "DEVICE_RECOVERED": rows = []   # monitor fires these only on a state change: every outage/recovery is its own alert
+    elif dedupe_key:
+        # stable key (no volatile fields such as uptime); alerts stored before the key existed still match on the message
+        try:
+            rows, _ = _raw("SELECT 1 FROM alerts WHERE kind=? AND (dedupe_key=? OR (dedupe_key IS NULL AND message=?)) AND (org_id IS ? OR (? IS NOT NULL AND org_id IS NULL)) AND ts > datetime('now','localtime',?) LIMIT 1",
+                           (kind, dedupe_key, message, oid, st if (st is not None and oid == st) else None, "-1 day" if kind in DAILY_KINDS else "-1 hour"))
+        except Exception:
+            rows, _ = _raw("SELECT 1 FROM alerts WHERE kind=? AND message=? AND (org_id IS ? OR (? IS NOT NULL AND org_id IS NULL)) AND ts > datetime('now','localtime',?) LIMIT 1",
+                           (kind, message, oid, st if (st is not None and oid == st) else None, "-1 day" if kind in DAILY_KINDS else "-1 hour"))
     else: rows, _ = _raw("SELECT 1 FROM alerts WHERE kind=? AND message=? AND (org_id IS ? OR (? IS NOT NULL AND org_id IS NULL)) AND ts > datetime('now','localtime',?) LIMIT 1",
                          (kind, message, oid, st if (st is not None and oid == st) else None, "-1 day" if kind in DAILY_KINDS else "-1 hour"))
     if rows: return oid
+    if dedupe_key:
+        try:
+            _, aid = _raw("INSERT INTO alerts(ts,kind,severity,message,delivered,org_id,asset_id,dedupe_key) VALUES(?,?,?,?,?,?,?,?)", (now(), kind, severity, message, "pending", oid, asset_id, dedupe_key))
+            threading.Thread(target=_deliver, args=(aid, kind, severity, message, oid), daemon=True).start()
+            return oid
+        except Exception: pass
     try: _, aid = _raw("INSERT INTO alerts(ts,kind,severity,message,delivered,org_id,asset_id) VALUES(?,?,?,?,?,?,?)", (now(), kind, severity, message, "pending", oid, asset_id))
     except Exception:   # before p4.opsloop.migrate added alerts.asset_id
         _, aid = _raw("INSERT INTO alerts(ts,kind,severity,message,delivered,org_id) VALUES(?,?,?,?,?,?)", (now(), kind, severity, message, "pending", oid))

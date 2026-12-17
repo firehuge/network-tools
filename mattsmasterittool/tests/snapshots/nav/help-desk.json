@@ -1,0 +1,56 @@
+{
+ "role": "Help Desk",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Assets",
+  "Network & Servers",
+  "Admin"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/problems",
+    "Incidents & problems"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/oncall",
+    "On-call"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Assets": [
+   [
+    "/assets",
+    "All assets"
+   ]
+  ],
+  "Network & Servers": [
+   [
+    "/monitoring",
+    "Monitoring"
+   ]
+  ],
+  "Admin": [
+   [
+    "/apitokens",
+    "Users & access"
+   ]
+  ]
+ }
+}

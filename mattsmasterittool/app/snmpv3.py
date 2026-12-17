@@ -5,6 +5,7 @@ Existing plaintext communities are flagged, then nulled. Passphrases are
 encrypted at rest with the key ring (cloud.enc -> keyvault) and never rendered back.
 """
 from __future__ import annotations
+import json
 
 AUTH_CANON = {
     "SHA-256": "SHA256", "SHA256": "SHA256", "SHA2-256": "SHA256",
@@ -38,6 +39,13 @@ def migrate():
             c.execute("ALTER TABLE assets ADD COLUMN snmp_cred_id INTEGER")
         if "snmp_v3" not in cols:
             c.execute("ALTER TABLE assets ADD COLUMN snmp_v3 TEXT")
+        for col in ("snmp_trap_v3",):
+            if col not in cols:
+                c.execute(f"ALTER TABLE assets ADD COLUMN {col} TEXT")
+        if "snmp_trap_cred_id" not in cols:
+            c.execute("ALTER TABLE assets ADD COLUMN snmp_trap_cred_id INTEGER")
+        if "snmp_login_failed" not in cols:
+            c.execute("ALTER TABLE assets ADD COLUMN snmp_login_failed INTEGER DEFAULT 0")
         rows = c.execute(
             "SELECT id, snmp_v3 FROM assets WHERE snmp_community IS NOT NULL AND TRIM(snmp_community) != ''"
         ).fetchall()
@@ -80,7 +88,137 @@ def migrate():
                     "UPDATE dcim_pdu_poll SET snmp_had_v2c=1, snmp_needs_v3=?, community=NULL WHERE pdu_id=?",
                     (0 if has_v3 else 1, pid),
                 )
+    split_trap_only()
     return n
+
+# ---------- poll login vs trap login ----------
+# An asset keeps two SNMPv3 logins: the polling login (assets.snmp_v3 / assets.snmp_cred_id) and, separately, the login its
+# traps are authenticated with (assets.snmp_trap_v3 / assets.snmp_trap_cred_id). A trap-only login is never used to poll.
+TRAP_ONLY_USERS = {"mmittrap"}   # SNMPv3 users created on devices for sending traps only (lab trap profile "mmittrap")
+
+def _is_trap_only(cfg, profile_name=None):
+    names = {str((cfg or {}).get("user") or "").strip().lower(), str(profile_name or "").strip().lower()}
+    return bool(names & TRAP_ONLY_USERS)
+
+def poll_answered_recently(c, aid, hours=24) -> bool:
+    """True if an SNMP poll of this asset answered within the last <hours> (metrics row with source 'snmp' that is
+    neither a miss nor a login/read error). Used so a trap-named login that really works for polling keeps polling."""
+    tabs = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "metrics" not in tabs: return False
+    mc = {r[1] for r in c.execute("PRAGMA table_info(metrics)")}
+    roll = " AND COALESCE(rollup,0)=0" if "rollup" in mc else ""
+    rows = c.execute(f"SELECT raw FROM metrics WHERE asset_id=? AND source='snmp'{roll} AND ts >= datetime('now','localtime',?)",
+                     (aid, f"-{int(hours)} hours")).fetchall()
+    for (raw_,) in rows:
+        try: d = json.loads(raw_ or "{}")
+        except ValueError: continue
+        if isinstance(d, dict) and not d.get("down") and not d.get("snmp_error"): return True
+    return False
+
+def _recent_answer(aid) -> bool:
+    from .db import conn
+    with conn() as c: return poll_answered_recently(c, aid)
+
+def _poll_login_answers(aid, cfg, row) -> bool:
+    """Proven poll login: the asset answered SNMP polls in the last 24 h, and either the saved polling login is this
+    same user, or the asset has no polling login now (e.g. it was split off earlier) but this is its trap login."""
+    if not _recent_answer(aid): return False
+    cur = decrypt(row.get("snmp_v3")) if row.get("snmp_v3") else None
+    if cur or row.get("snmp_cred_id"):
+        return bool(cur) and (cur.get("user") or "") == (cfg.get("user") or "")
+    from .db import q
+    t = q("SELECT snmp_trap_v3 FROM assets WHERE id=?", (aid,), one=True) or {}
+    tc = decrypt(t.get("snmp_trap_v3")) if t.get("snmp_trap_v3") else None
+    return bool(tc) and (tc.get("user") or "") == (cfg.get("user") or "")
+
+def split_trap_only():
+    """One-time, idempotent: a stored polling login that is really a trap-only login (user or vault profile named
+    mmittrap) moves to the trap-login columns, so the poller stops using it. The trap receiver reads the trap columns.
+    Returns the number of assets moved."""
+    from .db import conn, now
+    moved = 0; kept = 0
+    with conn() as c:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(assets)")}
+        if "snmp_trap_v3" not in cols: return 0
+        for aid, blob, cred in c.execute("SELECT id, snmp_v3, snmp_cred_id FROM assets WHERE (snmp_v3 IS NOT NULL AND snmp_v3!='') OR snmp_cred_id IS NOT NULL").fetchall():
+            if blob:
+                if not _is_trap_only(decrypt(blob)): continue
+                if poll_answered_recently(c, aid):   # this login works for polling (e.g. vSRX): keep polling, also use for traps
+                    c.execute("UPDATE assets SET snmp_trap_v3=COALESCE(snmp_trap_v3, ?) WHERE id=?", (blob, aid)); kept += 1; continue
+                c.execute("UPDATE assets SET snmp_trap_v3=?, snmp_v3=NULL WHERE id=?", (blob, aid))
+            else:
+                row = c.execute("SELECT name, username, kind FROM vault_creds WHERE id=?", (cred,)).fetchone()
+                if not row or row[2] != "snmp" or not _is_trap_only({"user": row[1]}, row[0]): continue
+                if poll_answered_recently(c, aid):
+                    c.execute("UPDATE assets SET snmp_trap_cred_id=COALESCE(snmp_trap_cred_id, ?) WHERE id=?", (cred, aid)); kept += 1; continue
+                c.execute("UPDATE assets SET snmp_trap_cred_id=?, snmp_cred_id=NULL WHERE id=?", (cred, aid))
+            moved += 1
+        _settle_trap_only(c)
+        if moved:
+            c.execute("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "system", f"SNMPv3 trap-only login moved out of the polling login on {moved} asset(s); they are no longer polled with it"))
+        if kept:
+            c.execute("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "system", f"SNMPv3 trap login kept as the polling login on {kept} asset(s) because it answered SNMP polls in the last 24 h"))
+    return moved
+
+def _settle_trap_only(c):
+    """Trap-only assets that nothing else monitors: clear a stale 'down' left by polling with the trap login and resolve
+    their open DEVICE_DOWN alerts quietly (no DEVICE_RECOVERED alert). Idempotent."""
+    from .db import now
+    acols = {r[1] for r in c.execute("PRAGMA table_info(alerts)")}
+    tabs = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    ac = {r[1] for r in c.execute("PRAGMA table_info(assets)")}
+    if not {"snmp_trap_v3", "snmp_trap_cred_id", "snmp_cred_id"} <= ac: return
+    no_demo = " AND COALESCE(demo,0)=0" if "demo" in ac else ""
+    no_agent = " AND NOT EXISTS(SELECT 1 FROM agents g WHERE g.asset_id=assets.id AND g.revoked=0)" if "agents" in tabs else ""
+    no_dev = " AND NOT EXISTS(SELECT 1 FROM device_creds d WHERE d.asset_id=assets.id AND d.enabled=1 AND d.method IN ('api','ssh'))" if "device_creds" in tabs else ""
+    for (aid,) in c.execute(
+            "SELECT id FROM assets WHERE ((snmp_trap_v3 IS NOT NULL AND snmp_trap_v3!='') OR snmp_trap_cred_id IS NOT NULL)"
+            " AND (snmp_v3 IS NULL OR snmp_v3='') AND snmp_cred_id IS NULL" + no_demo
+            + no_agent + no_dev).fetchall():
+        c.execute("UPDATE assets SET status='unknown' WHERE id=? AND status IN ('down','up','warn')", (aid,))
+        if {"asset_id", "resolved_ts"} <= acols:
+            n = c.execute("UPDATE alerts SET resolved_ts=? WHERE asset_id=? AND kind='DEVICE_DOWN' AND resolved_ts IS NULL", (now(), aid)).rowcount
+            if n: c.execute("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "system", f"asset {aid} is trap-only (Not polled): resolved {n} open DEVICE_DOWN alert(s) raised by polling with its trap login"))
+
+def _norm(cfg):
+    try: return normalize(cfg, allow_authnopriv_unacked=True)
+    except ValueError: return None
+
+def trap_cfg(a: dict) -> dict | None:
+    """SNMPv3 login used to authenticate this asset's traps: its own trap login if saved, else its polling login
+    (one login often serves both). Never used for polling."""
+    if not a: return None
+    blob = a.get("snmp_trap_v3")
+    if blob:
+        cfg = _norm(decrypt(blob))
+        if cfg: return cfg
+    cred = a.get("snmp_trap_cred_id")
+    if cred:
+        cfg = _vault_cfg(cred, a.get("org_id"))
+        if cfg:
+            cfg = _norm(cfg)
+            if cfg: return cfg
+    return asset_cfg(a)
+
+def trap_only(a: dict) -> bool:
+    """Has a trap login but no polling login."""
+    return bool(a) and not can_poll(a) and bool(a.get("snmp_trap_v3") or a.get("snmp_trap_cred_id"))
+
+def save_asset_trap_snmp(aid: int, f):
+    """Save (or clear) the trap login only. Never touches the polling login."""
+    from .db import q, ex
+    row = q("SELECT snmp_trap_v3 FROM assets WHERE id=?", (aid,), one=True) or {}
+    existing = decrypt(row.get("snmp_trap_v3")) if row.get("snmp_trap_v3") else {}
+    if str(f.get("snmp_trap_clear") or "") in ("1", "on", "true"):
+        ex("UPDATE assets SET snmp_trap_v3=NULL, snmp_trap_cred_id=NULL WHERE id=?", (aid,)); return None
+    g = {"snmp_user": f.get("snmp_trap_user"), "snmp_sec_level": f.get("snmp_trap_sec_level"), "snmp_auth_proto": f.get("snmp_trap_auth_proto"),
+         "snmp_auth_pass": f.get("snmp_trap_auth_pass"), "snmp_priv_proto": f.get("snmp_trap_priv_proto"), "snmp_priv_pass": f.get("snmp_trap_priv_pass"),
+         "snmp_authnopriv_ack": f.get("snmp_trap_authnopriv_ack")}
+    if not (g["snmp_user"] or "").strip() and not existing: return None
+    cfg = from_form(g, existing)
+    if cfg:
+        ex("UPDATE assets SET snmp_trap_v3=? WHERE id=?", (encrypt(cfg), aid))
+    return public_view(cfg) if cfg else None
 
 def migrated_count():
     from .db import q
@@ -353,6 +491,11 @@ def save_asset_snmp(aid: int, f, org_id=None):
     from .db import q, ex
     row = q("SELECT snmp_v3, snmp_cred_id, org_id FROM assets WHERE id=?", (aid,), one=True) or {}
     existing = decrypt(row.get("snmp_v3")) if row.get("snmp_v3") else {}
+    if not existing and not row.get("snmp_cred_id"):   # polling login split off earlier: blank passphrases may keep the trap login's
+        tr = q("SELECT snmp_trap_v3 FROM assets WHERE id=?", (aid,), one=True) or {}
+        tc = decrypt(tr.get("snmp_trap_v3")) if tr.get("snmp_trap_v3") else {}
+        posted = (f.get("snmp_user") or f.get("v3_user") or "").strip()
+        if tc and posted and posted == (tc.get("user") or ""): existing = tc
     cred_raw = (f.get("snmp_cred_id") or "").strip()
     if cred_raw in ("", "0"):
         cred_id = None
@@ -373,12 +516,26 @@ def save_asset_snmp(aid: int, f, org_id=None):
     cfg = None
     if not clear:
         cfg = from_form(f, existing)
+    trap_flag = str(f.get("snmp_trap_only") or "") in ("1", "on", "true")
+    if cfg and (trap_flag or _is_trap_only(cfg)):
+        blob = encrypt(cfg)
+        if _poll_login_answers(aid, cfg, row):
+            # proven to answer polls: keep it as the polling login too
+            ex("UPDATE assets SET snmp_trap_v3=?, snmp_v3=?, snmp_needs_v3=0, snmp_community=NULL WHERE id=?", (blob, blob, aid))
+        else:
+            ex("UPDATE assets SET snmp_trap_v3=?, snmp_community=NULL WHERE id=?", (blob, aid))
+        return public_view(cfg)
     if cfg:
         ex(
             "UPDATE assets SET snmp_v3=?, snmp_needs_v3=0, snmp_community=NULL, snmp_cred_id=? WHERE id=?",
             (encrypt(cfg), cred_id, aid),
         )
         return public_view(cfg)
+    if cred_id and not clear:
+        prow = q("SELECT name, username FROM vault_creds WHERE id=?", (cred_id,), one=True) or {}
+        if str(f.get("snmp_trap_only") or "") in ("1", "on", "true") or _is_trap_only({"user": prow.get("username")}, prow.get("name")):
+            ex("UPDATE assets SET snmp_trap_cred_id=?, snmp_community=NULL WHERE id=?", (cred_id, aid))   # trap login; the polling profile is left as it is
+            return public_view(asset_cfg({"snmp_cred_id": cred_id, "org_id": row.get("org_id")}))
     if cred_id:
         # profile only, drop inline blob if they switched to a profile and posted no inline user
         if clear or not (f.get("snmp_user") or f.get("v3_user") or existing):

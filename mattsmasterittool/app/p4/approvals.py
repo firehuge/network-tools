@@ -31,6 +31,7 @@ _ORG_SQL = {   # kind -> SQL returning the owning customer for ref (None/NULL = 
     "isso": "SELECT a.org_id FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.id=?",
     "dr": "SELECT s.org_id FROM conmon_dr d JOIN grc_systems s ON s.id=d.system_id WHERE d.id=?",
     "cisattest": "SELECT a.org_id FROM cis_attest c JOIN assets a ON a.id=c.asset_id WHERE c.id=?",
+    "cmmcaffirm": "SELECT org_id FROM cmmc_assessments WHERE id=?", "scwaiver": "SELECT org_id FROM sc_waivers WHERE id=?",
     "finreq": "SELECT org_id FROM fin_requests WHERE id=?", "finpo": "SELECT org_id FROM fin_orders WHERE id=?",
     "pmgate": "SELECT p.org_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
     "pmaccept": "SELECT p.org_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
@@ -67,7 +68,7 @@ def migrate():
         if o is not None:
             with db.conn() as c: c.execute("UPDATE esign SET org_id=? WHERE id=? AND org_id IS NULL", (o, r[0]))
 GENESIS = "0" * 64
-MEANING = {"change": "I approve / reject this change as a CAB member", "risk": "I accept / reject this risk on behalf of the authorizing official",
+MEANING = {"scwaiver": "I approve / reject this supply-chain waiver on behalf of Contracts, knowing it records an internal exception and does not replace any government waiver", "cmmcaffirm": "I affirm continuing compliance with the CMMC / NIST SP 800-171 requirements for this system", "change": "I approve / reject this change as a CAB member", "risk": "I accept / reject this risk on behalf of the authorizing official",
            "poam": "I approve / reject this POA&M item and its milestone", "isso": "I certify the remediation has been verified / rejected",
            "dr": "I approve / reject this deviation request",
            "cisattest": "I attest / reject this CIS benchmark item based on the evidence attached to it",
@@ -178,13 +179,23 @@ def public_keys():
 def canon(d): return json.dumps(d, sort_keys=True, separators=(",", ":"), default=str)
 def _body(r): return canon({k: r[k] for k in ("ts", "signer", "signer_name", "kind", "ref", "decision", "meaning", "comment", "obj_hash", "prev_hash")})
 
+# Enterprise business modules register e-sign kinds at import time: SNAPSHOT_HOOKS[kind] = fn(kind, ref) -> dict,
+# REQUESTER_HOOKS[kind] = fn(obj) -> username that may not sign (or None). MEANING and _ORG_SQL are extended the same way.
+SNAPSHOT_HOOKS = {}
+REQUESTER_HOOKS = {}
+
 def snapshot(kind, ref):
+    if kind in SNAPSHOT_HOOKS: return SNAPSHOT_HOOKS[kind](kind, ref)
     if kind in ("pmgate", "pmaccept"):
         from . import pm; return pm.snapshot(kind, ref)
     if kind in ("cdrl", "accessreview", "policyack"):
         from . import cmppack; return cmppack.snapshot(kind, ref)
     if kind == "evidsign":
         from . import evidence; return evidence.snapshot(ref)
+    if kind == "cmmcaffirm":
+        from . import cmmcprog; return cmmcprog.snapshot(ref)
+    if kind == "scwaiver":
+        from . import supplychain; return supplychain.snapshot(ref)
     if kind == "bidnobid":
         from . import proposals; return proposals.snapshot(kind, ref)
     if kind in ("finreq", "finpo"):
@@ -200,10 +211,13 @@ def snapshot(kind, ref):
     return o
 
 def requester(kind, obj):
+    if kind in REQUESTER_HOOKS: return REQUESTER_HOOKS[kind](obj)
     if kind == "chgmodel": return obj.get("created_by")
     if kind == "profiledev": return obj.get("created_by")
     if kind == "profile": return None
     if kind == "finreq": return obj.get("requester")
+    if kind == "scwaiver": return obj.get("requested_by")   # whoever asked for the waiver cannot sign it
+    if kind == "cmmcaffirm": return obj.get("assessor")   # the affirming official is never the assessor
     if kind == "evidsign": return obj.get("requested_by")   # whoever asked for the AI proposal cannot approve it
     if kind in ("finpo", "pmgate", "pmaccept", "bidnobid", "cdrl", "accessreview", "policyack"): return None
     return obj.get("requester") if kind == "change" else obj.get("requested_by") if kind == "dr" else obj.get("proposed_by") if kind == "cisattest" else obj.get("disp_by")

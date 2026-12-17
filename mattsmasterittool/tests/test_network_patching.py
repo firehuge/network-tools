@@ -60,9 +60,8 @@ ok("all 15 vendor runbooks (alphabetical) carry pre-flight CLI/GUI, vendor upgra
 
 # ---- nav
 M = nav.menu_for({"username": "x", "is_platform_admin": True, "group_list": ["Admin"]}, "/netpatch")
-ops = next(s for s in M["sections"] if s["name"] == "Operate"); L = [l for _h, l in ops["links"]]
-assert "Network patching" in L and all([l for _h, l in b["links"]] == sorted([l for _h, l in b["links"]], key=str.lower) for b in ops["subs"]) and L[:2] == ["Network patching", "Server patching"] and M["active"][0] == "/netpatch"
-ok("sidebar: Network patching in Operations, alphabetical, active on /netpatch")
+assert nav.HUBS["patching"][:2] == [("/netpatch", "Network devices"), ("/patching", "Servers")] and M["active"][0] == "/netpatch" and M["active"][1] == "Patching"
+ok("sidebar: Patching hub (Network devices, Servers) in Network & Servers, active on /netpatch")
 
 with TestClient(app, raise_server_exceptions=True) as c:
     ex("INSERT INTO orgs(name,parent_id,ts) VALUES(?,?,?)", ("Org A", None, now())); A = q("SELECT id FROM orgs WHERE name='Org A'", one=True)["id"]

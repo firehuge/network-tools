@@ -147,8 +147,15 @@ def _cols(t):
     except Exception: return set()
 
 
+# Enterprise business modules register extra reminder kinds at import time: KINDS[kind] = (label, default enabled) and
+# SOURCES[kind] = fn() -> [(obj_id, org_id, due_date(date), label)].
+SOURCES = {}
+
 def source_items(kind):
     """-> [(obj_id, org_id, due_date(date), label)]"""
+    if kind in SOURCES:
+        try: return list(SOURCES[kind]())
+        except Exception: log.exception("milestone source %s", kind); return []
     out = []
     if kind == "eol":
         from .lifecycle import overall_eol

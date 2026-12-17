@@ -1,0 +1,34 @@
+{
+ "role": "Tenant admin",
+ "top": [
+  "Home",
+  "Service Desk",
+  "Network & Servers"
+ ],
+ "sections": {
+  "Service Desk": [
+   [
+    "/tickets",
+    "Tickets"
+   ],
+   [
+    "/changes",
+    "Changes"
+   ],
+   [
+    "/kb",
+    "Knowledge"
+   ],
+   [
+    "/contacts",
+    "Contacts & vendors"
+   ]
+  ],
+  "Network & Servers": [
+   [
+    "/health",
+    "Monitoring"
+   ]
+  ]
+ }
+}

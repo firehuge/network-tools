@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}{% block body %}
+{# Generic data-driven page for the enterprise business modules (E-01 / E-06 / E-07 / E-11). Each module passes plain data:
+   tabs [(href, label, active)], cards [{label, value, tone}], sections [{h, note, table: {cols, rows}, forms: [...]}]. #}
+{% import "_ui.html" as ui with context %}{{ ui.page_header(title, subtitle, "BETA" if beta else None, primary if primary is defined else None) }}
+{% if msg %}<div class="msg" role="status">{{ msg }}</div>{% endif %}
+{% if tabs and not ui_hub(u, request.url.path) %}<nav class="tabs" aria-label="{{ title }} sections">{% for href, lbl, act in tabs %}<a href="{{ href }}" class="tab{% if act %} active{% endif %}"{% if act %} aria-current="page"{% endif %}>{{ lbl }}</a> {% endfor %}</nav>{% endif %}
+{% if cards %}<div class="row">{% for c in cards %}<div class="card"><div class="muted">{{ c.label }}</div><div class="big"><span class="pill {{ c.tone or 'grey' }}">{{ c.value }}</span></div></div>{% endfor %}</div>{% endif %}
+{% for s in sections %}
+<section>
+{% if s.h %}<h2>{{ s.h }}</h2>{% endif %}
+{% if s.note %}<p class="muted">{{ s.note }}</p>{% endif %}
+{% if s.table %}
+{% if s.table.rows %}
+<table>
+<tr>{% for c in s.table.cols %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for row in s.table.rows %}<tr>{% for cell in row %}<td>{% if cell is mapping %}{% if cell.href %}<a href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}{% else %}{{ cell if cell is not none else '' }}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+{% elif s.table.empty is mapping %}{{ ui.empty_state(s.table.empty.title, s.table.empty.why, s.table.empty.actions or (), s.table.empty.how, s.table.empty.kind or "none") }}
+{% else %}<p class="muted">{{ s.table.empty or 'Nothing here yet.' }}</p>{% endif %}
+{% endif %}
+{% for f in s.forms or [] %}
+<form method="post" action="{{ f.action }}" class="row tight"{% if f.multipart %} enctype="multipart/form-data"{% endif %} aria-label="{{ f.title or f.button }}">
+{% if f.title %}<strong>{{ f.title }}</strong>{% endif %}
+{% for fd in f.fields %}
+{% if fd.type == 'hidden' %}<input type="hidden" name="{{ fd.name }}" value="{{ fd.value or '' }}">
+{% elif fd.type == 'select' %}<label>{{ fd.label }} <select name="{{ fd.name }}">{% for o in fd.options %}<option value="{{ o }}"{% if o == fd.value %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+{% elif fd.type == 'textarea' %}<label>{{ fd.label }} <textarea name="{{ fd.name }}" rows="{{ fd.rows or 3 }}" cols="60"{% if fd.required %} required{% endif %}>{{ fd.value or '' }}</textarea></label>
+{% elif fd.type == 'checkbox' %}<label><input type="checkbox" name="{{ fd.name }}" value="1"{% if fd.value %} checked{% endif %}> {{ fd.label }}</label>
+{% else %}<label>{{ fd.label }} <input type="{{ fd.type or 'text' }}" name="{{ fd.name }}" value="{{ fd.value if fd.value is not none else '' }}"{% if fd.size %} size="{{ fd.size }}"{% endif %}{% if fd.required %} required{% endif %}{% if fd.type == 'password' %} autocomplete="current-password"{% endif %}{% if fd.type == 'number' %} step="any"{% endif %}></label>
+{% endif %}
+{% endfor %}
+<button class="btn sm{% if f.secondary %} sec{% endif %}">{{ f.button or 'Save' }}</button>
+</form>
+{% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,55 @@
+{
+ "_comment": "spec = B-70 section 4/9.2 hard limits (enforced once app/nav_registry.py exists, reported as XFAIL before). baseline = menu sizes at the last guard refresh (a menu may not grow past it in phase A; raise it only with a reviewed new feature, lower it whenever a branch shrinks a menu). Last refresh: SNMP traps tab (Monitoring).",
+ "spec": {
+  "top_level_max": 7,
+  "hubs_per_section_max": 8,
+  "tabs_per_hub_max": 8,
+  "admin_sidebar_max": 45,
+  "business_sidebar_max": 12
+ },
+ "baseline": {
+  "role_top": {
+   "Global admin": 8,
+   "Tenant admin": 5,
+   "Network": 8,
+   "Server": 8,
+   "ISSO": 8,
+   "Auditor": 8,
+   "Help Desk": 8,
+   "Finance": 8,
+   "PM": 8,
+   "HR": 8,
+   "BD": 7,
+   "Proposal": 7,
+   "Pricing": 7,
+   "Contracts": 7,
+   "Executive": 7,
+   "FSO": 7,
+   "TimeApprover": 7,
+   "Customer": 4,
+   "Network + BD": 8
+  },
+  "role_entries": {
+   "Global admin": 113,
+   "Tenant admin": 12,
+   "Network": 81,
+   "Server": 85,
+   "ISSO": 89,
+   "Auditor": 75,
+   "Help Desk": 60,
+   "Finance": 63,
+   "PM": 65,
+   "HR": 43,
+   "BD": 20,
+   "Proposal": 20,
+   "Pricing": 20,
+   "Contracts": 20,
+   "Executive": 20,
+   "FSO": 20,
+   "TimeApprover": 20,
+   "Customer": 11,
+   "Network + BD": 81
+  },
+  "max_tabs_per_hub": 14
+ }
+}

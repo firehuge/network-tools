@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("findings") }}<h1>Scans & STIG checklists</h1>
+{% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("findings") }}{% if request.url.path.startswith('/scans/imports') %}<h1>Import scan results</h1>{% else %}<h1>Scans & STIG checklists</h1>{% endif %}
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="card row"><form method="post" action="/scans/import" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".nessus,.ckl,.cklb" required><button class="btn">⬆️ Import .nessus / .ckl / .cklb</button></form>
 <a class="btn sec" href="/export/poam?fmt=xlsx">⬇️ POA&M (Excel)</a><span class="muted">Hosts are matched to the CMDB by name or IP (new ones are created). CVEs feed the Vulnerabilities page as "scanner" matches.</span></div>

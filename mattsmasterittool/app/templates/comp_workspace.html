@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}
-<div class="ph"><h1>Compliance workspace</h1><p class="sub">Framework tiles with coverage numbers. Every tile links to the page that owns the data; nothing here is computed twice. <a href="/compliance/hub">Compliance Hub</a> has the POA&amp;M, CAPA and calendar KPIs.</p></div>
+<div class="ph"><h1>Compliance workspace</h1><p class="sub">Framework tiles with coverage numbers. Every tile links to the page that owns the data; nothing here is computed twice. {% if can_open(u, "/compliance/hub") %}<a href="/compliance/hub">Overview</a> rolls check results up by device type. {% endif %}Plans, action items and the calendar are under Related pages.</p></div>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <form class="card row" method="get" role="search" aria-label="Workspace scope">
 <label>Counts <select name="scope" aria-label="Scope"><option value="assets" {{'selected' if scope=='assets'}}>For my assets</option><option value="library" {{'selected' if scope=='library'}}>Imported library only</option></select></label>

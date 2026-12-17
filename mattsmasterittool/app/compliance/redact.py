@@ -13,7 +13,7 @@ _PATTERNS = [
     (re.compile(r"(Authorization:\s*Bearer\s+)\S+", re.I), r"\1<redacted>"),
     (re.compile(r"(<phash>)[^<]+(</phash>)", re.I), r"\1<redacted>\2"),
     (re.compile(r"(<community-string>)[^<]+(</community-string>)", re.I), r"\1<redacted>\2"),
-    (re.compile(r"(snmp-server community\s+)\S+", re.I), r"\1<redacted>"),
+    (re.compile(r"(snmp-server community\s+(?:[067]\s+)?(?!<redacted>))\S+", re.I), r"\1<redacted>"),
     # Forti SNMP community *name* value only (keep "config system snmp community" / "edit")
     (re.compile(r"(config system snmp community\b[\s\S]*?\bset name\s+)(\S+)", re.I), r"\1<redacted>"),
     (re.compile(r"(key\s*=\s*)[A-Za-z0-9+/=_\-]{8,}", re.I), r"\1<redacted>"),
@@ -33,7 +33,7 @@ _PREFIXES = [
     r"\bneighbor[ \t]+\S+[ \t]+password[ \t]+",
     r"\bset[ \t]+(?:password|passwd|psksecret|key|secret|community-name)[ \t]+(?:ENC[ \t]+)?",
     r"\bphash[ \t]+",
-    r"^[ \t]*password[ \t]+(?:level[ \t]+\d+[ \t]+)?",
+    r"^[ \t]*password[ \t]+(?:level[ \t]+\d+[ \t]+)?(?!(?:required|requisite|sufficient|optional|include|substack)(?:[ \t]|$)|\[)",   # not a Linux PAM stack line (password requisite pam_pwquality.so)
     r"\bsnmp-server[ \t]+user[ \t]+\S+[ \t]+\S+[ \t]+(?:v3[ \t]+)?(?:(?:access[ \t]+\S+[ \t]+)?auth[ \t]+\S+[ \t]+)",
     r"\bpriv[ \t]+(?:aes|des|3des)[ \t]+(?:\d+[ \t]+)?",
     r"snmp-system[ \t]+community[ \t]+",
@@ -41,6 +41,22 @@ _PREFIXES = [
 ]
 _EXTRA_RX = [re.compile("(" + p + r")(?:(\d)[ \t]+)?(\S+)" + (r"(?=[ \t]*$)" if "snmp-server[ \\t]+host" in p else ""), re.I | re.M) for p in _PREFIXES]
 _XML = re.compile(r"(<(?:phash|pre-shared-key|authentication-key|secret|password|key)>)[^<]+(</)", re.I)
+_CERT_HDR = re.compile(r"^\s*certificate\s+(?:self-signed\s+|ca\s+|rollover\s+)?[0-9A-Fa-f]+\s*$|^\s*(?:certificate|hexdata)\s*$", re.I)
+def _cert_hex(text):
+    """IOS certificate chain blocks: hex lines between 'certificate ...' and 'quit' are masked (also when the vendor-aware pass could not run)."""
+    res, mode = [], False
+    for line in text.split("\n"):
+        st = line.strip()
+        if mode:
+            if st.lower() == "quit": mode = False
+            elif st and re.fullmatch(r"[0-9A-Fa-f\s]+(?:quit)?", st) and not st.startswith("<redacted"):
+                line = line[:len(line) - len(line.lstrip())] + "<redacted>" + (" quit" if st.lower().endswith("quit") else "")
+                if st.lower().endswith("quit"): mode = False
+            elif st: mode = False
+        else:
+            if _CERT_HDR.match(line): mode = True
+        res.append(line)
+    return "\n".join(res)
 _CRYPT = re.compile(r"\$(?:1|2[aby]?|5|6|8|9|y)\$[^\s\"';<>]+")
 
 def _mask(m):
@@ -54,7 +70,7 @@ def _plain(text):
     for rx in _EXTRA_RX: out = rx.sub(_mask, out)
     out = _XML.sub(r"\1<redacted>\2", out); out = _CRYPT.sub("<redacted>", out)
     for rx, repl in _PATTERNS: out = rx.sub(repl, out)
-    return out
+    return _cert_hex(out)
 
 def redact_config(text: str) -> str:
     """Mask device and API secrets. Vendor-aware pass first (keyed markers, so a changed secret still looks different), then the plain patterns.

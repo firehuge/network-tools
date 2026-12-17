@@ -128,9 +128,11 @@ with TestClient(app) as plat, TestClient(app) as ta, TestClient(app) as tb, Test
     # ---- menu
     aud_u = dict(username="x", group_list=["Auditor"]); hd_u = dict(username="y", group_list=["Help Desk"])
     links = lambda u, p="/": [h for s in nav.menu_for(u, p)["sections"] for h, _l in s["links"]]
-    assert "/compliance/workspace" in links(aud_u) and "/compliance/workspace" not in links(hd_u) and "/compliance/hub" in links(hd_u); ok("menu entry for reviewers, absent for Help Desk; Compliance Hub unchanged")
-    assert nav.menu_for(aud_u, "/compliance/workspace")["active"][0] == "/compliance/workspace" and nav.menu_for(aud_u, "/compliance/csf")["active"][0] == "/compliance/hub"; ok("the workspace lights its own entry; other compliance tabs still light the Hub")
-    assert ("/compliance/workspace", "Compliance workspace") in nav.HUBS["compliance"]; labels = [l for _h, l in nav.HUBS["compliance"]]; ok("workspace is a hub tab")
+    pal = lambda u: {p["h"] for p in nav.palette_items(u)}   # B-70: workspace is a hub tab, the sidebar lists hubs
+    assert "/compliance/workspace" in pal(aud_u) and "/compliance/workspace" not in pal(hd_u) and "/compliance/hub" in pal(aud_u) and "/compliance/hub" in pal(hd_u); ok("workspace entry for reviewers, absent for Help Desk; the overview is open to every staff role, as the old Compliance Hub was")
+    on = lambda p: [t["h"] for t in nav.hub_tabs(aud_u, p) if t["on"]]
+    assert on("/compliance/workspace") == ["/compliance/workspace"] and nav.menu_for(aud_u, "/compliance/csf")["active"][4] == nav.menu_for(aud_u, "/compliance/workspace")["active"][4] == "compliance"; ok("the workspace lights its own tab; every compliance tab lights the Overview hub")
+    assert ("/compliance/workspace", "Workspace") in nav.HUBS["compliance"]; labels = [l for _h, l in nav.HUBS["compliance"]]; ok("workspace is a hub tab")
 
     # ---- snapshots in cis_rollup_runs
     assert plat.post("/compliance/workspace/snapshot").status_code == 403; ok("snapshot without CSRF is refused")
