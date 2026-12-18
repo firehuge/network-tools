@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% block body %}<p><a href="/harden/{{a.id}}">← Hardening checks</a> · <a href="/netcfg/{{a.id}}">Config backup</a> · <a href="/assets/{{a.id}}">asset</a></p>
+<h1>Junos configuration over NETCONF — {{a.name}}</h1>{% if msg %}<div class="msg" role="status">{{msg}}</div>{% endif %}
+<p class="small">Collects the software version, end-of-support status and selected logs, and applies the suggested Junos hardening commands with a backup taken first. Every change uses <b>commit confirmed 5</b> and is rolled back automatically if anything fails. Management-interface access lists are never applied automatically.</p>
+
+<div class="card"><h2>Software version and end of support</h2>
+{% if eol %}<table class="tbl"><caption class="sr-only">Latest software and end-of-support snapshot</caption><thead><tr><th scope="col">Collected</th><th scope="col">Host name</th><th scope="col">Model</th><th scope="col">Junos version</th><th scope="col">End of support</th><th scope="col">Status</th></tr></thead>
+<tbody><tr><td>{{eol.ts}}</td><td>{{eol.hostname}}</td><td>{{eol.model}}</td><td>{{eol.version}}</td><td>{{eol.end_of_support or 'unknown'}}</td><td>{{ {'supported':'Supported','approaching_eol':'Approaching end of support','eol':'End of support reached'}.get(eol.status, 'Unknown') }}</td></tr></tbody></table>
+{% else %}<p class="muted">Nothing collected yet.</p>{% endif %}
+<form method="post" action="/netcfg/{{a.id}}/junos/collect" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label for="jn-log">Log file</label> <select id="jn-log" name="log_file">{% for l in safe_logs %}<option value="{{l}}">{{l}}</option>{% endfor %}</select>
+<label for="jn-lines">Lines</label> <input id="jn-lines" name="lines" type="number" min="1" max="1000" value="100" size="5">
+<button class="btn">Collect version and logs</button></form></div>
+
+<div class="card"><h2>Collected logs <small class="muted">(secrets redacted)</small></h2>
+{% if not logs %}<p class="muted">No logs collected yet.</p>{% endif %}
+{% for l in logs %}<details><summary>{{l.log_file}} — {{l.line_count}} lines, {{l.ts}} by {{l.who}}</summary><pre>{{l.body}}</pre></details>{% endfor %}</div>
+
+<div class="card"><h2>Suggested hardening commands</h2>
+{% if cmds %}<pre>{{ cmds | join('\n') }}</pre>{% else %}<p class="muted">No hardening commands to apply (take a configuration backup under Config backup so the checks can run, or everything already passes).</p>{% endif %}
+{% if skipped %}<h3>Left out of automatic changes</h3><ul>{% for c, why in skipped %}<li><code>{{c}}</code> — {{why}}</li>{% endfor %}</ul>{% endif %}
+<form method="post" action="/netcfg/{{a.id}}/junos/backup" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn">Back up configuration now</button></form>
+<form method="post" action="/netcfg/{{a.id}}/junos/dry-run" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn">Dry run (show changes, commit check, discard)</button></form>
+<form method="post" action="/netcfg/{{a.id}}/junos/apply"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label><input type="checkbox" name="confirm" value="yes"> I reviewed the dry run and approve changing this device (commit confirmed 5, automatic rollback on failure)</label>
+<button class="btn">Apply hardening</button></form></div>
+
+<div class="card"><h2>Backups</h2>
+{% if backups %}<table class="tbl"><thead><tr><th scope="col">Backup</th><th scope="col">Taken</th><th scope="col">By</th><th scope="col">Size (bytes)</th><th scope="col">SHA-256</th></tr></thead><tbody>
+{% for b in backups %}<tr><td>#{{b.id}}</td><td>{{b.ts}}</td><td>{{b.who}}</td><td>{{b.size}}</td><td><code>{{b.sha256}}</code></td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">No backups yet.</p>{% endif %}
+<form method="post" action="/netcfg/{{a.id}}/junos/rollback"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label for="jn-bk">Restore</label> <select id="jn-bk" name="backup_id"><option value="">Previous commit (rollback 1)</option>{% for b in backups %}<option value="{{b.id}}">Stored backup #{{b.id}} ({{b.ts}})</option>{% endfor %}</select>
+<label><input type="checkbox" name="confirm" value="yes"> I confirm this rollback</label> <button class="btn danger">Roll back</button></form></div>
+
+<div class="card"><h2>History</h2>
+{% if runs %}<table class="tbl"><thead><tr><th scope="col">Run</th><th scope="col">When</th><th scope="col">By</th><th scope="col">Action</th><th scope="col">Result</th><th scope="col">Detail</th><th scope="col">Rollback</th></tr></thead><tbody>
+{% for r in runs %}<tr><td>#{{r.id}}</td><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{ {'dry_run':'Dry run','apply':'Apply','rollback':'Rollback'}.get(r.mode, r.mode) }}</td><td>{{ r.status | replace('_', ' ') }}</td><td>{{r.detail}}{% if r['diff'] %}<details><summary>Candidate changes</summary><pre>{{r['diff']}}</pre></details>{% endif %}</td><td>{{r.rollback_status}}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">No dry runs, applies or rollbacks yet.</p>{% endif %}</div>
+{% endblock %}

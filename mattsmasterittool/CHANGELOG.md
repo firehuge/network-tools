@@ -8,7 +8,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## Unreleased
 
-- Development continues toward `0.47.0-beta.1`.
+- Development continues toward `0.48.0-beta.1`.
+
+## 0.47.0-beta.1 - 2026-12-18 (Public Beta)
+
+- **Junos Round 2: NETCONF Client, Firmware/EoL, Log Collection & STIG Apply-Path (B-61, B-62):** added `app/p4/junos_netconf.py`, a Paramiko NETCONF-subsystem client with pinned host-key checking, RFC 6242 end-of-message and chunked framing, strict timeouts, and DOCTYPE/XXE rejection before XML parsing. Adds an offline Junos branch end-of-life catalog (`21.2`-`26.2`), allow-listed and redacted log collection (`messages`, `interactive-commands`, `chassisd`, `kmd`, `security`; bounded to 1,000 lines), and a backup + rollback STIG hardening apply-path on `/netcfg/{aid}/junos`: an encrypted pre-flight running-config backup with SHA-256, dry-run diff and `commit check` without changes, safe apply using `commit confirmed 5` with automatic discard on `commit check` failure and automatic `rollback 1` on post-commit failure, explicit rollback, and hash-chained audit events. Management-interface ACLs and unfilled placeholders are never applied automatically. Adds read-only `GET /api/v1/network/junos/eol` and `GET /api/v1/network/junos/logs` (`inventory:read`, no secrets); the `/api/v1` contract snapshot now covers 80 operations on 70 paths (additive only). Verified offline against a mock NETCONF server (simulated / automated tests); not yet live-tested against a Junos device.
+- **Release Archive Hygiene & Parity Gate (B-88):** `scripts/build_beta_release.sh` and `scripts/release.sh` can build the `.tar.gz`, `.zip`, and `mmit-src-<version>.tar.gz` archives directly from the scrubbed public tree (`MMIT_PUBLIC_TREE`); builds from the private tree strip held-back, handoff, and private-only files and set `RELEASE_CHANNEL = "Public Beta"`. `scripts/check_release_archives.py` fails the build if any archive contains held-back files or differs from the public tree (exact SHA-256 parity).
+- **Live Ubuntu 24.04.5 OS Verification (B-89):** the hardened `deploy/systemd/mmit.service` scored **1.3 OK** with `systemd-analyze security --offline=true` on two Ubuntu 24.04.5 LTS hosts; `e2e_upgrade_backup_restore.py` passed 29/29 and `e2e_soak_concurrency.py` passed 9/9 with 0 lock errors on both. `tests/test_b83_hardened_deploy.py` no longer fails when `systemd-analyze verify` cannot read an unrelated unit. Rocky Linux 9 live runs of these harnesses: not yet done.
+- **Security Docs:** added `docs/security/MMIT-DATA-FLOW.md` (formal data-flow and trust-boundary diagram), closing OWASP ASVS L2 V1 to **Met** in `docs/security/MMIT-OWASP-ASVS-L2.md`.
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
 
 ## 0.46.0-beta.1 - 2026-12-18 (Public Beta)
 

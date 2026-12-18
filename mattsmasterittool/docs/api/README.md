@@ -134,6 +134,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/netbox/devices` | `inventory:read` | List NetBox devices |
 | `GET /api/v1/netbox/prefixes` | `ipam:read` | List NetBox IPAM prefixes |
 | `GET /api/v1/netbox/sites` | `inventory:read` | List NetBox sites |
+| `GET /api/v1/network/junos/eol` | `inventory:read` | Junos software end-of-support status |
+| `GET /api/v1/network/junos/logs` | `inventory:read` | Collected Junos logs |
 | `GET /api/v1/openapi.json` | signed-in session or any valid token | This document |
 | `GET /api/v1/problems` | `problems:read` | List problems |
 | `GET /api/v1/reports` | `reports:read` | List customer report snapshots |
@@ -179,7 +181,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `findings:read` | asset, asset_id, cve, disposition, first_seen, id, last_seen, org_id, port, ref, severity, source, status, title |
 | `findings:write` | asset, asset_id, created, cve, disposition, first_seen, id, ids, last_seen, org_id, port, ref, reopened, severity, source, status, title, updated |
 | `grc:read` | baseline, emass_id, id, impact_a, impact_c, impact_i, kind, name, org_id |
-| `inventory:read` | asset_id, asset_tag, assigned_to, criticality, device_count, device_type, facility, hw_eol_date, id, is_virtual, lifecycle_state, manufacturer, model, name, org_id, os_eol_date, po_ref, present, primary_ip, region, remote_id, role, serial, site, site_name, slug, status, stock_location, support_end, type, updated, vendor, warranty_end |
+| `inventory:read` | asset_id, asset_tag, assigned_to, branch, content, criticality, device_count, device_type, end_of_engineering, end_of_support, facility, hostname, hw_eol_date, id, is_virtual, lifecycle_state, line_count, log_file, manufacturer, model, name, org_id, os_eol_date, po_ref, present, primary_ip, region, release_type, remote_id, role, serial, sha256, site, site_name, slug, status, stock_location, support_end, ts, type, updated, vendor, version, warranty_end |
 | `ipam:read` | cidr, description, gateway, id, org_id, prefix, present, remote_id, role, site, site_name, status, subnet_id, updated, vlan_id, vlan_name, vrf |
 | `kb:read` | created, id, kind, next_review, org_id, owner_group, tags, title, updated |
 | `licenses:read` | devices, installs, metric, named_users, product, prohibited, publisher |

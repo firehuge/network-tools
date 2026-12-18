@@ -22,6 +22,7 @@ from . import jirapd
 from . import netbox as NB
 from . import oidc as OIDC
 from . import webauthn as WA
+from . import junos_netconf as JN
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -132,6 +133,10 @@ PUBLIC = {
                                                       desc="Read-only encryption-at-rest posture for the SQLite database and host storage layer. Returns posture metadata only; never exposes host paths or secrets."),
     ("GET", "/api/v1/auth/sso/status"): _I("getAuthSsoStatus", "Get enterprise OIDC SSO and mTLS authentication status (no secrets)", "admin:read", "Security", OIDC.COLS_SSO_STATUS,
                                            desc="Read-only enterprise authentication configuration status for OIDC SSO and fail-closed mTLS/PIV proxy header auth. Never returns client secrets or credentials."),
+    ("GET", "/api/v1/network/junos/eol"): _P("listJunosEol", "Junos software end-of-support status", "inventory:read", "Inventory", JN.COLS_EOL,
+                                            desc="Latest Junos software version and end-of-support status (supported, approaching_eol, eol, unknown) collected over NETCONF for each Juniper device the key may see. Optional asset_id filters to one device."),
+    ("GET", "/api/v1/network/junos/logs"): _P("listJunosLogs", "Collected Junos logs", "inventory:read", "Inventory", JN.COLS_LOGS,
+                                             desc="Junos log files collected over NETCONF (allow-listed log files only), with secrets redacted. Optional asset_id filters to one device."),
     ("GET", "/api/v1/auth/mfa/status"): _I("getAuthMfaStatus", "Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets)", "admin:read", "Security", WA.COLS_MFA_STATUS,
                                            desc="Read-only password policy (NIST SP 800-63B-4 profile, blocklist, history) and WebAuthn/FIDO2 enrollment status. Never returns secrets or credentials."),
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,

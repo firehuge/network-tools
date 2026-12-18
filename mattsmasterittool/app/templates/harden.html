@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block body %}<p><a href="/netcfg/{{a.id}}">← Config backup</a> · <a href="/assets/{{a.id}}">asset</a></p>
 <h1>Hardening push — {{a.name}} <small class="muted">{{a.ip}}</small></h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% if vendor == 'juniper' %}<div class="card"><h2>Junos hardening checks <small class="muted">(read-only, beta)</small></h2>
+<p><a href="/netcfg/{{a.id}}/junos">Junos NETCONF collection and hardening with rollback</a></p>
 <p>MMIT reads the newest stored configuration backup (<code>show configuration | display set</code>) and checks it against public Junos hardening guidance. It never changes the device: review the suggested commands, replace the placeholders, and apply them yourself with <code>commit confirmed 5</code>.</p>
 {% if not jun %}<p class="muted">No configuration backup yet. Add a Config-backup connection (SSH) for this device under <a href="/netcfg/{{a.id}}">Config backup</a>.</p>
 {% else %}<p class="small">Backup #{{jun.version_id}} from {{jun.ts}}: {{jun.summary.Pass}} pass, {{jun.summary.Fail}} fail, {{jun.summary.Unknown}} unknown.</p>

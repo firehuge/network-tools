@@ -1,8 +1,8 @@
 {
   "api_major_version": "1",
   "contract": "MMIT API v1",
-  "path_count": 68,
-  "route_count": 78,
+  "path_count": 70,
+  "route_count": 80,
   "routes": {
     "GET /api/v1/alerts": {
       "auth_required": true,
@@ -6074,6 +6074,286 @@
           "items[].slug": "string",
           "items[].status": "string",
           "items[].updated": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "inventory:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/network/junos/eol": {
+      "auth_required": true,
+      "operation_id": "listJunosEol",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_asset_id": {
+          "required": false
+        },
+        "query:f_branch": {
+          "required": false
+        },
+        "query:f_end_of_engineering": {
+          "required": false
+        },
+        "query:f_end_of_support": {
+          "required": false
+        },
+        "query:f_hostname": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_model": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_release_type": {
+          "required": false
+        },
+        "query:f_status": {
+          "required": false
+        },
+        "query:f_ts": {
+          "required": false
+        },
+        "query:f_version": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].asset_id": "integer",
+          "items[].branch": "string",
+          "items[].end_of_engineering": "string",
+          "items[].end_of_support": "string",
+          "items[].hostname": "string",
+          "items[].id": "integer",
+          "items[].model": "string",
+          "items[].org_id": "integer",
+          "items[].release_type": "string",
+          "items[].status": "string",
+          "items[].ts": "string",
+          "items[].version": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "inventory:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/network/junos/logs": {
+      "auth_required": true,
+      "operation_id": "listJunosLogs",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_asset_id": {
+          "required": false
+        },
+        "query:f_content": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_line_count": {
+          "required": false
+        },
+        "query:f_log_file": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_sha256": {
+          "required": false
+        },
+        "query:f_ts": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].asset_id": "integer",
+          "items[].content": "string",
+          "items[].id": "integer",
+          "items[].line_count": "integer",
+          "items[].log_file": "string",
+          "items[].org_id": "integer",
+          "items[].sha256": "string",
+          "items[].ts": "string",
           "next_after_id": "integer,null",
           "next_page": "integer,null",
           "total": "integer"

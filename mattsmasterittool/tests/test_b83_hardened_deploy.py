@@ -136,7 +136,12 @@ if sa:
     # This box is not booted with systemd, and /opt/mmit is not installed here.
     # Those two messages are environmental. Syntax errors and unknown directives are not.
     env_only = ("not executable", "not been booted with systemd", "Failed to connect to system scope bus", "Failed to create directory")
-    bad = [ln for ln in noise.splitlines() if ln.strip() and not any(e in ln for e in env_only)]
+    def _other_unit_unreadable(ln):
+        # systemd-analyze verify also loads every other installed unit; one that this user may not read
+        # (e.g. "other.service: Failed to open /etc/systemd/system/other.service: Permission denied") says nothing about mmit.service.
+        m = re.match(r"\s*(\S+\.(?:service|socket|timer|path|mount|target)): Failed to open .*: Permission denied\s*$", ln)
+        return bool(m) and not m.group(1).startswith("mmit")
+    bad = [ln for ln in noise.splitlines() if ln.strip() and not any(e in ln for e in env_only) and not _other_unit_unreadable(ln)]
     ok(not bad, "systemd-analyze verify finds no syntax errors in mmit.service" + (f": {bad}" if bad else ""))
 else:
     print("SKIP systemd-analyze is not installed")

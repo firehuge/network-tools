@@ -2,20 +2,55 @@
 # Build an MMIT release the "Check for updates" button accepts, into dist/release/<version>/:
 #   mmit-src-<v>.tar.gz, release.json, SHA256SUMS (every file) and SHA256SUMS.sig (Ed25519, checked against the key pinned
 #   in app/updates.py; an unsigned release is refused by the button).
-#   MMIT_RELEASE_KEY=release-ed25519.pem MMIT_RELEASE_KEY_PASSFILE=pass scripts/release.sh
+#   [MMIT_PUBLIC_TREE=/path/to/network-tools/mattsmasterittool] \
+#     MMIT_RELEASE_KEY=release-ed25519.pem MMIT_RELEASE_KEY_PASSFILE=pass scripts/release.sh
 # Then attach every file to an mmit-v<version> release (repo set by MMIT_UPDATE_REPO on the servers; default
 # firehuge/network-tools). Refuses a dirty tree. The private key and pass file never go in a repository.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(tr -d ' \n' < VERSION)
 grep -q "APP_VERSION = \"$VERSION\"" app/meta.py || { echo "VERSION and app/meta.py disagree" >&2; exit 1; }
-[ -z "$(git status --porcelain)" ] || { echo "working tree is dirty: commit first" >&2; exit 1; }
+if [ "${MMIT_ALLOW_DIRTY:-0}" != "1" ]; then
+  [ -z "$(git status --porcelain)" ] || { echo "working tree is dirty: commit first" >&2; exit 1; }
+fi
 : "${MMIT_RELEASE_KEY:?set MMIT_RELEASE_KEY (Ed25519 release-signing key)}"
-OUT="dist/release/$VERSION"; rm -rf "$OUT"; mkdir -p "$OUT"
+OUT="${MMIT_RELEASE_OUT_DIR:-dist/release/$VERSION}"; rm -rf "$OUT"; mkdir -p "$OUT"
 SHA=$(git rev-parse --short HEAD); DATE=$(git log -1 --format=%cs)
-STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/mmit-rel-stage.XXXXXX"); trap 'rm -rf "$STAGE"' EXIT
 D="$STAGE/mmit-src-$VERSION"; mkdir -p "$D"
-git archive HEAD app agent install deploy ansible LICENSE NOTICE THIRD_PARTY_LICENSES SECURITY.md VERSION README.md CHANGELOG.md docs/UPGRADING.md | tar -x -C "$D"
+
+PUBLIC_TREE="${MMIT_PUBLIC_TREE:-}"
+SRC_PATHS=(app agent install deploy ansible LICENSE NOTICE THIRD_PARTY_LICENSES SECURITY.md VERSION README.md CHANGELOG.md docs/UPGRADING.md)
+
+if [ -n "$PUBLIC_TREE" ]; then
+  [ -d "$PUBLIC_TREE" ] || { echo "MMIT_PUBLIC_TREE is not a directory: $PUBLIC_TREE" >&2; exit 1; }
+  PUB_VER=$(tr -d ' \n' < "$PUBLIC_TREE/VERSION")
+  [ "$PUB_VER" = "$VERSION" ] || { echo "MMIT_PUBLIC_TREE VERSION ($PUB_VER) != repo VERSION ($VERSION)" >&2; exit 1; }
+  python3 - "$PUBLIC_TREE" "$D" "${SRC_PATHS[@]}" <<'PY'
+import pathlib, shutil, sys
+src_root = pathlib.Path(sys.argv[1])
+dst_root = pathlib.Path(sys.argv[2])
+for rel in sys.argv[3:]:
+    s = src_root / rel
+    if not s.exists():
+        continue
+    d = dst_root / rel
+    if s.is_file():
+        d.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(s, d)
+    else:
+        shutil.copytree(s, d, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".git"))
+PY
+else
+  git archive HEAD "${SRC_PATHS[@]}" | tar -x -C "$D"
+  rm -rf \
+    "$D/docs/handoff" "$D/handoff" \
+    "$D/app/p4/iosxe.py" \
+    "$D/scripts/public_tree_check.py"
+  CHANNEL="${MMIT_RELEASE_CHANNEL:-Public Beta}"
+  python3 scripts/set_release_channel.py "$D" "$CHANNEL" >/dev/null
+fi
+
 mkdir -p "$D/data"; echo "$SHA" > "$D/data/DEPLOYED_COMMIT"; echo "$DATE" > "$D/data/BUILD_DATE"
 tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mmit-src-$VERSION.tar.gz" "mmit-src-$VERSION"
 cp install/keys/mmit-release-ed25519.pub "$OUT/"
@@ -31,5 +66,14 @@ PY
 RELEASE_KEY_PASSFILE="${MMIT_RELEASE_KEY_PASSFILE:-}" python3 scripts/sign_sums.py sign --key "$MMIT_RELEASE_KEY" "$OUT/SHA256SUMS"
 python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.sig"
 (cd "$OUT" && sha256sum -c --quiet SHA256SUMS)
+
+CHECK_ARGS=("$OUT" --version "$VERSION")
+if [ -n "$PUBLIC_TREE" ]; then
+  CHECK_ARGS+=(--public-tree "$PUBLIC_TREE")
+elif [ "${MMIT_RELEASE_CHANNEL:-Public Beta}" = "Private build" ]; then
+  CHECK_ARGS+=(--allow-private-channel)
+fi
+python3 scripts/check_release_archives.py "${CHECK_ARGS[@]}"
+
 ls -l "$OUT"
 echo "release $VERSION ready: tag mmit-v$VERSION and attach every file in $OUT"
