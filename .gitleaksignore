@@ -18,3 +18,4 @@ bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/docs/api/examples/cur
 bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_pwpolicy.py:generic-api-key:69
 bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_servicenow.py:generic-api-key:224
 fe3864a30b4c32c938e241341f51f9755347ac16:mattsmasterittool/tests/test_netpatch_live_verify.py:generic-api-key:18
+798e7070f9e8ede280e9af57f4888d5da7a9145b:mattsmasterittool/tests/test_b81_catalog_framework.py:generic-api-key:324
