@@ -1,0 +1,39 @@
+# Hardened Compose file for the MMIT application container.
+# From the repository root:
+#   MMIT_ACCEPT_LICENSE=yes docker compose -f deploy/container/compose.hardened.yml up -d --build
+# The web port is published on loopback only. Put a TLS reverse proxy (deploy/nginx or deploy/caddy) in front.
+name: mmit-hardened
+services:
+  mmit:
+    build:
+      context: ../..
+      dockerfile: deploy/container/Containerfile
+    image: mmit:hardened
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MMIT_ACCEPT_LICENSE: ${MMIT_ACCEPT_LICENSE:-}
+      ITOPS_DB: /var/lib/mmit/itops.db
+      MMIT_DATA_DIR: /var/lib/mmit
+      MMIT_AUTH_LOG: /var/log/mmit/auth.log
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - mmit-lib:/var/lib/mmit
+      - mmit-log:/var/log/mmit
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ha/health', timeout=4).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+volumes:
+  mmit-lib:
+  mmit-log:

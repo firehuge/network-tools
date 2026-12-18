@@ -1,0 +1,10 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/firehuge/network-tools/security/vex/mmit",
+  "author": "MMIT maintainers",
+  "role": "Document Creator",
+  "timestamp": "2026-12-18T09:00:00Z",
+  "version": 1,
+  "tooling": "pip-audit 2.10.1, Trivy 0.77.0 (sbom scan), scripts/gen_sbom.py (CycloneDX 1.5)",
+  "statements": []
+}

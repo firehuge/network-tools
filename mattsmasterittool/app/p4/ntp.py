@@ -43,7 +43,9 @@ def chrony_status():
         if CONTAINER: return {"ok": False, "state": "host-managed (container)", "container": True, "sources": []}
         return {"ok": False, "state": "chrony not installed", "sources": []}
     try:
+        # nosemgrep  (reviewed: argv list, no shell; exe is operator-set ITOPS_CHRONYC or PATH lookup; see docs/security/bandit-suppressions.md)
         t = subprocess.run([exe, "-n", "-c", "tracking"], capture_output=True, text=True, timeout=5)
+        # nosemgrep  (reviewed: argv list, no shell; exe is operator-set ITOPS_CHRONYC or PATH lookup; see docs/security/bandit-suppressions.md)
         s = subprocess.run([exe, "-n", "-c", "sources"], capture_output=True, text=True, timeout=5)
     except Exception as e: return {"ok": False, "state": f"chronyc failed: {e}", "sources": []}
     if t.returncode != 0 or not t.stdout.strip(): return {"ok": False, "state": "chronyd not running", "detail": (t.stderr or "").strip()[:200], "sources": []}

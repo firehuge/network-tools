@@ -59,12 +59,70 @@ class _Conn(sqlite3.Connection):
 
 _anchor = {"path": None, "c": None}
 
+# ------------------------------------------------------------------ B-87: opt-in database backends (SQLCipher / PostgreSQL prep)
+# Default path (MMIT_DB_ENGINE unset, empty or sqlite): identical to before, plain sqlite3 connections.
+class _ClosingConn:
+    """Proxy for a driver connection (e.g. SQLCipher) that is not a sqlite3.Connection subclass: 'with c as x:' commits or rolls back AND closes."""
+    __slots__ = ("_c",)
+    def __init__(self, c): object.__setattr__(self, "_c", c)
+    def __getattr__(self, name): return getattr(object.__getattribute__(self, "_c"), name)
+    def __setattr__(self, name, value): setattr(object.__getattribute__(self, "_c"), name, value)
+    def __enter__(self): return self
+    def __exit__(self, et, ev, tb):
+        c = object.__getattribute__(self, "_c")
+        try:
+            if et is None: c.commit()
+            else: c.rollback()
+        finally:
+            c.close()
+        return False
+
+def _backend_engine():
+    raw = (os.environ.get("MMIT_DB_ENGINE") or "").strip().lower()
+    if raw in ("", "sqlite", "sqlite3"): return "sqlite"
+    from . import db_backend
+    return db_backend.engine_name()
+
+def _connect_anchor():
+    eng = _backend_engine()
+    if eng == "sqlite":
+        return sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
+    from . import db_backend
+    if eng == "sqlcipher":
+        return db_backend.open_sqlcipher(DB_PATH)
+    raise _pg_not_runtime()
+
+def _connect_main():
+    eng = _backend_engine()
+    if eng == "sqlite":
+        return sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10, factory=_Conn)
+    from . import db_backend
+    if eng == "sqlcipher":
+        c = db_backend.open_sqlcipher(DB_PATH, factory=_Conn)
+        return c if isinstance(c, sqlite3.Connection) else _ClosingConn(c)
+    raise _pg_not_runtime()
+
+def _pg_not_runtime():
+    from . import db_backend
+    try:
+        db_backend.validate_pg_dsn(os.environ.get("MMIT_DB_DSN") or "")
+    except db_backend.BackendError as e:
+        return e
+    return db_backend.BackendError("MMIT_DB_ENGINE=postgresql is prepared (TLS DSN validation, adapter and schema migration validator) "
+                                   "but MMIT's query layer still uses the SQLite dialect; refusing to serve application data from PostgreSQL. "
+                                   "Run: python -m app.db_backend --validate-pg. Unset MMIT_DB_ENGINE to use SQLite.")
+
+def backend_status():
+    """B-87: read-only database backend summary (no DSNs, passwords, keys or file paths)."""
+    from . import db_backend
+    return db_backend.backend_status()
+
 def _keep_open():
     """One idle connection stays open for the life of the process. SQLite checkpoints and deletes the WAL when the LAST connection to a
     database closes; with every request closing its own connection that happened on almost every query and made each one several times slower."""
     if _anchor["path"] != DB_PATH:
         try:
-            old = _anchor["c"]; _anchor["c"] = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10); _anchor["path"] = DB_PATH
+            old = _anchor["c"]; _anchor["c"] = _connect_anchor(); _anchor["path"] = DB_PATH
             _anchor["c"].execute("PRAGMA journal_mode=WAL")
             _anchor["c"].execute("SELECT count(*) FROM sqlite_master").fetchall()   # attaches the shared WAL index so this connection counts as open
             if old is not None: old.close()
@@ -133,7 +191,7 @@ def _thread_state():
 
 def _open():
     _keep_open()
-    c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10, factory=_Conn)
+    c = _connect_main()
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     return c

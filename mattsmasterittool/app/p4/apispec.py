@@ -20,6 +20,8 @@ from . import crosswalks
 from . import auditview
 from . import jirapd
 from . import netbox as NB
+from . import oidc as OIDC
+from . import webauthn as WA
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -128,6 +130,10 @@ PUBLIC = {
                                               desc="Read-only AWS posture findings across IAM, S3, EC2, Security Groups, CloudTrail, and KMS with NIST 800-53 and CIS AWS control IDs (no licensed text)."),
     ("GET", "/api/v1/security/encryption-at-rest"): _I("getEncryptionAtRest", "Get host database and storage encryption-at-rest posture", "compliance:read", "Compliance", AR.COLS_ATREST,
                                                       desc="Read-only encryption-at-rest posture for the SQLite database and host storage layer. Returns posture metadata only; never exposes host paths or secrets."),
+    ("GET", "/api/v1/auth/sso/status"): _I("getAuthSsoStatus", "Get enterprise OIDC SSO and mTLS authentication status (no secrets)", "admin:read", "Security", OIDC.COLS_SSO_STATUS,
+                                           desc="Read-only enterprise authentication configuration status for OIDC SSO and fail-closed mTLS/PIV proxy header auth. Never returns client secrets or credentials."),
+    ("GET", "/api/v1/auth/mfa/status"): _I("getAuthMfaStatus", "Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets)", "admin:read", "Security", WA.COLS_MFA_STATUS,
+                                           desc="Read-only password policy (NIST SP 800-63B-4 profile, blocklist, history) and WebAuthn/FIDO2 enrollment status. Never returns secrets or credentials."),
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
                                           desc="Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,

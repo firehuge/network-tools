@@ -75,4 +75,36 @@ ok("each documented scope appears in its endpoint's own source (document and enf
 ex = os.path.join(ROOT, "docs", "api", "examples"); import py_compile; py_compile.compile(os.path.join(ex, "mmit_client.py"), doraise=True)
 blob = "".join(open(os.path.join(ex, f)).read() for f in os.listdir(ex) if f.endswith((".py", ".sh"))) + open(os.path.join(ROOT, "docs", "api", "README.md")).read() + gen
 assert not re.search(r"\b(?:10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)\b", blob) and "/workspace" not in blob; ok("examples and docs use documentation addresses only, no private ranges or local paths")
+# B-87: API v1 contract stability freeze (tests/snapshots/api_v1_contract.json)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import copy, api_contract_snapshot as ACS
+if "--update-snapshot" in sys.argv or os.environ.get("MMIT_UPDATE_API_SNAPSHOT") == "1":
+    ACS.write(ACS.current()); print("NOTE API v1 contract snapshot updated deliberately")
+assert os.path.exists(ACS.SNAPSHOT), "tests/snapshots/api_v1_contract.json missing: run python tests/api_contract_snapshot.py --update-snapshot"
+locked = ACS.load(); cur_contract = ACS.build(s)
+assert ACS.dumps(ACS.current()) == ACS.dumps(cur_contract); ok("contract snapshot generation is deterministic")
+breaking, additive = ACS.compare(locked, cur_contract)
+assert not breaking, "API v1 breaking contract changes (deliberate versioned additions only: --update-snapshot): " + "; ".join(breaking)
+ok(f"API v1 stability gate: {locked['route_count']} locked operations on {locked['path_count']} /api/v1 paths unchanged or additive only ({len(additive)} additions since the baseline)")
+
+def _mutated(mut):
+    m = copy.deepcopy(cur_contract); mut(m); return ACS.compare(locked, m)
+def _drop_route(m):
+    del m["routes"]["GET /api/v1/assets"]
+def _rename_route(m):
+    m["routes"]["GET /api/v1/asset-list"] = m["routes"].pop("GET /api/v1/assets")
+def _scope(m):
+    m["routes"]["GET /api/v1/tickets"]["scopes"] = ["assets:read"]
+def _limit(m):
+    r = m["routes"]["GET /api/v1/assets"]; del r["parameters"]["query:limit"]; r["pagination"].remove("limit")
+def _field(m):
+    r = m["routes"]["GET /api/v1/assets/{aid}"]["responses"]["200"]; r["hostname_v2"] = r.pop("hostname")
+for name, mut in (("deleted route", _drop_route), ("renamed route", _rename_route), ("changed scope", _scope), ("lost limit pagination", _limit), ("renamed response field", _field)):
+    b = _mutated(mut)[0]; assert b, name; ok(f"stability gate catches a {name}: {b[0]}")
+def _add(m):
+    m["routes"]["GET /api/v1/zz-additive"] = copy.deepcopy(m["routes"]["GET /api/v1/assets"])
+    m["routes"]["GET /api/v1/assets"]["responses"]["200"]["items[].zz_new_optional"] = "string"
+    m["routes"]["GET /api/v1/assets"]["parameters"]["query:zz_optional"] = {"required": False}
+b, a = _mutated(_add)
+assert not b and len(a) >= 3, (b, a); ok("stability gate passes purely additive routes, optional parameters and response fields")
 print("ALL PASS")

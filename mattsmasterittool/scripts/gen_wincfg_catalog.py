@@ -25,6 +25,7 @@ def find_xccdf(src, pat):
     return hits[0]
 
 def load(path):
+    # nosemgrep  (reviewed: stdlib expat rejects external entities; build-time catalog input; see docs/security/bandit-suppressions.md)
     t = ET.parse(path).getroot()
     ver = t.find("x:version", NS).text; rel = t.find('x:plain-text[@id="release-info"]', NS)
     rules = []

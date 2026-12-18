@@ -30,6 +30,10 @@ COLS_ATREST = [
     ("cloud_attested", "True if a platform administrator attested cloud volume encryption", "bool"),
     ("cloud_note", "Operator attestation note (for example EBS/KMS volume)"),
     ("checked_at", "UTC timestamp of the check", "datetime"),
+    ("db_backend", "Configured database backend: sqlite (default), sqlcipher or postgresql"),
+    ("db_backend_ready", "True if the configured backend is usable by MMIT in this release", "bool"),
+    ("db_backend_encryption", "Database-layer encryption provided by the configured backend"),
+    ("db_backend_tls", "Transport encryption posture of the configured backend (PostgreSQL sslmode verify-full or verify-ca)"),
 ]
 
 
@@ -156,6 +160,17 @@ def _detect_zfs_encrypted(dev: str, zfs_props: dict[str, str] | None = None) -> 
     return False
 
 
+def _backend_fields() -> dict:
+    """B-87: configured database backend posture from db.backend_status() (no DSNs, passwords, keys or paths)."""
+    try:
+        from ..db import backend_status
+        st = backend_status()
+    except Exception:
+        st = {"engine": "unknown", "ready": False, "encryption_at_rest": "unknown", "tls": "unknown"}
+    return {"db_backend": st.get("engine", "unknown"), "db_backend_ready": bool(st.get("ready")),
+            "db_backend_encryption": st.get("encryption_at_rest", "unknown"), "db_backend_tls": st.get("tls", "unknown")}
+
+
 def assess(
     db_path: str | None = None,
     *,
@@ -236,6 +251,7 @@ def assess(
         "cloud_note": (cloud_note or "")[:200],
         "checked_at": now(),
     }
+    res.update(_backend_fields())
     if include_host_details:
         res["fstype"] = fstype
         res["mount_point"] = mnt_point

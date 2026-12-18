@@ -395,6 +395,7 @@ def main():
     p.add_argument("--patch-helper", action="store_true", help="root patch helper (mmit-agent-patch.service only)")
     a = p.parse_args()
     if a.patch_helper: return patch_helper(os.path.dirname(a.key_file) or ".")
+    # nosemgrep  (reviewed: explicit operator opt-in --insecure; default verifies TLS, --ca-file pins; see docs/security/bandit-suppressions.md)
     ctx = pinned_context(a.ca_file) if a.ca_file else ssl._create_unverified_context() if a.insecure else None
     key = a.token
     if not key and os.path.exists(a.key_file): key = open(a.key_file).read().strip()

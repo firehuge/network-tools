@@ -53,8 +53,11 @@ def hash_pbkdf2(p, iterations=ITERATIONS):
     return "%si=%d$%s$%s" % (PREFIX, iterations, _b(salt), _b(dig))
 
 def hashpw(p, to=None):
+    explicit = to is not None
     to = to or target()
     if to == "bcrypt":
+        if not explicit and len(p.encode()) > 72:
+            return hash_pbkdf2(p)
         from . import fips
         fips.refuse_if_strict("bcrypt password hashing")
         return bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()

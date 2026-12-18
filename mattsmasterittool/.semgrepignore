@@ -1,0 +1,8 @@
+# Semgrep ignore list (B-84). Only generated, vendored third-party or non-source paths.
+:include .gitignore
+dist/
+data/
+app/static/fonts/
+*.min.js
+*.cdx.json
+docs/security/bandit-baseline.json

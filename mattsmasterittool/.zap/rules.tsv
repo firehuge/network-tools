@@ -1,0 +1,14 @@
+# ZAP baseline rules for MMIT (B-84). Format: <plugin id>	<IGNORE|INFO|WARN|FAIL>	(comment)
+# Only reviewed, by-design alerts are listed; every other alert keeps ZAP's default level.
+#
+# 10010 Cookie No HttpOnly Flag: fires only on the csrf_token double-submit cookie, which the page script must read to
+#   attach the token to POST forms. The session cookie itself is HttpOnly + SameSite. Reviewed in the external threat review.
+10010	IGNORE	(csrf_token double-submit cookie is readable by design; session cookie is HttpOnly)
+# 10027 Information Disclosure - Suspicious Comments: informational; matches words such as "confirm" in MMIT's own static JS.
+10027	IGNORE	(informational; matches ordinary UI words in first-party static JS)
+# 10029 Cookie Poisoning: informational notice that a cookie exists.
+10029	IGNORE	(informational only)
+# 10111 Authentication Request Identified: informational; the login / first-admin form is expected.
+10111	IGNORE	(informational; login form expected)
+# 10112 Session Management Response Identified: informational; token/cookie present.
+10112	IGNORE	(informational only)

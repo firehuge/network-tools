@@ -39,6 +39,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 <!-- api-endpoints:start -->
 | Scope | What it reads or does |
 |---|---|
+| `admin:read` | Authentication and enterprise SSO status (no secrets) |
 | `alerts:read` | Alerts (monitoring and security) with state and timing |
 | `assets:read` | Devices (assets): name, type, vendor, model, OS, address, site, status |
 | `assets:write` | Create and update assets (allow-listed fields) |
@@ -81,6 +82,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `PATCH /api/v1/assets/{aid}` | `assets:write` | Update an asset (allow-listed fields) |
 | `GET /api/v1/audit` | `audit:read` | Audit log of this customer's people |
 | `GET /api/v1/audit/tokens` | `audit:read` | API token-use audit report |
+| `GET /api/v1/auth/mfa/status` | `admin:read` | Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets) |
+| `GET /api/v1/auth/sso/status` | `admin:read` | Get enterprise OIDC SSO and mTLS authentication status (no secrets) |
 | `GET /api/v1/catalog` | `catalog:read` | List service catalog items for this organization |
 | `GET /api/v1/catalog/fulfillments` | `catalog:read` | List service catalog fulfillment records |
 | `GET /api/v1/catalog/fulfillments/{fid}` | `catalog:read` | Get one catalog fulfillment record with preview and output |
@@ -156,6 +159,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 
 | Scope | Fields |
 |---|---|
+| `admin:read` | blocklist_count, client_id_configured, client_secret_configured, groups_claim, history_count, issuer_url, min_len_mfa, min_len_single_factor, mtls_enabled, nist_63b4_enabled, oidc_enabled, provider_name, require_sso_standard_users, trusted_proxy_cidr_count, trusted_proxy_configured, webauthn_enabled, webauthn_enrolled_count |
 | `alerts:read` | acked_by, acked_ts, alerts_on, asset_id, assigned_to, assignee, base_url, conn_id, enabled, external_key, id, kind, last_sync_msg, last_sync_ts, last_test_msg, last_test_ok, last_test_ts, message, org_id, poll_minutes, priority, project_key, repeat_count, resolved_ts, routing_key_set, secret_set, service_or_project, severity, snooze_until, status, synced_at, ticket_id, title, ts, updated_remote, url |
 | `assets:read` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
 | `assets:write` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
@@ -165,7 +169,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `certs:read` | alerting, aname, asset_id, cert_role, days, expires, fingerprint, host, id, issuer, key_size, key_type, kind, last_seen, name, not_after, not_before, org_id, port, sans, serial, sig_alg, status, subject, use, where |
 | `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, backout, change_key, change_type, close_code, description, end, id, impl_result, org_id, requester, risk, start, status, ticket_id, title |
 | `changes:write` | author, backout, change_id, change_key, change_type, close_code, description, end, id, impl_result, kind, org_id, requester, result, risk, source, start, status, summary, ticket_id, title, ts |
-| `compliance:read` | account_id, asset, asset_id, assets, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, base, check_id, checked_at, cis_controls, classification_marking, client_note, closed_message, closed_ts, cloud_attested, cloud_note, control_id, counts, coverage_pct, created_by, created_ts, critical_failed, data_class, db_encrypted, db_format, description, detail, disk_encrypted, due_date, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, export_marking, failed, finding_id, finding_status, finished_at, fips_active, fips_warning, framework, framework_keys, frameworks, fti_enabled, high_failed, id, impact_level, key, licensed, mechanism, mfa_enforced, mfa_enrolled_users, mfa_total_users, nist_controls, org_id, org_name, oscal_version, owner, owner_username, passed, poam, ready, recommended_profile, ref_code, region, remediation, resource_id, run_id, scope_asset_ids, service, severity, short_title, source, sprs_isolated, standard, started_at, starts_at, status, target_id, title, total_additional, total_checks, total_controls, triggered_by, ts, updated_by, updated_ts, version, who, window_id |
+| `compliance:read` | account_id, asset, asset_id, assets, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, base, check_id, checked_at, cis_controls, classification_marking, client_note, closed_message, closed_ts, cloud_attested, cloud_note, control_id, counts, coverage_pct, created_by, created_ts, critical_failed, data_class, db_backend, db_backend_encryption, db_backend_ready, db_backend_tls, db_encrypted, db_format, description, detail, disk_encrypted, due_date, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, export_marking, failed, finding_id, finding_status, finished_at, fips_active, fips_warning, framework, framework_keys, frameworks, fti_enabled, high_failed, id, impact_level, key, licensed, mechanism, mfa_enforced, mfa_enrolled_users, mfa_total_users, nist_controls, org_id, org_name, oscal_version, owner, owner_username, passed, poam, ready, recommended_profile, ref_code, region, remediation, resource_id, run_id, scope_asset_ids, service, severity, short_title, source, sprs_isolated, standard, started_at, starts_at, status, target_id, title, total_additional, total_checks, total_controls, triggered_by, ts, updated_by, updated_ts, version, who, window_id |
 | `compliance:write` | auditor_note, client_note, control_id, created_by, created_ts, description, due_date, enabled, evidence_artifact_id, evidence_name, evidence_sha256, id, key, org_id, owner_username, ref_code, status, title, updated_by, updated_ts, window_id |
 | `configs:read` | added, alert_id, asset, asset_id, baseline, change_id, change_key, config_text, decided_by, decided_ts, id, note, org_id, prev_id, removed, sha, size, source, status, ts, version_id, who, window_from, window_to |
 | `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |

@@ -576,6 +576,7 @@ def fetch_oval(url, job):
     return path
 
 def parse_oval_results(path):
+    # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
     root = content._strip_ns(ET.parse(path).getroot())
     res = root.find("results")
     true_ids = {d.get("definition_id") for d in (res.iter("definition") if res is not None else []) if d.get("result") == "true"}
@@ -724,6 +725,7 @@ _BENCH = {}
 def ssg_rules(ds):
     """rule id -> title, severity, DISA STIG ids, CCIs, NIST refs, fix text (cached per datastream)."""
     if ds in _BENCH: return _BENCH[ds]
+    # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
     root = content._strip_ns(ET.parse(ds).getroot()); rules = {}
     for r in root.iter("Rule"):
         refs = r.findall("reference")
@@ -736,6 +738,7 @@ def ssg_rules(ds):
     _BENCH[ds] = rules; return rules
 
 def parse_xccdf_results(path):
+    # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
     root = content._strip_ns(ET.parse(path).getroot())
     tr = next(root.iter("TestResult"), None)
     if tr is None: return []
@@ -743,6 +746,7 @@ def parse_xccdf_results(path):
 
 def parse_xccdf_score(path):
     """OpenSCAP's own benchmark score (XCCDF default scoring model: rule weights, notchecked/notselected excluded) from the TestResult, or None."""
+    # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
     tr = next(content._strip_ns(ET.parse(path).getroot()).iter("TestResult"), None)
     if tr is None: return None
     scores = tr.findall("score"); sc = next((x for x in scores if "default" in (x.get("system") or "")), scores[0] if scores else None)
@@ -810,6 +814,7 @@ def _linux_profile_scan(job, a, cred, info, ds, ds_eval, rules, pid, ptitle):
     fix = os.path.join(job.dir, f"fix-{a['id']}-{short}.yml")   # Ansible remediation for the FAILED rules only
     subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "ansible", "--output", fix, "--result-id", "", res], capture_output=True, timeout=900)
     if not (os.path.exists(fix) and os.path.getsize(fix) > 50):
+        # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
         tr = next(content._strip_ns(ET.parse(res).getroot()).iter("TestResult"), None)
         if tr is not None: subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "ansible", "--output", fix, "--result-id", tr.get("id"), res], capture_output=True, timeout=900)
     has_fix = os.path.exists(fix) and os.path.getsize(fix) > 50

@@ -1,0 +1,54 @@
+# Hardened MMIT application image. Build from the repository root:
+#   podman build -f deploy/container/Containerfile -t mmit:hardened .
+# Runs as UID/GID 10001. State is /var/lib/mmit and logs are /var/log/mmit.
+# The existing image in install/container/Dockerfile is unchanged.
+
+FROM python:3.12-slim AS build
+WORKDIR /build
+COPY install/requirements.txt .
+RUN python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt ldap3
+
+FROM python:3.12-slim
+LABEL org.opencontainers.image.title="Matt's Master IT Tool" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      snmp openssl sqlite3 poppler-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 mmit \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /var/lib/mmit --shell /usr/sbin/nologin mmit \
+    && mkdir -p /opt/mmit /var/lib/mmit /var/log/mmit \
+    && chown 10001:10001 /var/lib/mmit /var/log/mmit \
+    && chmod 0700 /var/lib/mmit /var/log/mmit
+
+COPY --from=build /opt/venv /opt/venv
+WORKDIR /opt/mmit
+COPY app app
+COPY agent agent
+COPY ansible ansible
+COPY VERSION /opt/mmit/VERSION
+COPY install/LEGAL_NOTICE.txt /install/LEGAL_NOTICE.txt
+COPY LICENSE NOTICE THIRD_PARTY_LICENSES /opt/mmit/
+COPY install/container/accept-and-run.sh /accept-and-run.sh
+RUN chmod 0755 /accept-and-run.sh
+
+ENV PATH="/opt/venv/bin:${PATH}" \
+    MMIT_PORT=8080 \
+    MMIT_DATA_DIR=/var/lib/mmit \
+    ITOPS_DB=/var/lib/mmit/itops.db \
+    MMIT_AUTH_LOG=/var/log/mmit/auth.log \
+    MMIT_CONTAINER=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+USER 10001:10001
+EXPOSE 8080
+VOLUME ["/var/lib/mmit", "/var/log/mmit"]
+
+# /ha/health is the unauthenticated machine health endpoint. It returns 200 when the database answers.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ha/health', timeout=4).read()"]
+
+# First start still requires MMIT_ACCEPT_LICENSE=yes, same as the stock container image.
+CMD ["/accept-and-run.sh", "sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${MMIT_PORT:-8080} --no-server-header --proxy-headers --forwarded-allow-ips=127.0.0.1"]

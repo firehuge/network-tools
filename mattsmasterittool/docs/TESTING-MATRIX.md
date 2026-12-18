@@ -1,6 +1,6 @@
 # MMIT Testing & Verification Matrix
 
-**Version:** `0.45.0-beta.1` (Public Beta) · **Updated:** 2026-12-18
+**Version:** `0.46.0-beta.1` (Public Beta) · **Updated:** 2026-12-18
 
 Every integration and major feature below is labeled honestly with how it has been verified by the maintainers (not vendor certification). Lists are alphabetical within each table.
 
@@ -77,13 +77,19 @@ Every integration and major feature below is labeled honestly with how it has be
 | Feature Area | Verification status | Notes |
 |---|---|---|
 | Auditor Assessment View & PBC Checklist (B-82) | **Simulated / automated tests** | Full unit + isolation + scoped ZIP/PDF tests passing; ready for live admin/auditor walkthrough. |
+| CI AppSec Gates (B-84) | **Simulated / automated tests** | Bandit baseline, Semgrep ERROR gate, `pip-audit`, Trivy SBOM + OpenVEX, OWASP ZAP baseline templates under `docs/security/workflows/`; `test_b84_ci_security.py`. |
 | Compliance Crosswalks (SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0) & Overlays (FedRAMP Rev 5, DoD IL4/5) | **Simulated / automated tests** | Rollup verified across all 6 network vendors + Linux/Windows fixtures; licensed standards ship IDs/crosswalks only (zero copyrighted text). |
-| CSP Hardening (`style-src-attr 'none'`), Upload Bounds & Encryption-at-Rest (B-50, B-51) | **Simulated / automated tests** | Zero inline `style=` across all 213 browser templates, bounded chunked uploads, Linux mount/SQLite at-rest check & `/api/v1/security/encryption-at-rest` verified (17/17 + e2e). |
 | Compliance Workspace, NIST 800-53 / OSCAL 1.2.3, CMMC / SPRS, CIS v8.1, NIST CSF 2.0, Auditor Evidence ZIP/PDF | **Live-tested (real device / lab)** & **Simulated / automated tests** | 3-click ISSO flow verified in automated browser e2e; live scans verified on lab network & Linux hosts. |
+| CSP Hardening (`style-src-attr 'none'`), Upload Bounds & Encryption-at-Rest (B-50, B-51) | **Simulated / automated tests** | Zero inline `style=` across all 213 browser templates, bounded chunked uploads, Linux mount/SQLite at-rest check & `/api/v1/security/encryption-at-rest` verified (17/17 + e2e). |
+| Database Backend Abstraction & `/api/v1` Contract Freeze (B-87) | **Simulated / automated tests** | SQLite default unchanged; opt-in SQLCipher verified against a mocked driver (lab/evaluation only); PostgreSQL schema validator translates tables/indexes over TLS `verify-full` prep (PostgreSQL not yet a runtime backend); `/api/v1` snapshot gate (78 operations, 68 paths). |
+| Hardened Deploy: `systemd`, Container, TLS 1.3 Proxy Templates (B-83) | **Simulated / automated tests** | Unit/container/compose/proxy templates checked by `test_b83_hardened_deploy.py`. |
 | IRS Pub 1075 FTI Tenant Mode (B-29) | **Simulated / automated tests** | Banners, export markings, forced MFA, FIPS posture warning, and 7-year retention verified in automated suites. |
 | ITIL 4 / ISO 20000-1 Ticketing, Changes, Workflow Bar, Work Notes vs Customer Comments, Change Calendar | **Live-tested (real device / lab)** & **Simulated / automated tests** | Verified with 35/35 `e2e_itil_change` + `test_itsm_servicenow_polish` suites. |
+| NIST SP 800-63B-4 Password Polish & WebAuthn/FIDO2 Passkeys (B-06) | **Simulated / automated tests** | Opt-in NIST profile, blocklist, history, opt-in passkeys/security keys (off by default) and `GET /api/v1/auth/mfa/status` verified by `test_b06_auth_webauthn.py`; virtual-authenticator browser flows not yet live-tested on hardware keys. |
+| OIDC SSO (PKCE `S256`, JWKS) & mTLS/PIV Header Auth (B-85) | **Simulated / automated tests** | Break-glass local admin and fail-closed `MMIT_TRUSTED_PROXY_CIDRS` verified by `test_b85_sso_mtls.py`. |
 | Reports Library, All-34 Report Scheduler, Webhook Delivery & Catalog Search/Favorites | **Simulated / automated tests** | All 34 reports verified schedule + Run now + 5 e2e suites. |
 | REST API v1, Scoped PATs, Inbound/Outbound HMAC Webhooks (SSRF-hardened), Token Audit | **Simulated / automated tests** | Full OWASP API pass + DNS-rebinding IP-pinning verification passed. |
 | Service Catalog ("Request something") Automated Fulfillment (B-81) | **Live-tested (public / dev API)** (Route 53) & **Simulated / automated tests** (Network/Server/CA handlers) | Approval-gated; controller-managed firewalls never receive direct pushes. |
 | Signed Releases & CycloneDX 1.5 SBOM | **Live-tested (real device / lab)** | Ed25519-signed `SHA256SUMS` + `mmit-<version>.cdx.json` verified via in-app updater on lab server. |
+| Upgrade, Backup/Restore, Rollback & WAL Soak (B-86) | **Simulated / automated tests** | `0.42`/`0.44` upgrade fixtures, backup/restore, rollback and concurrent WAL soak verified by `e2e_upgrade_backup_restore.py` and `e2e_soak_concurrency.py`. |
 | WCAG 2.1 AA Accessibility (B-35) | **Simulated / automated tests** | Verified with `axe-core` (`wcag2a/aa`, `wcag21a/aa`) across 13 pages/states: 0 rule hits / 0 node violations, plus live keyboard focus-trap checks. |

@@ -1,0 +1,62 @@
+# Strict TLS reverse proxy for MMIT.
+# Replace mmit.example with the real hostname. MMIT stays on 127.0.0.1:8080.
+# TLS 1.3 is preferred. TLS 1.2 is a FIPS fallback limited to ECDHE AES-GCM.
+# TLS 1.0 and TLS 1.1 are not enabled.
+#
+# Client-certificate login is fail-closed unless the request comes through
+# this proxy and carries X-MMIT-Proxy-Key. The planned
+# MMIT_TRUSTED_PROXY_CIDRS check ignores forwarded certificate headers unless
+# the peer socket is in that list. Keep the app on loopback.
+
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+mmit.example {
+	tls {
+		protocols tls1.2 tls1.3
+		curves secp256r1 secp384r1
+		ciphers TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	request_body {
+		max_size 50MB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+	}
+
+	# Ready-to-enable mTLS / PIV client-certificate passthrough.
+	# Add this block inside the site, and uncomment the header lines in
+	# reverse_proxy, only after the client CA is installed.
+	# Requests still reach the app when no client certificate is presented
+	# if mode is request or verify_if_given; MMIT itself rejects /sso/cac
+	# unless the proxy key matches and the verify header is SUCCESS.
+	#
+	# tls {
+	# 	protocols tls1.2 tls1.3
+	# 	client_auth {
+	# 		mode verify_if_given
+	# 		trust_pool file /etc/ssl/mmit/cac-ca-bundle.pem
+	# 	}
+	# }
+	#
+	# reverse_proxy 127.0.0.1:8080 {
+	# 	header_up X-SSL-Client-Verify {http.request.tls.client.verified}
+	# 	header_up X-SSL-Client-S-DN {http.request.tls.client.subject}
+	# 	header_up X-SSL-Client-Cert {http.request.tls.client.certificate_pem}
+	# 	header_up X-MMIT-Proxy-Key {env.MMIT_PROXY_KEY}
+	# }
+}

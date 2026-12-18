@@ -1,0 +1,61 @@
+# Hardened systemd unit for MMIT (optional alternative to install/server/mmit.service).
+# The stock installer unit is unchanged. This unit expects code in /opt/mmit (read-only)
+# and writable state in /var/lib/mmit and /var/log/mmit. See README.md in this directory.
+#
+# Difference from the stock unit: NoNewPrivileges=yes and an empty capability bounding set.
+# Capability-enabled /opt/mmit/bin/nmap (raw sockets) will not work under this unit.
+# Keep the stock unit when those scans are required.
+
+[Unit]
+Description=Matt's Master IT Tool (MMIT), hardened
+After=network.target
+
+[Service]
+Type=simple
+User=mmit
+Group=mmit
+UMask=0077
+WorkingDirectory=/opt/mmit
+Environment=ITOPS_DB=/var/lib/mmit/itops.db
+Environment=MMIT_AUTH_LOG=/var/log/mmit/auth.log
+Environment=HOME=/var/lib/mmit
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/mmit/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-server-header --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+
+StateDirectory=mmit
+StateDirectoryMode=0700
+LogsDirectory=mmit
+LogsDirectoryMode=0700
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# ProcSubset=all is required. ProcSubset=pid hides /proc/mounts, which the encryption-at-rest
+# check reads (together with /sys/block) to detect dm-crypt/LUKS and related filesystems.
+ProcSubset=all
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/var/lib/mmit /var/log/mmit
+
+[Install]
+WantedBy=multi-user.target

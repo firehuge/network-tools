@@ -8,7 +8,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## Unreleased
 
-- Upcoming `0.46.0-beta.1` cyber-hardening wave (hardened `systemd` / non-root read-only container packaging, CI AppSec / SBOM CVE / OWASP ZAP / SLSA provenance gates, enterprise OIDC SSO & optional mTLS/PIV auth).
+- Development continues toward `0.47.0-beta.1`.
+
+## 0.46.0-beta.1 - 2026-12-18 (Public Beta)
+
+- **Hardened Deploy (B-83):** added `deploy/systemd/mmit.service` (non-root, sandboxed unit), a hardened `Containerfile` (non-root, read-only root filesystem), `compose.hardened.yml`, and TLS 1.3 Nginx/Caddy reverse-proxy templates.
+- **CI AppSec Gates (B-84):** Bandit baseline with documented suppressions, Semgrep ERROR gate, `pip-audit`, Trivy SBOM scan with OpenVEX statements (`docs/security/vex.json`), OWASP ZAP baseline scan, and workflow templates parked under `docs/security/workflows/` for operators to enable in their own CI. Static regression coverage in `tests/test_b84_ci_security.py`.
+- **Enterprise Auth (B-85):** OIDC SSO with PKCE (`S256`) and JWKS signature verification, plus a break-glass local admin path; optional mTLS/PIV client-certificate header auth that fails closed unless the request comes from a proxy listed in `MMIT_TRUSTED_PROXY_CIDRS`.
+- **Upgrade, Backup/Restore, Rollback & Soak Harness (B-86):** `tests/e2e_upgrade_backup_restore.py` covers fresh install, forward migrations from `0.42` and `0.44` database + keyring fixtures (idempotent), backup/restore with key escrow, and rollback to a pre-upgrade snapshot; `tests/e2e_soak_concurrency.py` stresses WAL mode under concurrent UI/API reads, scheduled reports, webhooks, syslog and trap ingestion.
+- **Database Backend Abstraction & API v1 Stability Freeze (B-87):** `app/db_backend.py` keeps SQLite as the default, adds opt-in SQLCipher (lab/evaluation only), and prepares PostgreSQL over TLS (`sslmode=verify-full` / `verify-ca`) with a schema validator (`python -m app.db_backend --validate-pg`); PostgreSQL is not yet a supported runtime backend. Backend posture is reported by the encryption-at-rest status. `tests/snapshots/api_v1_contract.json` freezes the `/api/v1` contract against breaking changes while allowing additive ones.
+- **NIST SP 800-63B-4 Password Polish & WebAuthn/FIDO2 (B-06):** opt-in `pw_nist_63b4` profile (15-character minimum for single-factor accounts, 8 with MFA, no composition rules or forced periodic rotation, long passphrases allowed), offline breached-password blocklist with admin custom entries, username/email context rejection, configurable password history, and audited changes; opt-in WebAuthn/FIDO2 passkeys and security keys (off by default, offline verification, sign-count clone detection); new read-only `GET /api/v1/auth/mfa/status` (`admin:read`, no secrets).
+- **Security Self-Assessment:** added `docs/security/MMIT-OWASP-ASVS-L2.md` (OWASP ASVS 4.0.3 Level 2 baseline) and refreshed `SECURITY.md` disclosure policy.
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
 
 ## 0.45.0-beta.1 - 2026-12-18 (Public Beta)
 

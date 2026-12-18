@@ -55,8 +55,9 @@ def user_has_second_factor(u) -> bool:
     """TOTP or at least one usable WebAuthn key (B-06 second item). Every MFA rule (profile requirement, shorter minimum length, forced enrollment) asks this."""
     if not u: return False
     if user_has_totp(u): return True
-    from . import passkeys
-    return bool(u.get("id")) and passkeys.has_active(u["id"])
+    from . import passkeys, webauthn as _wa
+    uid = u.get("id")
+    return bool(uid) and (passkeys.has_active(uid) or _wa.has_active(uid))
 
 def admin_mfa_required(u) -> bool:
     """Admin > Sign-in security can require TOTP for local administrator accounts (off by default; SSO/directory accounts are the IdP's job)."""
@@ -75,7 +76,7 @@ def mfa_enroll_path(path: str) -> bool:
     return (
         pth.startswith("/settings/mfa")
         or pth.startswith("/login/mfa")
-        or pth.startswith("/login/webauthn")
+        or pth.startswith("/login/webauthn") or pth.startswith("/auth/webauthn")
         or pth.startswith("/me/security-keys")
         or pth.startswith("/me/webauthn")
         or pth in ("/logout", "/login", "/health", "/status")

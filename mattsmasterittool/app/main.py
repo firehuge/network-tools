@@ -260,10 +260,18 @@ def _sso_opts():
     try:
         from .p4 import sso; return sso.enabled()
     except Exception: return {}
+def _ent_oidc_opts():
+    try:
+        from .p4 import oidc; return oidc.login_buttons()
+    except Exception: return {}
+def _webauthn_enabled():
+    try:
+        from .p4 import webauthn as _wa; return _wa.login_button_enabled()
+    except Exception: return False
 def _login_ctx(request, error=None):
     try: csrf = sec.ensure_csrf(request.session)
     except Exception: csrf = ""
-    return {"error": error, "theme": request.cookies.get("theme", "system"), "sso": _sso_opts(), "csrf_token": csrf,
+    return {"error": error, "theme": request.cookies.get("theme", "system"), "sso": _sso_opts(), "ent_oidc": _ent_oidc_opts(), "webauthn_enabled": _webauthn_enabled(), "csrf_token": csrf,
             "needs_setup": not q("SELECT 1 FROM users LIMIT 1")}
 
 def _is_html_form_request(request: Request) -> bool:
@@ -386,6 +394,10 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     if not ok:
         ag.register_failure(request, un, reason)
         return T.TemplateResponse(request, "login.html", _login_ctx(request, "Wrong username or password"), status_code=401)
+    from .p4 import oidc as _ent_oidc
+    if not _ent_oidc.local_password_allowed(u):
+        _ent_oidc.audit_sso_required_block(request, u)
+        return T.TemplateResponse(request, "login.html", _login_ctx(request, "Single sign-on is required for this account. Please sign in with SSO."), status_code=403)
     if local_ok:   # B-06: a password that no longer meets an explicit rule (or is past its age) forces a change; never blocks sign-in
         try:
             from .p4 import pwpolicy as _pp; _pp.on_login(u, password)

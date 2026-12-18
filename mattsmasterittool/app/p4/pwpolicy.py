@@ -31,6 +31,7 @@ RULES = {
     "history": ("pw_history", "acct_pw_history", 0),
     "max_age": ("pw_max_age_days", "acct_pw_max_age_days", 0),
     "blocklist": ("pw_blocklist", "acct_pw_blocklist", True),
+    "nist_63b4": ("pw_nist_63b4", "acct_pw_nist_63b4", False),
     "mfa": (None, "acct_mfa_required", "none"),
 }
 SETTING_KEYS = {v[0]: k for k, v in RULES.items() if v[0]}
@@ -38,6 +39,7 @@ SETTING_KEYS = {v[0]: k for k, v in RULES.items() if v[0]}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pw_history(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, pw_hash TEXT NOT NULL, ts TEXT);
 CREATE INDEX IF NOT EXISTS ix_pw_history_user ON pw_history(user_id, id);
+CREATE TABLE IF NOT EXISTS pw_blocklist_custom(entry TEXT PRIMARY KEY, added_at TEXT, added_by TEXT);
 """
 
 def migrate():
@@ -84,7 +86,7 @@ def _stricter(rule, a, b):
     if rule in ("length", "length_mfa", "history"): pick = a if va >= vb else b
     elif rule == "composition": pick = a if COMP_RANK[va] >= COMP_RANK[vb] else b
     elif rule == "mfa": pick = a if MFA_RANK[va] >= MFA_RANK[vb] else b
-    elif rule == "blocklist": pick = a if va else b
+    elif rule in ("blocklist", "nist_63b4"): pick = a if va else b
     else: pick = a if (va and (not vb or va <= vb)) else (b if vb else a)   # max_age: the shorter non-zero period
     return pick
 
@@ -138,10 +140,25 @@ def orgs_of(u): return [r["org_id"] for r in q("SELECT org_id FROM org_members W
 def policy_for(u): return policy(orgs_of(u)) if u else policy()
 
 def min_length(pol, has_mfa):
+    if pol.get("nist_63b4", (False, "default"))[0]:
+        n, n_src = pol["length"]
+        m, _ = pol["length_mfa"]
+        single_min = max(15, n) if n_src != "default" else 15
+        mfa_min = max(8, m) if m else 8
+        return mfa_min if has_mfa else single_min
     n, m = pol["length"][0], pol["length_mfa"][0]
     return min(n, m) if (has_mfa and m) else n
 
-# ------------------------------------------------------------------ blocklist (shipped list plus an uploaded one; read from disk, cached by mtime)
+def _audit_pw_event(u, action: str, event_type: str, outcome: str = "failure") -> None:
+    try:
+        from ..main import audit as _audit
+        from . import auditlog as _auditlog
+        _audit(u, action, event_type=event_type, outcome=outcome)
+        _auditlog.seal()
+    except Exception:
+        pass
+
+# ------------------------------------------------------------------ blocklist (shipped list plus uploaded file and SQLite custom entries)
 _BL = {"sig": None, "set": frozenset()}
 
 def _lines(path):
@@ -150,33 +167,64 @@ def _lines(path):
     except OSError:
         return set()
 
+def _db_blocklist():
+    try:
+        return {r["entry"] for r in q("SELECT entry FROM pw_blocklist_custom") if r.get("entry")}
+    except Exception:
+        return set()
+
 def blocklist():
-    sig = tuple((os.path.getmtime(p) if os.path.exists(p) else 0) for p in (SHIPPED, UPLOADED))
-    if _BL["sig"] != sig: _BL.update(sig=sig, set=frozenset(_lines(SHIPPED) | _lines(UPLOADED)))
+    from ..db import DB_PATH, data_version
+    sig = (DB_PATH, data_version(), tuple((os.path.getmtime(p) if os.path.exists(p) else 0) for p in (SHIPPED, UPLOADED)))
+    if _BL["sig"] != sig: _BL.update(sig=sig, set=frozenset(_lines(SHIPPED) | _lines(UPLOADED) | _db_blocklist()))
     return _BL["set"]
 
-def blocklist_counts(): return len(_lines(SHIPPED)), len(_lines(UPLOADED))
+def blocklist_counts():
+    custom = _lines(UPLOADED) | _db_blocklist()
+    return len(_lines(SHIPPED)), len(custom)
 
-def static_check(pw, pol, username="", has_mfa=False, explicit_only=False):
+def _context_tokens(username: str, email: str) -> list[str]:
+    out = []
+    for raw in (username or "", email or ""):
+        s = raw.strip().lower()
+        if not s:
+            continue
+        if len(s) >= 4:
+            out.append(s)
+        if "@" in s:
+            local = s.split("@", 1)[0].strip()
+            if len(local) >= 4 and local not in out:
+                out.append(local)
+    return out
+
+def static_check(pw, pol, username="", has_mfa=False, explicit_only=False, email="", audit_user=None):
     """Why this password fails the rules, or None. explicit_only skips rules still at their built-in default (used at sign-in)."""
     def rule(r):
         v, src = pol[r]
         return None if explicit_only and src == "default" else v
     if not pw: return "Password required"
     from .. import pwhash
-    if len(pw.encode()) > pwhash.max_password_bytes(): return f"Password too long ({pwhash.max_password_bytes()} byte limit)"
+    is_63b4 = bool(pol.get("nist_63b4", (False, "default"))[0])
+    max_b = pwhash.MAX_PW_BYTES if is_63b4 else pwhash.max_password_bytes()
+    if len(pw.encode()) > max_b: return f"Password too long ({max_b} byte limit)"
     n = min_length(pol, has_mfa)
-    if (not explicit_only or pol["length"][1] != "default" or (has_mfa and pol["length_mfa"][1] != "default")) and len(pw) < n:
+    len_explicit = is_63b4 or pol["length"][1] != "default" or (has_mfa and pol["length_mfa"][1] != "default")
+    if (not explicit_only or len_explicit) and len(pw) < n:
         return f"Password must be at least {n} characters"
-    comp = rule("composition")
-    if comp == "letter_digit" and (not re.search(r"[A-Za-z]", pw) or not re.search(r"[0-9]", pw)): return "Password must include at least one letter and one digit"
-    if comp == "four_classes" and not all(re.search(p, pw) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]")):
-        return "Password must include a lowercase letter, an uppercase letter, a digit and a symbol"
+    if not is_63b4:
+        comp = rule("composition")
+        if comp == "letter_digit" and (not re.search(r"[A-Za-z]", pw) or not re.search(r"[0-9]", pw)): return "Password must include at least one letter and one digit"
+        if comp == "four_classes" and not all(re.search(p, pw) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]")):
+            return "Password must include a lowercase letter, an uppercase letter, a digit and a symbol"
     if rule("blocklist"):
         low = pw.lower()
-        if low in blocklist(): return "That password is on the list of commonly used passwords; choose another"
-        un = (username or "").strip().lower()
-        if len(un) >= 4 and un in low and len(low) < len(un) + 4: return "The password must not be based on the username"
+        if low in blocklist():
+            _audit_pw_event(audit_user, "password rejected: matched breached-password blocklist", "auth.password.rejected_breached")
+            return "That password is on the list of commonly used passwords; choose another"
+        for tok in _context_tokens(username, email):
+            if tok in low and len(low) < len(tok) + 4:
+                _audit_pw_event(audit_user, "password rejected: derived from account username or email", "auth.password.rejected_context")
+                return "The password must not be based on the username or email"
     return None
 
 def validate(pw, username="", user=None):
@@ -187,15 +235,25 @@ def validate(pw, username="", user=None):
         pol = policy_for(user) if user else policy()
     except Exception:
         pol, has_mfa = policy(), False
-    return static_check(pw, pol, username or (user or {}).get("username") or "", has_mfa)
+    return static_check(
+        pw,
+        pol,
+        username or (user or {}).get("username") or "",
+        has_mfa,
+        email=(user or {}).get("email") or "",
+        audit_user=user,
+    )
 
 # ------------------------------------------------------------------ history, set, expiry
 def check_history(uid, pw):
-    n = policy_for(q("SELECT * FROM users WHERE id=?", (uid,), one=True) or {})["history"][0]
+    urow = q("SELECT * FROM users WHERE id=?", (uid,), one=True) or {}
+    n = policy_for(urow)["history"][0]
     cur = q("SELECT pw_hash FROM users WHERE id=?", (uid,), one=True)
     hashes = ([cur["pw_hash"]] if cur and cur["pw_hash"] else []) + [r["pw_hash"] for r in q("SELECT pw_hash FROM pw_history WHERE user_id=? ORDER BY id DESC LIMIT ?", (uid, n))]
     for h in hashes:
-        if checkpw(pw, h): return f"Choose a password you have not used recently (the last {n} are remembered)" if n else "Choose a password different from the current one"
+        if checkpw(pw, h):
+            _audit_pw_event(urow or None, "password rejected: matched recent password history", "auth.password.rejected_history")
+            return f"Choose a password you have not used recently (the last {n} are remembered)" if n else "Choose a password different from the current one"
     return None
 
 def set_password(uid, pw, must_change=0, bump_epoch=False):
@@ -223,8 +281,8 @@ def on_login(u, password):
     if not u or (u.get("source") or "local") != "local" or u.get("must_change_pw"): return None
     from ..main import audit
     from . import mfa
-    pol = policy_for(u); why = static_check(password, pol, u["username"], mfa.user_has_second_factor(u), explicit_only=True)
-    age = pol["max_age"][0]
+    pol = policy_for(u); why = static_check(password, pol, u["username"], mfa.user_has_second_factor(u), explicit_only=True, email=u.get("email") or "", audit_user=u)
+    age = 0 if pol.get("nist_63b4", (False, "default"))[0] else pol["max_age"][0]
     if not why and age:
         if not u.get("pw_changed_ts"): ex("UPDATE users SET pw_changed_ts=? WHERE id=?", (now(), u["id"]))   # the clock starts at the first sign-in after the rule appears
         elif _age_days(u["pw_changed_ts"]) > age: why = f"Password is older than {age} days"
@@ -308,9 +366,22 @@ def _go(msg=""):
     from urllib.parse import quote
     return RedirectResponse("/settings/password-policy" + (f"?msg={quote(msg)}" if msg else ""), 303)
 
-FIELDS = [("pw_min_length", "Minimum length (single factor)", "int", 8, 128), ("pw_min_length_mfa", "Minimum length with MFA (0 = same)", "int", 0, 128),
+FIELDS = [("pw_nist_63b4", "NIST SP 800-63B-4 password profile (15-char single-factor, 8-char MFA, no composition or periodic rotation)", "bool", None, None),
+          ("pw_min_length", "Minimum length (single factor)", "int", 8, 128), ("pw_min_length_mfa", "Minimum length with MFA (0 = same)", "int", 0, 128),
           ("pw_composition", "Composition rule", "enum", None, None), ("pw_history", "Previous passwords remembered", "int", 0, 24),
           ("pw_max_age_days", "Maximum password age in days (0 = never)", "int", 0, 730), ("pw_blocklist", "Reject commonly used passwords", "bool", None, None)]
+
+def status_summary() -> dict:
+    """Allow-listed password policy summary for read-only status API (zero secrets)."""
+    pol = policy()
+    shipped, custom = blocklist_counts()
+    return {
+        "nist_63b4_enabled": bool(pol.get("nist_63b4", (False, "default"))[0]),
+        "min_len_single_factor": int(min_length(pol, False)),
+        "min_len_mfa": int(min_length(pol, True)),
+        "blocklist_count": int(shipped + custom),
+        "history_count": int(pol["history"][0]),
+    }
 
 @router.get("/settings/password-policy")
 def page(request: Request, msg: str = "", u=Depends(user)):
@@ -324,12 +395,12 @@ def page(request: Request, msg: str = "", u=Depends(user)):
                   admins=[a["username"] for a in admins], last=(admins[0]["username"] if len(admins) == 1 else ""))
 
 @router.post("/settings/password-policy")
-def save(request: Request, u=Depends(user), pw_min_length: str = Form(""), pw_min_length_mfa: str = Form(""), pw_composition: str = Form(""), pw_history: str = Form(""),
+def save(request: Request, u=Depends(user), pw_nist_63b4: str = Form(""), pw_min_length: str = Form(""), pw_min_length_mfa: str = Form(""), pw_composition: str = Form(""), pw_history: str = Form(""),
          pw_max_age_days: str = Form(""), pw_blocklist: str = Form("")):
     _ten.require_platform(u)
     from . import profiles as P
     from .. import authguard as ag
-    reg = P.registry(); form = dict(pw_min_length=pw_min_length, pw_min_length_mfa=pw_min_length_mfa, pw_composition=pw_composition, pw_history=pw_history,
+    reg = P.registry(); form = dict(pw_nist_63b4=pw_nist_63b4, pw_min_length=pw_min_length, pw_min_length_mfa=pw_min_length_mfa, pw_composition=pw_composition, pw_history=pw_history,
                                     pw_max_age_days=pw_max_age_days, pw_blocklist=pw_blocklist)
     new = {}
     for k, lab, t, lo, hi in FIELDS:
@@ -346,7 +417,7 @@ def save(request: Request, u=Depends(user), pw_min_length: str = Form(""), pw_mi
     changed = [k for k, v in new.items() if v != live(k)]
     for k in changed: write(k, new[k]); P.note_change(k)
     ag.flush_cache()
-    audit(u, "password policy saved: " + (", ".join(f"{k}={new[k]}" for k in changed) or "no change"))
+    _audit_pw_event(u, "password policy saved: " + (", ".join(f"{k}={new[k]}" for k in changed) or "no change"), "auth.pwpolicy.updated", outcome="success")
     return _go("Saved. Existing passwords are checked at each person's next sign-in.")
 
 @router.post("/settings/password-policy/blocklist")
@@ -354,15 +425,22 @@ async def upload(request: Request, u=Depends(user), file: UploadFile = File(...)
     _ten.require_platform(u)
     if action == "remove":
         if os.path.exists(UPLOADED): os.remove(UPLOADED)
-        audit(u, "password policy: uploaded blocklist removed"); return _go("Uploaded blocklist removed")
+        ex("DELETE FROM pw_blocklist_custom")
+        _audit_pw_event(u, "password policy: uploaded blocklist removed", "auth.pwpolicy.blocklist_removed", outcome="success")
+        return _go("Uploaded blocklist removed")
     from .. import security as sec
+    safe_name = sec.safe_filename(file.filename or "blocklist.txt")
     data = await sec.read_upload_limited(file, max_bytes=MAX_UPLOAD, allow_ext={".txt", ".lst", ".csv"})
     lines = sorted({ln.strip().lower() for ln in data.decode("utf-8", "ignore").splitlines() if ln.strip() and not ln.startswith("#") and len(ln.strip()) <= 128})
     if not lines: return _go("No passwords found in that file (one per line)")
+    ts = now()
+    with conn() as c:
+        c.execute("DELETE FROM pw_blocklist_custom")
+        c.executemany("INSERT OR IGNORE INTO pw_blocklist_custom(entry, added_at, added_by) VALUES(?,?,?)", [(ln, ts, u["username"]) for ln in lines])
     tmp = UPLOADED + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f: f.write("\n".join(lines) + "\n")
     os.replace(tmp, UPLOADED)
-    audit(u, f"password policy: blocklist uploaded entries={len(lines)} sha256={hashlib.sha256(data).hexdigest()[:12]}")
+    _audit_pw_event(u, f"password policy: blocklist uploaded entries={len(lines)} sha256={hashlib.sha256(data).hexdigest()[:12]} file={safe_name}", "auth.pwpolicy.blocklist_updated", outcome="success")
     return _go(f"Blocklist uploaded ({len(lines)} entries)")
 
 @router.post("/settings/password-policy/break-glass")

@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Security keys policy{% endblock %}{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<h1>Security keys (WebAuthn / FIDO2)</h1>
+<p class="muted">Keys registered at <a href="/me/security-keys">My security keys</a> count as MFA for the <a href="/settings/password-policy">password policy</a> and profile rules. Everything is verified on this server; nothing is fetched from the internet. Administrators clear an account's keys with <b>Reset MFA</b> on the user page.</p>
+<p class="small">Now: {{ n.c }} key(s) on {{ n.u }} account(s){% if n.b %}, <b>{{ n.b }} blocked</b> (sign count went backwards){% endif %}. Allowed algorithms: {{ algs|join(', ') }}{% if strict %} (FIPS strict mode: EdDSA refused){% endif %}. Effective relying party ID: <code>{{ eff_rp }}</code>; origins: <code>{{ eff_origins|join(' ') }}</code>.</p>
+<form class="card u-b12974cb" method="post" action="/settings/webauthn"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<p><label for="rp">Relying party ID (blank = host of the base URL)</label><input id="rp" name="webauthn_rp_id" value="{{ v.webauthn_rp_id }}"></p>
+<p class="small muted">Changing it makes existing keys unusable until they are registered again.</p>
+<p><label for="og">Allowed origins (blank = the base URL origin; https only, space separated)</label><input id="og" name="webauthn_origins" value="{{ v.webauthn_origins }}"></p>
+<p><label for="at">Attestation</label><select id="at" name="webauthn_attestation"><option value="none" {{ 'selected' if v.webauthn_attestation != 'direct' }}>none (any authenticator)</option><option value="direct" {{ 'selected' if v.webauthn_attestation == 'direct' }}>direct (require an attestation statement)</option></select></p>
+<p><label for="aa">Approved authenticator AAGUIDs (direct only; blank = any attested model; one per line)</label><textarea id="aa" name="webauthn_aaguid_allow" rows="3">{{ v.webauthn_aaguid_allow.replace(' ', '\n') }}</textarea></p>
+<p><label for="rt">Attestation root certificates (PEM, optional; with them the statement's chain is verified, without them only its signature)</label><textarea id="rt" name="webauthn_attestation_roots" rows="4">{{ v.webauthn_attestation_roots }}</textarea></p>
+<p><label for="uv">User verification (PIN or biometric)</label><select id="uv" name="webauthn_uv">{% for o in ['required','preferred','discouraged'] %}<option value="{{o}}" {{ 'selected' if o == uvp }}>{{o}}</option>{% endfor %}</select></p>
+<p><button class="btn">Save</button></p></form>
+{% endblock %}

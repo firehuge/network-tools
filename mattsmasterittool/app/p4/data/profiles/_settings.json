@@ -1,5 +1,4 @@
 {
- "version": 1,
  "settings": {
   "evidence_max_age_days_high": {
    "type": "int",
@@ -127,6 +126,14 @@
    ],
    "owner": "app/p4/pwpolicy.py",
    "available": true
+  },
+  "pw_nist_63b4": {
+   "type": "bool",
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/pwpolicy.py"
   },
   "sec_lock_max_minutes": {
    "type": "int",
@@ -273,5 +280,6 @@
    "requires": "B-20",
    "assert_only": true
   }
- }
+ },
+ "version": 1
 }

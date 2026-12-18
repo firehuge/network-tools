@@ -1,45 +1,28 @@
 # Security Policy
 
-## Supported versions
+## Supported Versions
+
+Matt's Master IT Tool (MMIT) is currently in **Public Beta (`0.x-beta`)**. Security fixes are applied to the latest public beta release on `github.com/firehuge/network-tools`.
 
 | Version | Supported |
-|---------|-----------|
-| 0.44.x (beta) | Yes |
-| 0.43.x (beta) | Until 0.44 is installed |
-| < 0.43  | No (upgrade recommended) |
+|---|---|
+| Latest `0.x-beta` release | Yes |
+| Older `0.x-beta` releases | No (upgrade to latest) |
 
-Security fixes ship on the current minor line. Upgrade with `install/server/upgrade.sh` (see `docs/UPGRADING.md`).
+## Verifying Releases
 
-## Reporting a vulnerability
+Every public beta release includes:
+- Ed25519 detached signatures (`.sig`) for release archives, `release.json`, and the CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json`).
+- SHA-256 checksums (`SHA256SUMS` + `SHA256SUMS.sig`).
+- Built-in updater downgrade protection (`app.updates` refuses releases older than or equal to the installed version unless `MMIT_ALLOW_DOWNGRADE=yes` is set by root).
 
-Please **do not** open a public GitHub issue for security bugs.
+## Reporting a Vulnerability
 
-Email the maintainer (repository owner contact on the GitHub profile) with:
+Please **do not** open a public GitHub issue for a security vulnerability.
 
-- Affected version / commit
-- Description and impact
-- Reproduction steps or a proof-of-concept
-- Whether you plan to disclose publicly and your preferred timeline
-
-You should receive an acknowledgement within 7 days. We aim to ship a fix or mitigation for confirmed issues before any coordinated disclosure.
-
-## Hardening summary (app defaults)
-
-- **CSRF**: session token required on cookie-authenticated state-changing requests (form field `csrf_token` or `X-CSRF-Token` header). API Bearer / agent token paths are exempt.
-- **Sessions**: signed cookie, `SameSite=Lax`, new session id at sign-in, server-side revocation at sign-out, 2h idle and 12h absolute timeouts (editable under Settings > Sign-in security). Set `MMIT_COOKIE_HTTPS=1` (or `MMIT_TLS=1`) behind TLS for the `Secure` flag. HSTS is set automatically when the request is HTTPS / `X-Forwarded-Proto: https`.
-- **Login**: three-scope lockouts (address+account, account, address) with exponential backoff, admin unlock, one generic error and equal timing for unknown names, brute-force alerts (one per day), fail2ban-format auth log, optional administrator network allowlist and MFA requirement. See [docs/security/DEPLOYMENT-SECURITY.md](docs/security/DEPLOYMENT-SECURITY.md).
-- **Passwords**: new passwords must be ≥12 chars with a letter and a digit. **Existing hashes and sessions are not rotated** by upgrades.
-- **Headers**: nonce-based CSP (no inline scripts or handlers, no external hosts, `frame-ancestors 'none'`), HSTS behind TLS, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy, COOP/CORP, `Cache-Control: no-store` on pages.
-- **Exposure**: keep MMIT behind a VPN, an identity-aware proxy (for example Cloudflare Access) or a TLS reverse proxy; do not publish the login page directly. API docs are administrator-only. CSV exports neutralise spreadsheet formulas.
-- **Uploads**: default 32 MiB cap (`MMIT_MAX_UPLOAD_BYTES`) and extension allow-list on helpers.
-- **Downloads**: path checks reject `..` / absolute escapes under data roots.
-- **Secrets at rest**: `session_secret` and Fernet `secrets.key` are created mode `0600` (existing keys are chmod'd, never rotated in place by this hardening).
-- **Bootstrap**: no shipped default admin password. Empty installs redirect to `/setup/first-admin`. Demo/e2e seeding requires `MMIT_SEED_DEMO=1` or `MMIT_E2E=1`.
-- **MFA**: optional TOTP for local accounts (opt-in); per-tenant `require_mfa` exists but defaults off and is not enforced on existing accounts until an admin turns it on.
-
-## Out of scope / deferred
-
-See the hardening notes in `docs/INSTALL.md` for operator checklist items (TLS termination, firewall, backup encryption passphrase, dependency upgrades deferred by compatibility).
+1. Use **GitHub Private Vulnerability Reporting** (Security Advisories) on `github.com/firehuge/network-tools`, or check `docs/security/security.txt`.
+2. Include the MMIT version, deployment OS/FIPS mode, reproduction steps or proof-of-concept, and expected impact.
+3. We aim to acknowledge reports within **72 hours**, triage and reproduce within **7 days**, and ship a patched signed release with an updated CycloneDX SBOM and VEX entry as soon as verified.
 
 ## Safe harbor
 

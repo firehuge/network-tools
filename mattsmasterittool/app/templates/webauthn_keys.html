@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block title %}Security keys{% endblock %}{% block body %}
+<div class="card u-b12974cb">
+<h1>Security keys and passkeys</h1>
+<p class="muted">A registered key is a second sign-in factor after your password and counts as multi-factor authentication for your organization's rules. You can also use an <a href="/settings/mfa">authenticator app</a>.</p>
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if not local %}<p class="muted">Your sign-in is managed by your identity provider, which handles multi-factor authentication.</p>
+{% else %}
+{% if rows %}
+<table><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Added</th><th scope="col">Last used</th><th scope="col">Status</th><th scope="col"></th></tr>
+{% for k in rows %}<tr><td>{{ k.name }}</td><td>{{ 'Passkey' if k.kind == 'passkey' else 'Security key' }}</td><td>{{ k.created }}</td><td>{{ k.last_used or 'never' }}</td>
+<td>{% if k.blocked %}<span class="pill u-dba2bd63">Blocked (sign count went backwards)</span>{% else %}Active{% endif %}</td>
+<td><form method="post" action="/me/webauthn/{{ k.id }}/remove" data-confirm="Remove this key?"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<input class="u-b5143a32" type="password" name="password" placeholder="Password" aria-label="Password to remove {{ k.name }}" required autocomplete="current-password"> <button class="btn sec">Remove</button></form></td></tr>{% endfor %}</table>
+{% else %}<p>No keys registered yet.</p>{% endif %}
+{% if rows|length < max_keys %}
+<h2>Add a key</h2>
+<p class="small muted">Relying party: <code>{{ rp }}</code>. Attestation: <b>{{ att }}</b>{% if att == 'direct' %}{% if allow %}, only the {{ allow|length }} approved authenticator model(s){% endif %}{% endif %}. User verification: {{ uvp }}.</p>
+<p><label for="wa-name">Name</label><input id="wa-name" maxlength="60" placeholder="e.g. Desk key"></p>
+<p><label for="wa-kind">Type</label><select id="wa-kind"><option value="key">Security key (USB, NFC)</option><option value="passkey">Passkey (this device or a password manager)</option></select></p>
+<p><label for="wa-password">Your password</label><input id="wa-password" type="password" autocomplete="current-password"></p>
+<p><button type="button" class="btn" data-wa="register">Register</button></p>
+<p id="wa-status" class="muted" role="status"></p>
+<script src="/static/webauthn.js?v={{ asset_v }}" defer></script>
+{% endif %}
+{% endif %}
+{% if fido_enabled %}
+<hr>
+<h2>Passkey / FIDO2 Sign-in Credentials</h2>
+<p class="muted small">Register a passkey or security key for direct sign-in on the login page. Enrolled credentials also count as an active MFA factor.</p>
+{% if fido_creds %}
+<table><tr><th scope="col">Label</th><th scope="col">Added</th><th scope="col">Last used</th><th scope="col">Status</th><th scope="col">Action</th></tr>
+{% for c in fido_creds %}<tr><td>{{ c.label }}</td><td>{{ c.created_at }}</td><td>{{ c.last_used_at or 'never' }}</td><td>{{ 'Revoked' if c.revoked_at else 'Active' }}</td>
+<td>{% if not c.revoked_at %}<form method="post" action="/auth/webauthn/revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="hidden" name="credential_id" value="{{ c.id }}"><button class="btn sec sm">Revoke</button></form>{% else %}Revoked{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">No passkeys registered yet.</p>{% endif %}
+<p><label for="fido-label">Passkey label</label><input id="fido-label" maxlength="60" placeholder="e.g. Work laptop passkey"></p>
+<p><button type="button" class="btn" data-wa="passkey-register">Register passkey</button></p>
+<p id="fido-status" class="muted" role="status"></p>
+<script src="/static/webauthn.js?v={{ asset_v }}" defer></script>
+{% endif %}
+</div>{% endblock %}

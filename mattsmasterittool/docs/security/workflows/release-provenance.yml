@@ -1,0 +1,39 @@
+# B-84: SLSA build provenance for MMIT public release assets.
+# Template for the public release repository (firehuge/network-tools). Copy this file to
+# .github/workflows/release-provenance.yml there; see docs/security/CI-SECURITY.md.
+# It adds GitHub/Sigstore signed provenance next to the existing Ed25519 SHA256SUMS.sig signature.
+name: Release provenance
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose assets get provenance (for example mmit-v0.46.0-beta.1)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  provenance:
+    name: Attest public release assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets
+          ls -l release-assets
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-assets/*

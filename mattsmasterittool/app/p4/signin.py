@@ -40,8 +40,8 @@ def page(request: Request, u=Depends(user)):
     cfg["sec_require_mfa_admins"] = ag.setting("sec_require_mfa_admins")
     locks = [dict(l, until_s=_fmt(l["until"]), left_min=max(1, l["seconds_left"] // 60)) for l in ag.list_locks()]
     events = [dict(e, ts_s=_fmt(e["ts"])) for e in ag.recent_events(100)]
-    from . import banner as _bn, profiles as _pf, atrest as _ar
-    return render(request, "signin_security.html", u, atrest=_ar.assess(include_host_details=True), gov={k: _pf.governed(k) for k, *_ in INT_FIELDS if _pf.governed(k)}, bn=_bn.config(), bn_modes=_bn.MODES, bn_presets=_bn.PRESETS, bn_neutral=_bn.NEUTRAL, cfg=cfg, int_fields=INT_FIELDS, locks=locks, events=events, summary=ag.summary(24),
+    from . import banner as _bn, profiles as _pf, atrest as _ar, oidc as _oidc, webauthn as _wa
+    return render(request, "signin_security.html", u, atrest=_ar.assess(include_host_details=True), ent_oidc=_oidc.ui_context(request), webauthn_cfg=_wa.ui_context(request), mtls_users=_oidc.list_mtls_users(), gov={k: _pf.governed(k) for k, *_ in INT_FIELDS if _pf.governed(k)}, bn=_bn.config(), bn_modes=_bn.MODES, bn_presets=_bn.PRESETS, bn_neutral=_bn.NEUTRAL, cfg=cfg, int_fields=INT_FIELDS, locks=locks, events=events, summary=ag.summary(24),
                   my_ip=ag.client_ip(request), msg=request.query_params.get("msg", ""))
 
 @router.post("/settings/security")

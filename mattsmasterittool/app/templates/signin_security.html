@@ -9,6 +9,8 @@
 <p><label><input type="checkbox" name="cloud_attested" value="1" {{ 'checked' if atrest.cloud_attested }}> Cloud volume encryption attested by platform administrator</label></p>
 <p><label for="atrest_note">Attestation note (provider, volume or KMS key reference)</label>
 <input id="atrest_note" name="cloud_note" value="{{ atrest.cloud_note }}" maxlength="200" placeholder="e.g. Encrypted cloud block storage (KMS managed)"></p>
+{% if atrest.db_backend is defined %}<p class="muted small">Database backend: <b>{{ atrest.db_backend }}</b>{% if atrest.db_backend != 'sqlite' %} ({{ 'ready' if atrest.db_backend_ready else 'not ready' }}){% endif %}
+ · Database-layer encryption: <b>{{ atrest.db_backend_encryption }}</b> · Transport: <b>{{ atrest.db_backend_tls }}</b></p>{% endif %}
 {% if atrest.attested_by %}<p class="muted small">Last attested by {{ atrest.attested_by }} at {{ atrest.attested_ts }}.</p>{% endif %}
 <p><button class="btn">Save attestation</button></p>
 </form>
@@ -43,6 +45,90 @@
 <table><tr><th>Time</th><th>Event</th><th>Address</th><th>Account</th><th>Detail</th></tr>
 {% for e in events %}<tr><td>{{ e.ts_s }}</td><td>{{ e.kind }}</td><td>{{ e.ip }}</td><td>{{ e.username }}</td><td>{{ e.detail }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No activity recorded yet.</td></tr>{% endfor %}</table>
 <p class="muted">Also written to <code>auth.log</code> in the data folder and to the service log, one line per event, for fail2ban (docs/security/fail2ban).</p></div>
+
+<div class="card" id="enterprise-sso"><h3>Enterprise Single Sign-On (OIDC) and Smart Card / mTLS</h3>
+<p class="muted">Optional OIDC Authorization Code + PKCE (S256) sign-in and trusted-proxy client certificate authentication. Platform administrator break-glass local password sign-in is always preserved.</p>
+<form method="post" action="/settings/security/oidc">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<p><label><input type="checkbox" name="ent_oidc_enabled" value="1" {{ 'checked' if ent_oidc.enabled }}> Enable Enterprise OIDC SSO</label></p>
+<label for="ent_oidc_provider_name">Provider display name</label>
+<input id="ent_oidc_provider_name" name="ent_oidc_provider_name" value="{{ ent_oidc.provider_name }}" maxlength="80" placeholder="Okta, Microsoft Entra ID, Keycloak, ADFS">
+<label for="ent_oidc_issuer">Issuer URL (HTTPS)</label>
+<input id="ent_oidc_issuer" name="ent_oidc_issuer" value="{{ ent_oidc.issuer }}" placeholder="https://idp.example.com/oauth2/default">
+<label for="ent_oidc_client_id">Client ID</label>
+<input id="ent_oidc_client_id" name="ent_oidc_client_id" value="{{ ent_oidc.client_id }}" maxlength="200">
+<label for="ent_oidc_client_secret">Client secret {% if ent_oidc.has_secret %}(encrypted secret stored; leave blank to keep){% endif %}</label>
+<input id="ent_oidc_client_secret" name="ent_oidc_client_secret" type="password" autocomplete="new-password">
+<label for="ent_oidc_scopes">Scopes</label>
+<input id="ent_oidc_scopes" name="ent_oidc_scopes" value="{{ ent_oidc.scopes }}" maxlength="200">
+<label for="ent_oidc_username_claim">Username claim</label>
+<input id="ent_oidc_username_claim" name="ent_oidc_username_claim" value="{{ ent_oidc.username_claim }}" maxlength="80">
+<label for="ent_oidc_groups_claim">Groups or roles claim</label>
+<input id="ent_oidc_groups_claim" name="ent_oidc_groups_claim" value="{{ ent_oidc.groups_claim }}" maxlength="80">
+<label for="ent_oidc_role_map">Claim-to-role mapping (JSON object or one group=Role per line)</label>
+<textarea id="ent_oidc_role_map" name="ent_oidc_role_map" rows="3" placeholder='{"mmit-network": "Network", "mmit-isso": "ISSO"}'>{{ ent_oidc.role_map }}</textarea>
+<label for="ent_oidc_unmapped_policy">Unmapped user policy</label>
+<select id="ent_oidc_unmapped_policy" name="ent_oidc_unmapped_policy">
+<option value="deny" {{ 'selected' if ent_oidc.unmapped_policy == 'deny' }}>Deny sign-in (least privilege)</option>
+<option value="customer" {{ 'selected' if ent_oidc.unmapped_policy == 'customer' }}>Assign Customer portal role</option>
+</select>
+<label for="ent_oidc_base_url">Public base URL override (optional)</label>
+<input id="ent_oidc_base_url" name="ent_oidc_base_url" value="{{ ent_oidc.base_url }}" placeholder="https://mmit.example.com">
+<p class="muted small">Redirect URI: <code>{{ ent_oidc.redirect_uri }}</code></p>
+<p><label><input type="checkbox" name="ent_oidc_auto_create" value="1" {{ 'checked' if ent_oidc.auto_create }}> Auto-create accounts on first SSO sign-in</label></p>
+<p><label><input type="checkbox" name="ent_oidc_allow_admin" value="1" {{ 'checked' if ent_oidc.allow_admin }}> Allow claim mapping to Admin role</label></p>
+<p><label><input type="checkbox" name="ent_oidc_require_sso_standard" value="1" {{ 'checked' if ent_oidc.require_sso_standard }}> Require SSO for standard users (local break-glass platform admin login stays available)</label></p>
+<hr>
+<h4>Client Certificate (mTLS / PIV-CAC) Header Authentication</h4>
+<p>Trusted proxy CIDR status: <span class="pill {{ 'green' if ent_oidc.trusted_proxy_configured else 'grey' }}">{{ 'Configured (' ~ ent_oidc.trusted_proxy_cidr_count ~ ' CIDR)' if ent_oidc.trusted_proxy_configured else 'Not configured (fail-closed)' }}</span></p>
+<p class="muted small">Client certificate headers (<code>X-SSL-Client-Verify</code>, <code>X-SSL-Client-S-DN</code>, <code>X-SSL-Client-SAN-UPN</code>) are ignored unless <code>MMIT_TRUSTED_PROXY_CIDRS</code> is set in the service environment and matches the peer socket address.</p>
+<p><label><input type="checkbox" name="ent_mtls_enabled" value="1" {{ 'checked' if ent_oidc.mtls_enabled }}> Enable mTLS / PIV-CAC header authentication</label></p>
+<p><label><input type="checkbox" name="ent_mtls_auto_match_email" value="1" {{ 'checked' if ent_oidc.mtls_auto_match_email }}> Allow SAN UPN / CN fallback matching against active user email or username</label></p>
+<p><button class="btn">Save enterprise auth settings</button></p>
+</form>
+{% if mtls_users %}
+<h4>Client certificate user mappings</h4>
+<table aria-label="Client certificate user mappings">
+<thead><tr><th scope="col">User</th><th scope="col">Active</th><th scope="col">Subject DN / SAN UPN mapping</th></tr></thead>
+<tbody>
+{% for mu in mtls_users %}
+<tr>
+<td>{{ mu.username }}</td>
+<td>{{ 'Yes' if mu.active else 'No' }}</td>
+<td>
+<form method="post" action="/settings/security/mtls-link" class="row">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<input type="hidden" name="user_id" value="{{ mu.id }}">
+<label class="sr-only" for="mtls_dn_{{ mu.id }}">Subject DN for {{ mu.username }}</label>
+<input id="mtls_dn_{{ mu.id }}" name="subject_dn" value="{{ mu.subject_dn }}" placeholder="CN=user.example,OU=IT">
+<label class="sr-only" for="mtls_upn_{{ mu.id }}">SAN UPN for {{ mu.username }}</label>
+<input id="mtls_upn_{{ mu.id }}" name="san_upn" value="{{ mu.san_upn }}" placeholder="user@example.com">
+<button class="btn sm">Save</button>
+</form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+</div>
+
+
+<div class="card" id="webauthn-auth"><h3>Passkeys &amp; Security Keys (WebAuthn / FIDO2)</h3>
+<p class="muted">Opt-in phishing-resistant authentication using hardware security keys or platform passkeys (ES256 / RS256, offline verification). Off by default. Enrolled passkeys and security keys also qualify accounts for the NIST SP 800-63B-4 MFA password length threshold (<a href="/settings/password-policy">Password policy</a>).</p>
+<p>Status: <span class="pill {{ 'green' if webauthn_cfg and webauthn_cfg.enabled else 'grey' }}">{{ 'Enabled' if webauthn_cfg and webauthn_cfg.enabled else 'Disabled' }}</span> &middot; Active credentials: <b>{{ webauthn_cfg.enrolled_count if webauthn_cfg else 0 }}</b></p>
+<form method="post" action="/settings/security/webauthn">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<p><label><input type="checkbox" name="webauthn_enabled" value="1" {{ 'checked' if webauthn_cfg and webauthn_cfg.enabled }}> Enable WebAuthn / FIDO2 passkey and security key sign-in</label></p>
+<label for="wa_rp_id">Relying Party ID (domain name, blank = auto: {{ webauthn_cfg.effective_rp_id if webauthn_cfg else 'localhost' }})</label>
+<input id="wa_rp_id" name="webauthn_rp_id" value="{{ webauthn_cfg.rp_id if webauthn_cfg else '' }}" placeholder="mmit.example.com" maxlength="120">
+<label for="wa_rp_name">Relying Party display name</label>
+<input id="wa_rp_name" name="webauthn_rp_name" value="{{ webauthn_cfg.rp_name if webauthn_cfg else 'MMIT' }}" maxlength="80">
+<label for="wa_origins">Allowed origins (comma or space separated, blank = auto: {{ (webauthn_cfg.effective_origins|join(', ')) if webauthn_cfg else '' }})</label>
+<input id="wa_origins" name="webauthn_origins" value="{{ webauthn_cfg.origins if webauthn_cfg else '' }}" placeholder="https://mmit.example.com" maxlength="500">
+<p><button class="btn">Save passkey settings</button></p>
+</form>
+</div>
 
 <div class="card" id="banner"><h3>Sign-in consent banner</h3>
 <p class="muted">Shows a notice before anyone can sign in (local login, multi-factor step, SSO and CAC, and the customer portal's sign-in). The visitor must tick the box and continue. Each acknowledgement is recorded in the audit log; after a successful sign-in it is recorded again with the user, the time and the source address. Changing the text asks everyone again. This is separate from the login banner on network devices.</p>

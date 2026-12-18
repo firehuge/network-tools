@@ -138,6 +138,12 @@
   "reason": "sign-in, sign-out and first-run flow"
  },
  {
+  "path": "/auth/",
+  "match": "prefix",
+  "kind": "auth",
+  "reason": "Enterprise OIDC SSO and mTLS/PIV sign-in endpoints"
+ },
+ {
   "path": "/me/",
   "match": "prefix",
   "kind": "auth",

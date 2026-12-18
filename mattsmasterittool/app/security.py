@@ -313,7 +313,7 @@ class RequestSizeMiddleware:
         await self.app(scope, counted, send)
 
 
-_REDIR_EXEMPT = ("/sso/", "/scim/")   # these hand the browser to the configured identity provider on purpose
+_REDIR_EXEMPT = ("/sso/", "/scim/", "/auth/oidc/")   # these hand the browser to the configured identity provider on purpose
 
 def _is_external_location(loc: str, host: str) -> bool:
     l = loc.strip()

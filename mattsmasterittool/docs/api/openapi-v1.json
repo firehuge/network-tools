@@ -216,6 +216,7 @@
         "flows": {
           "clientCredentials": {
             "scopes": {
+              "admin:read": "Authentication and enterprise SSO status (no secrets)",
               "alerts:read": "Alerts (monitoring and security) with state and timing",
               "assets:read": "Devices (assets): name, type, vendor, model, OS, address, site, status",
               "assets:write": "Create and update assets (allow-listed fields)",
@@ -2331,6 +2332,214 @@
         "summary": "API token-use audit report",
         "tags": [
           "Audit"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/status": {
+      "get": {
+        "description": "Read-only password policy (NIST SP 800-63B-4 profile, blocklist, history) and WebAuthn/FIDO2 enrollment status. Never returns secrets or credentials.",
+        "operationId": "getAuthMfaStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "blocklist_count": {
+                      "description": "Total entries in the offline breached-password blocklist",
+                      "type": "string"
+                    },
+                    "history_count": {
+                      "description": "Number of previous passwords remembered to prevent reuse",
+                      "type": "string"
+                    },
+                    "min_len_mfa": {
+                      "description": "Effective minimum password length for accounts with MFA",
+                      "type": "string"
+                    },
+                    "min_len_single_factor": {
+                      "description": "Effective minimum password length for single-factor accounts",
+                      "type": "string"
+                    },
+                    "nist_63b4_enabled": {
+                      "description": "Whether the NIST SP 800-63B-4 password profile is enabled",
+                      "type": "string"
+                    },
+                    "webauthn_enabled": {
+                      "description": "Whether opt-in WebAuthn/FIDO2 authentication is enabled",
+                      "type": "string"
+                    },
+                    "webauthn_enrolled_count": {
+                      "description": "Count of active (non-revoked) WebAuthn/FIDO2 credentials enrolled",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets)",
+        "tags": [
+          "Security"
+        ]
+      }
+    },
+    "/api/v1/auth/sso/status": {
+      "get": {
+        "description": "Read-only enterprise authentication configuration status for OIDC SSO and fail-closed mTLS/PIV proxy header auth. Never returns client secrets or credentials.",
+        "operationId": "getAuthSsoStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "client_id_configured": {
+                      "description": "Whether an OIDC client ID is configured",
+                      "type": "string"
+                    },
+                    "client_secret_configured": {
+                      "description": "Whether an encrypted OIDC client secret is stored",
+                      "type": "string"
+                    },
+                    "groups_claim": {
+                      "description": "Claim name used for group/role mapping",
+                      "type": "string"
+                    },
+                    "issuer_url": {
+                      "description": "Configured OIDC issuer URL (empty when disabled or unset)",
+                      "type": "string"
+                    },
+                    "mtls_enabled": {
+                      "description": "Whether mTLS / PIV-CAC header authentication is enabled",
+                      "type": "string"
+                    },
+                    "oidc_enabled": {
+                      "description": "Whether enterprise OIDC SSO is enabled",
+                      "type": "string"
+                    },
+                    "provider_name": {
+                      "description": "Configured identity provider display name",
+                      "type": "string"
+                    },
+                    "require_sso_standard_users": {
+                      "description": "Whether local password sign-in is disabled for non-platform-admin users",
+                      "type": "string"
+                    },
+                    "trusted_proxy_cidr_count": {
+                      "description": "Number of valid CIDRs configured in MMIT_TRUSTED_PROXY_CIDRS",
+                      "type": "string"
+                    },
+                    "trusted_proxy_configured": {
+                      "description": "Whether MMIT_TRUSTED_PROXY_CIDRS has at least one valid CIDR",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get enterprise OIDC SSO and mTLS authentication status (no secrets)",
+        "tags": [
+          "Security"
         ]
       }
     },
@@ -16019,6 +16228,22 @@
                       "description": "Operator attestation note (for example EBS/KMS volume)",
                       "type": "string"
                     },
+                    "db_backend": {
+                      "description": "Configured database backend: sqlite (default), sqlcipher or postgresql",
+                      "type": "string"
+                    },
+                    "db_backend_encryption": {
+                      "description": "Database-layer encryption provided by the configured backend",
+                      "type": "string"
+                    },
+                    "db_backend_ready": {
+                      "description": "True if the configured backend is usable by MMIT in this release",
+                      "type": "boolean"
+                    },
+                    "db_backend_tls": {
+                      "description": "Transport encryption posture of the configured backend (PostgreSQL sslmode verify-full or verify-ca)",
+                      "type": "string"
+                    },
                     "db_encrypted": {
                       "description": "True if the SQLite database file does not have a plaintext SQLite header",
                       "type": "boolean"
@@ -18984,6 +19209,9 @@
     },
     {
       "name": "Reports"
+    },
+    {
+      "name": "Security"
     },
     {
       "name": "Service desk"
