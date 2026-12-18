@@ -19,3 +19,5 @@ bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_pwpolicy.p
 bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_servicenow.py:generic-api-key:224
 fe3864a30b4c32c938e241341f51f9755347ac16:mattsmasterittool/tests/test_netpatch_live_verify.py:generic-api-key:18
 798e7070f9e8ede280e9af57f4888d5da7a9145b:mattsmasterittool/tests/test_b81_catalog_framework.py:generic-api-key:324
+2813bcff9cb6fcc40c149bffc23d13432cc9bb91:mattsmasterittool/tests/test_b38_netbox.py:generic-api-key:30
+2813bcff9cb6fcc40c149bffc23d13432cc9bb91:mattsmasterittool/tests/test_b38_netbox.py:generic-api-key:31
