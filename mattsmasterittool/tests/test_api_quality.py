@@ -112,6 +112,10 @@ with TestClient(app) as web, TestClient(app) as ta, TestClient(app) as tb, TestC
     assert api.get("/api/v1/tickets?limit=3", headers=H(TA, **{"If-None-Match": 'W/' + r3.headers["etag"] + ', "x"'})).status_code == 304; ok("weak validators and lists are understood")
 
     # ---- idempotent creates ----
+    from app.p4 import apiwrite as _aw
+    for _oid in (O["A"], O["B"], CH):
+        _aw.set_write_toggle(_oid, "tickets:write", True, "test")
+        _aw.set_write_toggle(_oid, "assets:write", True, "test")
     body = {"title": "Router 192.0.2.10 down", "priority": "P2", "description": "link flapping", "asset_id": AA["A"][0]}
     def mk(key, b=body, tk=TA, path="/api/v1/tickets"): return api.post(path, json=b, headers=H(tk, **({"Idempotency-Key": key} if key else {})))
     r = mk(None); assert r.status_code == 400 and err(r)["code"] == "idempotency_key_required"; ok("a create without Idempotency-Key is refused")

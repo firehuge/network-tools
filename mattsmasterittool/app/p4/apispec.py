@@ -10,6 +10,9 @@ from .. import main as _main   # loads every module and route first (matters whe
 from . import tenancy as ten
 from . import apiq
 from . import apiread as R
+from . import inbound_webhooks
+from . import apiwrite
+from . import catfulfill
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -28,16 +31,50 @@ PUBLIC = {
     ("GET", "/api/v1/assets/{aid}"): _I("getAsset", "Get one asset", "assets:read", "Assets", apiq.COLS_ASSETS),
     ("POST", "/api/v1/assets"): dict(id="createAsset", kind="create", summary="Create an asset", scope="assets:write", tag="Assets", model="AssetIn", cols=apiq.COLS_ASSETS,
                                       desc="Creates an asset for the token's customer (or a customer below it). An asset with the same name in that customer is a 409. Requires Idempotency-Key."),
+    ("PATCH", "/api/v1/assets/{aid}"): dict(id="updateAsset", kind="update", summary="Update an asset (allow-listed fields)", scope="assets:write", tag="Assets", model="AssetPatchIn", cols=apiq.COLS_ASSETS,
+                                            desc="Updates allow-listed asset fields. Path parameter aid accepts numeric ID, serial:<val>, hostname:<val>, external:<val>, or an identifier matched by external_id, serial or hostname within the token's customer. Requires per-tenant assets:write toggle and If-Match."),
     ("GET", "/api/v1/findings"): _L("listFindings", "List findings", "findings:read", "Findings", apiq.COLS_FINDINGS, extra=("status",),
                                     desc="status is the older exact-match filter; f_status uses the list grammar."),
+    ("GET", "/api/v1/findings/{fid}"): _I("getFinding", "Get one finding", "findings:read", "Findings", apiwrite.COLS_FINDING_DETAIL),
+    ("POST", "/api/v1/findings"): dict(id="pushFindings", kind="create", summary="Push scanner findings (bulk)", scope="findings:write", tag="Findings", model="FindingsBulkIn", cols=apiwrite.COLS_FINDINGS_BULK,
+                                        desc="Bulk upserts 1 to 200 findings tagged with the scanner source (e.g. tenable, qualys, crowdstrike, defender). Requires per-tenant findings:write toggle and Idempotency-Key."),
+    ("PATCH", "/api/v1/findings/{fid}"): dict(id="updateFinding", kind="update", summary="Mark a finding fixed or reopened", scope="findings:write", tag="Findings", model="FindingPatchIn", cols=apiwrite.COLS_FINDING_DETAIL,
+                                              desc="Updates finding status to Fixed or Reopened/Open only (compliance verdicts are never writable over the API). Requires per-tenant findings:write toggle and If-Match."),
     ("GET", "/api/v1/systems"): _L("listSystems", "List RMF systems", "grc:read", "GRC", apiq.COLS_SYSTEMS),
     ("GET", "/api/v1/systems/{sid}/poam"): _O("getSystemPoam", "OSCAL POA&M for a system", "grc:read", "GRC", "An OSCAL plan-of-action-and-milestones document."),
     ("GET", "/api/v1/esign/verify"): _O("verifyEsign", "Verify the e-signature chain", "esign:read", "GRC"),
     ("GET", "/api/v1/changes"): _L("listChanges", "List changes with approvals", "changes:read", "Changes", apiq.COLS_CHANGES, extra=("since",), desc="Each change carries its approvals. since is the older filter for start >= date."),
+    ("GET", "/api/v1/changes/{cid}"): _I("getChange", "Get one change", "changes:read", "Changes", apiwrite.COLS_CHANGE_DETAIL),
+    ("POST", "/api/v1/changes"): dict(id="createChange", kind="create", summary="Create a change request (Draft)", scope="changes:write", tag="Changes", model="ChangeIn", cols=apiwrite.COLS_CHANGE_DETAIL,
+                                       desc="Creates a Draft change request for the token's customer. Approvals remain human-only. Requires per-tenant changes:write toggle and Idempotency-Key."),
+    ("PATCH", "/api/v1/changes/{cid}"): dict(id="updateChange", kind="update", summary="Update change status or implementation result", scope="changes:write", tag="Changes", model="ChangePatchIn", cols=apiwrite.COLS_CHANGE_DETAIL,
+                                             desc="Updates implementation status (Approved and Rejected are human-only and never writable via API), implementation result, close code or window. Requires per-tenant changes:write toggle and If-Match."),
+    ("POST", "/api/v1/changes/{cid}/evidence"): dict(id="addChangeEvidence", kind="create", summary="Attach implementation evidence to a change", scope="changes:write", tag="Changes", model="ChangeEvidenceIn", cols=apiwrite.COLS_CHANGE_EVIDENCE,
+                                                     desc="Records masked implementation logs or verification results on a change. Requires per-tenant changes:write toggle and Idempotency-Key."),
+    ("GET", "/api/v1/catalog"): dict(id="listCatalog", kind="keyset", summary="List service catalog items for this organization", scope="catalog:read", tag="Catalog", cols=catfulfill.COLS_CATALOG, extra=("include_disabled",),
+                                     desc="Lists service catalog items with Auto-fulfilled vs Manual mode, supported vendors/OSes, and per-org enabled status. Pages with limit (100 default, 1000 max) and after_id."),
+    ("PATCH", "/api/v1/catalog/{cid}/visibility"): dict(id="setCatalogVisibility", kind="update", summary="Enable or hide a service catalog item for this organization", scope="catalog:write", tag="Catalog", model="CatalogVisibilityIn", cols=catfulfill.COLS_VISIBILITY,
+                                                        desc="Per-tenant toggle to show or hide a catalog item from requesters in this organization."),
+    ("GET", "/api/v1/catalog/{cid}/asset-schema"): dict(id="getCatalogAssetSchema", kind="item", summary="Resolve vendor/OS form schema and push target for an asset", scope="catalog:read", tag="Catalog", cols=catfulfill.COLS_ASSET_SCHEMA, extra=("asset_id",),
+                                                        desc="Detects the target asset's vendor/OS, standalone vs controller-managed push target, effective fulfillment mode, and vendor-specific form fields."),
+    ("POST", "/api/v1/catalog/{cid}/order"): dict(id="orderCatalogItem", kind="create", summary="Submit a service catalog request", scope="catalog:write", tag="Catalog", model="CatalogOrderIn", cols=catfulfill.COLS_ORDER_OUT,
+                                                  desc="Submits a service catalog request, opening a ticket, linked change (if required) with ITIL 4 / ISO 20000-1 approvals, and a pending/manual fulfillment record with preview. Never executes fulfillment before approval. Requires Idempotency-Key."),
+    ("GET", "/api/v1/catalog/fulfillments"): dict(id="listCatalogFulfillments", kind="keyset", summary="List service catalog fulfillment records", scope="catalog:read", tag="Catalog", cols=catfulfill.COLS_FULFILLMENT, extra=("change_id", "ticket_id", "status"),
+                                                  desc="Lists catalog fulfillment records scoped to this customer. Pages with limit (100 default, 1000 max) and after_id."),
+    ("GET", "/api/v1/catalog/fulfillments/{fid}"): _I("getCatalogFulfillment", "Get one catalog fulfillment record with preview and output", "catalog:read", "Catalog", catfulfill.COLS_FULFILLMENT),
+    ("POST", "/api/v1/catalog/fulfillments/{fid}/execute"): dict(id="executeCatalogFulfillment", kind="create", summary="Execute an already-approved catalog fulfillment", scope="catalog:write", tag="Catalog", model="CatalogExecuteIn", cols=catfulfill.COLS_FULFILLMENT,
+                                                                 desc="Runs the registered fulfiller for an already-Approved fulfillment record. Strictly refuses execution (409 approval_required) before approval, and is idempotent if already succeeded."),
     ("GET", "/api/v1/tickets"): _L("listTickets", "List tickets", "tickets:read", "Tickets", apiq.COLS_TICKETS, extra=("status",), desc="No notes or attachments. status is the older exact-match filter."),
     ("GET", "/api/v1/tickets/{tid}"): _I("getTicket", "Get one ticket", "tickets:read", "Tickets", apiq.COLS_TICKETS + [("description", "Description"), ("ticket_key", "Key")]),
     ("POST", "/api/v1/tickets"): dict(id="createTicket", kind="create", summary="Create a ticket", scope="tickets:write", tag="Tickets", model="TicketIn", cols=apiq.COLS_TICKETS,
                                        desc="Creates a ticket for the token's customer (or a customer below it) as the API client. Requires Idempotency-Key."),
+    ("PATCH", "/api/v1/tickets/{tid}"): dict(id="updateTicket", kind="update", summary="Update ticket status, assignee, priority or group", scope="tickets:write", tag="Tickets", model="TicketPatchIn", cols=apiq.COLS_TICKETS + [("description", "Description"), ("ticket_key", "Key")],
+                                             desc="Updates allow-listed ticket fields, including close (Closed/Resolved) and reopen (Open/In Progress). Requires per-tenant tickets:write toggle and If-Match."),
+    ("POST", "/api/v1/tickets/{tid}/notes"): dict(id="addTicketNote", kind="create", summary="Add a note to a ticket", scope="tickets:write", tag="Tickets", model="TicketNoteIn", cols=apiwrite.COLS_TICKET_NOTE,
+                                                  desc="Adds an internal or customer-visible note to a ticket. Requires per-tenant tickets:write toggle and Idempotency-Key."),
+    ("POST", "/api/v1/events/inbound"): dict(id="ingestInboundEvent", kind="create", summary="Receive an HMAC-signed inbound event", scope="events:write", tag="Events",
+                                             model="InboundEventIn", cols=inbound_webhooks.COLS_INBOUND_EVENT, hmac=True,
+                                             desc="Receives an HMAC-SHA256 signed event from an external monitoring or SIEM tool (Splunk, Zabbix, PRTG) and creates an alert or incident for the target customer. Requires X-MMIT-Signature (t=<unix>,v1=<hex>) and Idempotency-Key."),
     ("GET", "/api/v1/finance"): dict(id="getFinance", kind="paged_object", summary="Contracts and budgets", scope="finance:read", tag="Finance",
                                       desc="Object with contracts and budgets, paged together: limit (100 by default, 1000 at most) and page apply to each list; next_page is null on the last page."),
     ("GET", "/api/v1/software"): _L("listSoftware", "Software inventory per device", "software:read", "Software", apiq.COLS_SOFTWARE),
@@ -45,6 +82,9 @@ PUBLIC = {
                                     desc="Installs and named users per product in this customer. Shared entitlement pools are not shown (they span customers)."),
     ("GET", "/api/v1/audit"): dict(id="listAudit", kind="keyset", summary="Audit log of this customer's people", scope="audit:read", tag="Audit", extra=("since", "until"),
                                     desc="Hash-chained audit entries by this customer's people and this API client. Pages with limit and after_id; since and until are dates."),
+    ("GET", "/api/v1/audit/tokens"): dict(_P("listTokenAudit", "API token-use audit report", "audit:read", "Audit", apiq.COLS_TOKEN_AUDIT,
+                                             desc="Per-key API usage summary (request counts, 2xx/401/403/4xx/5xx, last used, last direct IP, top endpoints) over the last days (1-365, default 30), scoped to this token's allowed customers. Never returns raw secrets or full hashes."),
+                                          extra=("days",)),
     ("GET", "/api/v1/vulns"): _P("listVulns", "Open CVEs with BOD 26-04 due dates", "vulns:read", "Vulnerabilities", apiq.COLS_VULNS),
     ("GET", "/api/v1/edge-eos"): _P("listEdgeEos", "BOD 26-02 end-of-support edge devices", "edge:read", "Vulnerabilities", apiq.COLS_EDGE),
     ("GET", "/api/v1/alerts"): _L("listAlerts", "List alerts", "alerts:read", "Alerts", R.COLS_ALERTS, extra=("status",),
@@ -54,6 +94,10 @@ PUBLIC = {
                                          desc="The Expiring soon list: status is expired, critical (7 days or less by default), warning (30 days or less by default) or healthy. Metadata only: keys and PEM are never returned. Filters use the list grammar, e.g. f_status=critical."),
     ("GET", "/api/v1/compliance/finding-controls"): _P("listFindingControls", "Finding-to-control map with owners", "compliance:read", "Compliance", R.COLS_FCTRL,
                                                        desc="Which controls each finding maps to (STIG, SCAP, CVE or manual), with the finding's owner or the device's owner team. owner needs pii:read. Control IDs only, no benchmark text."),
+    ("GET", "/api/v1/compliance/export/pdf"): dict(id="exportCompliancePdf", kind="doc", media_type="application/pdf", summary="Download compliance auditor Executive Summary PDF", scope="compliance:read", tag="Compliance",
+                                                   desc="Offline Executive Summary PDF built from the single compliance status rule. Optional org_id and asset_id narrow the scope (within the token's allowed customers). Personal details (prepared_by, exception/action-item owners) need pii:read."),
+    ("GET", "/api/v1/compliance/export/zip"): dict(id="exportComplianceZip", kind="doc", media_type="application/zip", summary="Download compliance auditor ZIP package", scope="compliance:read", tag="Compliance",
+                                                   desc="Deterministic offline auditor ZIP containing executive-summary.pdf, CSV/JSON device/control/finding/exception tables, redacted evidence proofs, SHA256SUMS, manifest.json and manifest.sig. Optional org_id and asset_id narrow the scope. Personal details need pii:read."),
     ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
     ("GET", "/api/v1/configs"): _L("listConfigs", "List configuration backups", "configs:read", "Configurations", R.COLS_CONFIGS, desc="Metadata only. who needs pii:read."),
@@ -82,6 +126,12 @@ PUBLIC = {
 _ENV = {"count": True, "next_after_id": True, "next_page": True, "total": True}
 _CONTRACT = ("asset_id", "category", "cost", "id", "kind", "name", "org_id", "owner", "renewal_date", "start", "tbm_pool", "tbm_solution", "tbm_tower", "vendor")
 _EXTRA_TREES = {
+    ("GET", "/api/v1/catalog"): {"items": {c[0]: True for c in catfulfill.COLS_CATALOG}, "count": True, "next_after_id": True},
+    ("PATCH", "/api/v1/catalog/{cid}/visibility"): {"id": True, "org_id": True, "enabled": True},
+    ("GET", "/api/v1/catalog/{cid}/asset-schema"): True,
+    ("GET", "/api/v1/catalog/fulfillments"): {"items": {c[0]: True for c in catfulfill.COLS_FULFILLMENT}, "count": True, "next_after_id": True},
+    ("GET", "/api/v1/catalog/fulfillments/{fid}"): {**{c[0]: True for c in catfulfill.COLS_FULFILLMENT}, "preview": True, "output": True},
+    ("POST", "/api/v1/catalog/fulfillments/{fid}/execute"): {**{c[0]: True for c in catfulfill.COLS_FULFILLMENT}, "preview": True, "output": True},
     ("GET", "/api/v1/audit"): {"items": {k: True for k in ("action", "hash", "id", "org_id", "prev_hash", "token_id", "ts", "who")}, "count": True, "next_after_id": True},
     ("GET", "/api/v1/esign/verify"): {k: True for k in ("active_alg", "algorithms", "head", "ok", "records", "unverifiable", "unverifiable_note")} | {"problems": {"id": True, "problem": True}},
     ("GET", "/api/v1/finance"): {"budgets": {k: True for k in ("amount", "category", "fy", "org_id")}, "contracts": {k: True for k in _CONTRACT},
@@ -97,7 +147,7 @@ def _tree(key, m):
     if m["kind"] in ("doc", "oauth"): return None   # the OpenAPI document itself; the token answer (exempt)
     cols = {c[0]: True for c in m.get("cols") or ()} | _SUB.get(key, {})
     if m["kind"] in ("list", "list_py"): return {"items": cols, **_ENV}
-    if m["kind"] in ("create", "item"): return cols
+    if m["kind"] in ("create", "item", "update"): return cols
     raise KeyError(f"no field allow-list for {key}")
 
 ALLOW = {k: _tree(k, m) for k, m in PUBLIC.items()}
@@ -135,13 +185,15 @@ INTERNAL.update(_UI(("GET", "/api/{name}"), ("GET", "/api/dcim/models"), ("GET",
 INTERNAL.update({(m, "/api/v{ver:int}/{rest:path}"): GUARD for m in ("GET", "POST", "PUT", "PATCH", "DELETE")})
 
 _TYPE = {"int": {"type": "integer"}, "num": {"type": "number"}, "money": {"type": "number"}, "bool": {"type": "boolean"}, "date": {"type": "string", "format": "date"},
-         "datetime": {"type": "string"}, "enum": {"type": "string"}, "text": {"type": "string"}}
+         "datetime": {"type": "string"}, "enum": {"type": "string"}, "text": {"type": "string"}, "list_int": {"type": "array", "items": {"type": "integer"}}}
 _ERR = {"400": ("BadRequest", "Malformed request or an unknown filter, sort or parameter (error.code invalid_query, invalid_filter, invalid_parameter, invalid_json)"),
         "401": ("Unauthorized", "Missing, invalid, expired or revoked token (error.code missing_token, invalid_token)"),
         "403": ("Forbidden", "Token lacks the scope, or the address is not allowed (error.code insufficient_scope, ip_not_allowed, org_not_allowed)"),
         "404": ("NotFound", "No such record in this token's customer"),
-        "409": ("Conflict", "Conflict (already_exists, idempotency_in_progress, idempotency_key_conflict: the Idempotency-Key was used by another key of this client)"),
-        "422": ("Unprocessable", "Body failed validation (validation_error) or the Idempotency-Key was reused for a different request (idempotency_key_reuse)"),
+        "409": ("Conflict", "Conflict (already_exists, ambiguous_asset, idempotency_in_progress, idempotency_key_conflict: the Idempotency-Key was used by another key of this client)"),
+        "412": ("PreconditionFailed", "If-Match ETag does not match the current record (error.code precondition_failed)"),
+        "422": ("Unprocessable", "Body failed validation (validation_error), invalid status transition (invalid_transition), or Idempotency-Key reuse (idempotency_key_reuse)"),
+        "428": ("PreconditionRequired", "If-Match header with the current ETag is required on PATCH (error.code precondition_required)"),
         "429": ("RateLimited", "Rate limit exceeded; see Retry-After (error.code rate_limited)")}
 _HDR = {"X-RateLimit-Limit": "Requests allowed per minute for this API client", "X-RateLimit-Remaining": "Requests left in this minute", "X-RateLimit-Reset": "Unix time the window resets",
         "X-API-Version": "API major version that answered", "X-Request-Id": "Request id; quote it when reporting a problem"}
@@ -150,7 +202,7 @@ def _props(cols):
     return {c[0]: dict(_TYPE.get(c[2] if len(c) > 2 else "text"), description=c[1]) for c in cols}
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
-SINGLE = ("create", "doc", "item", "oauth", "object", "whoami")   # one record or one document, nothing to page
+SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
 SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
@@ -182,7 +234,7 @@ def _resp(code):
 def _op(method, path, m, op):
     ps = [p for p in op.get("parameters", []) if p["name"] not in ("limit", "after_id", "page", "q", "sort")]
     for p in ps: p.pop("title", None); p.setdefault("schema", {}).pop("title", None)
-    extra = {"status": "Exact match on status (older filter, kept for v1)", "since": "Only rows on or after this date (YYYY-MM-DD)", "changed_since": "Only rows whose last_changed is on or after this date or date-time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)", "until": "Only rows on or before this date (YYYY-MM-DD)"}
+    extra = {"status": "Exact match on status (older filter, kept for v1)", "since": "Only rows on or after this date (YYYY-MM-DD)", "changed_since": "Only rows whose last_changed is on or after this date or date-time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)", "until": "Only rows on or before this date (YYYY-MM-DD)", "days": "Report window in days (1 to 365, default 30)"}
     have = {p["name"] for p in ps}
     for e in m.get("extra", ()):
         if e not in have: ps.append({"name": e, "in": "query", "schema": {"type": "string"}, "description": extra[e]})
@@ -206,13 +258,33 @@ def _op(method, path, m, op):
     elif k == "item":
         out["responses"] = {"200": {"description": "The record", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}, "304": {"description": "Not modified"}}
     elif k == "create":
-        mod = {"TicketIn": apiq.TicketIn, "AssetIn": apiq.AssetIn}[m["model"]].model_json_schema()
+        _MODS = {"TicketIn": apiq.TicketIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
+                 "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
+                 "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn}
+        mod = _MODS[m["model"]].model_json_schema()
+        if m.get("hmac"):
+            ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},
+                       "description": "HMAC-SHA256 signature using the customer's inbound webhook secret: t=<unix>,v1=<hex HMAC-SHA256(secret, 't.raw_body')>. Timestamp must be within 300 seconds."})
+            ps.append({"name": "X-MMIT-Webhook-Id", "in": "header", "required": False, "schema": {"type": "integer"},
+                       "description": "Optional inbound webhook configuration ID within the target customer."})
         mod.pop("title", None)
         for v in mod.get("properties", {}).values(): v.pop("title", None)
         ps.append({"name": "Idempotency-Key", "in": "header", "required": True, "schema": {"type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{8,128}$"},
                    "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours."})
         out["requestBody"] = {"required": True, "content": {"application/json": {"schema": mod}}}
         out["responses"] = {"201": {"description": "Created. Location points at the new record.", "headers": dict(ok_hdr, Location={"schema": {"type": "string"}}, **{"Idempotent-Replayed": {"schema": {"type": "string", "enum": ["true", "false"]}, "description": "true when this is a stored answer for a repeated key"}}),
+                                    "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}}
+    elif k == "update":
+        _MODS = {"TicketPatchIn": apiwrite.TicketPatchIn, "ChangePatchIn": apiwrite.ChangePatchIn,
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogVisibilityIn": catfulfill.CatalogVisibilityIn}
+        mod = _MODS[m["model"]].model_json_schema()
+        mod.pop("title", None)
+        for v in mod.get("properties", {}).values(): v.pop("title", None)
+        ps.append({"name": "If-Match", "in": "header", "required": True, "schema": {"type": "string"},
+                   "description": "Current ETag from GET (quoted 32-hex). Returns 428 if missing or 412 if the record changed."})
+        out["requestBody"] = {"required": True, "content": {"application/json": {"schema": mod}}}
+        out["responses"] = {"200": {"description": "Updated record with its new ETag.", "headers": dict(ok_hdr, ETag={"$ref": "#/components/headers/ETag"}),
                                     "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}}
     elif k == "whoami":
         out["responses"] = {"200": {"description": "Token details", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object", "properties": {
@@ -227,11 +299,19 @@ def _op(method, path, m, op):
                             "401": {"description": "invalid_client", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OAuthError"}}}},
                             "429": _resp("429")}
         return out
+    elif m.get("media_type"):
+        out["responses"] = {"200": {"description": "Binary download", "headers": ok_hdr, "content": {m["media_type"]: {"schema": {"type": "string", "format": "binary"}}}}, **({"304": {"description": "Not modified"}} if method == "GET" else {})}
     else:
+        if m.get("model") == "CatalogVisibilityIn":
+            mod = catfulfill.CatalogVisibilityIn.model_json_schema()
+            mod.pop("title", None)
+            for v in mod.get("properties", {}).values(): v.pop("title", None)
+            out["requestBody"] = {"required": True, "content": {"application/json": {"schema": mod}}}
         out["responses"] = {"200": {"description": "OK", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object"}}}}, **({"304": {"description": "Not modified"}} if method == "GET" else {})}
     codes = ["400", "401", "403", "429"] if auth else ["429"] if k == "oauth" else []
     if "{" in path or k == "object" and "{sid}" in path: codes.append("404")
     if k == "create": codes += ["409", "422"]
+    if k == "update": codes += ["409", "412", "422", "428"]
     for c in sorted(set(codes)): out["responses"][c] = _resp(c)
     return out
 

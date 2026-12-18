@@ -2,7 +2,10 @@
 
 Logs in as an ISSO, then answers "Is control X met on host Y, and show the proof?" by clicking only visible plain-English
 labels, starting from the ISSO landing page. Login is setup and is not counted. Asserts:
-  - at most 4 clicks, each logged with its step number and exact label;
+  - the ISSO landing page (Home) is the calm ISSO Home: a Compliance snapshot whose failing / needs-review counts
+    agree with the Overview status cards (cstatus), the standard operations dashboard hidden, and Compliance visible in the
+    left menu without opening a section;
+  - at most 3 clicks (was 4 before the ISSO Home and menu cleanup), each logged with its step number and exact label;
   - the control status for control X on host Y and the proof behind it are both visible on screen at the end;
   - no internal id (B-<n>, E-<n>, RS-<n>) in the visible text of any visited page, and every clicked label is plain English.
 Self-contained: seeds a clean temp DB (customer, ISSO user, host edge-fw-01 at 192.0.2.10, STIG results V-230296 failing and
@@ -18,7 +21,7 @@ sys.path.insert(0, ROOT)
 
 HOST, HOST_IP, CTRL_X, CTRL_PASS = "edge-fw-01", "192.0.2.10", "V-230296", "V-230369"
 PROOF_TEXT = "PermitRootLogin yes"          # the collected evidence behind the failing result
-MAX_CLICKS = 4
+MAX_CLICKS = 3
 ISSO, ISSO_PW = "isso_one_minute", "Isso-One-Minute-77!x"
 ID_RX = re.compile(r"\b(?:B|E|RS)-\d+\b")
 SHOTS = os.environ.get("MMIT_SHOTS_DIR", "")
@@ -109,6 +112,23 @@ def main():
             print(f"LANDING {landing}: visible menu links {menu}; visible menu sections {heads}")
             ok(f"logged in as the ISSO (setup, not counted); landing page {landing}")
             vis = lambda sel: pg.locator(sel).locator("visible=true")
+            # ---- ISSO Home: clean, compliance-first, live cstatus numbers
+            home = pg.inner_text("main")
+            snap = pg.locator("#isso-snapshot")
+            assert snap.count() and snap.first.is_visible(), "ISSO Home has no Compliance snapshot"
+            assert "Compliance snapshot" in home
+            for lab in ("Compliance", "Evidence & Reports", "Exceptions & POA&M", "Failing devices"):
+                l = snap.locator("#isso-links a").filter(has_text=re.compile(r"^\s*" + re.escape(lab) + r"\s*$"))
+                assert l.count() and l.first.is_visible(), f"ISSO Home link {lab!r} missing"
+            for noisy in ("#health-strip", "#getting-started", "details:has(summary:has-text('Show all metrics'))"):
+                assert pg.locator("main " + noisy).locator("visible=true").count() == 0, f"ISSO Home still shows {noisy}"
+            for noisy in ("Needs attention", "Next changes", "Latest alerts", "Pending patches", "Unhealthy devices", "Start here"):
+                assert noisy not in home, f"ISSO Home still shows {noisy!r}"
+            hm = {k.lower().capitalize(): int(n) for k, n in re.findall(r"(Failing controls|Needs review)\s*\n\s*(\d+)", home, re.I)}
+            assert "Failing controls" in hm and "Needs review" in hm, f"snapshot counts not found: {home[:600]!r}"
+            home_fail, home_review = hm["Failing controls"], hm["Needs review"]
+            assert vis("aside a[href='/compliance/hub'], nav a[href='/compliance/hub']").count(), "Compliance is not visible in the left menu on the ISSO Home"
+            ok(f"ISSO Home is clean: Compliance snapshot (Failing controls {home_fail}, Needs review {home_review}), no operations widgets, Compliance visible in the left menu")
             # ---- the timed path: visible plain-English labels only
             if vis("aside a[href='/compliance/hub'], nav a[href='/compliance/hub']").count():
                 click(pg, "Compliance", vis("aside a[href='/compliance/hub'], nav a[href='/compliance/hub']").filter(has_text="Compliance"))
@@ -128,6 +148,9 @@ def main():
             assert "No checks have been recorded yet" not in pg.inner_text("body"), "Overview says no checks although the status cards show results"
             assert pills.get("Fail", 0) >= 1, f"seeded evidence-backed Fail not shown on the status cards: {pills}"
             ok(f"Overview agrees with the status cards: Failing checks {ov_fail} = Fail: {pills.get('Fail')}; no 'No checks have been recorded yet'")
+            assert home_fail == pills.get("Fail", 0) and home_review == pills.get("Needs review", 0), \
+                f"ISSO Home snapshot (Failing controls {home_fail}, Needs review {home_review}) disagrees with the Overview status cards {pills}"
+            ok(f"ISSO Home snapshot agrees with the Overview status cards: Failing controls {home_fail} = Fail: {pills.get('Fail')}, Needs review {home_review}")
             click(pg, "Devices", pg.locator("nav.hubtabs a").filter(has_text=re.compile(r"^\s*Devices\s*$")))
             assert len(re.findall(r"Compliance for each device, worst first", pg.inner_text("main"))) == 1, "Devices tab shows its description line more than once"
             ok("Devices tab shows its description line once")
@@ -138,6 +161,9 @@ def main():
                 fold = pg.locator("#cmp-rest > summary")
                 if fold.count() and fold.first.is_visible(): click(pg, "Everything else", fold)
             shot(pg, "final-status-and-proof")
+            crumbs = " ".join(pg.locator("nav.crumbs").inner_text().split()) if pg.locator("nav.crumbs").count() else ""
+            assert HOST in crumbs and not re.search(r"#\d+", crumbs) and crumbs.count("Assets") <= 2, f"device breadcrumb is not plain: {crumbs!r}"
+            ok(f"device breadcrumb names the device: {crumbs!r}")
             body = pg.inner_text("body")
             assert len(clicks) <= MAX_CLICKS, f"{len(clicks)} clicks, more than {MAX_CLICKS}: {clicks}"
             ok(f"answered in {len(clicks)} click(s) (limit {MAX_CLICKS}): " + " -> ".join(repr(c) for c in clicks))

@@ -51,7 +51,7 @@ for p, ops in s["paths"].items():
             assert any(h in o["responses"].get("200", o["responses"].get("201", {})).get("headers", {}) for h in ("X-RateLimit-Limit",)), (m, p)
             sc = o["security"][0]["oauth2"]
             assert all(x in s["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"] for x in sc), (m, p)
-        if m == "get" and auth and "200" in o["responses"] and "properties" in o["responses"]["200"]["content"]["application/json"]["schema"] and "items" in o["responses"]["200"]["content"]["application/json"]["schema"]["properties"] and "{" not in p:
+        if m == "get" and auth and "200" in o["responses"] and "application/json" in o["responses"]["200"].get("content", {}) and "properties" in o["responses"]["200"]["content"]["application/json"]["schema"] and "items" in o["responses"]["200"]["content"]["application/json"]["schema"]["properties"] and "{" not in p:
             names = {x["name"] for x in o["parameters"]}
             if p != "/api/v1/audit": assert {"limit", "q" if "page" in names else "limit"} <= names, p
         if m == "post" and p != "/oauth/token": assert any(x["name"] == "Idempotency-Key" and x["required"] for x in o["parameters"]) and {"409", "422"} & set(o["responses"]), p

@@ -771,8 +771,10 @@ def snapshot_html(s, pii: bool) -> str:
     (data-pii, plus 'Prepared by') only when pii is True."""
     import html as _h
     from . import cfgredact
-    out = cfgredact.redact(s.get("html") or "")
-    if not pii: return _PII_BLOCK.sub("", out)
+    raw = s.get("html") or ""
+    if not pii: raw = _PII_BLOCK.sub("", raw)
+    out = cfgredact.redact(raw)
+    if not pii: return out
     who = f'<section data-pii="1" class="qbr-prepared"><h2>Prepared by</h2><p>{_h.escape(s.get("who") or "")} · {_h.escape(s.get("created") or "")}</p></section>'
     return out.replace("</body>", who + "</body>", 1) if "</body>" in out else out + who
 

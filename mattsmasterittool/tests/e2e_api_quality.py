@@ -14,7 +14,7 @@ def form(url, data): return adm.post(url, data=data, headers={"X-CSRF-Token": cs
 def clean():
     db.execute("DELETE FROM api_tokens WHERE client_id IN (SELECT client_id FROM api_clients WHERE name LIKE 'aq-%')"); db.execute("DELETE FROM api_clients WHERE name LIKE 'aq-%'")
     db.execute("DELETE FROM api_idem WHERE key LIKE 'aq-%'"); db.execute("DELETE FROM tickets WHERE title LIKE 'AQ-%'"); db.execute("DELETE FROM assets WHERE name LIKE 'AQ-%'")
-    db.execute("DELETE FROM orgs WHERE name LIKE 'AQ %'"); db.execute("DELETE FROM settings WHERE k IN ('api_rate_per_min')"); db.commit()
+    db.execute("DELETE FROM api_write_toggles WHERE org_id IN (SELECT id FROM orgs WHERE name LIKE 'AQ %')"); db.execute("DELETE FROM orgs WHERE name LIKE 'AQ %'"); db.execute("DELETE FROM settings WHERE k IN ('api_rate_per_min')"); db.commit()
 clean()
 O = {}
 for n in "AB":
@@ -22,6 +22,7 @@ for n in "AB":
     for i in range(7): db.execute("INSERT INTO tickets(title,description,requester,group_name,priority,status,created,org_id) VALUES(?,?,?,?,?,?,?,?)", (f"AQ-{n}-{i}", "d", "r", "Network", "P1" if i % 3 == 0 else "P3", "Closed" if i == 5 else "New", f"2026-12-0{i + 1} 09:00:00", O[n]))
 db.commit()
 r = form("/orgs/clients/new", {"name": "aq-a", "org_id": str(O["A"]), "scopes_all": "tickets:read tickets:write assets:read assets:write"})
+form(f"/apitokens/write-toggles/{O['A']}", {"scopes": ["tickets:write", "assets:write"]})
 cid = db.execute("SELECT id, client_id FROM api_clients WHERE name='aq-a'").fetchone()
 r = form("/apitokens/new", {"client": str(cid["id"]), "name": "aq-e2e", "days": "7", "allow_ips": ""})
 PAT = re.search(r'<code id="secret">(mmit_pat_[^<]+)</code>', r.text).group(1); ok("an administrator creates a personal access token on the API tokens page")

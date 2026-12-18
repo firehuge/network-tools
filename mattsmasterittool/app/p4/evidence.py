@@ -261,6 +261,10 @@ def expire_signoffs(today=None):
             except Exception: pass
         org = (q("SELECT org_id FROM assets WHERE id=?", (r["asset_id"],), one=True) or {}).get("org_id")
         alerts.fire("EVIDENCE_SIGNOFF_EXPIRED", "warning", f"Evidence sign-off expired: {r['plan_id']} {r['rule']} on asset #{r['asset_id']} needs fresh evidence and a new sign-off.", org_id=org, asset_id=r["asset_id"])
+        try:
+            from . import tenancy as _ten
+            _ten.emit("evidence.expired", {"result_id": r["id"], "asset_id": r["asset_id"], "plan_id": r["plan_id"], "rule": r["rule"], "expired_on": t}, org_id=org)
+        except Exception: pass
         ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "system", f"evidence: sign-off expired result={r['id']} asset={r['asset_id']} ctrl={r['rule']}"))
         n += 1
     return n

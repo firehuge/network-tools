@@ -188,3 +188,51 @@ def vulns_by_device(request: Request, msg: str = "", status: str = "Open", u=Dep
         except Exception: orgs = []
     return render(request, "vulnerabilities.html", u, view="device", purpose=_purpose("/vulnerabilities/by-device"), vul=[], rows=rows, devs=devs, msg=msg, status=status,
                   kev_total=0, can_posture=can_posture, orgs=orgs)
+
+# ---------------- Auditor Compliance Export (ZIP & PDF) ----------------
+def _export_scope(u, org_id, asset_id):
+    from . import evidencepkg, tenancy as ten
+    from ..main import require
+    require(u, *evidencepkg.ROLES)
+    allowed = None
+    if not u.get("is_platform_admin"):
+        sc = ten.scope_for_user(u["username"])
+        allowed = set((sc.get("allowed") or set()) if isinstance(sc, dict) else set())
+        if org_id is not None:
+            ten.require_org_access(u, int(org_id), write=False)
+    from ..compliance import auditor_export as AE
+    return AE.collect(org_id=org_id, asset_id=asset_id, allowed_orgs=allowed, include_pii=True, requester=u.get("username") or "")
+
+@router.get("/compliance/export/zip")
+def compliance_export_zip(org_id: str = "", asset_id: str = "", u=Depends(user)):
+    """Download deterministic compliance auditor ZIP (executive PDF, CSV/JSON tables, redacted proofs, SHA-256 manifest)."""
+    import hashlib
+    from fastapi.responses import Response
+    from ..main import audit
+    from ..compliance import auditor_export as AE
+    oid = int(org_id) if str(org_id or "").strip().isdigit() else None
+    aid = int(asset_id) if str(asset_id or "").strip().isdigit() else None
+    bundle = _export_scope(u, oid, aid)
+    data, man = AE.build_zip(bundle)
+    sha = hashlib.sha256(data).hexdigest()
+    fname = AE.filename("zip", bundle)
+    audit(u, f"compliance auditor zip exported (org={oid or 'all'} device={aid or 'all'} files={len(man['files'])} sha256={sha[:16]})")
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Export-SHA256": sha})
+
+@router.get("/compliance/export/pdf")
+def compliance_export_pdf(org_id: str = "", asset_id: str = "", u=Depends(user)):
+    """Download offline compliance auditor Executive Summary PDF."""
+    import hashlib
+    from fastapi.responses import Response
+    from ..main import audit
+    from ..compliance import auditor_export as AE
+    oid = int(org_id) if str(org_id or "").strip().isdigit() else None
+    aid = int(asset_id) if str(asset_id or "").strip().isdigit() else None
+    bundle = _export_scope(u, oid, aid)
+    data = AE.build_pdf(bundle)
+    sha = hashlib.sha256(data).hexdigest()
+    fname = AE.filename("pdf", bundle)
+    audit(u, f"compliance auditor pdf exported (org={oid or 'all'} device={aid or 'all'} sha256={sha[:16]})")
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Export-SHA256": sha})

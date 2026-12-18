@@ -495,9 +495,15 @@ def home(request: Request, u=Depends(user)):
         except Exception: setup = None
     first_visit = not q("SELECT 1 FROM audit WHERE who=? AND action='login' LIMIT 1", (u["username"],))
     exec_ = _home_exec(u, mst, comp)
+    isso_ = None
+    from . import rolehome as _rh
+    if _rh.is_isso_home(u):
+        try:
+            isso_ = _rh.isso_snapshot(u)
+        except Exception: isso_ = None   # fall back to the standard Home rather than fail the landing page
     return render(request, "dashboard.html", u, greeting="Welcome to MMIT" if first_visit else "Welcome back", st=st, mst=mst, last_check=max(seen) if seen else None, demo_n=demo_n, setup=setup,
                   as_of=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), vul=vul, tickets=tickets, breached=breached, pct=pct, comp=comp, eol=eol,
-                  changes=changes, eol_cost=eol_cost, ex_=exec_, alerts_=q("SELECT * FROM alerts ORDER BY id DESC LIMIT 6"), n_assets=len(assets), sh_=_start_here(u), **_p2_tiles())
+                  changes=changes, eol_cost=eol_cost, ex_=exec_, isso_=isso_, alerts_=q("SELECT * FROM alerts ORDER BY id DESC LIMIT 6"), n_assets=len(assets), sh_=_start_here(u), **_p2_tiles())
 
 def _start_here(u):
     try:
@@ -710,7 +716,8 @@ def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lif
                 from .compliance import devicecomp as _dcm
                 _dr = _dcm.device_rows(aid)
             except Exception as _e: _dr, _ce = [], _ce or f"Compliance results could not be read ({type(_e).__name__})."
-            ex_.update(cmp_can=True, cmp_rows=_cr, cmp_sum=_dcm.summary(_dr) if _dr else _ca.summary(_cr), cmp_order=_ca.STATUS_ORDER, cmp_error=_ce, cmp_all=_dr,
+            from .p4.comphub import can_export as _cmp_can_export
+            ex_.update(cmp_can=True, cmp_can_export=_cmp_can_export(u), cmp_rows=_cr, cmp_sum=_dcm.summary(_dr) if _dr else _ca.summary(_cr), cmp_order=_ca.STATUS_ORDER, cmp_error=_ce, cmp_all=_dr,
                        cmp_action=[r for r in _dr if r["action"]], cmp_rest=[r for r in _dr if not r["action"]])
     life = None; can_write_life = False
     try:
@@ -730,7 +737,7 @@ def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lif
     snmp_view = _v3.public_view(_v3.asset_cfg(a) or _v3.decrypt(a.get("snmp_v3"))) if a else {}
     snmp_profiles = _v3.profiles_for_org(a.get("org_id") if a else None)
     snmp_trap_view = _v3.public_view(_v3.trap_cfg(dict(a, snmp_v3=None, snmp_cred_id=None))) if a and (a.get("snmp_trap_v3") or a.get("snmp_trap_cred_id")) else {}
-    return render(request, "asset.html", u, live_status=_asset_live(aid), snmp_trap_view=snmp_trap_view, a=a, vulns=v, metrics=list(reversed(m)), life=life, can_write_life=can_write_life, msg=msg,
+    return render(request, "asset.html", u, detail_name=(a.get("name") or None) if a else None, live_status=_asset_live(aid), snmp_trap_view=snmp_trap_view, a=a, vulns=v, metrics=list(reversed(m)), life=life, can_write_life=can_write_life, msg=msg,
                   snmp_view=snmp_view, snmp_profiles=snmp_profiles, snmp_can_poll=_v3.can_poll(a) if a else False, **ex_)
 
 @app.post("/assets/save")
@@ -1044,6 +1051,14 @@ def ticket_update(tid: int, u=Depends(user), status: str = Form(...), assignee: 
     sysmsg = "; ".join(x for x in [f"status {old['status']}→{status}" if old["status"] != status else "", f"routed to {group_name}" if old["group_name"] != group_name else "", f"assigned to {assignee}" if (old["assignee"] or "") != assignee else ""] if x)
     if sysmsg: ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], sysmsg, "system", "customer"))
     if note.strip(): ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], note.strip(), "note", "internal"))
+    try:
+        from .p4 import tenancy as _ten
+        _ev = "ticket.updated"
+        if old["status"] != status:
+            if status in ("Resolved", "Closed"): _ev = "ticket.closed"
+            elif old["status"] in ("Resolved", "Closed"): _ev = "ticket.reopened"
+        _ten.emit(_ev, {"id": tid, "status": status, "old_status": old["status"], "assignee": assignee or None, "group_name": group_name}, org_id=old.get("org_id"))
+    except Exception: pass
     if verify_findings and status in ("Resolved", "Closed"):
         from .main_p3 import ticket_findings_pending
         return ticket_findings_pending(tid, u, "")
@@ -1144,8 +1159,13 @@ def _change_for_write(u, cid):
 
 @app.post("/changes/{cid}/decide")
 def change_decide(cid: int, u=Depends(user), decision: str = Form(...), comment: str = Form(""), password: str = Form("")):
-    _change_for_write(u, cid)
     step = q("SELECT * FROM change_approvals WHERE change_id=? AND decision='Pending' ORDER BY step LIMIT 1", (cid,), one=True)
+    if step and step["group_name"] == "Customer" and _nav.is_customer_only(u):
+        # Allow a Customer user to decide a Customer approval step on their own org's change
+        c_chk = q("SELECT id, org_id FROM changes WHERE id=?", (cid,), one=True)
+        if not c_chk: raise HTTPException(404, "Not found")
+    else:
+        _change_for_write(u, cid)
     if not step: raise HTTPException(400, "Nothing pending")
     require(u, step["group_name"])
     if decision not in ("Approved", "Rejected"): raise HTTPException(400, "bad decision")
@@ -1159,17 +1179,33 @@ def change_decide(cid: int, u=Depends(user), decision: str = Form(...), comment:
     except ImportError: _ap = None
     if _ap:
         _sig, _err = _ap.sign(u, password, "change", cid, f"step {step['step']} ({step['group_name']}) {decision}", comment)
-        if _err: return RedirectResponse(f"/changes/{cid}?msg=" + __import__("urllib.parse").parse.quote(_err), 303)
+        if _err:
+            if "Separation of duties" in _err:
+                audit(u, f"change {cid} self-approval refused (SoD)")
+            return RedirectResponse(f"/changes/{cid}?msg=" + __import__("urllib.parse").parse.quote(_err), 303)
     ex("UPDATE change_approvals SET decision=?, approver=?, ts=?, comment=? WHERE id=?", (decision, u["username"], now(), comment, step["id"]))
     if c0["status"] == "Draft": ex("UPDATE changes SET status='Pending Approval', submitted_ts=COALESCE(submitted_ts, ?) WHERE id=?", (now(), cid))
     keep = chgctl.on_decided(cid, decision, u["username"])
+    fully_approved = False
+    nxt = None
     if keep: pass
     elif decision == "Rejected": ex("UPDATE changes SET status='Rejected' WHERE id=?", (cid,))
     elif not q("SELECT 1 FROM change_approvals WHERE change_id=? AND decision='Pending'", (cid,), one=True):
+        fully_approved = True
         ex("UPDATE changes SET status='Approved' WHERE id=?", (cid,)); alerts.fire("CHANGE_APPROVED", "info", f"Change #{cid} fully approved", org_id=c0.get("org_id"))
+        try:
+            from .p4 import catfulfill as _cf
+            _cf.on_change_approved(cid, actor=u["username"])
+        except Exception: pass
     else:
         nxt = q("SELECT group_name, label FROM change_approvals WHERE change_id=? AND decision='Pending' ORDER BY step LIMIT 1", (cid,), one=True)
         alerts.fire("CHANGE_APPROVAL_REQUESTED", "info", f"Change #{cid} '{c0['title']}' needs approval from {nxt['label'] or nxt['group_name']}", org_id=c0.get("org_id"))
+    try:
+        from .p4 import tenancy as _ten
+        _ten.emit("approval." + decision.lower(), {"change_id": cid, "step": step["step"], "group_name": step["group_name"], "decision": decision, "approver": u["username"], "fully_approved": fully_approved}, org_id=c0.get("org_id"))
+        if nxt:
+            _ten.emit("approval.requested", {"change_id": cid, "group_name": nxt["group_name"], "label": nxt.get("label") or nxt["group_name"]}, org_id=c0.get("org_id"))
+    except Exception: pass
     audit(u, f"change {cid} step {step['step']} {decision}"); return RedirectResponse(f"/changes/{cid}", 303)
 
 @app.post("/changes/{cid}/status")
@@ -1184,6 +1220,15 @@ def change_status(cid: int, u=Depends(user), status: str = Form(...), close_code
     if status == c["status"]: return RedirectResponse(f"/changes/{cid}", 303)
     ex("UPDATE changes SET status=? WHERE id=?", (status, cid)); audit(u, f"change {cid} status → {status}")
     chgctl.after_transition(c, status, u["username"], close_code, close_notes)
+    try:
+        from .p4 import tenancy as _ten
+        _cev = {"Completed": "change.completed", "Failed - Backed Out": "change.failed", "Cancelled": "change.cancelled"}.get(status, "change.updated")
+        _ten.emit(_cev, {"id": cid, "status": status, "old_status": c["status"], "close_code": close_code or None}, org_id=c.get("org_id"))
+        if status == "Pending Approval":
+            _nxt = q("SELECT group_name, label FROM change_approvals WHERE change_id=? AND decision='Pending' ORDER BY step LIMIT 1", (cid,), one=True)
+            if _nxt:
+                _ten.emit("approval.requested", {"change_id": cid, "group_name": _nxt["group_name"], "label": _nxt.get("label") or _nxt["group_name"]}, org_id=c.get("org_id"))
+    except Exception: pass
     chgctl.sysnote(cid, u["username"], f"state {c['status']} → {status}" + (f" ({close_code or ('Successful' if status == 'Completed' else 'Backed out')})" if status in chgctl.CLOSED else ""))
     from . import remed
     r = remed.on_change_status(cid, status, u["username"])

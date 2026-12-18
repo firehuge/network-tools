@@ -31,6 +31,7 @@ export ITOPS_CLOUD_STUB=1
 # e2e_servicenow: the server under test may call the in-process ServiceNow mock on http://127.0.0.1 (https stays required otherwise)
 export MMIT_SN_ALLOW_LOOPBACK=1
 export MMIT_MERAKI_ALLOW_LOOPBACK=1  # e2e_meraki: the http://127.0.0.1 Dashboard API mock (loopback only, tests only)
+export MMIT_WEBHOOK_ALLOW_TEST_HTTP=1  # e2e_tenancy: local http://127.0.0.1 webhook receiver (loopback only, tests only)
 export ITOPS_CFG_S3_STUB=${ITOPS_CFG_S3_STUB:-$T/s3stub}
 export ITOPS_SSVC_STUB_DIR=${ITOPS_SSVC_STUB_DIR:-$T/ssvcstub}
 # Full public NIST OSCAL content (tests/fetch_test_content.sh) when cached; else the small bundled fixtures
@@ -47,27 +48,43 @@ cp -f "$R/tests/mmit_sitecustomize.py" "$SITE_CSRF/sitecustomize.py"
 export PYTHONPATH="$SITE_CSRF:$PYTHONPATH"
 export MMIT_LIVE_DATA_DIR=${MMIT_LIVE_DATA_DIR:-/opt/mmit/data}
 
-# Free collector ports so we never collide with a live MMIT on the same host
-pick_udp() { .venv/bin/python -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
-pick_tcp() { .venv/bin/python -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_STREAM);s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
-# the syslog receiver binds UDP and TCP on one port: pick a port free for both, or a parallel run's TCP listener can hold it (ConnectionRefused)
-pick_udp_tcp() { .venv/bin/python -c 'import socket
-for _ in range(50):
-    u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); u.bind(("127.0.0.1",0)); p=u.getsockname()[1]
-    t=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
-    try: t.bind(("127.0.0.1",p)); print(p); break
-    except OSError: pass
-    finally: t.close(); u.close()'; }
-export ITOPS_SYSLOG_PORT=$(pick_udp_tcp)
-export ITOPS_SYSLOG_TLS_PORT=$(pick_tcp)
-export ITOPS_NETFLOW_PORT=$(pick_udp)
-export ITOPS_SFLOW_PORT=$(pick_udp)
-export E2E_SYSLOG=127.0.0.1:$ITOPS_SYSLOG_PORT
-export E2E_SYSLOG_TLS=127.0.0.1:$ITOPS_SYSLOG_TLS_PORT
-export E2E_NETFLOW=127.0.0.1:$ITOPS_NETFLOW_PORT
-export E2E_SFLOW=127.0.0.1:$ITOPS_SFLOW_PORT
-# e2e_update_check: a local stub stands in for the GitHub Releases API (the server under test never calls GitHub)
-export E2E_UPDATE_STUB_PORT=$(pick_tcp)
+# Free collector ports so we never collide with a live MMIT, other runs, or each other.
+# Bind 0.0.0.0 (matching syslogd/flows) and keep all 5 picked ports distinct.
+eval "$(.venv/bin/python - <<'PY'
+import socket
+used = set()
+def pick(udp=False, tcp=False):
+    for _ in range(200):
+        socks = []
+        try:
+            s0 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM if udp else socket.SOCK_STREAM)
+            s0.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s0.bind(("0.0.0.0", 0)); p = s0.getsockname()[1]; socks.append(s0)
+            if p in used: continue
+            if udp and tcp:
+                s1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s1.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s1.bind(("0.0.0.0", p)); socks.append(s1)
+            used.add(p); return p
+        except OSError:
+            pass
+        finally:
+            for s in socks:
+                try: s.close()
+                except Exception: pass
+    raise RuntimeError("could not allocate free collector port")
+sp, tp, nf, sf, up = pick(True, True), pick(False, True), pick(True, False), pick(True, False), pick(False, True)
+print(f"export ITOPS_SYSLOG_PORT={sp}")
+print(f"export ITOPS_SYSLOG_TLS_PORT={tp}")
+print(f"export ITOPS_NETFLOW_PORT={nf}")
+print(f"export ITOPS_SFLOW_PORT={sf}")
+print(f"export E2E_SYSLOG=127.0.0.1:{sp}")
+print(f"export E2E_SYSLOG_TLS=127.0.0.1:{tp}")
+print(f"export E2E_NETFLOW=127.0.0.1:{nf}")
+print(f"export E2E_SFLOW=127.0.0.1:{sf}")
+print(f"export E2E_UPDATE_STUB_PORT={up}")
+PY
+)"
 export MMIT_UPDATE_API=http://127.0.0.1:$E2E_UPDATE_STUB_PORT
 # SNMP sim only when something actually answers (do not default to a dead 1161)
 if [ -z "${E2E_SNMP_SIM:-}" ]; then
@@ -174,7 +191,7 @@ if [ "${MMIT_SKIP_UNIT:-}" != 1 ] && { [ -z "${1:-}" ] || [ "${MMIT_UNIT:-}" = 1
     # initial_admin_password.txt (and keys) over the test server's, and the closing crawl could no longer sign in.
     # Server-only switches (MMIT_E2E, the lifted sign-in lockout) stay with the server; a unit test that wants one sets it itself.
     U="$T/unit/$b"; mkdir -p "$U"
-    out=$(env -u MMIT_E2E -u MMIT_LOCK_THRESHOLD_ADDRESS -u MMIT_LOCK_THRESHOLD_ACCOUNT -u MMIT_PWFILE PYTHONPATH=. MMIT_TEST_DIR=$U ITOPS_DB=$U/unit.db E2E_DB=$U/unit.db timeout 600 .venv/bin/python "$f" 2>&1); rc=$?
+    out=$(env -u MMIT_E2E -u MMIT_WEBHOOK_ALLOW_TEST_HTTP -u MMIT_LOCK_THRESHOLD_ADDRESS -u MMIT_LOCK_THRESHOLD_ACCOUNT -u MMIT_PWFILE PYTHONPATH=. MMIT_TEST_DIR=$U ITOPS_DB=$U/unit.db E2E_DB=$U/unit.db timeout 600 .venv/bin/python "$f" 2>&1); rc=$?
     if [ "$rc" = 0 ]; then pass_n=$((pass_n+1)); echo "$b: PASS (unit) | $(echo "$out" | tail -1 | cut -c1-90)"
     else fail=1; fail_n=$((fail_n+1)); echo "$b: FAIL (unit) rc=$rc"; echo "$out" | tail -6 | sed 's/^/    | /' | cut -c1-240; fi
   done

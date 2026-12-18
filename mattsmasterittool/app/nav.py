@@ -193,7 +193,7 @@ def menu_for(u, path="/"):
     """-> dict(sections=[{name, key, links:[(href, hub label)], subs:[{name:"", links}], open}], active=(href, hub label,
     section name, "", hub key) or None, tab=(href, tab label) of the current page or None, page=registry Page or None,
     reports=(href, label) for the top-bar Reports button or None). One link per hub; the hub's tabs are the second click."""
-    if not u: return {"sections": [], "active": None, "tab": None, "page": None, "reports": None}
+    if not u: return {"isso_nav": False, "sections": [], "active": None, "tab": None, "page": None, "reports": None}
     uu = _uu(u); pg = R.page_for(path); active = None; secs = []
     for key, name in R.SECTIONS:
         links = []
@@ -204,8 +204,13 @@ def menu_for(u, path="/"):
             if pg and pg.hub == h.key: active = (e[0], e[1], name, "", h.key)
         if links: secs.append({"name": name, "key": key, "links": links, "subs": [{"name": "", "links": links}], "open": False})
     for s in secs: s["open"] = bool(active and active[2] == s["name"])
+    from . import rolehome as _rh   # ISSO Home: compliance-only users see Security & Compliance open, so Compliance is one click away
+    isso_nav = _rh.is_isso_home(uu)
+    if isso_nav:
+        for s in secs:
+            if s["key"] == "sec": s["open"] = True
     rep = hub_entry(uu, "reports")
-    return {"sections": secs, "active": active, "tab": (pg.href, pg.label) if pg else None, "page": pg, "reports": rep and (rep[0], "Reports")}
+    return {"isso_nav": isso_nav, "sections": secs, "active": active, "tab": (pg.href, pg.label) if pg else None, "page": pg, "reports": rep and (rep[0], "Reports")}
 
 def crumbs(u, path):
     """Breadcrumb Home > Section > Hub > Tab as [(label, href)]; the caller adds the record name on detail pages.
@@ -221,7 +226,8 @@ def crumbs(u, path):
         first = next((hub_entry(uu, h.key) for h in R.hubs(pg.section) if hub_entry(uu, h.key)), None)
         out.append((R.section_label(pg.section), first[0] if first else None))
         e = hub_entry(uu, pg.hub); h = R.hub(pg.hub)
-        if h and h.label != pg.label: out.append((h.label, e[0] if e else None))
+        same = lambda x: (x or "").lower().replace("all ", "", 1)
+        if h and same(h.label) != same(pg.label): out.append((h.label, e[0] if e else None))   # "All assets" hub over the "Assets" tab reads once
     if out[-1][0] != pg.label: out.append((pg.label, pg.href))
     det = R.detail_for(path)   # Compliance phase 2: a page that opens under another tab names itself after that tab
     if det is not None and out[-1][0] != det.label: out.append((det.label, det.href))

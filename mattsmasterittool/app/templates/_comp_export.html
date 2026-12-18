@@ -1,2 +1,2 @@
-{# Export auditor package button: ISSO and Auditor only (the route checks the same roles). Not a tab. #}
-{% if can_export %}<a class="btn" id="export-auditor-package" href="/compliance/export">Export auditor package</a>{% endif %}
+{# Export auditor package buttons: ISSO and Auditor only (the routes check the same roles). Hidden, never grayed out. #}
+{% if can_export %}<a class="btn" id="export-auditor-package" href="/compliance/export">Export auditor package</a> <a class="btn sec" id="export-compliance-zip" href="/compliance/export/zip{% if org %}?org_id={{org}}{% endif %}">Export ZIP</a> <a class="btn sec" id="export-compliance-pdf" href="/compliance/export/pdf{% if org %}?org_id={{org}}{% endif %}">Export PDF</a>{% endif %}

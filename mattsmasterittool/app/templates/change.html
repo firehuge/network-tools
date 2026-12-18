@@ -10,6 +10,16 @@
 {% set rd = chg_readiness(c) %}{% set mdl = chg_model(c.model_id) %}<div class="card" style="padding:10px 14px;margin:8px 0" id="readiness"><b>Change authority:</b> {{ chg_authority(c) }}
 {% if c.status in ('Draft','Pending Approval','Approved','Scheduled','Rejected') %}{% if rd[0] %}<div style="margin-top:6px"><b style="color:var(--r)">Before it can be approved:</b><ul style="margin:4px 0 0 18px;padding:0">{% for x in rd[0] %}<li>{{x}}</li>{% endfor %}</ul></div>{% elif c.change_type!='Emergency' %}<div style="margin-top:4px;color:var(--g)">✔ Ready for authorization</div>{% endif %}
 {% if rd[1] %}<div class="muted" style="margin-top:4px">Recommended: {{ rd[1]|join(' · ') }}</div>{% endif %}{% endif %}</div>
+{% if fulfillment %}<div class="card" id="catalog-fulfillment" style="padding:10px 14px;margin:8px 0">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+  <div><b>Catalog Fulfillment:</b> <span class="pill {{ 'green' if fulfillment.status=='succeeded' else 'red' if fulfillment.status=='failed' else 'yellow' if fulfillment.status in ('pending','running') else 'grey' }}">{{fulfillment.status}}</span>
+  {% if fulfillment.handler_key %} · <code>{{fulfillment.handler_key}}</code>{% endif %}{% if fulfillment.vendor_or_os %} ({{fulfillment.vendor_or_os}}){% endif %}</div>
+  {% if staff and c.status == 'Approved' and fulfillment.status == 'pending' %}<form method="post" action="/changes/{{c.id}}/fulfill" style="display:inline"><button class="btn sm green">⚡ Execute approved request</button></form>{% endif %}
+</div>
+{% if fulfillment.push_target %}<div class="small" style="margin-top:4px"><b>Push target:</b> {{fulfillment.push_target}}{% if fulfillment.management_mode %} <span class="muted">({{fulfillment.management_mode}})</span>{% endif %}</div>{% endif %}
+{% if fulfillment.summary %}<div class="muted small" style="margin-top:4px">{{fulfillment.summary}}</div>{% endif %}
+{% if fulfillment.error %}<div class="small" style="margin-top:4px;color:var(--r)">⚠ {{fulfillment.error}}</div>{% endif %}
+</div>{% endif %}
 {% if staff and (c.status in prb_failed_change or (c.close_code and c.close_code not in ('Successful','Successful with issues'))) %}{% set prbs = prb_for('change', c.id) %}<div class="card row" id="chg-problem" style="padding:8px 14px">{% for p in prbs %}<a class="pill yellow" href="/problems/{{p.id}}">🔎 {{prb_key(p)}} · {{p.status}}</a>{% else %}<span class="muted small">This change failed.</span><form method="post" action="/problems/from/change/{{c.id}}"><button class="btn sm sec">🔎 Create Problem / RCA</button></form>{% endfor %}</div>{% endif %}
 {% set ro = c.status in ('Completed','Failed - Backed Out') %}<div class="rec-grid"><fieldset {{'disabled' if ro}} style="display:contents" title="{{ 'Closed changes are read-only; add a work note' if ro }}">
 <div class="f"><label>Number</label><input value="{{itsm_ckey(c)}}" readonly></div><div class="f"><label>Requested by</label><input value="{{c.requester}}" readonly></div>

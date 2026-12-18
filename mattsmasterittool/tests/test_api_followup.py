@@ -128,6 +128,8 @@ with TestClient(app) as web, TestClient(app) as api:
     ok("OpenAPI 1.5.0 documents changed_since; the README has the ServiceNow example")
 
     # ---------------- C1: idempotency per key ----------------
+    from app.p4 import apiwrite as _aw
+    _aw.set_write_toggle(A, "tickets:write", True, "test")
     k1, k2 = mktoken(cA, A, "tickets:write"), mktoken(cA, A, "tickets:write")
     b = {"title": "idem ticket", "description": "d", "priority": "P3"}
     r1 = api.post("/api/v1/tickets", json=b, headers=H(k1, **{"Idempotency-Key": "followup-idem-0001"})); assert r1.status_code == 201, r1.text

@@ -93,6 +93,23 @@ DEFAULTS = {
    F("until", "Access end date", "date", show_if={"field": "duration", "in": ["Until date…"]}, required=True),
    F("justification", "Justification / need-to-know", "textarea", required=True),
    F("training", "Cyber awareness training current", "checkbox", required=True)],
+ "New Certificate Request": [
+   F("common_name", "Common Name (CN)", "text", required=True, placeholder="app.example.org"),
+   F("sans", "Subject Alternative Names (SANs, comma-separated)", "text", placeholder="www.example.org, api.example.org"),
+   F("scope", "Certificate scope", "dropdown", options=["Internal CA", "Public ACME"], required=True),
+   F("key_algorithm", "Key algorithm", "dropdown", options=["ECDSA P-256", "ECDSA P-384", "RSA 2048", "RSA 4096"], required=True),
+   F("validity_days", "Validity (days)", "number", min=1, max=825, required=True, placeholder="90"),
+   F("asset", "Target device / server (optional)", "asset", required=False),
+   F("justification", "Business justification", "textarea", required=True)],
+ "DNS Change Request": [
+   F("scope", "DNS scope", "dropdown", options=["Internal DNS", "Public DNS (AWS Route 53)", "Public DNS (Cloudflare)"], required=True),
+   F("zone", "Zone / Domain", "text", required=True, placeholder="example.org"),
+   F("record_type", "Record type", "dropdown", options=["A", "AAAA", "CNAME", "MX", "PTR", "SRV", "TXT"], required=True),
+   F("record_name", "Record name", "text", required=True, placeholder="app"),
+   F("record_value", "Value / IP address", "text", required=True, placeholder="192.0.2.10"),
+   F("ttl", "TTL (seconds)", "number", min=60, max=86400, required=True, placeholder="300"),
+   F("forward_and_reverse", "Also create/update Reverse (PTR) record for A/AAAA", "checkbox", required=False),
+   F("justification", "Business justification", "textarea", required=True)],
 }
 
 def normalize(fields):

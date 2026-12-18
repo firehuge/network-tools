@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy, hashlib, ipaddress, json, os, re, secrets, sqlite3, threading, time, uuid
 from urllib.parse import urlencode
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
-from fastapi.responses import JSONResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import JSONResponse, HTMLResponse, RedirectResponse, Response
 from .. import db, listquery as lq
 from ..db import q, ex, now
 from ..main import app, user, render, audit
@@ -136,7 +136,7 @@ class ApiError(HTTPException):
     def __init__(self, status: int, code: str, message, headers: dict | None = None):
         super().__init__(status, message, headers={**(headers or {}), "X-MMIT-Error-Code": code})
 
-_DEFAULT_CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large",
+_DEFAULT_CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 412: "precondition_failed", 413: "payload_too_large", 428: "precondition_required",
                   415: "unsupported_media_type", 422: "validation_error", 429: "rate_limited"}
 
 # ---------------------------------------------------------------- settings
@@ -213,10 +213,14 @@ def authenticate(request: Request, scope: str | None):
     a = request.headers.get("authorization", "")
     if not a.lower().startswith("bearer "):
         note_fail(request); raise ApiError(401, "missing_token", "Bearer token required", {"WWW-Authenticate": "Bearer"})
-    t = ten.q_raw("SELECT * FROM api_tokens WHERE token_hash=? AND exp>? AND COALESCE(revoked,0)=0", (_hash(a[7:].strip()), time.time()))
-    if not t:
+    raw_t = ten.q_raw("SELECT * FROM api_tokens WHERE token_hash=?", (_hash(a[7:].strip()),))
+    if not raw_t:
         note_fail(request); raise ApiError(401, "invalid_token", "Invalid or expired token", {"WWW-Authenticate": 'Bearer error="invalid_token"'})
-    t = dict(t[0])
+    t = dict(raw_t[0])
+    st = request.scope.setdefault("state", {})
+    st["api_tok"] = {"client_id": t["client_id"], "token_id": t["token_hash"][:12], "kind": t.get("kind") or "oauth", "scopes": t["scopes"] or ""}
+    if t.get("revoked") or (t.get("exp") or 0) <= time.time():
+        note_fail(request); raise ApiError(401, "invalid_token", "Invalid or expired token", {"WWW-Authenticate": 'Bearer error="invalid_token"'})
     if not _ip_ok(ip, t.get("allow_ips")):
         raise ApiError(403, "ip_not_allowed", "This token may not be used from this address")
     if scope is not None and scope not in (t["scopes"] or "").split():
@@ -226,8 +230,7 @@ def authenticate(request: Request, scope: str | None):
     t["allowed"] = allowed_orgs(t)
     if not t["allowed"]: raise ApiError(403, "org_not_allowed", "None of this key's customers exist any more")
     limit = rate_per_min(); ok, remaining, reset, n = _hit("tok:" + t["client_id"], limit)
-    st = request.scope.setdefault("state", {})
-    st["api_rl"] = _rl_headers(limit, remaining, reset); st["api_tok"] = {"client_id": t["client_id"], "token_id": t["token_hash"][:12], "kind": t.get("kind") or "oauth", "scopes": t["scopes"] or ""}
+    st["api_rl"] = _rl_headers(limit, remaining, reset)
     if not ok:
         wait = max(1, int(reset - time.time()))
         raise ApiError(429, "rate_limited", f"Rate limit of {limit} requests per minute exceeded; retry in {wait}s", {"Retry-After": str(wait), **st["api_rl"]})
@@ -400,6 +403,27 @@ COLS_SYSTEMS = [("id", "ID", "int"), ("name", "Name"), ("kind", "Kind"), ("basel
 COLS_VULNS = [("asset_id", "Asset", "int"), ("aname", "Asset name"), ("org_id", "Customer", "int"), ("cve_id", "CVE"), ("status", "Status"), ("public_exposed", "Public", "bool"), ("kev", "KEV", "bool"),
               ("kev_added", "KEV added", "date"), ("automatable", "Automatable"), ("tech_impact", "Technical impact"), ("first_seen", "First seen", "date"), ("bod_due", "BOD due", "date"),
               ("bod_rule", "BOD rule"), ("overdue", "Overdue", "bool")]
+COLS_TOKEN_AUDIT = [
+    ("token_id", "Key ID (12-char hash prefix)"),
+    ("name", "Key name"),
+    ("kind", "Kind (pat or oauth)"),
+    ("client_id", "API client ID"),
+    ("client_name", "API client name"),
+    ("org_id", "Customer ID", "int"),
+    ("customer", "Customer name"),
+    ("state", "Key state (active, rotating out, expired, revoked)"),
+    ("total_requests", "Total requests in window", "int"),
+    ("ok_2xx", "Successful requests (2xx / 304)", "int"),
+    ("denied_401", "Unauthorized attempts (401)", "int"),
+    ("denied_403", "Forbidden attempts (403)", "int"),
+    ("rate_429", "Rate-limited attempts (429)", "int"),
+    ("err_4xx", "All 4xx client errors", "int"),
+    ("err_5xx", "All 5xx server errors", "int"),
+    ("last_used", "Last request time", "datetime"),
+    ("last_ip", "Last direct client IP"),
+    ("top_endpoints", "Most-called endpoints in window"),
+    ("window_days", "Report window in days", "int"),
+]
 COLS_EDGE = [("id", "ID", "int"), ("name", "Name"), ("type", "Type"), ("vendor", "Vendor"), ("model", "Model"), ("os_version", "OS version"), ("org_id", "Customer", "int"), ("edge_why", "Why edge"),
              ("on_list", "On list", "bool"), ("eos", "End of support", "date"), ("state", "State"), ("deadline", "Deadline", "date"), ("rule", "Rule"), ("done", "Done", "bool")]
 
@@ -444,9 +468,12 @@ def _create_ticket(tok, b):
     itsm.after_create(tid, ticket_type=b.ticket_type, impact=b.impact, urgency=b.urgency, source="api", who=who)
     row = q("SELECT id, ticket_key, title, priority, status, created, due, group_name, org_id FROM tickets WHERE id=?", (tid,), one=True)
     if row["priority"] == "P1": alerts.fire("P1", "critical", f"P1 ticket #{tid}: {row['title'][:120]}", org_id=oid)
+    from . import apiwrite
     key = itsm.key(row); log_write(tok, f"create ticket {tid} {key}", oid)
+    full = apiwrite._ticket_row(tid) or row
+    ten.emit("ticket.created", {"id": tid, "key": key, "title": row["title"], "priority": row["priority"], "status": row["status"], "group_name": row["group_name"]}, org_id=oid)
     body = {"id": tid, "key": key, **{k: row[k] for k in ("title", "priority", "status", "created", "due", "group_name", "org_id")}}
-    return 201, body, {"Location": f"/api/v1/tickets/{tid}"}
+    return 201, body, {"Location": f"/api/v1/tickets/{tid}", "ETag": apiwrite.ticket_etag(full)}
 
 def _create_asset(tok, b):
     import ipaddress as _ip
@@ -459,32 +486,150 @@ def _create_asset(tok, b):
     aid = ex("INSERT INTO assets(name,type,vendor,model,os_version,serial,ip,site,owner_group,agent_token,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
              (b.name.strip(), b.type, b.vendor, b.model, b.os_version, b.serial, (b.ip or "").strip() or None, b.site, b.owner_group, secrets.token_hex(16), oid))
     log_write(tok, f"create asset {aid} {b.name.strip()[:60]}", oid)
+    from . import apiwrite
     row = q("SELECT id, name, type, vendor, model, os_version, ip, site, status, last_seen, org_id FROM assets WHERE id=?", (aid,), one=True)
-    return 201, row, {"Location": f"/api/v1/assets/{aid}"}
+    raw_a = apiwrite._asset_raw_row(aid) or row
+    return 201, row, {"Location": f"/api/v1/assets/{aid}", "ETag": apiwrite.asset_etag(raw_a)}
 
 @router.post("/api/v1/tickets", status_code=201)
 async def api_ticket_create(request: Request):
-    tok = authenticate(request, "tickets:write"); b = _validate(TicketIn, await _json_body(request))
+    from . import apiwrite
+    tok = authenticate(request, "tickets:write")
+    apiwrite._check_write_rate(request, tok)
+    b = _validate(TicketIn, await _json_body(request))
+    oid = _org_for(tok, b.org_id)
+    apiwrite.require_write_enabled(oid, "tickets:write")
     return idempotent(request, tok, b.model_dump(), lambda: _create_ticket(tok, b))
 
 @router.post("/api/v1/assets", status_code=201)
 async def api_asset_create(request: Request):
-    tok = authenticate(request, "assets:write"); b = _validate(AssetIn, await _json_body(request))
+    from . import apiwrite
+    tok = authenticate(request, "assets:write")
+    apiwrite._check_write_rate(request, tok)
+    b = _validate(AssetIn, await _json_body(request))
+    oid = _org_for(tok, b.org_id)
+    apiwrite.require_write_enabled(oid, "assets:write")
     return idempotent(request, tok, b.model_dump(), lambda: _create_asset(tok, b))
 
 @router.get("/api/v1/tickets/{tid}")
 def api_ticket_get(tid: int, request: Request):
+    from . import apiwrite
     tok = authenticate(request, "tickets:read")
     r = q("SELECT id, ticket_key, title, description, requester, group_name, assignee, priority, status, created, due, closed, change_id, asset_id, org_id FROM tickets WHERE id=? AND COALESCE(demo,0)=0", (tid,), one=True)
     if not r: raise ApiError(404, "not_found", "No such ticket")
-    log_read(tok, f"ticket {tid}", 1); return r
+    log_read(tok, f"ticket {tid}", 1)
+    return JSONResponse(r, 200, headers={"ETag": apiwrite.ticket_etag(r)})
 
 @router.get("/api/v1/assets/{aid}")
 def api_asset_get(aid: int, request: Request):
+    from . import apiwrite
     tok = authenticate(request, "assets:read")
     r = q(_asset_sql(tok["allowed"]) + " WHERE id=?", (aid,), one=True)
     if not r: raise ApiError(404, "not_found", "No such asset")
-    log_read(tok, f"asset {aid}", 1); return r
+    log_read(tok, f"asset {aid}", 1)
+    raw_a = apiwrite._asset_raw_row(aid)
+    hdrs = {"ETag": apiwrite.asset_etag(raw_a)} if raw_a else {}
+    return JSONResponse(r, 200, headers=hdrs)
+
+def _csv_cell(v) -> str:
+    """Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) on CSV export."""
+    s_ = "" if v is None else str(v)
+    return ("'" + s_) if s_[:1] in ("=", "+", "-", "@", "\t", "\r") else s_
+
+def _clamp_days(v, default=30) -> int:
+    try: n = int(v)
+    except (TypeError, ValueError): return default
+    return max(1, min(365, n))
+
+def token_use_report(allowed_orgs_in, days: int = 30, org_id: int | None = None) -> list[dict]:
+    """Per-key usage audit report over the last N days (1..365), strictly scoped to allowed_orgs_in (org_id IS NOT NULL).
+    Uses api_requests.ip (direct connection IP, never X-Forwarded-For). Never returns raw secrets or full hashes."""
+    import datetime as _dt
+    allowed = {int(o) for o in (allowed_orgs_in or ()) if o is not None}
+    if org_id is not None:
+        allowed = allowed & {int(org_id)}
+    if not allowed:
+        return []
+    days = _clamp_days(days)
+    cutoff = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(sep=" ")[:19]
+    oq = ",".join("?" * len(allowed))
+    toks = ten.q_raw(
+        f"SELECT token_hash, client_id, org_id, name, kind, exp, created, last_used, revoked, rotated_to FROM api_tokens WHERE org_id IS NOT NULL AND org_id IN ({oq}) ORDER BY created DESC",
+        tuple(sorted(allowed)),
+    )
+    if not toks:
+        return []
+    cnames = {c["client_id"]: c["name"] for c in ten.q_raw("SELECT client_id, name FROM api_clients")}
+    onames = {o["id"]: o["name"] for o in ten.q_raw("SELECT id, name FROM orgs")}
+    tids = sorted({x["token_hash"][:12] for x in toks})
+    tq = ",".join("?" * len(tids))
+    reqs = ten.q_raw(
+        f"SELECT token_id, ts, method, path, status, ip FROM api_requests WHERE token_id IN ({tq}) AND ts>=? ORDER BY id ASC",
+        tuple(tids) + (cutoff,),
+    )
+    agg = {}
+    for r in reqs:
+        tid = r["token_id"]
+        a = agg.setdefault(tid, {"total": 0, "ok": 0, "s401": 0, "s403": 0, "s429": 0, "s4xx": 0, "s5xx": 0, "last_ts": None, "last_ip": None, "eps": {}})
+        st = int(r["status"] or 0)
+        a["total"] += 1
+        if 200 <= st < 300 or st == 304: a["ok"] += 1
+        if st == 401: a["s401"] += 1
+        if st == 403: a["s403"] += 1
+        if st == 429: a["s429"] += 1
+        if 400 <= st < 500: a["s4xx"] += 1
+        if st >= 500: a["s5xx"] += 1
+        a["last_ts"] = r["ts"]
+        if r["ip"]: a["last_ip"] = r["ip"]
+        ep = f"{r['method']} {r['path']}"
+        a["eps"][ep] = a["eps"].get(ep, 0) + 1
+    now_s = time.time()
+    out = []
+    for x in toks:
+        tid = x["token_hash"][:12]
+        a = agg.get(tid) or {"total": 0, "ok": 0, "s401": 0, "s403": 0, "s429": 0, "s4xx": 0, "s5xx": 0, "last_ts": None, "last_ip": None, "eps": {}}
+        top = sorted(a["eps"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        state = "revoked" if x.get("revoked") else ("expired" if (x.get("exp") or 0) <= now_s else ("rotating out" if x.get("rotated_to") else "active"))
+        out.append({
+            "token_id": tid,
+            "name": x.get("name") or (x.get("kind") or "oauth"),
+            "kind": x.get("kind") or "oauth",
+            "client_id": x["client_id"],
+            "client_name": cnames.get(x["client_id"], x["client_id"]),
+            "org_id": x["org_id"],
+            "customer": onames.get(x["org_id"], f"#{x['org_id']}"),
+            "state": state,
+            "total_requests": a["total"],
+            "ok_2xx": a["ok"],
+            "denied_401": a["s401"],
+            "denied_403": a["s403"],
+            "rate_429": a["s429"],
+            "err_4xx": a["s4xx"],
+            "err_5xx": a["s5xx"],
+            "last_used": a["last_ts"] or x.get("last_used") or "",
+            "last_ip": a["last_ip"] or "",
+            "top_endpoints": ", ".join(f"{ep} ({n})" for ep, n in top),
+            "window_days": days,
+        })
+    out.sort(key=lambda r: (-r["total_requests"], -(r["err_4xx"] + r["err_5xx"]), r["client_id"], r["token_id"]))
+    return out
+
+def token_use_summary(rows: list[dict]) -> dict:
+    return {
+        "keys": len(rows),
+        "active": sum(1 for r in rows if r["state"] in ("active", "rotating out")),
+        "requests": sum(r["total_requests"] for r in rows),
+        "ok_2xx": sum(r["ok_2xx"] for r in rows),
+        "denied": sum(r["denied_401"] + r["denied_403"] for r in rows),
+        "err_5xx": sum(r["err_5xx"] for r in rows),
+    }
+
+@router.get("/api/v1/audit/tokens")
+def api_token_audit(request: Request):
+    tok = authenticate(request, "audit:read")
+    days = _int(request.query_params, "days", 30, 1, 365)
+    rows = token_use_report(tok["allowed"], days=days)
+    return listing_py(request, tok, "token audit", rows, COLS_TOKEN_AUDIT, tuple(c[0] for c in COLS_TOKEN_AUDIT))
 
 @router.get("/api/v1/token")
 def api_token_info(request: Request):
@@ -613,7 +758,9 @@ class ApiQualityMiddleware:
                     body = json.dumps(d2, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=str).encode()
                     put("X-MMIT-Hidden-Fields", ",".join(sorted(why)))
         if method == "GET" and status == 200 and "json" in ctype and path != "/oauth/token":
-            et = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'; put("ETag", et)
+            et = next((v.decode("latin-1") for k, v in h if k.lower() == b"etag"), None)
+            if not et:
+                et = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'; put("ETag", et)
             inm = req_hdrs.get("if-none-match", "")
             if inm and (inm.strip() == "*" or et in [x.strip()[2:] if x.strip().startswith("W/") else x.strip() for x in inm.split(",")]):
                 keep = [(k, v) for k, v in h if k.lower() not in (b"content-type",)]
@@ -661,7 +808,7 @@ def _parse_ips(s):
     return out
 
 @router.get("/apitokens", response_class=HTMLResponse)
-def tokens_page(request: Request, msg: str = "", u=Depends(user)):
+def tokens_page(request: Request, msg: str = "", days: str = "30", org_id: str = "", u=Depends(user)):
     """API keys: API clients (OAuth client credentials) and personal access tokens for the customers this user administers.
     Sections are hidden, not greyed out, when the user may not use them (no administered customer, not a global administrator)."""
     ao = ten.admin_orgs(u); cl = _my_clients(u); ids = [c["client_id"] for c in cl]; mark = ",".join("?" * len(ids)) or "''"
@@ -682,9 +829,40 @@ def tokens_page(request: Request, msg: str = "", u=Depends(user)):
              for c in cl if not c["disabled"] and "pii:read" not in (c["scopes"] or "").split()]
     nopii += [{"kind": "token", "ref": x["tid"], "label": f"Key {x['name']}", "id": x["tid"], "customer": x["customers"]}
               for x in toks if x["state"] in ("active", "rotating out") and "pii:read" not in (x["scopes"] or "").split()]
+    audit_days = _clamp_days(days)
+    audit_org = int(org_id) if str(org_id or "").isdigit() and int(org_id) in ao else None
+    from . import apiwrite
+    audit_rows = token_use_report(ao, days=audit_days, org_id=audit_org) if ao else []
+    audit_sum = token_use_summary(audit_rows)
+    write_toggles = apiwrite.toggles_for_orgs(ao) if ao else {}
     return render(request, "apitokens.html", u, nopii=sorted(nopii, key=lambda r: (r["label"].lower(), str(r["id"]))), clients=[c for c in cl if not c["disabled"]], all_clients=cl, toks=toks, reqs=act, msg=msg, max_days=pat_max_days(), rate=rate_per_min(),
                   log_days=log_days(), overlap_hours=rotate_overlap_hours(), orgs=orgs, can_admin=bool(ao), new_secret=request.session.pop("new_secret", None),
-                  platform=bool(u.get("is_platform_admin")), SCOPES=dict(sorted(ten.SCOPES.items())))
+                  platform=bool(u.get("is_platform_admin")), SCOPES=dict(sorted(ten.SCOPES.items())),
+                  audit_rows=audit_rows, audit_sum=audit_sum, audit_days=audit_days, audit_org=audit_org,
+                  write_toggles=write_toggles, WRITE_TOGGLE_SCOPES=apiwrite.WRITE_TOGGLE_SCOPES)
+
+@router.get("/apitokens/audit.csv")
+def tokens_audit_csv(days: str = "30", org_id: str = "", u=Depends(user)):
+    import csv, io
+    ao = ten.admin_orgs(u)
+    if not ao:
+        raise HTTPException(403, "Customer administrators only")
+    oid = None
+    if str(org_id or "").strip():
+        if not str(org_id).isdigit() or int(org_id) not in ao:
+            raise HTTPException(403, "Not allowed for that customer")
+        oid = int(org_id)
+    d = _clamp_days(days)
+    rows = token_use_report(ao, days=d, org_id=oid)
+    cols = [c[0] for c in COLS_TOKEN_AUDIT]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([_csv_cell(r.get(k)) for k in cols])
+    audit(u, f"exported API token-use audit CSV ({d}d, {len(rows)} keys)")
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="api-token-audit-{d}d.csv"'})
 
 @router.post("/apitokens/new")
 async def token_new(request: Request, u=Depends(user)):

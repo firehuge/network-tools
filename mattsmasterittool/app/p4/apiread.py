@@ -198,7 +198,7 @@ def certs_expiring_api(request: Request):
         ids.setdefault((r["asset_id"], r["name"] or r["subject"] or "certificate", str(r["not_after"] or "")[:10]), r["id"])
     allowed = set(tok["allowed"]); rows = []
     for i in certmon.expiring_items():
-        if i.get("org_id") is not None and i["org_id"] not in allowed: continue
+        if i.get("org_id") is None or i["org_id"] not in allowed: continue
         d = {k: i.get(k) for k in (c[0] for c in COLS_EXPIRING)}
         if i.get("kind") == "certificate": d["id"] = ids.get((i.get("asset_id"), i.get("name"), i.get("expires")))
         rows.append(d)
@@ -219,6 +219,48 @@ def finding_controls_api(request: Request):
     for n, r in enumerate(rows, 1):
         d = dict(r); d["id"] = n; d["owner"] = cstatus.owner_of(d) or None; out.append(d)
     return apiq.listing_py(request, tok, "finding-controls", out, COLS_FCTRL, tuple(c[0] for c in COLS_FCTRL))
+
+@router.get("/api/v1/compliance/export/zip")
+def compliance_export_zip_api(request: Request, org_id: str = "", asset_id: str = ""):
+    """Deterministic compliance auditor ZIP (executive summary PDF, CSV/JSON tables, redacted proofs, SHA-256 manifest and signature).
+    Requires compliance:read; personal details (prepared_by, exception/action-item owners) are included only with pii:read."""
+    import hashlib
+    from fastapi.responses import Response
+    from ..compliance import auditor_export as AE
+    tok = ten.api_auth(request, "compliance:read")
+    oid = int(org_id) if str(org_id or "").strip().isdigit() else None
+    aid = int(asset_id) if str(asset_id or "").strip().isdigit() else None
+    if org_id and oid is None: raise ApiError(400, "invalid_parameter", "org_id must be an integer")
+    if asset_id and aid is None: raise ApiError(400, "invalid_parameter", "asset_id must be an integer")
+    pii = "pii:read" in (tok.get("scopes") or "").split()
+    bundle = AE.collect(org_id=oid, asset_id=aid, allowed_orgs=tok["allowed"], include_pii=pii, requester=tok.get("name") or tok.get("client_id") or "")
+    data, man = AE.build_zip(bundle)
+    sha = hashlib.sha256(data).hexdigest()
+    fname = AE.filename("zip", bundle)
+    apiq.log_read(tok, f"compliance-export-zip org={oid or 'all'} device={aid or 'all'}", len(man["files"]))
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Export-SHA256": sha})
+
+@router.get("/api/v1/compliance/export/pdf")
+def compliance_export_pdf_api(request: Request, org_id: str = "", asset_id: str = ""):
+    """Offline compliance auditor Executive Summary PDF (counts from the single status rule).
+    Requires compliance:read; personal details are included only with pii:read."""
+    import hashlib
+    from fastapi.responses import Response
+    from ..compliance import auditor_export as AE
+    tok = ten.api_auth(request, "compliance:read")
+    oid = int(org_id) if str(org_id or "").strip().isdigit() else None
+    aid = int(asset_id) if str(asset_id or "").strip().isdigit() else None
+    if org_id and oid is None: raise ApiError(400, "invalid_parameter", "org_id must be an integer")
+    if asset_id and aid is None: raise ApiError(400, "invalid_parameter", "asset_id must be an integer")
+    pii = "pii:read" in (tok.get("scopes") or "").split()
+    bundle = AE.collect(org_id=oid, asset_id=aid, allowed_orgs=tok["allowed"], include_pii=pii, requester=tok.get("name") or tok.get("client_id") or "")
+    data = AE.build_pdf(bundle)
+    sha = hashlib.sha256(data).hexdigest()
+    fname = AE.filename("pdf", bundle)
+    apiq.log_read(tok, f"compliance-export-pdf org={oid or 'all'} device={aid or 'all'}", 1)
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Export-SHA256": sha})
 
 @router.get("/api/v1/compliance")
 def compliance_api(request: Request):

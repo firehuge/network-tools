@@ -707,7 +707,7 @@ def ticket_page(request: Request, tid: int, u=Depends(user)):
     lf, lf_done = linked_findings("ticket", tid) if not cust else ([], False); fq = request.query_params.get("fq", "")
     from .p4.custdir import charge_codes_for
     charge_codes = charge_codes_for(t.get("org_id"), active_only=True) if t.get("org_id") else []
-    return render(request, "ticket.html", u, life=remed.agg_lifecycle(lf) if lf else None, creds=q("SELECT id,name,kind FROM vault_creds ORDER BY name") if not cust else [], lf=lf, lf_done=lf_done, fq=fq, fcand=finding_candidates(fq, {r["id"] for r in lf}) if not cust else [], sevc=SEV_COLOR, t=t, charge_codes=charge_codes, notes=notes, atts=byn, hist=hist, links=links, cust=cust, users=q("SELECT username,name FROM users"), new=request.query_params.get("new"),
+    from .p4 import catfulfill as _cf; return render(request, "ticket.html", u, fulfillment=_cf.fulfillment_for_ticket(tid), life=remed.agg_lifecycle(lf) if lf else None, creds=q("SELECT id,name,kind FROM vault_creds ORDER BY name") if not cust else [], lf=lf, lf_done=lf_done, fq=fq, fcand=finding_candidates(fq, {r["id"] for r in lf}) if not cust else [], sevc=SEV_COLOR, t=t, charge_codes=charge_codes, notes=notes, atts=byn, hist=hist, links=links, cust=cust, users=q("SELECT username,name FROM users"), new=request.query_params.get("new"),
                   msg=request.query_params.get("msg", ""), open_changes=q("SELECT id,title,status FROM changes WHERE status NOT IN ('Completed','Cancelled','Rejected') ORDER BY id DESC LIMIT 200"))
 
 @router.post("/tickets/{tid}/notes")
@@ -820,7 +820,7 @@ def change_page(request: Request, cid: int, qs: str = "", u=Depends(user)):
         like = f"%{qs}%"
         cand = q("SELECT id,name,type,ip,site,owner_group FROM assets WHERE name LIKE ? OR ip LIKE ? OR type LIKE ? OR vendor LIKE ? OR model LIKE ? OR tags LIKE ? ORDER BY name LIMIT 200", [like] * 6)
     lf, lf_done = linked_findings("change", cid); fq = request.query_params.get("fq", "")
-    return render(request, "change.html", u, life=remed.agg_lifecycle(lf) if lf else None, lf=lf, lf_done=lf_done, fq=fq, fcand=finding_candidates(fq, {r["id"] for r in lf}), sevc=SEV_COLOR, c=c, steps=q("SELECT * FROM change_approvals WHERE change_id=? ORDER BY step", (cid,)), it=it, imp=impact(cid, it), hard=hard, soft=soft, qs=qs, cand=cand,
+    from .p4 import catfulfill as _cf; return render(request, "change.html", u, fulfillment=_cf.fulfillment_for_change(cid), life=remed.agg_lifecycle(lf) if lf else None, lf=lf, lf_done=lf_done, fq=fq, fcand=finding_candidates(fq, {r["id"] for r in lf}), sevc=SEV_COLOR, c=c, steps=q("SELECT * FROM change_approvals WHERE change_id=? ORDER BY step", (cid,)), it=it, imp=impact(cid, it), hard=hard, soft=soft, qs=qs, cand=cand,
                   tickets=q("SELECT t.* FROM ticket_changes x JOIN tickets t ON t.id=x.ticket_id WHERE x.change_id=? ORDER BY t.id", (cid,)), msg=request.query_params.get("msg", ""),
                   sites=[r["site"] for r in q("SELECT DISTINCT site FROM assets WHERE site IS NOT NULL AND site!='' ORDER BY site")],
                   types=[r["type"] for r in q("SELECT DISTINCT type FROM assets WHERE type IS NOT NULL ORDER BY type")],
@@ -902,7 +902,8 @@ def _store_ctx(items):
 
 @router.get("/catalog", response_class=HTMLResponse)
 def store(request: Request, open_: int = Query(0, alias="open"), u=Depends(user)):
-    items = q("SELECT * FROM catalog ORDER BY id")
+    from .p4 import catfulfill as _cf
+    items = _cf.list_catalog_items(_cf.user_active_org(u), include_disabled=False)
     for i in items: i["form"] = fm.load(i)
     return render(request, "catalog.html", u, items=_store_ctx(items), open_id=open_, errors={}, vals={}, roles=fm.app_roles(), can_admin=u["is_admin"])
 
@@ -935,38 +936,56 @@ def _order_org(u, asset_ids, org_id=None):
 
 @router.post("/catalog/{cid}/order", response_class=HTMLResponse)
 async def store_order(request: Request, cid: int, u=Depends(user)):
+    from .p4 import catfulfill as _cf, chgctl as _chgctl
     item = q("SELECT * FROM catalog WHERE id=?", (cid,), one=True)
     if not item: raise HTTPException(404)
+    active_org = _cf.user_active_org(u)
+    if not _cf.is_item_enabled(item, active_org):
+        raise HTTPException(403, "This catalog item is currently hidden for your organization")
     form = await request.form(); fields = fm.load(item); data, errors = fm.parse(fields, form); title = (form.get("title") or "").strip()
     if not title: errors["title"] = "Short title is required"
     if errors:
-        items = q("SELECT * FROM catalog ORDER BY id")
+        items = _cf.list_catalog_items(active_org, include_disabled=False)
         for i in items: i["form"] = fm.load(i)
         r = render(request, "catalog.html", u, items=_store_ctx(items), open_id=cid, errors=errors, vals=dict(data, title=title), roles=fm.app_roles(), can_admin=u["is_admin"])
         r.status_code = 422; return r
+    aids = sorted(fm.asset_ids(fields, data))
     details = fm.to_text(fields, data)
-    oid = _order_org(u, fm.asset_ids(fields, data), form.get("org_id"))
+    oid = _order_org(u, aids, form.get("org_id"))
+    if not _cf.is_item_enabled(item, oid):
+        raise HTTPException(403, "This catalog item is currently hidden for this organization")
     created = dt.datetime.now().replace(microsecond=0); due = created + dt.timedelta(hours=SLA_HOURS[item["priority"]])
     tid = ex("INSERT INTO tickets(title,description,requester,group_name,priority,status,created,due,catalog_id,form_data,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
              (f"{item['name']}: {title}", details, u["username"], item["group_name"], item["priority"], "New", str(created), str(due), cid, json.dumps(data), oid))
+    chg = None
     if item["needs_change"]:
         chg = ex("INSERT INTO changes(title,description,change_type,risk,requester,start,end,status,backout,ticket_id,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                  (f"{item['name']}: {title}", details, "Normal", "Medium", u["username"], None, None, "Draft", "", tid, oid))
-        _add_approvals(chg, item["group_name"]); ex("UPDATE tickets SET change_id=? WHERE id=?", (chg, tid))
+        ex("UPDATE tickets SET change_id=? WHERE id=?", (chg, tid))
         ex("INSERT OR IGNORE INTO ticket_changes(ticket_id,change_id) VALUES(?,?)", (tid, chg))
-        for a in fm.asset_ids(fields, data): ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (chg, "asset", a))
+        for a in aids: ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (chg, "asset", a))
         sysv = data.get("system", "")
         if isinstance(sysv, str) and sysv.startswith("app:"):
             ap = q("SELECT id FROM applications WHERE name=?", (sysv[4:],), one=True)
             if ap: ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (chg, "service", ap["id"]))
+        _chgctl.set_steps(chg, item["group_name"], security_sensitive=_cf._security_sensitive_for(item, data), asset_ids=aids)
+    _cf.create_fulfillment_record(
+        item, data, org_id=oid, ticket_id=tid, change_id=chg,
+        asset_id=aids[0] if aids else None, vendor_inputs=_cf._extract_vendor_inputs(form), actor=u["username"],
+    )
     alerts.fire("NEW_TICKET", "info", f"Ticket #{tid} routed to {item['group_name']}: {item['name']}", org_id=oid)
     audit(u, f"ordered {item['name']} -> ticket {tid}"); return RedirectResponse(f"/tickets/{tid}?new=1", 303)
 
 @router.get("/catalog/admin", response_class=HTMLResponse)
 def store_admin(request: Request, u=Depends(user)):
+    from .p4 import catfulfill as _cf
     require(u, "Admin"); items = q("SELECT c.*, (SELECT COUNT(*) FROM form_versions v WHERE v.catalog_id=c.id) nver FROM catalog c ORDER BY id")
-    for i in items: i["form"] = fm.load(i)
-    return render(request, "catalog_admin.html", u, items=items, it=None, msg=request.query_params.get("msg", ""), types=fm.TYPES, sources=fm.SOURCES, apps=q("SELECT * FROM applications ORDER BY name"))
+    active_org = _cf.user_active_org(u)
+    for i in items:
+        i["form"] = fm.load(i)
+        i["effective_enabled"] = _cf.is_item_enabled(i, active_org)
+        i["fulfillment_mode"] = i.get("fulfillment_mode") or "manual"
+    return render(request, "catalog_admin.html", u, items=items, it=None, active_org=active_org, msg=request.query_params.get("msg", ""), types=fm.TYPES, sources=fm.SOURCES, apps=q("SELECT * FROM applications ORDER BY name"))
 
 @router.get("/catalog/admin/{cid}", response_class=HTMLResponse)
 def store_admin_item(cid: int, request: Request, u=Depends(user)):
@@ -976,11 +995,12 @@ def store_admin_item(cid: int, request: Request, u=Depends(user)):
     return render(request, "catalog_admin.html", u, items=None, it=it, prev=prev, roles=fm.app_roles(), msg=request.query_params.get("msg", ""), types=fm.TYPES, sources=fm.SOURCES,
                   fjson=json.dumps(it["form"], indent=1, ensure_ascii=False), versions=q("SELECT id, who, ts, length(fields) n FROM form_versions WHERE catalog_id=? ORDER BY id DESC LIMIT 20", (cid,)))
 
-def _save_form(cid, fields, u, meta=None):
+def _save_form(cid, fields, u, meta=None, extra=None):
     errs = fm.validate_definition(fields)
     if errs: return errs
     ex("UPDATE catalog SET fields=? WHERE id=?", (json.dumps(fields), cid))
     if meta: ex("UPDATE catalog SET name=?, icon=?, description=?, group_name=?, priority=?, needs_change=? WHERE id=?", (*meta, cid))
+    if extra: ex("UPDATE catalog SET fulfillment_mode=?, handler_key=?, security_sensitive=?, enabled=? WHERE id=?", (*extra, cid))
     ex("INSERT INTO form_versions(catalog_id,fields,who,ts) VALUES(?,?,?,?)", (cid, json.dumps(fields), u["username"], now())); audit(u, f"store form #{cid} saved ({len(fields)} fields)")
     return []
 
@@ -1011,7 +1031,9 @@ async def store_admin_save(cid: int, request: Request, u=Depends(user)):
                 except ValueError: return go(f"/catalog/admin/{cid}", f"Row group '{fd['name']}': sub-fields JSON invalid")
             fd["_order"] = float(g("order") or i); fields.append(fd)
         fields.sort(key=lambda x: x.pop("_order"))
-    errs = _save_form(cid, fields, u, meta)
+    fmode = f.get("fulfillment_mode") if f.get("fulfillment_mode") in ("manual", "auto_after_approval") else None
+    extra = (fmode, (f.get("handler_key") or "").strip() or None, 1 if f.get("security_sensitive") else 0, 1 if f.get("enabled", "1") else 0) if fmode else None
+    errs = _save_form(cid, fields, u, meta, extra)
     return go(f"/catalog/admin/{cid}", ("Not saved: " + "; ".join(errs[:5])) if errs else f"Saved form ({len(fields)} fields) — new version recorded")
 
 @router.post("/catalog/admin/{cid}/restore/{vid}")

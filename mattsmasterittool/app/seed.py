@@ -38,8 +38,10 @@ def run():
          ("Database","🗄️","PostgreSQL / SQL Server instance","Server","P3",["Engine","Size (GB)","Backup policy"],0),
          ("Application Build / Deploy","🚀","Build and deploy an application release","Server","P3",["Repo URL","Environment","Release window"],1),
          ("Switch Port Change","🔌","VLAN / enable / disable a switch port","Network","P4",["Switch","Port","VLAN","Description"],1),
-         ("Account / Access","🔑","New user, group, or access request","ISSO","P4",["User","System","Role needed"],0),
-         ("Report a Problem","🚨","Something is broken","Server","P2",["What is broken?","Since when?"],0)]
+         ("Account / Access","🔑","New user, group, or access request","ISSO","P4",["User","System","Role needed"],1),
+         ("Report a Problem","🚨","Something is broken","Server","P2",["What is broken?","Since when?"],0),
+         ("New Certificate Request","🔐","Request a new internal CA or public ACME TLS certificate","Server","P3",["Common Name","Scope","Key algorithm","Business justification"],1),
+         ("DNS Change Request","🌐","Add or update an internal or public DNS record (with optional reverse PTR)","Network","P3",["Scope","Zone / Domain","Record type","Record name","Value / IP"],1)]
     for c in cat: ex("INSERT INTO catalog(name,icon,description,group_name,priority,fields,needs_change) VALUES(?,?,?,?,?,?,?)",(c[0],c[1],c[2],c[3],c[4],json.dumps(c[5]),c[6]))
     t=now()
     for title,g,p,s,h in [("DEMO: DEMO-DC-01 not responding","Server","P1","New",-5),("DEMO: Open 443 from 10.30.0.0/24 to WEB-01","Network","P3","In Progress",-20),

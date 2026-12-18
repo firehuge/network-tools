@@ -1,10 +1,58 @@
 {% extends "base.html" %}{% import "_fields.html" as fx %}{% block body %}<h1>Service Store</h1>
-<p class="legend">Pick what you need. Your request goes straight to the right team, and changes get approvals automatically.{% if can_admin %} · <a class="btn small" href="/catalog/admin">✏️ Edit forms</a>{% endif %}</p>
+<p class="legend">Pick what you need. Your request goes straight to the right team, and changes get approvals automatically.{% if can_admin %} · <a class="btn small" href="/catalog/admin">✏️ Edit forms &amp; visibility</a>{% endif %}</p>
 {% if errors %}<div class="card" style="border-left:4px solid #c0392b"><b>Please fix {{errors|length}} problem(s) below — nothing was submitted.</b></div>{% endif %}
-<div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">{% for i in items %}<div class="card" id="item{{i.id}}" {% if open_id == i.id %}style="grid-column:1/-1"{% endif %}><div style="font-size:40px">{{i.icon}}</div><h2 style="margin:4px 0">{{i.name}}</h2>
+<div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">{% for i in items %}<div class="card" id="item{{i.id}}" {% if open_id == i.id %}style="grid-column:1/-1"{% endif %}><div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:40px">{{i.icon}}</div>{% if i.fulfillment_mode == 'auto_after_approval' %}<span class="pill green" title="Generates a preview/plan and runs automatically once the linked change is Approved (falls back to Manual if unsupported)">⚡ Auto-fulfilled (after approval)</span>{% else %}<span class="pill grey" title="Opens a ticket{{ ' and change' if i.needs_change else '' }} for IT staff">📝 Manual ({{ 'ticket + change' if i.needs_change else 'ticket' }})</span>{% endif %}</div><h2 style="margin:4px 0">{{i.name}}</h2>
 <p class="muted">{{i.description}} · goes to <b>{{i.group_name}}</b> · SLA {{i.priority}}{% if i.needs_change %} · creates a change{% endif %}</p>
 <details {% if open_id == i.id %}open{% endif %} data-ontoggle="expandCard"><summary class="btn">Request this</summary>
-<form class="sf" method="post" action="/catalog/{{i.id}}/order"><div class="ff"><label>Short title *</label><input name="title" required value="{{ vals.get('title','') if open_id == i.id else '' }}">{% if open_id == i.id and errors.get('title') %}<div class="err">⚠ {{errors.title}}</div>{% endif %}</div>
+<form class="sf" method="post" action="/catalog/{{i.id}}/order" data-catalog-id="{{i.id}}"><div class="ff"><label>Short title *</label><input name="title" required value="{{ vals.get('title','') if open_id == i.id else '' }}">{% if open_id == i.id and errors.get('title') %}<div class="err">⚠ {{errors.title}}</div>{% endif %}</div>
 {{ fx.form_fields(i, vals if open_id == i.id else {}, errors if open_id == i.id else {}, roles) }}
+<div class="vendor-hook" data-vendor-hook="{{i.id}}" style="display:none;margin:8px 0;padding:10px;border:1px solid var(--bd,#ddd);border-radius:6px"></div>
 <p><button class="btn green">Submit request</button></p></form></details></div>{% endfor %}</div>
-{{ fx.script(roles) }}{% if open_id %}<script nonce="{{ csp_nonce() }}">document.getElementById('item{{open_id}}').scrollIntoView()</script>{% endif %}{% endblock %}
+{{ fx.script(roles) }}
+<script nonce="{{ csp_nonce() }}">
+(function(){
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function renderVendorHook(box, d){
+    if(!d){box.style.display='none';box.innerHTML='';return;}
+    var modePill = d.effective_mode==='auto_after_approval'
+      ? '<span class="pill green">⚡ Auto-fulfilled (after approval)</span>'
+      : '<span class="pill yellow">📝 Manual fallback</span>';
+    var html = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b>Detected: '+esc(d.vendor_or_os)+'</b> '+modePill;
+    if(d.push_target) html += ' <span class="muted small">Target: '+esc(d.push_target)+'</span>';
+    html += '</div>';
+    if(d.manual_reason) html += '<div class="muted small" style="margin-bottom:6px">ℹ '+esc(d.manual_reason)+'</div>';
+    (d.vendor_fields||[]).forEach(function(f){
+      var nm='vf__'+esc(f.name), req=f.required?' required':'', ph=f.placeholder?' placeholder="'+esc(f.placeholder)+'"':'';
+      html += '<div class="ff"><label>'+esc(f.label)+(f.required?' *':'')+'</label>';
+      if(f.type==='dropdown'){
+        html += '<select name="'+nm+'"'+req+'><option value="">— select —</option>'+(f.options||[]).map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select>';
+      } else if(f.type==='checkbox'){
+        html += '<input type="checkbox" name="'+nm+'" value="1" style="width:auto">';
+      } else {
+        html += '<input type="text" name="'+nm+'"'+req+ph+'>';
+      }
+      html += '</div>';
+    });
+    box.innerHTML = html;
+    box.style.display = '';
+  }
+  document.querySelectorAll('form.sf[data-catalog-id]').forEach(function(form){
+    var cid = form.dataset.catalogId;
+    var box = form.querySelector('.vendor-hook');
+    if(!box) return;
+    form.addEventListener('change', function(ev){
+      var el = ev.target;
+      if(!el || el.tagName!=='SELECT') return;
+      var nm = el.name || '';
+      if(['firewall','lb','asset','switch','server','device'].indexOf(nm) === -1) return;
+      var aid = el.value;
+      if(!aid || !/^\d+$/.test(aid)){renderVendorHook(box, null);return;}
+      fetch('/catalog/asset-schema?item_id='+encodeURIComponent(cid)+'&asset_id='+encodeURIComponent(aid))
+        .then(function(r){return r.ok ? r.json() : null;})
+        .then(function(d){renderVendorHook(box, d);})
+        .catch(function(){renderVendorHook(box, null);});
+    });
+  });
+})();
+<\/script>
+{% if open_id %}<script nonce="{{ csp_nonce() }}">document.getElementById('item{{open_id}}').scrollIntoView()<\/script>{% endif %}{% endblock %}

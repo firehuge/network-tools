@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.43.0-beta.1 - 2026-12-17 (Public Beta)
+
+- **Service Catalog ("Request something") with automated fulfillment (beta):** Auto vs Manual badges, per-tenant enable/hide controls, full ITIL 4 / ISO 20000-1 four-party approval chain (engineering group, device/CI owner, ISSO on Medium/High and security-sensitive requests, customer approval, CAB/ECAB, and no self-approval), Standalone vs Controller-managed firewall guardrail (never pushes directly to controller-managed firewalls), network handlers (PAN-OS/Panorama, FortiGate/FortiManager, pfSense, Junos SRX, Cisco/Meraki/Mist switch ports, F5 BIG-IP VIP), Linux/Windows server actions, Account/Access (gated by Change + ISSO approval), DNS Change (verified zone dropdown, forward + reverse PTR, AWS Route 53 live-verified, Cloudflare, Internal DNS), and Certificate Request (Internal CA, WinRM HTTPS PQC CA adapter, Public ACME DNS-01, auto-registration into Expiring soon).
+- **Auditor Compliance ZIP/PDF export (beta):** one-click compliance evidence package export for ISSO and Auditor roles.
+- **Three-click ISSO Home & menu cleanup (beta):** focused compliance snapshot for ISSO-only users with operations widgets hidden and Security & Compliance expanded by default.
+- **API token-use audit report (beta):** per-token activity view on Admin > API keys, CSV export, and paged `GET /api/v1/audit/tokens`.
+- **Targeted Write API & HMAC webhooks (beta):** opt-in per-tenant write endpoints for tickets, changes, assets, and findings, outbound webhooks pinned to the validated IP (DNS-rebinding protection), HMAC-verified inbound webhook receiver (`POST /api/v1/events/inbound`), and maintenance-window timezone labels.
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
+
 ## 0.42.0-beta.1 - 2026-12-17 (Public Beta)
 
 - **Compliance hub (six tabs) and merged Vulnerabilities page (beta):** Compliance is organized into six tabs on one hub: Overview, Findings, Devices, Controls, Exceptions & POA&M, and Scans & imports, with an Export auditor package button for ISSO and Auditor roles and clean 303 redirects from older URLs. Overview counts come from the same status rule (`cstatus`, evidence included) as the status cards. Vulnerabilities and CVE posture are merged into one Vulnerabilities page with tabs. Each asset has a Compliance tab that shows inline masked proof and per-control artifacts.

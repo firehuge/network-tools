@@ -11,7 +11,8 @@ SQL rewrite via db.SCOPE_HOOK remains the list/export filter. Routes must still
 authorize objects (404 on miss) and pass an explicit org_id on create — there is no
 first-membership auto-stamp. Modules not yet org-scoped are locked for tenant users.
 """
-import re, os, json, time, hmac, hashlib, secrets, base64, threading, contextvars, datetime as dt
+import re, os, json, time, hmac, hashlib, secrets, base64, threading, contextvars, ipaddress, socket, datetime as dt
+from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import JSONResponse, HTMLResponse
@@ -30,7 +31,7 @@ TENANT_ROLES = ("tenant_admin", "isso", "operator", "readonly")
 ROLE_ALIASES = {"admin": "tenant_admin", "member": "operator", "isso": "isso", "readonly": "readonly",
                 "operator": "operator", "tenant_admin": "tenant_admin"}
 # Tables filtered by org_id directly. Keep narrow + high-risk; expand in later stages.
-ORG_TABLES = ["assets", "tickets", "changes", "grc_systems", "vault_creds", "vs_creds", "certs", "certauto_runs", "certauto_profiles", "certauto_pushes", "certauto_signed",
+ORG_TABLES = ["assets", "tickets", "changes", "catalog_fulfillments", "grc_systems", "vault_creds", "vs_creds", "certs", "certauto_runs", "certauto_profiles", "certauto_pushes", "certauto_signed",
               "cfg_destinations", "cfg_copies", "projects", "contracts", "budgets", "customer_contacts", "charge_codes", "stig_reviews", "asset_lifecycle", "lifecycle_previews", "lifecycle_flags", "poam_plans", "poam_items", "poam_milestone_hist",
               "cloud_accounts", "scan_policies", "scan_jobs", "mirs", "mir_dls", "subnets",
               # DCIM: tenant-owned OR shared (NULL=shared facility — see SHARED_FACILITY_TABLES)
@@ -700,7 +701,9 @@ def orgs_page(request: Request, u=Depends(user)):
     mem = q_raw("SELECT * FROM org_members ORDER BY org_id, username")
     hooks = q_raw("SELECT id, org_id, url, events, active FROM webhooks ORDER BY id"); cl = q_raw("SELECT id, org_id, name, client_id, scopes, disabled FROM api_clients ORDER BY id")
     vis = lambda oid: glob or oid in adm
-    return render(request, "orgs.html", u, orgs=orgs, mem=[m for m in mem if vis(m["org_id"])], hooks=[h for h in hooks if vis(h["org_id"])], clients=[c for c in cl if vis(c["org_id"])],
+    try: in_hooks = [h for h in q_raw("SELECT id, org_id, name, source, active, last_used FROM inbound_webhooks ORDER BY id") if vis(h["org_id"])]
+    except Exception: in_hooks = []
+    return render(request, "orgs.html", u, orgs=orgs, mem=[m for m in mem if vis(m["org_id"])], hooks=[h for h in hooks if vis(h["org_id"])], in_hooks=in_hooks, clients=[c for c in cl if vis(c["org_id"])],
                   assets=q("SELECT id, name, org_id FROM assets ORDER BY name LIMIT 500"), SCOPES=SCOPES, glob=glob, msg=request.query_params.get("msg", ""),
                   deliveries=[d for d in q_raw("SELECT d.*, w.org_id FROM webhook_deliveries d JOIN webhooks w ON w.id=d.hook_id ORDER BY d.id DESC LIMIT 30") if vis(d["org_id"])],
                   new_secret=request.session.pop("new_secret", None), TENANT_ROLES=TENANT_ROLES,
@@ -897,17 +900,122 @@ def docs(request: Request, u=Depends(user)): return render(request, "api_docs.ht
 def sign_body(secret, body, t=None):
     t = t or int(time.time()); return f"t={t},v1=" + hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
 
+_WEBHOOK_BLOCK_HOSTS = {"metadata.google.internal", "metadata", "kubernetes.default", "kubernetes.default.svc"}
+
+def _webhook_test_http_allowed() -> bool:
+    return os.environ.get("MMIT_WEBHOOK_ALLOW_TEST_HTTP") == "1"
+
+def validate_webhook_url(url: str) -> str:
+    """Validate an outbound webhook URL (see _resolve_webhook_target). Returns the cleaned URL."""
+    return _resolve_webhook_target(url)[0]
+
+def _resolve_webhook_target(url: str) -> tuple:
+    """Validate an outbound webhook URL: enforce https:// and block SSRF targets.
+
+    Returns (cleaned_url, pinned_ip): pinned_ip is one of the addresses resolved and
+    checked here, so delivery can connect to exactly that IP (no second DNS lookup
+    that a DNS-rebinding attacker could change between validation and connect).
+
+    Blocks credentials in URL, metadata hostnames, and loopback/link-local/RFC1918/
+    multicast/reserved/unspecified IPs (both literal and DNS-resolved). Explicit
+    test-only env flag MMIT_WEBHOOK_ALLOW_TEST_HTTP=1 allows http:// to loopback only.
+    """
+    u = (url or "").strip()
+    if not u:
+        raise ValueError("URL is required")
+    p = urlparse(u)
+    allow_test_http = _webhook_test_http_allowed()
+    if p.scheme != "https" and not (allow_test_http and p.scheme == "http"):
+        raise ValueError("URL must use https://")
+    if p.username or p.password:
+        raise ValueError("URL must not include credentials")
+    host = (p.hostname or "").lower()
+    if not host or host in _WEBHOOK_BLOCK_HOSTS or host.endswith(".internal"):
+        raise ValueError("host is not allowed")
+    port = p.port or (443 if p.scheme == "https" else 80)
+    try:
+        ips = {ipaddress.ip_address(host)}
+    except ValueError:
+        try:
+            ips = {ipaddress.ip_address(ai[4][0]) for ai in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+        except socket.gaierror as e:
+            raise ValueError(f"host could not be resolved: {e}") from e
+    if not ips:
+        raise ValueError("host did not resolve to any IP address")
+    for ip in ips:
+        check_ip = ip.ipv4_mapped if getattr(ip, "ipv4_mapped", None) is not None else ip
+        if allow_test_http and check_ip.is_loopback:
+            continue
+        if (
+            check_ip.is_loopback
+            or check_ip.is_link_local
+            or check_ip.is_multicast
+            or check_ip.is_unspecified
+            or check_ip.is_private
+            or check_ip.is_reserved
+            or str(check_ip) == "169.254.169.254"
+        ):
+            raise ValueError(f"URL resolves to a blocked address ({ip})")
+    if p.scheme == "http" and not all((getattr(ip, "ipv4_mapped", None) or ip).is_loopback for ip in ips):
+        raise ValueError("plain http:// is only allowed to loopback in test mode")
+    # Deterministic pick among the validated addresses (all of them passed the checks above).
+    pinned = sorted(ips, key=lambda ip: (ip.version, int(ip)))[0]
+    return u, str(pinned)
+
+def _pinned_webhook_request(url: str, pinned_ip: str) -> tuple:
+    """Build (ip_url, headers, extensions) that connect to pinned_ip while keeping the
+    original hostname for the Host header and (HTTPS) TLS SNI + certificate check.
+
+    httpcore passes extensions["sni_hostname"] (str) as server_hostname to
+    ssl_context.wrap_socket(), which uses it for both SNI and hostname verification.
+    """
+    p = urlparse(url)
+    host = (p.hostname or "").lower()
+    ip_lit = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    netloc = ip_lit + (f":{p.port}" if p.port is not None else "")
+    ip_url = p._replace(netloc=netloc).geturl()
+    host_hdr = f"[{host}]" if ":" in host else host
+    default_port = 443 if p.scheme == "https" else 80
+    if p.port is not None and p.port != default_port:
+        host_hdr += f":{p.port}"
+    extensions = {}
+    if p.scheme == "https":
+        try:
+            sni = host.encode("idna").decode("ascii") if not host.isascii() else host
+        except UnicodeError:
+            sni = host
+        extensions["sni_hostname"] = sni
+    return ip_url, {"Host": host_hdr}, extensions
+
 def _deliver(hook, event, body):
     secret = cloud.dec(hook["secret_enc"])["s"]; did = ex("INSERT INTO webhook_deliveries(hook_id, event, ts, status, attempts, body) VALUES(?,?,?,?,0,?)", (hook["id"], event, now(), "pending", body.decode()[:4000]))
+    try:
+        validate_webhook_url(hook["url"])
+    except ValueError:
+        with db.conn() as k: k.execute("UPDATE webhook_deliveries SET status=?, code=?, attempts=? WHERE id=?", ("blocked", 0, 0, did))
+        return
     code = None
+    attempts = 0
     for i in range(3):
+        attempts = i + 1
         try:
-            r = httpx.post(hook["url"], content=body, timeout=10, headers={"Content-Type": "application/json", "X-MMIT-Event": event, "X-MMIT-Delivery": str(did), "X-MMIT-Signature": sign_body(secret, body)})
+            # Resolve + validate once per attempt, then connect to that exact validated IP
+            # (DNS-rebinding protection: httpx never re-resolves the hostname).
+            target_url, pinned_ip = _resolve_webhook_target(hook["url"])
+            ip_url, pin_headers, pin_ext = _pinned_webhook_request(target_url, pinned_ip)
+            hdrs = {"Content-Type": "application/json", "X-MMIT-Event": event, "X-MMIT-Delivery": str(did), "X-MMIT-Signature": sign_body(secret, body)}
+            hdrs.update(pin_headers)
+            # httpx.post() takes no extensions=, so build the request on a client to carry sni_hostname.
+            with httpx.Client(timeout=10, follow_redirects=False) as wc:
+                r = wc.send(wc.build_request("POST", ip_url, content=body, headers=hdrs, extensions=pin_ext), follow_redirects=False)
             code = r.status_code
             if r.status_code < 300: break
+        except ValueError:
+            with db.conn() as k: k.execute("UPDATE webhook_deliveries SET status=?, code=?, attempts=? WHERE id=?", ("blocked", 0, attempts, did))
+            return
         except Exception: code = 0
         time.sleep(2 ** i)
-    with db.conn() as k: k.execute("UPDATE webhook_deliveries SET status=?, code=?, attempts=? WHERE id=?", ("ok" if code and code < 300 else "failed", code, i + 1, did))
+    with db.conn() as k: k.execute("UPDATE webhook_deliveries SET status=?, code=?, attempts=? WHERE id=?", ("ok" if code and code < 300 else "failed", code, attempts, did))
 
 def emit(event, data, org_id=None, sync=False):
     """Deliver to active webhooks. Org filter: hook receives events for its org subtree.
@@ -933,9 +1041,12 @@ def emit(event, data, org_id=None, sync=False):
 def hook_new(request: Request, u=Depends(user), org_id: str = Form(...), url: str = Form(...), events: str = Form("*")):
     oid = require_org_access(u, org_id, write=True)
     if not _can(u, oid): raise HTTPException(403)
-    if not re.match(r"^https?://", url): return go("/orgs", "URL must be http(s)")
+    try:
+        clean_url = validate_webhook_url(url)
+    except ValueError as e:
+        return go("/orgs", f"Webhook URL rejected: {e}")
     sec = "whsec_" + secrets.token_urlsafe(24)
-    hid = ex("INSERT INTO webhooks(org_id, url, secret_enc, events, created_by, ts) VALUES(?,?,?,?,?,?)", (oid, url.strip(), cloud.enc({"s": sec}), events.strip() or "*", u["username"], now()))
+    hid = ex("INSERT INTO webhooks(org_id, url, secret_enc, events, created_by, ts) VALUES(?,?,?,?,?,?)", (oid, clean_url, cloud.enc({"s": sec}), events.strip() or "*", u["username"], now()))
     audit(u, f"webhook {hid} created -> {url} ({events})"); request.session["new_secret"] = {"what": f"webhook #{hid} signing secret", "id": str(hid), "secret": sec}
     return go("/orgs", "Webhook created: copy the signing secret now, it is shown once")
 

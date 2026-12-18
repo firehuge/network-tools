@@ -616,7 +616,8 @@ def api_maint(u=Depends(user)):
     require(u, *VIEW)
     rows = raw("SELECT * FROM maint_windows") if u.get("is_platform_admin") else q("SELECT * FROM maint_windows")
     t = dt.datetime.now()
-    return JSONResponse({"windows": [dict(r, active=bool(r["enabled"]) and _active(r, t)) for r in rows]})
+    from .. import tzlocal as _tz
+    return JSONResponse({"timezone": _tz.server_tz_name(), "windows": [dict(r, active=bool(r["enabled"]) and _active(r, t)) for r in rows]})
 
 
 @router.post("/api/monitoring/maintenance")

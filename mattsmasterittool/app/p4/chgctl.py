@@ -61,14 +61,53 @@ def assess(answers, imp):
     if imp.get("n_assets", 0) > 10: score += 2; why.append(f"{imp['n_assets']} CIs affected (+2)")
     return score, risk_level(score), why
 
-# ---- change authority ----
-def authority(ctype, risk, owner, model=None):
-    """[(group, label)] approval steps. [] = pre-authorized (standard change from an approved, in-review model)."""
+# ---- change authority (ITIL 4 / ISO/IEC 20000-1 Clause 8.5.1) ----
+def set_org_customer_approval(org_id, enabled, risks="Medium,High", actor="admin"):
+    """Configure whether changes in org_id require a Customer approval step."""
+    ex(
+        "INSERT INTO change_org_policy(org_id,require_customer_approval,customer_approval_risks,updated_by,updated_ts) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(org_id) DO UPDATE SET require_customer_approval=excluded.require_customer_approval, "
+        "customer_approval_risks=excluded.customer_approval_risks, updated_by=excluded.updated_by, updated_ts=excluded.updated_ts",
+        (int(org_id), 1 if enabled else 0, str(risks or "Medium,High"), actor, now()),
+    )
+
+def org_requires_customer_approval(org_id, risk="Medium"):
+    if org_id is None: return False
+    from . import tenancy as _ten
+    try:
+        rows = _ten.q_raw("SELECT require_customer_approval, customer_approval_risks FROM change_org_policy WHERE org_id=?", (int(org_id),))
+    except Exception:
+        return False
+    if not rows or not rows[0]["require_customer_approval"]: return False
+    allowed = {x.strip().lower() for x in (rows[0].get("customer_approval_risks") or "Medium,High").split(",") if x.strip()}
+    return (risk or "Medium").strip().lower() in allowed or "all" in allowed
+
+def authority(ctype, risk, owner, model=None, *, asset_owner_groups=None, security_sensitive=False, require_customer=False):
+    """[(group, label)] approval steps (ITIL 4 / ISO 20000-1 Clause 8.5.1).
+    [] = pre-authorized (standard change from an approved, in-review model)."""
     if ctype == "Standard" and model and model_ok(model): return []
-    if ctype == "Emergency": return [("Admin", "ECAB (emergency change authority)")]
-    if ctype == "Standard" or risk == "Low": return [(owner, f"Peer review ({owner})")]
-    if risk == "Medium": return [(owner, f"Technical review ({owner})"), ("ISSO", "Security review (ISSO)")]
-    return [(owner, f"Technical review ({owner})"), ("ISSO", "Security review (ISSO)"), ("Admin", "CAB (change advisory board)")]
+    if ctype == "Emergency":
+        out = [("Admin", "ECAB (emergency change authority)")]
+        if security_sensitive: out.insert(0, ("ISSO", "Security review (ISSO)"))
+        return out
+    out = [(owner, f"Peer review ({owner})" if (ctype == "Standard" or risk == "Low") else f"Technical review ({owner})")]
+    seen = {owner}
+    for og in (asset_owner_groups or ()):
+        og = (og or "").strip()
+        if og and og not in seen and og not in ("Admin", "ISSO", "Customer"):
+            out.append((og, f"Device / CI owner ({og})"))
+            seen.add(og)
+    if (ctype != "Standard" and risk in ("Medium", "High")) or security_sensitive:
+        if "ISSO" not in seen:
+            out.append(("ISSO", "Security review (ISSO)"))
+            seen.add("ISSO")
+    if require_customer and "Customer" not in seen:
+        out.append(("Customer", "Customer approval"))
+        seen.add("Customer")
+    if ctype != "Standard" and risk == "High" and "Admin" not in seen:
+        out.append(("Admin", "CAB (change advisory board)"))
+        seen.add("Admin")
+    return out
 POLICY = [("Standard (approved model)", "Any", "Pre-authorized by the model's approval; no per-change approval", "Model reviewed every 12 months"),
           ("Standard (no model)", "Any", "Peer review by the owning team", "Treated like a low-risk normal change"),
           ("Normal", "Low", "Peer review by the owning team", ""),
@@ -154,10 +193,30 @@ def adopt_org(cid):
           WHERE id=? AND org_id IS NULL""", (cid,))
     return ten.q_raw("SELECT * FROM changes WHERE id=?", (cid,))[0]
 
-def set_steps(cid, owner):
+def set_steps(cid, owner, *, security_sensitive=False, require_customer=None, asset_ids=None):
     c = adopt_org(cid)
+    from . import tenancy as _ten
+    # Collect distinct Device / CI owner groups from affected assets
+    aids = [int(a) for a in (asset_ids or ())]
+    aids += [int(r["ref_id"]) for r in _ten.q_raw("SELECT ref_id FROM change_items WHERE change_id=? AND kind='asset'", (cid,))]
+    aog = []
+    if aids:
+        ph = ",".join("?" for _ in set(aids))
+        for r in _ten.q_raw(f"SELECT DISTINCT owner_group FROM assets WHERE id IN ({ph}) AND owner_group IS NOT NULL AND owner_group!=''", tuple(sorted(set(aids)))):
+            if r["owner_group"] not in aog: aog.append(r["owner_group"])
+    if not security_sensitive and c.get("ticket_id"):
+        trows = _ten.q_raw("SELECT t.form_data, cat.security_sensitive, cat.item_key FROM tickets t JOIN catalog cat ON cat.id=t.catalog_id WHERE t.id=?", (c["ticket_id"],))
+        if trows and trows[0].get("security_sensitive"):
+            if (trows[0].get("item_key") or "") == "dns_change":
+                try: fd = json.loads(trows[0].get("form_data") or "{}")
+                except ValueError: fd = {}
+                security_sensitive = "internal" not in str(fd.get("scope") or "").lower()
+            else:
+                security_sensitive = True
+    req_cust = org_requires_customer_approval(c.get("org_id"), c.get("risk")) if require_customer is None else bool(require_customer)
     ex("DELETE FROM change_approvals WHERE change_id=?", (cid,))
-    for i, (g, lbl) in enumerate(authority(c["change_type"], c["risk"], owner, model(c.get("model_id")))):
+    for i, (g, lbl) in enumerate(authority(c["change_type"], c["risk"], owner, model(c.get("model_id")),
+                                           asset_owner_groups=aog, security_sensitive=security_sensitive, require_customer=req_cust)):
         ex("INSERT INTO change_approvals(change_id,step,group_name,label) VALUES(?,?,?,?)", (cid, i + 1, g, lbl))
 def owner_of(cid):
     s = q("SELECT group_name FROM change_approvals WHERE change_id=? AND group_name NOT IN ('ISSO','Admin') ORDER BY step LIMIT 1", (cid,), one=True)

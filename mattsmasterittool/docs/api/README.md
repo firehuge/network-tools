@@ -41,17 +41,22 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 |---|---|
 | `alerts:read` | Alerts (monitoring and security) with state and timing |
 | `assets:read` | Devices (assets): name, type, vendor, model, OS, address, site, status |
-| `assets:write` | Create assets |
+| `assets:write` | Create and update assets (allow-listed fields) |
 | `audit:read` | Audit log entries by this customer's people (with hash chain fields) |
+| `catalog:read` | Service catalog items, asset vendor/OS form schemas, and fulfillment status |
+| `catalog:write` | Submit service catalog requests, toggle item visibility, and run approved fulfillments |
 | `certs:read` | Certificates: subject, issuer, dates, key type and size (never keys or PEM) |
 | `changes:read` | Change records and approvals |
+| `changes:write` | Create and update changes and attach implementation evidence |
 | `compliance:read` | Control status per device (framework and control IDs, no licensed text) |
 | `config_text:read` | Extra: include device configuration text (already redacted of passwords, keys and communities) |
 | `configs:read` | Configuration backup history; the text itself also needs config_text:read |
 | `edge:read` | BOD 26-02 end-of-support edge devices |
 | `esign:read` | E-signature chain verification |
+| `events:write` | Send HMAC-signed inbound events (create an alert or incident) |
 | `finance:read` | Contracts and budgets |
 | `findings:read` | Findings from scans and checks |
+| `findings:write` | Push scanner findings (bulk) and mark findings fixed or reopened |
 | `grc:read` | RMF systems and OSCAL POA&M |
 | `inventory:read` | Hardware inventory: asset tag, serial, lifecycle, warranty and end-of-life dates |
 | `ipam:read` | Subnets, VLANs and VRFs |
@@ -62,7 +67,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `reports:read` | Customer report snapshots |
 | `software:read` | Software inventory per device |
 | `tickets:read` | Tickets (no notes or attachments) |
-| `tickets:write` | Create tickets |
+| `tickets:write` | Create and update tickets and add notes |
 | `vpn:read` | IPsec VPN tunnels: peers, crypto settings and status (never pre-shared keys) |
 | `vulns:read` | Open CVEs with BOD 26-04 due dates |
 
@@ -72,19 +77,38 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/assets` | `assets:read` | List assets (CMDB sync) |
 | `POST /api/v1/assets` | `assets:write` | Create an asset |
 | `GET /api/v1/assets/{aid}` | `assets:read` | Get one asset |
+| `PATCH /api/v1/assets/{aid}` | `assets:write` | Update an asset (allow-listed fields) |
 | `GET /api/v1/audit` | `audit:read` | Audit log of this customer's people |
+| `GET /api/v1/audit/tokens` | `audit:read` | API token-use audit report |
+| `GET /api/v1/catalog` | `catalog:read` | List service catalog items for this organization |
+| `GET /api/v1/catalog/fulfillments` | `catalog:read` | List service catalog fulfillment records |
+| `GET /api/v1/catalog/fulfillments/{fid}` | `catalog:read` | Get one catalog fulfillment record with preview and output |
+| `POST /api/v1/catalog/fulfillments/{fid}/execute` | `catalog:write` | Execute an already-approved catalog fulfillment |
+| `GET /api/v1/catalog/{cid}/asset-schema` | `catalog:read` | Resolve vendor/OS form schema and push target for an asset |
+| `POST /api/v1/catalog/{cid}/order` | `catalog:write` | Submit a service catalog request |
+| `PATCH /api/v1/catalog/{cid}/visibility` | `catalog:write` | Enable or hide a service catalog item for this organization |
 | `GET /api/v1/certs` | `certs:read` | List certificates |
 | `GET /api/v1/certs/expiring` | `certs:read` | Expiring soon: certificates by days left |
 | `GET /api/v1/changes` | `changes:read` | List changes with approvals |
+| `POST /api/v1/changes` | `changes:write` | Create a change request (Draft) |
+| `GET /api/v1/changes/{cid}` | `changes:read` | Get one change |
+| `PATCH /api/v1/changes/{cid}` | `changes:write` | Update change status or implementation result |
+| `POST /api/v1/changes/{cid}/evidence` | `changes:write` | Attach implementation evidence to a change |
 | `GET /api/v1/compliance` | `compliance:read` | Control status per device |
+| `GET /api/v1/compliance/export/pdf` | `compliance:read` | Download compliance auditor Executive Summary PDF |
+| `GET /api/v1/compliance/export/zip` | `compliance:read` | Download compliance auditor ZIP package |
 | `GET /api/v1/compliance/finding-controls` | `compliance:read` | Finding-to-control map with owners |
 | `GET /api/v1/configs` | `configs:read` | List configuration backups |
 | `GET /api/v1/configs/changes` | `configs:read` | List config change checks |
 | `GET /api/v1/configs/{vid}` | `configs:read` | Get one configuration backup |
 | `GET /api/v1/edge-eos` | `edge:read` | BOD 26-02 end-of-support edge devices |
 | `GET /api/v1/esign/verify` | `esign:read` | Verify the e-signature chain |
+| `POST /api/v1/events/inbound` | `events:write` | Receive an HMAC-signed inbound event |
 | `GET /api/v1/finance` | `finance:read` | Contracts and budgets |
 | `GET /api/v1/findings` | `findings:read` | List findings |
+| `POST /api/v1/findings` | `findings:write` | Push scanner findings (bulk) |
+| `GET /api/v1/findings/{fid}` | `findings:read` | Get one finding |
+| `PATCH /api/v1/findings/{fid}` | `findings:write` | Mark a finding fixed or reopened |
 | `GET /api/v1/inventory` | `inventory:read` | Hardware inventory |
 | `GET /api/v1/ipam/subnets` | `ipam:read` | List subnets |
 | `GET /api/v1/kb` | `kb:read` | List knowledge base articles |
@@ -99,6 +123,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/tickets` | `tickets:read` | List tickets |
 | `POST /api/v1/tickets` | `tickets:write` | Create a ticket |
 | `GET /api/v1/tickets/{tid}` | `tickets:read` | Get one ticket |
+| `PATCH /api/v1/tickets/{tid}` | `tickets:write` | Update ticket status, assignee, priority or group |
+| `POST /api/v1/tickets/{tid}/notes` | `tickets:write` | Add a note to a ticket |
 | `GET /api/v1/token` | any valid token | Describe the calling token |
 | `GET /api/v1/vpn-tunnels` | `vpn:read` | List IPsec VPN tunnels |
 | `GET /api/v1/vulns` | `vulns:read` | Open CVEs with BOD 26-04 due dates |
@@ -111,15 +137,20 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `alerts:read` | acked_by, acked_ts, asset_id, assigned_to, id, kind, message, org_id, repeat_count, resolved_ts, severity, snooze_until, ticket_id, ts |
 | `assets:read` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
 | `assets:write` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
-| `audit:read` | action, hash, id, org_id, prev_hash, token_id, ts, who |
+| `audit:read` | action, client_id, client_name, customer, denied_401, denied_403, err_4xx, err_5xx, hash, id, kind, last_ip, last_used, name, ok_2xx, org_id, prev_hash, rate_429, state, token_id, top_endpoints, total_requests, ts, who, window_days |
+| `catalog:read` | actor, asset_id, catalog_id, change_id, created_ts, description, enabled, error, finished_ts, fulfillment_mode, group_name, handler_key, id, item_key, management_mode, name, needs_change, org_id, output, preview, priority, push_target, requested_mode, security_sensitive, started_ts, status, summary, supported_vendors, ticket_id, vendor_or_os |
+| `catalog:write` | actor, asset_id, catalog_id, change_id, created_ts, enabled, error, finished_ts, fulfillment_id, handler_key, id, item_key, management_mode, org_id, output, preview, push_target, requested_mode, started_ts, status, summary, ticket_id, vendor_or_os |
 | `certs:read` | alerting, aname, asset_id, cert_role, days, expires, fingerprint, host, id, issuer, key_size, key_type, kind, last_seen, name, not_after, not_before, org_id, port, sans, serial, sig_alg, status, subject, use, where |
-| `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, change_type, end, id, org_id, requester, risk, start, status, ticket_id, title |
+| `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, backout, change_key, change_type, close_code, description, end, id, impl_result, org_id, requester, risk, start, status, ticket_id, title |
+| `changes:write` | author, backout, change_id, change_key, change_type, close_code, description, end, id, impl_result, kind, org_id, requester, result, risk, source, start, status, summary, ticket_id, title, ts |
 | `compliance:read` | asset, asset_id, control_id, finding_id, finding_status, framework, id, org_id, owner, severity, source, standard, status, ts, who |
 | `configs:read` | added, alert_id, asset, asset_id, baseline, change_id, change_key, config_text, decided_by, decided_ts, id, note, org_id, prev_id, removed, sha, size, source, status, ts, version_id, who, window_from, window_to |
 | `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |
 | `esign:read` | active_alg, algorithms, head, ok, problems.id, problems.problem, records, unverifiable, unverifiable_note |
+| `events:write` | action, alert_id, asset_id, event_type, id, org_id, received_at, severity, source, ticket_id, ticket_key, title, webhook_id |
 | `finance:read` | budgets.amount, budgets.category, budgets.fy, budgets.org_id, contracts.asset_id, contracts.category, contracts.cost, contracts.id, contracts.kind, contracts.name, contracts.org_id, contracts.owner, contracts.renewal_date, contracts.start, contracts.tbm_pool, contracts.tbm_solution, contracts.tbm_tower, contracts.vendor, limit, page, total_budgets, total_contracts |
-| `findings:read` | asset, asset_id, disposition, first_seen, id, severity, status, title |
+| `findings:read` | asset, asset_id, cve, disposition, first_seen, id, last_seen, org_id, port, ref, severity, source, status, title |
+| `findings:write` | asset, asset_id, created, cve, disposition, first_seen, id, ids, last_seen, org_id, port, ref, reopened, severity, source, status, title, updated |
 | `grc:read` | baseline, emass_id, id, impact_a, impact_c, impact_i, kind, name, org_id |
 | `inventory:read` | asset_tag, assigned_to, criticality, hw_eol_date, id, is_virtual, lifecycle_state, model, name, org_id, os_eol_date, po_ref, serial, site, stock_location, support_end, type, vendor, warranty_end |
 | `ipam:read` | cidr, description, gateway, id, org_id, site, vlan_id, vlan_name, vrf |
@@ -129,7 +160,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `reports:read` | cdrl_id, created, html, id, org_id, period_from, period_to, sha256, title, who |
 | `software:read` | asset, asset_id, id, seen, software, source, version |
 | `tickets:read` | asset_id, assignee, change_id, closed, created, description, due, group_name, id, org_id, priority, requester, status, ticket_key, title |
-| `tickets:write` | created, due, group_name, id, key, org_id, priority, status, title |
+| `tickets:write` | asset_id, assignee, author, change_id, closed, created, description, due, group_name, id, key, note, org_id, priority, requester, status, ticket_id, ticket_key, title, ts, visibility |
 | `vpn:read` | asset_id, b_asset_id, b_vendor, change_id, customer_name, id, ike_version, last_checked, last_status, local_id, local_ip, local_ts, mode, monitor_status, name, org_id, partner_contact_email, partner_contact_name, partner_contact_phone, peer_id, peer_ip, phase1_auth, phase1_dh, phase1_enc, phase1_lifetime, phase2_auth, phase2_enc, phase2_lifetime, phase2_pfs, remote_ts, routing, status, updated, vendor |
 | `vulns:read` | aname, asset_id, automatable, bod_due, bod_rule, cve_id, first_seen, kev, kev_added, org_id, overdue, public_exposed, status, tech_impact |
 <!-- api-endpoints:end -->

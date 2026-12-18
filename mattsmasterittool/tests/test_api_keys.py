@@ -64,7 +64,7 @@ with TestClient(app) as web, TestClient(app) as ta, TestClient(app) as plain, Te
     reads = sorted((p, e["scope"]) for (m, p), e in S.PUBLIC.items() if m == "GET" and e.get("scope"))
     for p, sc in reads:
         others = " ".join(s for s in ALL_READ if s != sc) + " pii:read config_text:read"
-        r = api.get(p.replace("{aid}", str(AS["a"])).replace("{tid}", "1").replace("{sid}", "1").replace("{vid}", str(VID[AS["a"]])).replace("{rid}", str(RID["a"])), headers=H(mktoken(cA, A, others)))
+        r = api.get(p.replace("{aid}", str(AS["a"])).replace("{tid}", "1").replace("{sid}", "1").replace("{vid}", str(VID[AS["a"]])).replace("{rid}", str(RID["a"])).replace("{cid}", "1").replace("{fid}", "1"), headers=H(mktoken(cA, A, others)))
         assert r.status_code == 403 and err(r) == "insufficient_scope" and sc in r.json()["error"]["message"], (p, r.status_code, r.text[:200])
     ok(f"each of the {len(reads)} documented reads refuses a key that has every scope but its own (insufficient_scope)")
     assert len(ALL_READ) >= 20 and {"alerts:read", "assets:read", "audit:read", "certs:read", "compliance:read", "inventory:read", "reports:read", "tickets:read", "vpn:read", "vulns:read"} <= set(ALL_READ)

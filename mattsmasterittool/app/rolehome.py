@@ -56,3 +56,34 @@ def attention_for(u):
 
 def home(u):
     return {"tiles": tiles_for(u), "attention": attention_for(u)}
+
+# ISSO Home (after 0.42): users whose staff roles are only compliance roles (ISSO, optionally Auditor) get a calm,
+# compliance-first Home with a Compliance snapshot built from the same status rule (cstatus) as the Compliance Overview.
+COMPLIANCE_ROLES = frozenset({"ISSO", "Auditor"})
+
+def is_isso_home(u):
+    """True for staff whose only staff roles are ISSO (and optionally Auditor): not admins, not ops roles, not portal users."""
+    if not u or u.get("is_platform_admin") or u.get("platform_admin") or u.get("is_admin"): return False
+    if _nav.is_customer_only(u) or _nav.is_business_only(u): return False
+    g = set(_nav._groups(u)) & _nav.STAFF_ROLES
+    return "ISSO" in g and g <= COMPLIANCE_ROLES
+
+def isso_snapshot(u):
+    """Compliance snapshot for the ISSO Home: the Overview's own numbers (cstatus rows through issorollup.apply_cstatus),
+    plus plain-English links the user may open, alphabetical by label."""
+    from .compliance import devicecomp as DC
+    from .p4 import issorollup as IR
+    ids = {a["id"] for a in DC.visible_assets()}
+    devs = [d for d in IR.collect() if d["id"] in ids]
+    rowmap = DC.rows_for_assets([d["id"] for d in devs])
+    IR.apply_cstatus(devs, rowmap)
+    org, _rows = IR.rollup(devs)
+    breakdown = DC.summary([r for rs in rowmap.values() for r in rs])
+    failing = sorted([d for d in devs if d["fail"]], key=lambda d: (-d["fail"], (d["name"] or "").lower()))
+    links = [(h, l) for h, l in (("/compliance/hub", "Compliance"), ("/reports", "Evidence & Reports"),
+                                 ("/compliance/exceptions", "Exceptions & POA&M"), ("/compliance/devices", "Failing devices"))
+             if _nav.can_open(u, h)]
+    links.sort(key=lambda x: x[1].lower())
+    return {"fail": breakdown.get("Fail", 0), "review": breakdown.get("Needs review", 0), "score": org["score"],
+            "devices": org["devices"], "failing_devices": len(failing), "state": IR.state(devs),
+            "top": failing[:3], "links": links, "breakdown": breakdown}

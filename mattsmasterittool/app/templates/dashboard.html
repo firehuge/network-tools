@@ -16,6 +16,25 @@
 {% include "_start_here.html" %}
 {% if RH.attention %}<div class="card" id="needs-attention"><h2 style="margin-top:0">Needs your attention</h2><ul>{% for h, t in RH.attention %}<li><a href="{{h}}">{{t}}</a></li>{% endfor %}</ul></div>{% endif %}
 <p class="muted">Need something from IT? <a href="/tickets/new">Report an issue</a> or <a href="/kb">search the knowledge base</a>.</p>
+{% elif isso_ is defined and isso_ %}
+{# ISSO Home: calm, compliance-first. Numbers come from the same status rule (cstatus) as the Compliance Overview. #}
+<div class="ph"><h1>{{ greeting|default('Welcome back') }}, {{ (u.name or u.username).split(' ')[0] if u.name else u.username }}</h1>
+<p class="sub asof">Data as of {{as_of}} · {{ local_tz_label() }}</p></div>
+{% if request.query_params.msg %}<div class="msg">{{request.query_params.msg}}</div>{% endif %}
+<section class="card" id="isso-snapshot" aria-labelledby="isso-snapshot-h">
+<div class="sect" style="margin-top:0"><h2 id="isso-snapshot-h" style="margin-top:0">Compliance snapshot</h2>{% if can_open(u, '/compliance/hub') %}<a href="/compliance/hub">Open Compliance →</a>{% endif %}</div>
+{% if isso_.state == "empty" %}<p class="muted">No devices to report on yet.</p>
+{% elif isso_.state == "nodata" %}<p class="muted">No checks have been recorded yet.</p>
+{% else %}
+<div class="kpis" id="isso-kpis">
+<a class="kpi {{'bad' if isso_.fail else 'ok'}}" href="/compliance/controls?status=Fail"><span class="kl">Failing controls</span><span class="kn">{{isso_.fail}}</span><span class="kd">on {{isso_.failing_devices}} of {{isso_.devices}} device{{ "" if isso_.devices == 1 else "s" }}</span></a>
+<a class="kpi {{'warn' if isso_.review else 'ok'}}" href="/compliance/controls?status={{ 'Needs review'|urlencode }}"><span class="kl">Needs review</span><span class="kn">{{isso_.review}}</span><span class="kd">not reviewed, out of date, or exception without a review date</span></a>
+<a class="kpi" href="/compliance/hub"><span class="kl">Compliance score</span><span class="kn">{{ (isso_.score ~ '%') if isso_.score is not none else 'No score yet' }}</span><span class="kd">passing controls out of passing plus failing</span></a>
+</div>
+{% if isso_.top %}<h3>Devices with failing controls</h3><ul class="attn" id="isso-failing">{% for d in isso_.top %}<li><span class="pill red">Fail</span><span class="t"><a href="/assets/{{d.id}}#compliance">{{d.name}}</a><small>{{d.fail}} failing control{{'' if d.fail == 1 else 's'}}</small></span><a class="btn sm sec" href="/assets/{{d.id}}#compliance">Show proof</a></li>{% endfor %}</ul>{% else %}<p class="muted">No devices have failing controls.</p>{% endif %}
+{% endif %}
+<p class="row" id="isso-links" aria-label="Compliance pages">{% for h, l in isso_.links %}<a class="btn {{ '' if l == 'Compliance' else 'sec' }}" href="{{h}}">{{l}}</a> {% endfor %}</p>
+</section>
 {% else %}
 {% set sch = scan_schedules() %}
 {% set unhealthy = mst['Down'] + mst['Warning'] + mst['Stale'] + mst['Unknown'] %}

@@ -38,6 +38,33 @@
 <label>Customer <select name="org_id" aria-label="Customer" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label></div>
 <details open><summary>Scopes</summary><div class="row">{% for s,d in SCOPES.items() %}<label title="{{d}}"><input type="checkbox" name="scopes" value="{{s}}"> {{s}}</label> {% endfor %}</div></details>
 <button class="btn sm">Create API client</button></form></div>
+<div class="card" id="write-toggles"><h3>Targeted write API (per customer)</h3>
+<p class="muted">Outside tools can only write to MMIT when both the key has the scope and the customer toggle below is turned on. All toggles start off. Compliance verdicts, approvals, e-signatures, settings, finance, roles and users are never writable over the API, and delete is never allowed.</p>
+<table><tr><th>Customer</th><th>Allowed write actions</th><th></th></tr>
+{% for o in orgs %}{% set wt = write_toggles.get(o.id, {}) %}<tr><td>{{o.name}}</td><td>
+<form method="post" action="/apitokens/write-toggles/{{o.id}}" id="wt-{{o.id}}" class="row" style="gap:10px;align-items:center">
+<input type="hidden" name="csrf_token" value="{{csrf_token}}">
+{% for sc, lbl in WRITE_TOGGLE_SCOPES %}<label title="{{sc}}"><input type="checkbox" name="scopes" value="{{sc}}" {{'checked' if wt.get(sc)}}> {{lbl}}</label>{% endfor %}
+</form></td><td><button form="wt-{{o.id}}" class="btn sm sec">Save</button></td></tr>
+{% else %}<tr><td colspan="3" class="muted">No customers yet.</td></tr>{% endfor %}</table></div>
+<div class="card" id="token-audit"><h3>Token-use audit report</h3>
+<p class="muted">Per-key request counts, denied attempts (401/403), last seen time and direct client IP over the selected window. Secrets and full hashes are never shown.</p>
+<form method="get" action="/apitokens" class="row" style="align-items:center;gap:8px;margin-bottom:8px">
+<label>Window <select name="days">{% for d in (7, 30, 90, 365) %}<option value="{{d}}" {{'selected' if audit_days==d}}>Last {{d}} days</option>{% endfor %}</select></label>
+{% if orgs|length > 1 or platform %}<label>Customer <select name="org_id"><option value="">All my customers</option>{% for o in orgs %}<option value="{{o.id}}" {{'selected' if audit_org==o.id}}>{{o.name}}</option>{% endfor %}</select></label>{% endif %}
+<button class="btn sm sec">Apply</button>
+<a class="btn sm" href="/apitokens/audit.csv?days={{audit_days}}{% if audit_org %}&amp;org_id={{audit_org}}{% endif %}">Export CSV</a>
+</form>
+<div class="row" style="gap:6px;margin-bottom:8px">
+<span class="pill grey">Keys: {{audit_sum.keys}} ({{audit_sum.active}} active)</span>
+<span class="pill blue">Requests: {{audit_sum.requests}}</span>
+<span class="pill green">2xx/304: {{audit_sum.ok_2xx}}</span>
+<span class="pill {{'red' if audit_sum.denied else 'grey'}}">Denied (401/403): {{audit_sum.denied}}</span>
+<span class="pill {{'red' if audit_sum.err_5xx else 'grey'}}">5xx: {{audit_sum.err_5xx}}</span>
+</div>
+<table class="small" id="token-audit-table"><tr><th>Key ID</th><th>Name</th><th>Kind</th><th>Client</th><th>Customer</th><th>State</th><th>Reqs</th><th>2xx</th><th>401</th><th>403</th><th>4xx</th><th>5xx</th><th>Last used</th><th>Last IP</th><th>Top endpoints</th></tr>
+{% for r in audit_rows %}<tr><td><code>{{r.token_id}}</code></td><td>{{r.name}}</td><td>{{r.kind}}</td><td><code>{{r.client_id}}</code></td><td>{{r.customer}}</td><td>{{r.state}}</td><td>{{r.total_requests}}</td><td>{{r.ok_2xx}}</td><td>{{r.denied_401}}</td><td>{{r.denied_403}}</td><td>{{r.err_4xx}}</td><td>{{r.err_5xx}}</td><td class="muted">{{r.last_used or '—'}}</td><td><code>{{r.last_ip or '—'}}</code></td><td class="muted">{{r.top_endpoints or '—'}}</td></tr>
+{% else %}<tr><td colspan="15" class="muted">No API keys in this view yet.</td></tr>{% endfor %}</table></div>
 <div class="card"><h3>Recent API requests</h3><p class="muted">Every authenticated call and every refused one (401, 403, 429) for your API clients, kept {{log_days}} days. Reads, creates and every change on this page also appear in the audit log.</p>
 <table><tr><th>Time</th><th>Client</th><th>Key</th><th>Request</th><th>Status</th><th>From</th><th>ms</th></tr>
 {% for a in reqs %}<tr><td>{{a.ts}}</td><td><code>{{a.client_id or '-'}}</code></td><td><code>{{a.token_id or '-'}}</code></td><td>{{a.method}} {{a.path}}</td><td>{{a.status}}</td><td>{{a.ip}}</td><td>{{a.ms}}</td></tr>
