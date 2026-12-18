@@ -122,7 +122,10 @@ def open_sqlcipher(path: str, *, timeout: float = 10, factory=None, env=None):
     finally:
         key = None
     try:
-        c.row_factory = sqlite3.Row
+        # sqlite3.Row rejects cursors from the SQLCipher driver ("Row() argument 1 must be sqlite3.Cursor"), so use the driver's own Row.
+        mod = sys.modules.get(type(c).__module__)
+        rf = getattr(mod, "Row", None) if mod is not None and not isinstance(c, sqlite3.Connection) else None
+        c.row_factory = rf if rf is not None else sqlite3.Row
     except Exception:
         pass
     try:
@@ -130,6 +133,121 @@ def open_sqlcipher(path: str, *, timeout: float = 10, factory=None, env=None):
     except Exception:
         pass
     return c
+
+
+# ------------------------------------------------------------------ B-90: engine-aware file connections (backup / restore / key vault)
+def sqlcipher_active(env=None) -> bool:
+    """True when MMIT_DB_ENGINE selects SQLCipher. Invalid values are left to the normal engine checks."""
+    try:
+        return engine_name(env) == "sqlcipher"
+    except BackendError:
+        return False
+
+
+def database_errors() -> tuple:
+    """DatabaseError classes of sqlite3 plus the SQLCipher driver (sqlcipher3 exceptions do not subclass sqlite3.Error)."""
+    errs = [sqlite3.DatabaseError]
+    name = _find_driver(SQLCIPHER_DRIVERS)
+    if name:
+        try:
+            mod = importlib.import_module(name + ".dbapi2" if name == "sqlcipher3" else name)
+            e = getattr(mod, "DatabaseError", None)
+            if isinstance(e, type) and issubclass(e, Exception): errs.append(e)
+        except Exception:
+            pass
+    return tuple(errs)
+
+
+def connect_file(path: str, *, timeout: float = 30, env=None):
+    """Open a database *file* with the configured engine.
+
+    Default SQLite (and the PostgreSQL preparation mode, whose files are still SQLite): plain sqlite3.connect.
+    SQLCipher: the SQLCipher driver keyed from MMIT_DB_KEY / MMIT_DB_KEY_FILE, so backup, restore and key-vault helpers can read
+    and write encrypted files instead of failing with 'file is not a database'."""
+    if sqlcipher_active(env):
+        return open_sqlcipher(path, timeout=timeout, env=env)
+    return sqlite3.connect(path, timeout=timeout)
+
+
+def backup_file(src_path: str, dst_path: str, *, timeout: float = 30, env=None) -> None:
+    """Online backup API copy from src_path to dst_path using the configured engine (an SQLCipher copy stays encrypted with the same key)."""
+    if sqlcipher_active(env) and os.path.abspath(src_path) != os.path.abspath(dst_path) and os.path.exists(dst_path):
+        # A destination left from an earlier backup may be encrypted with a previous passphrase (after PRAGMA rekey) and could not be
+        # opened with the current one. The backup API writes a full copy, so start the destination fresh, like a new file.
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            try: os.remove(dst_path + suffix)
+            except FileNotFoundError: pass
+    src = connect_file(src_path, timeout=timeout, env=env)
+    try:
+        dst = connect_file(dst_path, timeout=timeout, env=env)
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+def integrity_check(path: str, *, env=None) -> str:
+    """PRAGMA integrity_check of a database file (decrypted first for SQLCipher)."""
+    c = connect_file(path, env=env)
+    try:
+        return str(c.execute("PRAGMA integrity_check").fetchone()[0])
+    finally:
+        c.close()
+
+
+def sqlcipher_cipher_version(path: str, env=None) -> str | None:
+    """SQLCipher library version when *path* decrypts with the configured passphrase and reports PRAGMA cipher_version; else None."""
+    try:
+        c = open_sqlcipher(path, env=env)
+    except Exception:
+        return None
+    try:
+        row = c.execute("PRAGMA cipher_version").fetchone()
+        v = (row[0] if row else "") or ""
+        return str(v) if v else None
+    except Exception:
+        return None
+    finally:
+        try: c.close()
+        except Exception: pass
+
+
+def rekey_sqlcipher(new_key: str, path: str | None = None, env=None) -> None:
+    """Change the SQLCipher passphrase of the database file with PRAGMA rekey (offline maintenance: stop MMIT first).
+
+    Opens with the current MMIT_DB_KEY / MMIT_DB_KEY_FILE, verifies decryption, re-encrypts every page with the new passphrase and
+    verifies the file opens with the new passphrase and passes integrity_check. Errors never include either passphrase."""
+    env = dict(os.environ if env is None else env)
+    if not sqlcipher_active(env):
+        raise BackendError("SQLCipher key rotation needs MMIT_DB_ENGINE=sqlcipher")
+    if not new_key or "\x00" in new_key:
+        raise BackendError("The new SQLCipher passphrase must be non-empty and must not contain NUL characters")
+    if path is None:
+        from . import db
+        path = db.DB_PATH
+    c = open_sqlcipher(path, timeout=60, env=env)
+    try:
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute("PRAGMA journal_mode=DELETE")
+        c.execute(_key_pragma(new_key).replace("PRAGMA key", "PRAGMA rekey", 1))
+        c.commit()
+    except Exception:
+        raise BackendError("SQLCipher key rotation failed") from None
+    finally:
+        c.close()
+    check_env = dict(env)
+    check_env.pop("MMIT_DB_KEY_FILE", None)
+    check_env["MMIT_DB_KEY"] = new_key
+    c = open_sqlcipher(path, env=check_env)
+    try:
+        res = str(c.execute("PRAGMA integrity_check").fetchone()[0])
+    finally:
+        c.close()
+    if res != "ok":
+        raise BackendError("SQLCipher database failed integrity_check after key rotation")
 
 
 # ------------------------------------------------------------------ PostgreSQL over TLS
@@ -275,6 +393,170 @@ def _strip_comments(sql: str) -> str:
     return re.sub(r"--[^\n]*", "", sql or "")
 
 
+# PostgreSQL reserved keywords (PostgreSQL 17, Appendix C: "reserved" and "reserved (can be function or type name)").
+PG_RESERVED = frozenset("""
+all analyse analyze and any array as asc asymmetric authorization binary both case cast check collate collation column concurrently
+constraint create cross current_catalog current_date current_role current_schema current_time current_timestamp current_user default
+deferrable desc distinct do else end except false fetch for foreign freeze from full grant group having ilike in initially inner
+intersect into is isnull join lateral leading left like limit localtime localtimestamp natural not notnull null offset on only or
+order outer overlaps placing primary references returning right select session_user similar some symmetric system_user table
+tablesample then to trailing true union unique user using variadic verbose when where window with
+""".split())
+_TOKEN = re.compile(r"'(?:[^']|'')*'|\"(?:[^\\\"]|\\\"\\\")*\"|\[[^\]]*\]|`[^`]*`|--[^\n]*|[A-Za-z_][A-Za-z0-9_$]*|\s+|.", re.S)
+
+
+def add_missing_column_types(sql: str) -> tuple[str, int]:
+    """SQLite allows columns without a declared type (FTS5 shadow tables do this); PostgreSQL requires one.
+    Give such column definitions the type TEXT, matching SQLite's default affinity rules closely enough for a shadow table."""
+    toks = [m.group(0) for m in _TOKEN.finditer(sql)]
+    sig = [i for i, t in enumerate(toks) if t.strip()]
+    if not re.match(r"(?is)^\s*CREATE\s+TABLE\b", sql):
+        return sql, 0
+    try:
+        popen = next(j for j in range(len(sig)) if toks[sig[j]] == "(")
+    except StopIteration:
+        return sql, 0
+    depth, items, cur = 0, [], []
+    for j in range(popen, len(sig)):
+        t = toks[sig[j]]
+        if t == "(":
+            depth += 1
+            if depth == 1: continue
+        if t == ")":
+            depth -= 1
+            if depth == 0:
+                items.append(cur); break
+        if depth == 1 and t == ",":
+            items.append(cur); cur = []; continue
+        cur.append(sig[j])
+    inserts = {}
+    constraint_starts = ("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN")
+    type_words_follow_ok = True
+    n = 0
+    for it in items:
+        if not it: continue
+        first = toks[it[0]]
+        if first.upper() in constraint_starts: continue
+        if len(it) == 1 or toks[it[1]] in (",",) or toks[it[1]].upper() in ("PRIMARY", "NOT", "NULL", "DEFAULT", "UNIQUE", "CHECK", "REFERENCES", "COLLATE", "GENERATED", "CONSTRAINT"):
+            # no declared type: insert TEXT after the column name
+            inserts[it[0]] = True; n += 1
+    if not inserts:
+        return sql, 0
+    out = []
+    for i, t in enumerate(toks):
+        out.append(t)
+        if i in inserts: out.append(" TEXT")
+    return "".join(out), n
+
+
+def requote_sqlite_identifiers(sql: str) -> tuple[str, int]:
+    """SQLite accepts single-quoted identifiers (FTS5 writes its shadow tables as CREATE TABLE 'x_data'(...)).
+    In PostgreSQL single quotes are string literals, so rewrite single-quoted identifiers in identifier position to double quotes.
+    A single-quoted token is an identifier when it follows CREATE TABLE / INDEX / ON / EXISTS or a schema dot, or is followed by '('."""
+    toks = [m.group(0) for m in _TOKEN.finditer(sql)]
+    sig = [i for i, t in enumerate(toks) if t.strip()]
+    n = 0
+    for pos, i in enumerate(sig):
+        t = toks[i]
+        if not (len(t) >= 2 and t[0] == "'" and t[-1] == "'"):
+            continue
+        prev = toks[sig[pos - 1]] if pos > 0 else ""
+        nxt = toks[sig[pos + 1]] if pos + 1 < len(sig) else ""
+        if prev.upper() in ("TABLE", "INDEX", "ON", "EXISTS", ".") or nxt == "(":
+            toks[i] = '"' + t[1:-1].replace("''", "'").replace('"', '""') + '"'; n += 1
+    return "".join(toks), n
+
+
+def _tokens(sql: str):
+    return [(m.group(0), m.start()) for m in _TOKEN.finditer(sql)]
+
+
+def _is_word(tok: str) -> bool:
+    return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", tok) is not None
+
+
+def quote_pg_reserved_identifiers(sql: str) -> tuple[str, list[str]]:
+    """Double-quote identifiers in CREATE TABLE / CREATE INDEX DDL that are PostgreSQL reserved words (for example a column named end).
+
+    Only identifier positions are considered: the table name, column names (the first word of each top-level column definition),
+    the indexed table and the index expressions. Keywords such as CREATE, TABLE, PRIMARY KEY or DEFAULT are never quoted.
+    String literals, already quoted identifiers and comments are left alone."""
+    toks = _tokens(sql)
+    words = [i for i, (tok, _) in enumerate(toks) if tok.strip()]
+    quoted: dict[int, str] = {}
+
+    def mark(i):
+        tok = toks[i][0]
+        if _is_word(tok) and tok.lower() in PG_RESERVED:
+            quoted[i] = tok
+
+    def skip_if_not_exists(k):
+        seq = [toks[words[j]][0].upper() for j in range(k, min(k + 3, len(words)))]
+        return k + 3 if seq == ["IF", "NOT", "EXISTS"] else k
+
+    up = [toks[w][0].upper() for w in words]
+    if len(up) < 3 or up[0] != "CREATE":
+        return sql, []
+    k = 1
+    if up[k] == "UNIQUE":
+        k += 1
+    kind = up[k] if k < len(up) else ""
+    if kind == "TABLE":
+        k = skip_if_not_exists(k + 1)
+        if k < len(words):
+            mark(words[k])
+            if k + 2 < len(words) and toks[words[k + 1]][0] == ".":
+                k += 2; mark(words[k])
+        try:
+            popen = next(j for j in range(k + 1, len(words)) if toks[words[j]][0] == "(")
+        except StopIteration:
+            popen = None
+        if popen is not None:
+            depth = 0
+            expect_name = True
+            for j in range(popen, len(words)):
+                tok = toks[words[j]][0]
+                if tok == "(":
+                    depth += 1; continue
+                if tok == ")":
+                    depth -= 1
+                    if depth == 0: break
+                    continue
+                if depth == 1 and tok == ",":
+                    expect_name = True; continue
+                if depth == 1 and expect_name:
+                    expect_name = False
+                    if tok.upper() in ("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"):
+                        continue
+                    mark(words[j])
+    elif kind == "INDEX":
+        k = skip_if_not_exists(k + 1)
+        if k < len(words):
+            mark(words[k])
+        j = k + 1
+        while j < len(words) and up[j] != "ON":
+            j += 1
+        if j + 1 < len(words):
+            mark(words[j + 1])
+            j += 2
+            if j + 1 < len(words) and toks[words[j]][0] == ".":
+                mark(words[j + 1]); j += 2
+            while j < len(words) and up[j] != "WHERE":
+                tok = toks[words[j]][0]
+                nxt = toks[words[j + 1]][0] if j + 1 < len(words) else ""
+                if tok.upper() == "COLLATE":
+                    j += 2; continue
+                if nxt != "(" and tok.upper() not in ("ASC", "DESC", "NULLS", "FIRST", "LAST"):
+                    mark(words[j])
+                j += 1
+    if not quoted:
+        return sql, []
+    out = []
+    for i, (tok, _) in enumerate(toks):
+        out.append('"' + tok + '"' if i in quoted else tok)
+    return "".join(out), [quoted[i] for i in sorted(quoted)]
+
+
 def translate_sqlite_ddl_to_pg(sql: str) -> tuple[str, list[str]]:
     """Best-effort translation of one SQLite DDL statement to PostgreSQL. Returns (translated_sql, notes)."""
     notes = []
@@ -289,6 +571,17 @@ def translate_sqlite_ddl_to_pg(sql: str) -> tuple[str, list[str]]:
     new = re.sub(r"(?i)\bBLOB\b", "BYTEA", body)
     if new != body: notes.append("BLOB mapped to BYTEA")
     body = new
+    if re.match(r"(?is)^CREATE\s+(UNIQUE\s+)?(TABLE|INDEX)\b", body):
+        body, rq = requote_sqlite_identifiers(body)
+        if re.match(r"(?is)^CREATE\s+TABLE\b", body):
+            body, mt = add_missing_column_types(body)
+            if mt: notes.append(f"added TEXT type to {mt} column(s) without a declared type")
+        if rq: notes.append(f"rewrote {rq} single-quoted SQLite identifier(s) to double quotes")
+        body, qd = quote_pg_reserved_identifiers(body)
+        if qd: notes.append("quoted PostgreSQL reserved identifier(s): " + ", ".join(sorted(set(qd))))
+    if re.search(r"(?i)\)\s*WITHOUT\s+ROWID\s*;?\s*$", body):
+        body = re.sub(r"(?i)\s*WITHOUT\s+ROWID(\s*;?\s*)$", r"\1", body)
+        notes.append("dropped WITHOUT ROWID (no PostgreSQL equivalent; PostgreSQL tables always have a row identity)")
     return body, notes
 
 

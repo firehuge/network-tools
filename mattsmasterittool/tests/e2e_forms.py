@@ -8,11 +8,13 @@ r = c.post("/login", data={"username": "admin", "password": PW}); assert r.statu
 page = c.get("/catalog").text
 ids = {n: int(i) for i, n in re.findall(r'id="item(\d+)".*?<h2[^>]*>([^<]+)</h2>', page, re.S)}
 for need in ("Firewall Rule Request", "New Server (VM)", "Load Balancer VIP", "Account / Access"): assert need in ids, (need, ids)
-assert "Windows Server 2022 Standard" in page and "RHEL 9" in page, "OS dropdown"
-assert "Public (Internet-facing)" in page and "Private (internal only)" in page, "LB exposure"
-assert 'rows__rules__0__src' in page and 'data-tpl="rules"' in page, "repeatable FW rows"
-assert 'optgroup label="CMDB systems"' in page and 'data-roles="1"' in page, "access system/app dropdown"
-fw = re.search(r'<select name="firewall" multiple[^>]*>(.*?)</select>', page, re.S); fwid = re.findall(r'value="(\d+)"', fw.group(1))
+# forms now live on the dedicated request page /catalog/{id}
+forms_page = "".join(c.get(f"/catalog/{i}").text for i in ids.values())
+assert "Windows Server 2022 Standard" in forms_page and "RHEL 9" in forms_page, "OS dropdown"
+assert "Public (Internet-facing)" in forms_page and "Private (internal only)" in forms_page, "LB exposure"
+assert 'rows__rules__0__src' in forms_page and 'data-tpl="rules"' in forms_page, "repeatable FW rows"
+assert 'optgroup label="CMDB systems"' in forms_page and 'data-roles="1"' in forms_page, "access system/app dropdown"
+fw = re.search(r'<select name="firewall" multiple[^>]*>(.*?)</select>', forms_page, re.S); fwid = re.findall(r'value="(\d+)"', fw.group(1))
 assert fwid, "no firewall assets in CMDB picker"
 # invalid submission -> 422 with errors, nothing created
 bad = {"title": "bad", "firewall": fwid[0], "environment": "Production", "rows__rules__0__src": "10.0.0.999", "rows__rules__0__dst": "10.1.1.1", "rows__rules__0__ports": "tcp/99999", "rows__rules__0__action": "Allow", "rows__rules__0__justification": "x"}
@@ -26,11 +28,11 @@ assert "10.30.0.0/24" in t and "udp/53" in t and "Rule 2" in t or "#2" in t, "ru
 m = re.search(r'/changes/(\d+)', t); assert m, "linked change"
 ch = c.get(f"/changes/{m.group(1)}").text; assert "Firewall" in ch, "firewall asset is affected item"
 # LB: private path hides public fields; public requires them
-lb = ids["Load Balancer VIP"]; lp = re.search(rf'id="item{lb}".*?</form>', page, re.S).group(0)
+lb = ids["Load Balancer VIP"]; lp = c.get(f"/catalog/{lb}").text
 assert "data-show-field" in lp
 r = c.post(f"/catalog/{lb}/order", data={"title": "x", "exposure": "Public (Internet-facing)"}); assert r.status_code == 422
 # Access: role must belong to chosen app
-acc = ids["Account / Access"]; ap = re.search(rf'id="item{acc}".*?</form>', page, re.S).group(0)
+acc = ids["Account / Access"]; ap = c.get(f"/catalog/{acc}").text
 names = set(re.findall(r'name="([a-z_]+)"', ap))
 r = c.post(f"/catalog/{acc}/order", data={"title": "x", "system": "app:VMware vCenter", "role": "Domain Admin"}); assert r.status_code == 422 and "not a role of" in r.text
 # builder

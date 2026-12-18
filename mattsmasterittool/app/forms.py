@@ -27,8 +27,104 @@ def source_options(src, asset_types=None):
     if src == "assets":
         sql, args = "SELECT id, name, type, ip, site FROM assets", []
         if asset_types: sql += " WHERE " + " OR ".join(["type LIKE ?"] * len(asset_types)); args = [f"%{t}%" for t in asset_types]
-        return [(str(r["id"]), f"{r['name']} — {r['type']} {r['ip'] or ''} {r['site'] or ''}".strip()) for r in q(sql + " ORDER BY name", args)]
+        rows = q(sql + " ORDER BY name", args)
+        hosts = reported_hostnames([r["id"] for r in rows])
+        return [(str(r["id"]), asset_label(r, hosts.get(r["id"]))) for r in rows]
+    if src == "dns_zones": return dns_zone_options()
     return []
+
+def reported_hostnames(asset_ids):
+    """asset id -> hostname the device's agent last reported (newest non-revoked agent). Read-only."""
+    ids = [int(i) for i in asset_ids if str(i).isdigit()]
+    if not ids: return {}
+    out = {}
+    try:
+        rows = q("SELECT asset_id, hostname FROM agents WHERE asset_id IN (" + ",".join("?" * len(ids)) + ")"
+                 " AND COALESCE(revoked,0)=0 AND COALESCE(hostname,'')<>'' ORDER BY last_seen ASC, id ASC", ids)
+    except Exception:
+        return {}
+    for r in rows:   # ascending order: the newest report wins
+        out[r["asset_id"]] = (r["hostname"] or "").strip()
+    return out
+
+def asset_label(r, reported=None):
+    """'hostname (IP) — type · site'. The reported hostname wins over the CMDB name; the CMDB name is kept in front
+    only when it differs from both the hostname and the IP. Missing hostname or IP degrades gracefully."""
+    name = (r.get("name") or "").strip()
+    ip = (r.get("ip") or "").strip()
+    host = (reported or "").strip() or name or ip
+    head = f"{host} ({ip})" if ip and host and host != ip else (host or ip)
+    if name and name.lower() != host.lower() and name != ip:
+        head = f"{name} — {head}" if head else name
+    tail = " · ".join(x for x in ((r.get("type") or "").strip(), (r.get("site") or "").strip()) if x)
+    return f"{head} — {tail}" if head and tail else (head or tail or str(r.get("id")))
+
+DNS_OTHER = "__other__"
+DNS_OTHER_LABEL = "Other (enter domain manually)"
+DNS_PRIVATE_GROUP = "Private / AD Domains"
+DNS_PUBLIC_GROUP = "Public Domains (Cloudflare / Route 53)"
+DNS_MANUAL_GROUP = "Manual"
+_DOMAIN_RX = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)*[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.?$")
+
+def _domain_from_dn(dn):
+    parts = []
+    for piece in (dn or "").split(","):
+        k, _, v = piece.strip().partition("=")
+        if k.strip().lower() == "dc" and v.strip(): parts.append(v.strip())
+    return ".".join(parts).lower()
+
+def _scope_allowed():
+    try:
+        from .p4 import tenancy as ten
+        sc = ten.current()
+    except Exception:
+        return None
+    if not sc or sc.get("platform"): return None
+    return set(sc.get("allowed") or ())
+
+def dns_zone_options():
+    """Grouped, read-only DNS zone choices for the DNS Change Request form. Database only: never contacts a DNS provider.
+    Private / AD domains: verified internal zones, the IPAM DNS domain and domains from AD / LDAP settings.
+    Public domains: verified Cloudflare and Route 53 zones. Always ends with the manual 'Other' choice."""
+    allowed = _scope_allowed()
+    def visible(org):
+        return allowed is None or org is None or int(org) in allowed
+    private, public = [], []
+    def add(lst, z, label):
+        z = (z or "").strip().strip(".").lower()
+        if z and z not in [x[0] for x in lst]: lst.append((z, label))
+    try:
+        for r in q("SELECT zone, provider, org_id FROM catfulfill_dns_zones WHERE verified=1 AND reverse=0 ORDER BY zone"):
+            if not visible(r.get("org_id")): continue
+            prov = (r.get("provider") or "").lower()
+            if prov == "internal": add(private, r["zone"], f"{r['zone']} (Internal DNS)")
+            elif prov in ("cloudflare", "route53"): add(public, r["zone"], f"{r['zone']} ({'Cloudflare' if prov == 'cloudflare' else 'AWS Route 53'})")
+    except Exception:
+        pass
+    # Directory / IPAM domains are global settings: shown to platform staff only, never to a scoped tenant user.
+    if allowed is None:
+        try:
+            d = q("SELECT v FROM settings WHERE k='ipam_dns_domain'", one=True)
+            if d and d["v"]: add(private, d["v"], f"{d['v'].strip().strip('.').lower()} (IPAM DNS)")
+        except Exception:
+            pass
+        try:
+            d = q("SELECT v FROM settings WHERE k='ldap_base_dn'", one=True)
+            dom = _domain_from_dn(d["v"]) if d else ""
+            if dom: add(private, dom, f"{dom} (LDAP / AD)")
+        except Exception:
+            pass
+        try:
+            for r in q("SELECT upn_suffix, bind_dn, org_id FROM ad_dirs"):
+                if not visible(r.get("org_id")): continue
+                dom = (r.get("upn_suffix") or "").strip().lstrip("@").lower() or _domain_from_dn(r.get("bind_dn"))
+                if dom: add(private, dom, f"{dom} (Active Directory)")
+        except Exception:
+            pass
+    private.sort(key=lambda x: x[0]); public.sort(key=lambda x: x[0])
+    out = [(z, l, DNS_PRIVATE_GROUP) for z, l in private] + [(z, l, DNS_PUBLIC_GROUP) for z, l in public]
+    out.append((DNS_OTHER, DNS_OTHER_LABEL, DNS_MANUAL_GROUP))
+    return out
 
 def free_ips(limit_per=4):
     used = {r["ip"] for r in q("SELECT ip FROM ip_addrs WHERE ip IS NOT NULL")} | {r["ip"] for r in q("SELECT ip FROM assets WHERE ip IS NOT NULL")}
@@ -103,7 +199,8 @@ DEFAULTS = {
    F("justification", "Business justification", "textarea", required=True)],
  "DNS Change Request": [
    F("scope", "DNS scope", "dropdown", options=["Internal DNS", "Public DNS (AWS Route 53)", "Public DNS (Cloudflare)"], required=True),
-   F("zone", "Zone / Domain", "text", required=True, placeholder="example.org"),
+   F("zone", "Zone / Domain", "dropdown", source="dns_zones", required=True, help="Private / AD domains and public Cloudflare / Route 53 domains known to MMIT, or Other to type a domain"),
+   F("custom_zone", "Domain (manual)", "text", required=True, placeholder="example.org", show_if={"field": "zone", "in": ["__other__"]}),
    F("record_type", "Record type", "dropdown", options=["A", "AAAA", "CNAME", "MX", "PTR", "SRV", "TXT"], required=True),
    F("record_name", "Record name", "text", required=True, placeholder="app"),
    F("record_value", "Value / IP address", "text", required=True, placeholder="192.0.2.10"),
@@ -129,6 +226,39 @@ def init11():
             new = DEFAULTS.get(it["name"]) or normalize(cur)
             ex("UPDATE catalog SET fields=? WHERE id=?", (json.dumps(new), it["id"]))
             ex("INSERT INTO form_versions(catalog_id,fields,who,ts) VALUES(?,?,?,?)", (it["id"], json.dumps(new), "system (default form)", now()))
+    upgrade_dns_form()
+
+LEGACY_DNS_ZONE_TEXT = {"name": "zone", "label": "Zone / Domain", "type": "text", "required": True, "placeholder": "example.org"}
+
+def upgrade_dns_form():
+    """Move an untouched DNS Change Request form to the dynamic zone picker. Idempotent. A form an admin edited is left alone."""
+    want = DEFAULTS["DNS Change Request"]
+    for it in q("SELECT id, fields FROM catalog WHERE name='DNS Change Request'"):
+        try: cur = json.loads(it["fields"] or "[]")
+        except ValueError: continue
+        if not isinstance(cur, list) or cur == want: continue
+        legacy_text = [dict(f) if isinstance(f, dict) else f for f in cur]
+        legacy_want = []
+        for f in want:
+            if f.get("name") == "custom_zone": continue
+            g = dict(f)
+            if g.get("name") == "zone":
+                g["type"] = "text"; g["placeholder"] = "example.org"; g.pop("source", None); g.pop("help", None)
+            legacy_want.append(g)
+        is_legacy = legacy_text == legacy_want
+        # the earlier verified-zone dropdown (zone turned into a dns_zones dropdown, no manual fallback)
+        zd = [f for f in cur if isinstance(f, dict) and f.get("name") == "zone"]
+        prev_dropdown = False
+        if zd and zd[0].get("type") == "dropdown" and zd[0].get("source") == "dns_zones" and not any(isinstance(f, dict) and f.get("name") == "custom_zone" for f in cur):
+            rebuilt = []
+            for f in cur:
+                if f is zd[0]:
+                    rebuilt.append({"name": "zone", "label": "Zone / Domain", "type": "text", "required": True, "placeholder": "example.org"})
+                else: rebuilt.append(f)
+            prev_dropdown = rebuilt == [f for f in want if f.get("name") != "custom_zone"]
+        if is_legacy or prev_dropdown:
+            ex("UPDATE catalog SET fields=? WHERE id=?", (json.dumps(want), it["id"]))
+            ex("INSERT INTO form_versions(catalog_id,fields,who,ts) VALUES(?,?,?,?)", (it["id"], json.dumps(want), "system (DNS zone picker)", now()))
 
 # ---------- validation ----------
 PORT_RX = re.compile(r"^(?:(tcp|udp|sctp|icmp|any)/)?(\d{1,5})(?:-(\d{1,5}))?$", re.I)
@@ -214,6 +344,7 @@ def label_of(f, v):
         ids = [x for x in (v if isinstance(v, list) else [v]) if str(x).isdigit()]
         names = {str(r["id"]): r["name"] for r in q(f"SELECT id, name FROM assets WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
         return ", ".join(names.get(str(x), str(x)) for x in (v if isinstance(v, list) else [v]))
+    if f.get("source") == "dns_zones" and v == DNS_OTHER: return DNS_OTHER_LABEL
     if isinstance(v, list): return ", ".join(str(x).replace("app:", "").replace("asset:", "") for x in v)
     return str(v).replace("app:", "").replace("asset:", "")
 
@@ -254,4 +385,4 @@ def validate_definition(fields):
             else: errs += [f"{f['name']}." + e for e in validate_definition(f["fields"])]
         if f.get("show_if") and f["show_if"].get("field") not in names: errs.append(f"{f['name']}: show_if refers to '{f['show_if'].get('field')}' which must be an earlier field")
     return errs
-SOURCES = ["", "os", "sizes", "environments", "sites", "vlans", "ipam_free", "users", "groups", "apps", "app_roles", "assets", "fw_actions", "protocols_lb", "health", "durations", "exposure"]
+SOURCES = ["", "os", "sizes", "environments", "sites", "vlans", "ipam_free", "users", "groups", "apps", "app_roles", "assets", "fw_actions", "protocols_lb", "health", "durations", "exposure", "dns_zones"]

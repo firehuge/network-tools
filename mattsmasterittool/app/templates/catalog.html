@@ -1,13 +1,8 @@
 {% extends "base.html" %}{% import "_fields.html" as fx %}{% block body %}<h1>Service Store</h1>
 <p class="legend">Pick what you need. Your request goes straight to the right team, and changes get approvals automatically.{% if can_admin %} · <a class="btn small" href="/catalog/admin">✏️ Edit forms &amp; visibility</a>{% endif %}</p>
-{% if errors %}<div class="card u-1e6c764b"><b>Please fix {{errors|length}} problem(s) below — nothing was submitted.</b></div>{% endif %}
-<div class="tiles u-45803014">{% for i in items %}<div class="card{% if open_id == i.id %} gc-full{% endif %}" id="item{{i.id}}"><div class="u-13313b1a"><div class="u-e7fec3d0">{{i.icon}}</div>{% if i.fulfillment_mode == 'auto_after_approval' %}<span class="pill green" title="Generates a preview/plan and runs automatically once the linked change is Approved (falls back to Manual if unsupported)">⚡ Auto-fulfilled (after approval)</span>{% else %}<span class="pill grey" title="Opens a ticket{{ ' and change' if i.needs_change else '' }} for IT staff">📝 Manual ({{ 'ticket + change' if i.needs_change else 'ticket' }})</span>{% endif %}</div><h2 class="u-557d84c0">{{i.name}}</h2>
+<div class="tiles u-45803014">{% for i in items %}<div class="card" id="item{{i.id}}"><div class="u-13313b1a"><div class="u-e7fec3d0">{{i.icon}}</div>{% if i.fulfillment_mode == 'auto_after_approval' %}<span class="pill green" title="Generates a preview/plan and runs automatically once the linked change is Approved (falls back to Manual if unsupported)">⚡ Auto-fulfilled (after approval)</span>{% else %}<span class="pill grey" title="Opens a ticket{{ ' and change' if i.needs_change else '' }} for IT staff">📝 Manual ({{ 'ticket + change' if i.needs_change else 'ticket' }})</span>{% endif %}</div><h2 class="u-557d84c0">{{i.name}}</h2>
 <p class="muted">{{i.description}} · goes to <b>{{i.group_name}}</b> · SLA {{i.priority}}{% if i.needs_change %} · creates a change{% endif %}</p>
-<details {% if open_id == i.id %}open{% endif %} data-ontoggle="expandCard"><summary class="btn">Request this</summary>
-<form class="sf" method="post" action="/catalog/{{i.id}}/order" data-catalog-id="{{i.id}}"><div class="ff"><label>Short title *</label><input name="title" required value="{{ vals.get('title','') if open_id == i.id else '' }}">{% if open_id == i.id and errors.get('title') %}<div class="err">⚠ {{errors.title}}</div>{% endif %}</div>
-{{ fx.form_fields(i, vals if open_id == i.id else {}, errors if open_id == i.id else {}, roles) }}
-<div class="vendor-hook u-bb20088b" data-vendor-hook="{{i.id}}"></div>
-<p><button class="btn green">Submit request</button></p></form></details></div>{% endfor %}</div>
+<p><a class="btn" href="/catalog/{{i.id}}">Request this</a></p></div>{% endfor %}</div>
 {{ fx.script(roles) }}
 <script nonce="{{ csp_nonce() }}">
 (function(){

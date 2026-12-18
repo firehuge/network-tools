@@ -24,6 +24,7 @@ from fastapi import APIRouter, Request, Form, Depends, UploadFile, File, HTTPExc
 from fastapi.responses import Response, JSONResponse, HTMLResponse
 from fastapi.concurrency import run_in_threadpool
 from .. import db as DB
+from .. import db_backend   # B-90: engine-aware (SQLCipher-safe) file connections for snapshots, validation and restore
 from ..db import q, ex, now, checkpw, DATA_DIR
 from ..isolation import check_data_dir
 from ..main import user, require, render, audit, app
@@ -81,9 +82,8 @@ def build_archive(include_keys=False):
     ring = keyvault.load()
     buf = io.BytesIO(); man = {"created": now(), "format": 1, "files": {}, "keys_included": bool(include_keys), "key_ids": [k["id"] for k in ring["keys"]]}
     with tempfile.TemporaryDirectory() as td:
-        snap = os.path.join(td, "itops.db"); src = sqlite3.connect(DB.DB_PATH, timeout=30); dst = sqlite3.connect(snap)
-        with dst: src.backup(dst)
-        src.close(); chk = dst.execute("PRAGMA integrity_check").fetchone()[0]; dst.close()
+        snap = os.path.join(td, "itops.db"); db_backend.backup_file(DB.DB_PATH, snap)
+        chk = db_backend.integrity_check(snap)
         if chk != "ok": raise RuntimeError("live database failed integrity_check: " + chk)
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             def add(path, arc):
@@ -146,11 +146,11 @@ def validate(raw, pp):
     for n, b in files.items():
         if hashlib.sha256(b).hexdigest() != man["files"][n]: raise ValueError(f"checksum mismatch: {n}")
     with tempfile.NamedTemporaryFile(suffix=".db") as t:
-        t.write(files["itops.db"]); t.flush(); c = sqlite3.connect(t.name)
+        t.write(files["itops.db"]); t.flush(); c = db_backend.connect_file(t.name)
         try:
             if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok": raise ValueError("database in backup failed integrity_check")
             adm = c.execute("SELECT COUNT(*) FROM users WHERE (','||groups||',') LIKE '%,Admin,%' AND COALESCE(source,'local')='local' AND pw_hash IS NOT NULL").fetchone()[0]
-        except sqlite3.DatabaseError as e: raise ValueError(f"database in backup unreadable: {e}")
+        except db_backend.database_errors() as e: raise ValueError(f"database in backup unreadable: {e}")
         finally: c.close()
         if not adm: raise ValueError("backup has no local Admin account; restoring it would lock everyone out")
         _bk = keyvault.keys_from_backup_files(files)
@@ -174,9 +174,7 @@ def restore(raw, pp, who, safety=True, keep_ha=False):
     with LOCK:
         with tempfile.TemporaryDirectory() as td:
             p = os.path.join(td, "r.db"); open(p, "wb").write(files.pop("itops.db"))
-            src = sqlite3.connect(p); live = sqlite3.connect(DB.DB_PATH, timeout=60)
-            with live: src.backup(live)
-            src.close(); live.close()
+            db_backend.backup_file(p, DB.DB_PATH, timeout=60)
         keyvault.merge_backup_keys(files, "ha" if keep_ha else "backup")   # keys never overwrite this server's ring; they are added decrypt-only
         if keep_ha and files.get("files/" + keyvault.REDACT_NAME):   # HA sync only: the standby uses the primary's redaction key
             try: keyvault.adopt_redaction_key(files["files/" + keyvault.REDACT_NAME])
@@ -196,7 +194,7 @@ def restore(raw, pp, who, safety=True, keep_ha=False):
 # ---------------- Postgres mirror ----------------
 def pg_mirror():
     import psycopg
-    url = cloud.dec(setting("sb_pg_enc", ""))["url"]; src = sqlite3.connect(DB.DB_PATH, timeout=30); n = rows = 0
+    url = cloud.dec(setting("sb_pg_enc", ""))["url"]; src = db_backend.connect_file(DB.DB_PATH, timeout=30); n = rows = 0
     try:
         with psycopg.connect(url, connect_timeout=15) as pg:
             with pg.cursor() as cur:
@@ -402,7 +400,7 @@ def preview_backup(raw, pp):
     """Validate and return a human summary dict without restoring. Raises ValueError."""
     files, man = validate(raw, pp)
     with tempfile.NamedTemporaryFile(suffix=".db") as t:
-        t.write(files["itops.db"]); t.flush(); c = sqlite3.connect(t.name)
+        t.write(files["itops.db"]); t.flush(); c = db_backend.connect_file(t.name)
         try:
             tnames = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
             tables = {}
@@ -473,7 +471,7 @@ def roundtrip_test_restore(raw, pp) -> dict:
     files, man = validate(raw, pp)
     with tempfile.TemporaryDirectory() as td:
         dbp = os.path.join(td, "itops.db"); open(dbp, "wb").write(files["itops.db"])
-        c = sqlite3.connect(dbp)
+        c = db_backend.connect_file(dbp)
         try:
             if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("temp restore integrity_check failed")

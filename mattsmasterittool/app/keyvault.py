@@ -142,11 +142,12 @@ def token_info(tok):
 
 # ---------------- database / file walk ----------------
 def _text_columns(c):
+    from . import db_backend
     out = []
     for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
         if t in SKIP_TABLES or "audit" in t.lower() or t.endswith(("_fts", "_data", "_idx", "_docsize", "_config", "_content")): continue
         try: cols = [r[1] for r in c.execute(f'PRAGMA table_info("{t}")').fetchall() if (r[2] or "").upper() in ("", "TEXT", "BLOB", "VARCHAR", "CLOB") or "CHAR" in (r[2] or "").upper()]
-        except sqlite3.DatabaseError: continue
+        except db_backend.database_errors(): continue
         if cols: out.append((t, cols))
     return out
 
@@ -159,12 +160,13 @@ def _enc_files():
 def inventory(db_path=None):
     """Read-only count of secrets by (format, key id). key id None = no key here opens it. Used by the status page, purge and restore checks."""
     from . import db as DB
-    counts = {}; c = sqlite3.connect(db_path or DB.DB_PATH, timeout=30)
+    from . import db_backend
+    counts = {}; c = db_backend.connect_file(db_path or DB.DB_PATH, timeout=30)
     try:
         for t, cols in _text_columns(c):
             for col in cols:
                 try: rows = c.execute(f'SELECT "{col}" FROM "{t}" WHERE "{col}" LIKE ? OR "{col}" LIKE ?', ("%gAAAAA%", "%mmit2:k%")).fetchall()
-                except sqlite3.DatabaseError: continue
+                except db_backend.database_errors(): continue
                 for (v,) in rows:
                     if isinstance(v, bytes): v = v.decode("utf-8", "replace")
                     for m in TOKEN_RX.finditer(v or ""):
@@ -187,13 +189,14 @@ def reencrypt_all(rid=None, progress=None):
         if kid is None: stats["failed"] += 1; return tok
         if kid == primary and f == fmt: return tok
         stats["reencrypted"] += 1; return encrypt_bytes(decrypt_bytes(tok), fmt)
-    c = sqlite3.connect(DB.DB_PATH, timeout=60)
+    from . import db_backend
+    c = db_backend.connect_file(DB.DB_PATH, timeout=60)
     try:
         for t, cols in _text_columns(c):
             if t in done: continue
             for col in cols:
                 try: rows = c.execute(f'SELECT rowid, "{col}" FROM "{t}" WHERE "{col}" LIKE ? OR "{col}" LIKE ?', ("%gAAAAA%", "%mmit2:k%")).fetchall()
-                except sqlite3.DatabaseError: continue
+                except db_backend.database_errors(): continue
                 for rowid, v in rows:
                     if isinstance(v, bytes): v = v.decode("utf-8", "replace")
                     new = TOKEN_RX.sub(fix, v or "")

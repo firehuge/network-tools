@@ -286,3 +286,36 @@ with TestClient(app) as plat, TestClient(app) as ta, TestClient(app) as tb, Test
     assert api.get("/api/v1/network/junos/eol", headers=ha, params={"asset_id": B}).json()["items"] == []
     ok("/api/v1 Junos eol + logs: inventory:read required, tenant-scoped, allow-listed fields, redacted, paged")
 print(f"ALL PASS ({NP[0]})")
+
+
+def test_paramiko_transport_opens_channel_subsystem(monkeypatch):
+    import paramiko
+    from app import sshpin
+    from app.p4 import junos_netconf as jn
+
+    calls = []
+
+    class FakeChan:
+        def settimeout(self, t): calls.append(("settimeout", t))
+        def invoke_subsystem(self, name): calls.append(("invoke_subsystem", name))
+        def close(self): calls.append(("chan_close",))
+
+    class FakeTransport:
+        def open_session(self, timeout=None):
+            calls.append(("open_session", timeout))
+            return FakeChan()
+
+    class FakeSSHClient:
+        def connect(self, *a, **k): calls.append(("connect", a[0], k.get("port")))
+        def get_transport(self): return FakeTransport()
+        def close(self): calls.append(("client_close",))
+
+    monkeypatch.setattr(paramiko, "SSHClient", FakeSSHClient)
+    monkeypatch.setattr(sshpin, "apply", lambda client, host, port: calls.append(("sshpin", host, port)))
+
+    tr = jn.ParamikoTransport("192.0.2.10", 830, "netops", "dummy", timeout=15)
+    assert ("sshpin", "192.0.2.10", 830) in calls
+    assert ("open_session", 15) in calls
+    assert ("invoke_subsystem", "netconf") in calls
+    tr.close()
+    assert ("chan_close",) in calls and ("client_close",) in calls

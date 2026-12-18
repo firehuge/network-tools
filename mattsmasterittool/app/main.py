@@ -1411,7 +1411,8 @@ def user_save(u=Depends(user), username: str = Form(...), name: str = Form(""), 
 def backup(u=Depends(user)):
     require(u, "Admin"); d = os.path.join(DATA_DIR, "backups"); os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"itops_{dt.datetime.now():%Y%m%d_%H%M%S}.db")
-    src = sqlite3.connect(DB_PATH); dst = sqlite3.connect(path); src.backup(dst); dst.close(); src.close()
+    from . import db_backend
+    db_backend.backup_file(DB_PATH, path)   # B-90: SQLCipher-safe when MMIT_DB_ENGINE=sqlcipher; plain sqlite3 otherwise
     # Ensure we only ever serve a file we just wrote under DATA_DIR/backups
     safe = sec.safe_under(d, os.path.basename(path))
     audit(u, f"backup {safe}"); return FileResponse(str(safe), filename=safe.name)

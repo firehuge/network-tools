@@ -442,10 +442,142 @@ def lookup_cisco_eox(vendor, model, os_version, http_post=None, http_get=None):
              "source_url": "https://developer.cisco.com/docs/support-apis/eox/", "checked_at": now()[:10],
              "source": "cisco-eox:stub", "match": model or os_version}]
 
+
+# ---------- Juniper Junos offline branch EoL catalog (from app.p4.junos_netconf) ----------
+_JUNOS_MODEL_FAMILIES = ("VSRX", "SRX", "EX", "QFX", "MX", "PTX", "ACX")
+
+
+def parse_junos_version(version):
+    """Extract canonical Junos major.minor branch (e.g. '22.4R3-S2.11' -> '22.4')."""
+    from . import junos_netconf as _jn
+    return _jn.parse_branch(version)
+
+
+def _is_junos_asset(vendor, model=None, os_version=None):
+    v = (vendor or "").lower()
+    ov = (os_version or "").lower()
+    if "juniper" in v or "junos" in v or "junos" in ov:
+        return True
+    from . import junos_netconf as _jn
+    pm = _jn.parse_model(model or "").upper()
+    if pm and any(pm.startswith(fam) for fam in _JUNOS_MODEL_FAMILIES):
+        return True
+    return False
+
+
+def _latest_junos_snapshot(asset_id):
+    if not asset_id:
+        return None
+    try:
+        return q("SELECT * FROM junos_eol_snapshots WHERE asset_id=? ORDER BY id DESC LIMIT 1", (int(asset_id),), one=True)
+    except Exception:
+        return None
+
+
+def resolve_junos_lifecycle(asset, today=None):
+    """Resolve offline Junos branch EoE/EoS dates & status for a Juniper/Junos asset.
+
+    Uses inventory vendor/model/os_version and/or stored Junos NETCONF software snapshots
+    (junos_eol_snapshots) with app.p4.junos_netconf.classify_eol (branches 21.2-26.2).
+    Returns None for non-Junos assets.
+    """
+    if not asset:
+        return None
+    from . import junos_netconf as _jn
+    aid = asset.get("id")
+    snap = _latest_junos_snapshot(aid)
+    vendor = asset.get("vendor") or ""
+    model = asset.get("model") or (snap.get("model") if snap else "") or ""
+    os_ver = asset.get("os_version") or ""
+    if not snap and not _is_junos_asset(vendor, model, os_ver):
+        return None
+    used_snapshot = False
+    info = _jn.classify_eol(os_ver, model=model, today=today) if os_ver else _jn.classify_eol("", model=model, today=today)
+    if snap and (not os_ver or info.get("status") == "unknown"):
+        snap_ver = snap.get("version") or ""
+        snap_model = snap.get("model") or model
+        snap_info = _jn.classify_eol(snap_ver, model=snap_model, today=today)
+        if not snap_info.get("end_of_engineering") and snap.get("end_of_engineering"):
+            snap_info["end_of_engineering"] = snap["end_of_engineering"]
+        if not snap_info.get("end_of_support") and snap.get("end_of_support"):
+            snap_info["end_of_support"] = snap["end_of_support"]
+        if snap_info.get("status") == "unknown" and snap.get("status") in ("supported", "approaching_eol", "eol"):
+            snap_info["status"] = snap["status"]
+        info = snap_info
+        used_snapshot = True
+    checked = (snap.get("ts") or "")[:10] if (used_snapshot and snap and snap.get("ts")) else now()[:10]
+    return {
+        "version": info.get("version") or "",
+        "branch": info.get("branch") or "",
+        "model": info.get("model") or "",
+        "release_type": info.get("release_type") or "",
+        "end_of_engineering": info.get("end_of_engineering") or "",
+        "end_of_support": info.get("end_of_support") or "",
+        "status": info.get("status") or "unknown",
+        "source": "junos-netconf-snapshot" if used_snapshot else "junos-eol-catalog",
+        "source_url": "https://support.juniper.net/support/eol/software/junos/",
+        "source_tier": "curated-vendor",
+        "checked_at": checked,
+    }
+
+
+def lookup_junos_eol(vendor, os_version, model=None, asset_id=None, today=None):
+    """Offline Junos branch EoL lookup for preview/acceptance -> milestone list."""
+    info = resolve_junos_lifecycle(
+        {"id": asset_id, "vendor": vendor, "model": model, "os_version": os_version},
+        today=today,
+    )
+    if not info:
+        return []
+    br = info["branch"]
+    rt = info["release_type"]
+    label = f"Junos {br} {rt}".strip() if br else "Junos"
+    out = []
+    if info["end_of_engineering"]:
+        out.append({
+            "scope": "software", "field": "eosoftware", "date": info["end_of_engineering"],
+            "vendor_term": f"End of Engineering ({label})", "source_url": info["source_url"],
+            "checked_at": info["checked_at"], "source": info["source"],
+            "source_tier": info["source_tier"], "match": label,
+        })
+    if info["end_of_support"]:
+        out.append({
+            "scope": "software", "field": "eosupport", "date": info["end_of_support"],
+            "vendor_term": f"End of Support ({label})", "source_url": info["source_url"],
+            "checked_at": info["checked_at"], "source": info["source"],
+            "source_tier": info["source_tier"], "match": label,
+        })
+        out.append({
+            "scope": "software", "field": "eol", "date": info["end_of_support"],
+            "vendor_term": f"End of Support ({label})", "source_url": info["source_url"],
+            "checked_at": info["checked_at"], "source": info["source"],
+            "source_tier": info["source_tier"], "match": label,
+        })
+    if not out:
+        term = f"Junos branch {br} older than catalog" if info["status"] == "eol" else f"Junos branch {br or 'unknown'} not in offline catalog"
+        out.append({
+            "scope": "software", "field": "eol", "date": None,
+            "vendor_term": term, "source_url": info["source_url"],
+            "checked_at": info["checked_at"], "source": info["source"],
+            "source_tier": info["source_tier"], "match": info["version"] or label,
+        })
+    return out
+
+
+def _canonical_life_status(st):
+    return {"past_eol": "eol", "nearing": "approaching_eol", "supported": "supported"}.get(st, "unknown")
+
+
+def _normalize_status_filter(status_filter):
+    if not status_filter:
+        return None
+    return {"eol": "past_eol", "approaching_eol": "nearing"}.get(status_filter, status_filter)
+
+
 def build_preview(asset, http_get=None):
     """Assemble hardware + software milestone candidates for preview."""
     hw = lookup_hardware(asset.get("vendor"), asset.get("model"), serial=asset.get("serial"), name=asset.get("name"))
-    sw = lookup_os_endoflife(asset.get("vendor"), asset.get("os_version"), http_get=http_get)
+    sw = lookup_junos_eol(asset.get("vendor"), asset.get("os_version"), model=asset.get("model"), asset_id=asset.get("id")) or lookup_os_endoflife(asset.get("vendor"), asset.get("os_version"), http_get=http_get)
     cisco = lookup_cisco_eox(asset.get("vendor"), asset.get("model"), asset.get("os_version"))
     # Prefer curated hardware over empty cisco stub noise when curated hit exists
     if hw and cisco and all(c.get("date") is None for c in cisco):
@@ -551,8 +683,8 @@ def _parse_day(s):
     except Exception:
         return None
 
-def _life_dates_for(aid, eol_date=None):
-    """Earliest accepted date per milestone field for an asset (+ assets.eol_date as eol fallback)."""
+def _life_dates_for(aid, eol_date=None, asset=None, today=None, junos=None):
+    """Earliest accepted date per milestone field for an asset (+ Junos offline catalog / snapshot + assets.eol_date fallback)."""
     rows = q("SELECT field, date FROM asset_lifecycle WHERE asset_id=? AND date IS NOT NULL AND date!=''", (aid,))
     out = {}
     for r in rows:
@@ -562,6 +694,13 @@ def _life_dates_for(aid, eol_date=None):
         if not d: continue
         if f not in out or d < out[f]:
             out[f] = d
+    j = junos if junos is not None else (resolve_junos_lifecycle(asset, today=today) if asset is not None else None)
+    if j:
+        for field, key in (("eosoftware", "end_of_engineering"), ("eosupport", "end_of_support"), ("eol", "end_of_support")):
+            if field not in out and j.get(key):
+                d = _parse_day(j[key])
+                if d:
+                    out[field] = d
     if eol_date and "eol" not in out:
         d = _parse_day(eol_date)
         if d: out["eol"] = d
@@ -586,23 +725,39 @@ def classify_lifecycle(dates, today=None):
             return "nearing"
     return "supported"
 
-def eol_dashboard_rows(status_filter=None):
-    """Tenant-scoped via q(). Returns list of dicts with status + milestone dates."""
+def eol_dashboard_rows(status_filter=None, today=None):
+    """Tenant-scoped via q(). Returns list of dicts with status + milestone dates (including Junos EoL catalog/snapshots)."""
+    import datetime as _dt
+    today = today or _dt.date.today()
+    norm_filter = _normalize_status_filter(status_filter)
     assets = q("SELECT id,name,type,vendor,model,os_version,serial,ip,site,owner_group,eol_date,hw_eol_date,os_eol_date,hw_eol_source,os_eol_source,hw_eol_tier,os_eol_tier,hw_eol_checked_at,os_eol_checked_at,is_virtual,eol_date_migrated,cost,status,org_id FROM assets WHERE COALESCE(demo,0)=0 ORDER BY name")
     out = []
     for a in assets:
-        dates = _life_dates_for(a["id"], overall_eol(a) or a.get("eol_date"))
-        st = classify_lifecycle(dates)
-        if status_filter and st != status_filter:
+        junos = resolve_junos_lifecycle(a, today=today)
+        dates = _life_dates_for(a["id"], overall_eol(a) or a.get("eol_date"), asset=a, today=today, junos=junos)
+        st = classify_lifecycle(dates, today=today)
+        if junos:
+            if st == "unknown" and junos.get("status") == "eol":
+                st = "past_eol"
+            elif junos.get("status") == "eol" and dates.get("eol") == today:
+                st = "past_eol"
+        if norm_filter and st != norm_filter:
             continue
         row = dict(a)
         row["life_status"] = st
+        row["lifecycle_status"] = _canonical_life_status(st)
         row["is_virtual"] = detect_virtual(a)
-        row["overall_eol"] = overall_eol(a) or a.get("eol_date") or ""
+        if junos and junos.get("end_of_support") and not row.get("os_eol_date"):
+            row["os_eol_date"] = junos["end_of_support"]
+            row["os_eol_source"] = junos["source"]
+            row["os_eol_tier"] = junos["source_tier"]
+            row["os_eol_checked_at"] = junos["checked_at"]
+        row["overall_eol"] = overall_eol(row) or row.get("eol_date") or (junos.get("end_of_support") if junos else "") or ""
+        row["junos_eol"] = junos
+        row["junos_branch"] = (junos.get("branch") if junos else "") or ""
+        row["junos_status"] = (junos.get("status") if junos else "") or ""
         hw = None if row["is_virtual"] else (a.get("hw_eol_date") or "")
         row["hw_eol_display"] = "N/A (virtual)" if row["is_virtual"] else (hw or "")
-        import datetime as _dt
-        today = _dt.date.today()
         hd = _parse_day(hw) if hw else None
         row["hardware_eol"] = bool(hd and hd <= today)
         row["hardware_eol_soon"] = bool(hd and not row["hardware_eol"] and hd <= today + _dt.timedelta(days=NEAR_DAYS))
@@ -634,6 +789,15 @@ def asset_page_lifecycle(aid, a=None):
     accepted = {}
     for r in rows:
         accepted.setdefault(r["scope"], {})[r["field"]] = r
+    junos = resolve_junos_lifecycle(a)
+    os_eol_val = a.get("os_eol_date") or (sw_eol or {}).get("date") or (junos.get("end_of_support") if junos else None) or None
+    os_meta = {
+        "source": a.get("os_eol_source") or (junos.get("source") if junos and junos.get("end_of_support") else None),
+        "tier": a.get("os_eol_tier") or (junos.get("source_tier") if junos and junos.get("end_of_support") else None),
+        "checked_at": a.get("os_eol_checked_at") or (junos.get("checked_at") if junos and junos.get("end_of_support") else None),
+    }
+    hw_eol_val = None if detect_virtual(a) else (a.get("hw_eol_date") or (hw_eol or {}).get("date"))
+    eff_overall = overall_eol(a) or min([d for d in (hw_eol_val, os_eol_val) if d], default=None)
     return {
         "rows": rows,
         "accepted": accepted,
@@ -644,12 +808,13 @@ def asset_page_lifecycle(aid, a=None):
         "eol_maps_to": mapped,
         "eol_map_label": "Overall EOL = earliest of Hardware EOL (if not virtual) and OS EOL",
         "is_virtual": detect_virtual(a),
-        "hw_eol": None if detect_virtual(a) else (a.get("hw_eol_date") or (hw_eol or {}).get("date")),
-        "os_eol": a.get("os_eol_date") or (sw_eol or {}).get("date"),
-        "overall_eol": overall_eol(a),
+        "hw_eol": hw_eol_val,
+        "os_eol": os_eol_val,
+        "overall_eol": eff_overall,
         "hw_meta": {"source": a.get("hw_eol_source"), "tier": a.get("hw_eol_tier"), "checked_at": a.get("hw_eol_checked_at")},
-        "os_meta": {"source": a.get("os_eol_source"), "tier": a.get("os_eol_tier"), "checked_at": a.get("os_eol_checked_at")},
+        "os_meta": os_meta,
         "eol_date_migrated": a.get("eol_date_migrated"),
+        "junos_eol": junos,
     }
 
 # ---------- routes ----------
@@ -660,7 +825,7 @@ def lifecycle_page(request: Request, aid: int, u=Depends(user), msg: str = ""):
     rows = q("SELECT * FROM asset_lifecycle WHERE asset_id=? ORDER BY scope, field", (aid,))
     flags = q("SELECT * FROM lifecycle_flags WHERE asset_id=? AND seen=0 ORDER BY id DESC LIMIT 20", (aid,))
     previews = q("SELECT id, ts, who, status FROM lifecycle_previews WHERE asset_id=? ORDER BY id DESC LIMIT 10", (aid,))
-    return render(request, "lifecycle.html", u, a=a, rows=rows, flags=flags, previews=previews,
+    return render(request, "lifecycle.html", u, a=a, rows=rows, flags=flags, previews=previews, junos_eol=resolve_junos_lifecycle(a),
                   labels=FIELD_LABEL, fields=FIELDS, msg=msg,
                   can_write=_can_write(u, a), cisco_on=cisco_eox_enabled(), cisco_cfg=cisco_eox_configured())
 
@@ -866,3 +1031,44 @@ def eol_dashboard_csv(u=Depends(user), status: str = ""):
 
 
 JINJA = {}
+
+
+# ---------- /api/v1/lifecycle (read-only, additive) ----------
+COLS_LIFECYCLE = [
+    ("id", "Asset number", "int"),
+    ("name", "Asset name"),
+    ("vendor", "Vendor"),
+    ("model", "Model"),
+    ("os_version", "OS / firmware version"),
+    ("type", "Asset type"),
+    ("site", "Site"),
+    ("org_id", "Customer", "int"),
+    ("life_status", "Dashboard status (supported, nearing, past_eol, unknown)"),
+    ("lifecycle_status", "Normalized status (supported, approaching_eol, eol, unknown)"),
+    ("eosale", "End of Sale date"),
+    ("eosoftware", "End of Software / Engineering date"),
+    ("eosupport", "End of Support date"),
+    ("eol", "Overall end-of-life date"),
+    ("hw_eol_date", "Hardware end-of-life date"),
+    ("os_eol_date", "OS / firmware end-of-life date"),
+    ("overall_eol", "Effective overall end-of-life date"),
+    ("junos_branch", "Resolved Junos branch when applicable"),
+    ("junos_status", "Resolved Junos status (supported, approaching_eol, eol, unknown)"),
+]
+
+
+@router.get("/api/v1/lifecycle")
+def api_lifecycle(request: Request):
+    from . import apiq, tenancy as ten
+    tok = ten.api_auth(request, "inventory:read")
+    allowed = {int(i) for i in (tok.get("allowed") or [])}
+    status_param = request.query_params.get("status", "")
+    rows = []
+    if allowed:
+        all_rows = eol_dashboard_rows(status_filter=status_param or None)
+        for r in all_rows:
+            oid = r.get("org_id")
+            if oid is None or int(oid) not in allowed:
+                continue
+            rows.append({k: r.get(k) for k, *_ in COLS_LIFECYCLE})
+    return apiq.listing_py(request, tok, "Asset lifecycle", rows, COLS_LIFECYCLE, tuple(c[0] for c in COLS_LIFECYCLE))

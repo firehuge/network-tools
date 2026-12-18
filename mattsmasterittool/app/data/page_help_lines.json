@@ -723,6 +723,10 @@
     "label": "Import scan results",
     "help": "Upload scan or checklist files from other tools to bring their results into MMIT."
   },
+  "/service-map": {
+    "label": "Service dependencies",
+    "help": "Map dependencies between devices and business services and preview change blast radius before approving changes."
+  },
   "/services": {
     "label": "Service list",
     "help": "See the IT services offered, who owns each one, and which devices and tickets belong to it."

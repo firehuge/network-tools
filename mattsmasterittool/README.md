@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.47.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.48.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted, offline-first IT operations, service management, and compliance platform: one web app that gives every part of an IT shop (network, servers, security/ISSO, service desk, finance, and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -73,11 +73,11 @@ It creates a virtual environment and a Scheduled Task that starts MMIT at boot a
 - Verify before installing:
 
 ```bash
-tar -xzf mattsmasterittool-0.47.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.47.0-beta.1/ (holds scripts/sign_sums.py)
+tar -xzf mattsmasterittool-0.48.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.48.0-beta.1/ (holds scripts/sign_sums.py)
 sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
 sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
-python3 mattsmasterittool-0.47.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
-python3 mattsmasterittool-0.47.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify mmit-0.47.0-beta.1.cdx.json mmit-0.47.0-beta.1.cdx.json.sig
+python3 mattsmasterittool-0.48.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+python3 mattsmasterittool-0.48.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify mmit-0.48.0-beta.1.cdx.json mmit-0.48.0-beta.1.cdx.json.sig
 ```
 
 - Already running MMIT? Platform admins click **Check for updates** in the footer. MMIT accepts only releases signed with its pinned Ed25519 key.
@@ -102,7 +102,7 @@ See the full, item-by-item **[Testing & Verification Matrix](docs/TESTING-MATRIX
 - **Everything OFF by default.** Scans, discovery, certificate checks, topology refresh, CMDB sync, patching, API writes, and config exports never run until an admin enables them.
 - **Outbound-443 pull agents.** Server agents call home over pinned HTTPS 443; network appliances are monitored agentlessly (Device API, SSH, SNMPv3).
 - **RBAC, tenants, SSRF & audit.** Role-based menus and strict per-tenant isolation, CSRF protection, scoped API tokens with per-tenant write toggles, SSRF-hardened pinned-IP outbound webhooks, optional MFA / SSO / CAC, IRS Pub 1075 FTI mode, and a hash-chained tamper-evident audit log.
-- **New in 0.47.0-beta.1 (Public Beta).** Junos round 2: a NETCONF client (RFC 6242 framing, pinned host keys, XXE rejection), an offline Junos branch end-of-life catalog, allow-listed redacted log collection, and a backup + `commit confirmed 5` / rollback STIG hardening apply-path on `/netcfg/{aid}/junos`, plus read-only `GET /api/v1/network/junos/eol` and `/logs` (verified offline against a mock NETCONF server; not yet live-tested on a Junos device). Release archives are now built from the scrubbed public tree with an archive-parity gate, the hardened `systemd` unit, upgrade/restore and WAL soak harnesses were verified live on Ubuntu 24.04.5 LTS, and a formal data-flow and trust-boundary diagram was added to the security docs. FIPS: tested on Rocky 9 FIPS; Rocky 10 untested.
+- **New in 0.48.0-beta.1 (Public Beta).** Service Dependency Map and change blast-radius preview (B-34, `/service-map`), multi-cloud posture for Microsoft Azure (including Azure Government endpoints) and Google Cloud alongside AWS (B-65), and Service Catalog improvements: a dedicated request page per catalog item, target servers shown as `hostname (IP)`, a grouped Private / AD and Public (Cloudflare / Route 53) domain picker for DNS change requests, and planned commands plus automation output shown on the linked Change Request. Junos: the read-only NETCONF client was verified live against a Junos vSRX (B-62), the Junos branch end-of-life catalog is wired into Lifecycle, and NETCONF honors a custom per-asset port; Junos write apply/rollback (B-61) remains verified offline only. Database: live proof of SQLCipher encryption at rest and of the PostgreSQL-over-TLS schema translation (B-90), plus an [upgrade guide](docs/UPGRADE-GUIDE.md). Network engineers get a new [Firewall & Network Port Requirements](docs/FIREWALL-PORTS.md) guide. Cloud posture for Azure and GCP and the Service Dependency Map are verified with automated / simulated tests; see the [Testing & Verification Matrix](docs/TESTING-MATRIX.md). FIPS: tested on Rocky 9 FIPS; Rocky 10 untested.
 - **Previously in 0.46.0-beta.1 (Public Beta).** Hardened deploy templates (non-root `systemd`, read-only container, TLS 1.3 Nginx/Caddy), CI AppSec gates (Bandit, Semgrep, `pip-audit`, Trivy SBOM + OpenVEX, OWASP ZAP baseline), OIDC SSO with PKCE and a break-glass local admin, fail-closed mTLS/PIV proxy headers, upgrade/backup/rollback and WAL soak test harnesses, a database backend abstraction (SQLite default; opt-in SQLCipher for lab evaluation; PostgreSQL-over-TLS prep), a frozen `/api/v1` contract snapshot, NIST SP 800-63B-4 password-policy polish, and opt-in WebAuthn/FIDO2 passkeys and security keys. FIPS: tested on Rocky 9 FIPS; Rocky 10 untested.
 - **Self-assessment docs.** Strict CSP (`style-src-attr 'none'`), chunked upload size/extension bounds, SQLite/host encryption-at-rest inspection, and WCAG 2.1 AA polish (0 `axe-core` violations across 13 pages/states). See [docs/security/](docs/security/) for MMIT's security architecture note, 0-Open DISA ASD STIG self-assessment CKLB, VPAT baseline, Ports/Protocols/Services Matrix (`MMIT-PPSM.md`), and VEX template.
 
@@ -132,13 +132,16 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 | 6514/tcp | Syslog over TLS |
 | 8080 (or your port) | Web app (standalone, container, Windows) |
 
+**Network and firewall engineers:** see the [Firewall & Network Port Requirements guide](docs/FIREWALL-PORTS.md) for every inbound listener, MMIT agent, SNMP/syslog flow, and supported device or integration, with direction and TCP/UDP, using industry-standard ports (custom per-asset ports are supported).
+
 ## More documentation
 
 - **[Testing & Verification Matrix](docs/TESTING-MATRIX.md):** exact live-tested vs. sandbox vs. simulated vs. inferred status for every integration and feature
+- [Firewall & Network Port Requirements](docs/FIREWALL-PORTS.md): ports, protocols (TCP/UDP), and directions for connecting MMIT to internal and external devices, agents, and integrations
 - [User Guide](docs/USER_GUIDE.md): every page, step by step
 - [REST API v1 Reference](docs/api/README.md): endpoints, scopes, webhooks, and OpenAPI spec
 - [Network patching](docs/NETWORK-PATCHING.md): firmware compliance, vendor support, Palo Alto and FortiGate upgrades, lab live-verification
-- [Upgrading](docs/UPGRADING.md) · [Container install](install/container/README.md) · [Linux install notes](install/server/INSTALL.md)
+- [Upgrading](docs/UPGRADING.md) · [Upgrade, backup, rollback & hardened migration guide](docs/UPGRADE-GUIDE.md) · [Container install](install/container/README.md) · [Linux install notes](install/server/INSTALL.md)
 - [Security policy](SECURITY.md) · [Security self-assessment pack](docs/security/) · [Changelog](CHANGELOG.md)
 
 ## Feedback and contributing

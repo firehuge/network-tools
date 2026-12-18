@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("cloud_costs") }}<h1>Cloud & FinOps</h1>
-<p><a class="btn sm sec" href="/cloud/aws/posture">AWS cloud posture (read-only)</a></p>
+<p><a class="btn sm sec" href="/cloud/aws/posture">AWS cloud posture (read-only)</a> <a class="btn sm sec" href="/cloud/azure/posture">Azure cloud posture (read-only)</a> <a class="btn sm sec" href="/cloud/gcp/posture">GCP cloud posture (read-only)</a></p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="tiles"><div class="tile blue"><div class="n">${{'{:,.0f}'.format(last30)}}</div><div class="l">Spend last 30 days</div></div>
 <div class="tile blue"><div class="n">${{'{:,.0f}'.format(est)}}</div><div class="l">Est. monthly run-rate (resources)</div></div>

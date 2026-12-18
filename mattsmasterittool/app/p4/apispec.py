@@ -13,6 +13,7 @@ from . import apiread as R
 from . import repcatalog as RC
 from . import atrest as AR
 from . import awsposture as AWP
+from . import cloudposture as CP
 from . import inbound_webhooks
 from . import apiwrite
 from . import catfulfill
@@ -23,6 +24,8 @@ from . import netbox as NB
 from . import oidc as OIDC
 from . import webauthn as WA
 from . import junos_netconf as JN
+from . import lifecycle as LC
+from . import servicedep as SD
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -129,6 +132,14 @@ PUBLIC = {
                                              desc="Read-only AWS posture scan run summaries for the token's allowed organizations."),
     ("GET", "/api/v1/cloud/aws/findings"): _L("listAwsPostureFindings", "List AWS cloud posture findings", "compliance:read", "Compliance", AWP.COLS_POSTURE_FINDINGS,
                                               desc="Read-only AWS posture findings across IAM, S3, EC2, Security Groups, CloudTrail, and KMS with NIST 800-53 and CIS AWS control IDs (no licensed text)."),
+    ("GET", "/api/v1/cloud/azure/posture"): _P("listAzurePostureRuns", "List Azure cloud posture scan runs", "compliance:read", "Compliance", CP.COLS_POSTURE_RUNS,
+                                               desc="Read-only Azure posture scan run summaries for the token's allowed organizations."),
+    ("GET", "/api/v1/cloud/azure/findings"): _P("listAzurePostureFindings", "List Azure cloud posture findings", "compliance:read", "Compliance", CP.COLS_POSTURE_FINDINGS,
+                                                desc="Read-only Azure posture findings across IAM/MFA, Storage, Logging, Encryption, and Network with NIST 800-53 and CIS Azure control IDs (no licensed text)."),
+    ("GET", "/api/v1/cloud/gcp/posture"): _P("listGcpPostureRuns", "List GCP cloud posture scan runs", "compliance:read", "Compliance", CP.COLS_POSTURE_RUNS,
+                                             desc="Read-only GCP posture scan run summaries for the token's allowed organizations."),
+    ("GET", "/api/v1/cloud/gcp/findings"): _P("listGcpPostureFindings", "List GCP cloud posture findings", "compliance:read", "Compliance", CP.COLS_POSTURE_FINDINGS,
+                                              desc="Read-only GCP posture findings across IAM/MFA, Storage, Logging, Encryption, and Network with NIST 800-53 and CIS GCP control IDs (no licensed text)."),
     ("GET", "/api/v1/security/encryption-at-rest"): _I("getEncryptionAtRest", "Get host database and storage encryption-at-rest posture", "compliance:read", "Compliance", AR.COLS_ATREST,
                                                       desc="Read-only encryption-at-rest posture for the SQLite database and host storage layer. Returns posture metadata only; never exposes host paths or secrets."),
     ("GET", "/api/v1/auth/sso/status"): _I("getAuthSsoStatus", "Get enterprise OIDC SSO and mTLS authentication status (no secrets)", "admin:read", "Security", OIDC.COLS_SSO_STATUS,
@@ -164,6 +175,20 @@ PUBLIC = {
     ("GET", "/api/v1/reports/runs"): _P("listReportRuns", "List report run history", "reports:read", "Reports", RC.COLS_RUNS, desc="Runs of the customers this key may see: status, duration, rows, SHA-256 and error summary. Runs with no organisation are left out."),
     ("GET", "/api/v1/vpn-tunnels"): _L("listVpnTunnels", "List IPsec VPN tunnels", "vpn:read", "VPN", R.COLS_VPN,
                                        desc="Pre-shared keys are never returned. partner_contact_* need pii:read."),
+    ("GET", "/api/v1/lifecycle"): _P("listLifecycle", "List asset lifecycle and end-of-life status", "inventory:read", "Inventory", LC.COLS_LIFECYCLE,
+                                     desc="Resolved hardware and OS/firmware lifecycle milestones per asset, including offline Juniper Junos branch EoE/EoS resolution and NETCONF software snapshots."),
+    ("GET", "/api/v1/dependencies"): _P("listDependencies", "List service dependency edges", "assets:read", "Dependencies", SD.COLS_DEPS,
+                                        desc="Tenant-scoped dependency edges between devices (assets) and business services."),
+    ("POST", "/api/v1/dependencies"): dict(id="createDependency", kind="create", summary="Create a service dependency edge", scope="assets:write", tag="Dependencies", model="DependencyIn", cols=SD.COLS_DEPS,
+                                           desc="Creates a tenant-scoped dependency edge between two assets or services. Rejects self-loops (400) and duplicate edges (409). Requires Idempotency-Key."),
+    ("DELETE", "/api/v1/dependencies/{dep_id}"): _O("deleteDependency", "Delete a service dependency edge", "assets:write", "Dependencies",
+                                                    desc="Deletes a tenant-scoped service dependency edge by ID."),
+    ("GET", "/api/v1/dependencies/blast-radius"): dict(id="getDependencyBlastRadius", kind="object", summary="Compute dependency blast radius for an asset or service", scope="assets:read", tag="Dependencies",
+                                                       extra=("entity_type", "entity_id", "max_depth"),
+                                                       desc="Cycle-safe recursive traversal returning upstream dependencies, downstream impacted assets/services, impact tier, and plain-English summary."),
+    ("GET", "/api/v1/changes/{cid}/blast-radius"): dict(id="getChangeBlastRadius", kind="object", summary="Compute dependency blast radius for a change request", scope="changes:read", tag="Changes",
+                                                        extra=("max_depth",),
+                                                        desc="Cycle-safe recursive blast-radius traversal across all assets and services linked to a change request."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
     ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
@@ -198,6 +223,25 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/systems/{sid}/poam"): True,   # one OSCAL document built from a fixed schema (grc.oscal_poam), not table rows
     ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},
     ("POST", "/api/v1/tickets"): {k: True for k in ("created", "due", "group_name", "id", "key", "org_id", "priority", "status", "title")},
+    ("DELETE", "/api/v1/dependencies/{dep_id}"): {"deleted": True, "id": True},
+    ("GET", "/api/v1/dependencies/blast-radius"): {
+        "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
+        "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
+        "downstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True, "path": True},
+        "upstream_count": True, "direct_downstream_count": True, "transitive_downstream_count": True,
+        "total_downstream_count": True, "impacted_assets_count": True, "impacted_services_count": True,
+        "max_criticality": True, "impact_tier": True, "max_depth": True, "max_depth_reached": True,
+        "cycles_detected": True, "summary": True,
+    },
+    ("GET", "/api/v1/changes/{cid}/blast-radius"): {
+        "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
+        "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
+        "downstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True, "path": True},
+        "upstream_count": True, "direct_downstream_count": True, "transitive_downstream_count": True,
+        "total_downstream_count": True, "impacted_assets_count": True, "impacted_services_count": True,
+        "max_criticality": True, "impact_tier": True, "max_depth": True, "max_depth_reached": True,
+        "cycles_detected": True, "summary": True,
+    },
 }
 _SUB = {("GET", "/api/v1/changes"): {"approvals": {k: True for k in ("approver", "decision", "group_name", "step", "ts")}}}
 
@@ -262,7 +306,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -293,7 +337,7 @@ def _resp(code):
 def _op(method, path, m, op):
     ps = [p for p in op.get("parameters", []) if p["name"] not in ("limit", "after_id", "page", "q", "sort")]
     for p in ps: p.pop("title", None); p.setdefault("schema", {}).pop("title", None)
-    extra = {"status": "Exact match on status (older filter, kept for v1)", "since": "Only rows on or after this date (YYYY-MM-DD)", "changed_since": "Only rows whose last_changed is on or after this date or date-time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)", "until": "Only rows on or before this date (YYYY-MM-DD)", "days": "Report window in days (1 to 365, default 30)"}
+    extra = {"status": "Exact match on status (older filter, kept for v1)", "since": "Only rows on or after this date (YYYY-MM-DD)", "changed_since": "Only rows whose last_changed is on or after this date or date-time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)", "until": "Only rows on or before this date (YYYY-MM-DD)", "days": "Report window in days (1 to 365, default 30)", "entity_type": "Target entity type: asset or service", "entity_id": "Numeric ID of the target asset or service", "max_depth": "Maximum traversal depth (1 to 16, default 8)"}
     have = {p["name"] for p in ps}
     for e in m.get("extra", ()):
         if e not in have: ps.append({"name": e, "in": "query", "schema": {"type": "string"}, "description": extra[e]})
@@ -320,7 +364,7 @@ def _op(method, path, m, op):
         _MODS = {"TicketIn": apiq.TicketIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

@@ -14,6 +14,13 @@ if [ "${MMIT_ALLOW_DIRTY:-0}" != "1" ]; then
   [ -z "$(git status --porcelain)" ] || { echo "working tree is dirty: commit first" >&2; exit 1; }
 fi
 : "${MMIT_RELEASE_KEY:?set MMIT_RELEASE_KEY (Ed25519 release-signing key)}"
+python3 tests/test_public_scrub.py >/dev/null || { echo "public scrub audit failed: fix before release" >&2; exit 1; }
+# B-90: B-84 CI security regression gate (no '# nosec' under app/ or scripts/, Bandit baseline triaged, SBOM/VEX checks).
+if [ -f tests/test_b84_ci_security.py ]; then
+  python3 tests/test_b84_ci_security.py >/dev/null || { echo "B-84 CI security gate failed (tests/test_b84_ci_security.py): fix before release" >&2; exit 1; }
+else
+  echo "tests/test_b84_ci_security.py is missing: B-84 CI security gate cannot run" >&2; exit 1
+fi
 OUT="${MMIT_RELEASE_OUT_DIR:-dist/release/$VERSION}"; rm -rf "$OUT"; mkdir -p "$OUT"
 SHA=$(git rev-parse --short HEAD); DATE=$(git log -1 --format=%cs)
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/mmit-rel-stage.XXXXXX"); trap 'rm -rf "$STAGE"' EXIT
@@ -50,6 +57,9 @@ else
   CHANNEL="${MMIT_RELEASE_CHANNEL:-Public Beta}"
   python3 scripts/set_release_channel.py "$D" "$CHANNEL" >/dev/null
 fi
+
+# Drop any MODULES name whose app/p4/<name>.py is missing from the staged copy (held-back modules such as iosxe), for both staging modes.
+python3 scripts/strip_held_modules.py "$D"
 
 mkdir -p "$D/data"; echo "$SHA" > "$D/data/DEPLOYED_COMMIT"; echo "$DATE" > "$D/data/BUILD_DATE"
 tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mmit-src-$VERSION.tar.gz" "mmit-src-$VERSION"

@@ -9,6 +9,9 @@
 <table><tr><th>Scope</th><th>Field</th><th>Was</th><th>Now</th><th>When</th><th></th></tr>
 {% for f in flags %}<tr><td>{{f.scope}}</td><td>{{labels.get(f.field,f.field)}}</td><td>{{f.old_date}}</td><td>{{f.new_date}}</td><td>{{f.ts}}</td>
 <td>{% if can_write %}<form method="post" action="/assets/{{a.id}}/lifecycle/flags/{{f.id}}/ack"><button class="btn sm sec">Ack</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if junos_eol %}<div class="card"><h3>Juniper Junos branch lifecycle (offline catalog)</h3>
+<p>Branch: <b>{{junos_eol.branch or '—'}}</b>{% if junos_eol.release_type %} ({{junos_eol.release_type}}){% endif %} · Status: <span class="pill {{ 'green' if junos_eol.status=='supported' else 'yellow' if junos_eol.status=='approaching_eol' else 'red' if junos_eol.status=='eol' else 'grey' }}">{{junos_eol.status}}</span> · End of Engineering: <b>{{junos_eol.end_of_engineering or '—'}}</b> · End of Support: <b>{{junos_eol.end_of_support or '—'}}</b> <span class="muted">({{junos_eol.source}})</span></p>
+</div>{% endif %}
 <div class="card"><h3>Accepted lifecycle dates</h3>
 <table><tr><th>Scope</th><th>Field</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th><th>Accepted</th></tr>
 {% for r in rows %}<tr><td>{{r.scope}}</td><td>{{labels.get(r.field,r.field)}}</td><td><b>{{r.date or '—'}}</b></td>

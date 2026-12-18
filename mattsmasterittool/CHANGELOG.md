@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## Unreleased
+## 0.48.0-beta.1 - 2026-12-18 (Public Beta)
 
-- Development continues toward `0.48.0-beta.1`.
+- **Service Dependency Map & Change Blast-Radius (B-34):** tenant-scoped asset/service dependency tracking, cycle-safe multi-hop blast-radius calculation, an offline SVG dependency map (`/service-map`), a blast-radius preview on Change Requests, and `/api/v1/dependencies*` plus `/api/v1/changes/{cid}/blast-radius` (simulated / automated tests).
+- **Multi-Cloud Posture for Azure & GCP (B-65):** opt-in, read-only posture targets with 14 Azure checks (Commercial and Azure Government endpoints) and 15 GCP checks across IAM/MFA, storage, logging, encryption, and network, mapped to NIST 800-53 Rev 5 and CIS IDs, with `/cloud/azure/posture`, `/cloud/gcp/posture`, and read-only `/api/v1/cloud/{azure,gcp}/{posture,findings}` (simulated / automated tests with mocked cloud APIs).
+- **Service Catalog UX:** each catalog item opens its own request page (`/catalog/{id}`) instead of an inline expanding tile; the Server / OS Action target list shows the device hostname and IP as `hostname (IP)`; DNS Change Request offers a grouped domain picker (Private / AD domains, Public domains from Cloudflare / Route 53, or manual entry); the linked Change Request shows the planned commands/diff and the automation/device output.
+- **Junos:** read-only NETCONF verified live against a Junos vSRX with zero mutations (B-62); the Junos branch end-of-life catalog is wired into Lifecycle and `GET /api/v1/lifecycle`; NETCONF connections honor a custom per-asset port instead of always using 830; fixed the Paramiko NETCONF channel setup. Junos write apply/rollback (B-61) remains simulated / automated only.
+- **Encrypted Database Backends Live Proof (B-90):** live SQLCipher end-to-end proof with SQLCipher-safe backup, restore, download, key vault, and key rotation; PostgreSQL-over-TLS schema translation proof; the B-84 CI security check runs as a release gate; new [upgrade guide](docs/UPGRADE-GUIDE.md).
+- **Firewall & Network Port Requirements:** new [docs/FIREWALL-PORTS.md](docs/FIREWALL-PORTS.md) lists direction, protocol, and TCP/UDP port for every listener, agent, SNMP/syslog flow, supported device, and integration, using industry-standard ports (custom per-asset ports are supported).
+- **Release Staging:** release archives built from the private repo now also remove held-back module names (such as `iosxe`) from `MODULES` in `app/p4/__init__.py`, and the public-tree check fails when a listed module file is missing and can run an `app.main` import + `POST /login` smoke test.
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
 
 ## 0.47.0-beta.1 - 2026-12-18 (Public Beta)
 

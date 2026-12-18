@@ -1,0 +1,210 @@
+{% extends "base.html" %}{% block body %}
+<h1>Service dependency map</h1>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p class="muted">Map how devices and business services rely on each other so reviewers can see the full blast radius before approving a change.</p>
+
+<div class="card">
+  <h2>Blast-radius lookup</h2>
+  <form method="get" action="/service-map" class="row svcmap-form">
+    <div>
+      <label for="focus_type">Item type</label>
+      <select id="focus_type" name="focus_type">
+        <option value="asset"{% if focus_type == 'asset' %} selected{% endif %}>Device (asset)</option>
+        <option value="service"{% if focus_type == 'service' %} selected{% endif %}>Business service</option>
+      </select>
+    </div>
+    <div>
+      <label for="focus_id">Item to inspect</label>
+      <select id="focus_id" name="focus_id">
+        <optgroup label="Devices (assets)">
+          {% for a in assets %}
+          <option value="{{a.id}}"{% if focus_type == 'asset' and focus_id == a.id %} selected{% endif %}>{{a.name}}{% if a.site %} ({{a.site}}){% endif %}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Business services">
+          {% for s in services %}
+          <option value="{{s.id}}"{% if focus_type == 'service' and focus_id == s.id %} selected{% endif %}>{{s.name}}</option>
+          {% endfor %}
+        </optgroup>
+      </select>
+    </div>
+    <div>
+      <button class="btn" type="submit">Check blast radius</button>
+    </div>
+  </form>
+
+  {% if blast %}
+  <div class="tiles svcmap-tiles">
+    <div class="tile {{ 'red' if blast.impact_tier in ('Critical', 'High') else 'yellow' if blast.impact_tier == 'Medium' else 'green' if blast.impact_tier == 'Low' else 'grey' }}">
+      <div class="n">{{blast.impact_tier}}</div>
+      <div class="l">Impact tier</div>
+    </div>
+    <div class="tile"><div class="n">{{blast.total_downstream_count}}</div><div class="l">Downstream impacted</div></div>
+    <div class="tile"><div class="n">{{blast.direct_downstream_count}} / {{blast.transitive_downstream_count}}</div><div class="l">Direct / Indirect</div></div>
+    <div class="tile"><div class="n">{{blast.upstream_count}}</div><div class="l">Upstream dependencies</div></div>
+  </div>
+  <p>{{blast.summary}}</p>
+
+  {% if blast.svg.nodes %}
+  <div class="svcmap-wrap" role="region" aria-label="Service dependency diagram">
+    <svg class="svcmap-svg" viewBox="0 0 {{blast.svg.width}} {{blast.svg.height}}" width="{{blast.svg.width}}" height="{{blast.svg.height}}" role="img" aria-label="{{blast.summary}}">
+      <title>Service dependency map</title>
+      {% for e in blast.svg.edges %}
+      <line class="svcmap-edge" x1="{{e.x1}}" y1="{{e.y1}}" x2="{{e.x2}}" y2="{{e.y2}}" />
+      <text class="svcmap-edge-label" x="{{e.mx}}" y="{{e.my}}" text-anchor="middle">{{e.label}}</text>
+      {% endfor %}
+      {% for n in blast.svg.nodes %}
+      <g class="svcmap-node svcmap-role-{{n.role}} svcmap-crit-{{n.crit}}">
+        <rect x="{{n.x}}" y="{{n.y}}" width="{{n.w}}" height="{{n.h}}" rx="6" ry="6" />
+        <text class="svcmap-node-title" x="{{n.tx}}" y="{{n.ty}}">{{n.label}}</text>
+        <text class="svcmap-node-sub" x="{{n.tx}}" y="{{n.sy}}">{{n.sub}}</text>
+      </g>
+      {% endfor %}
+    </svg>
+  </div>
+  {% endif %}
+
+  {% if blast.downstream %}
+  <h3>Downstream impacted items</h3>
+  <table>
+    <thead>
+      <tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Hop</th><th scope="col">Relationship</th><th scope="col">Criticality</th><th scope="col">Impact path</th></tr>
+    </thead>
+    <tbody>
+      {% for d in blast.downstream %}
+      <tr>
+        <td>{% if d.type == 'asset' %}<a href="/assets/{{d.id}}">{{d.name}}</a>{% else %}{{d.name}}{% endif %}</td>
+        <td>{{d.type|title}}</td>
+        <td>{{d.depth}}</td>
+        <td>{{d.via_label}}</td>
+        <td><span class="pill {{ 'red' if d.criticality in ('Critical', 'High') else 'yellow' if d.criticality == 'Medium' else 'grey' }}">{{d.criticality}}</span></td>
+        <td class="muted">{{d.path}}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if blast.upstream %}
+  <h3>Upstream dependencies</h3>
+  <table>
+    <thead>
+      <tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Hop</th><th scope="col">Relationship</th><th scope="col">Criticality</th></tr>
+    </thead>
+    <tbody>
+      {% for up in blast.upstream %}
+      <tr>
+        <td>{% if up.type == 'asset' %}<a href="/assets/{{up.id}}">{{up.name}}</a>{% else %}{{up.name}}{% endif %}</td>
+        <td>{{up.type|title}}</td>
+        <td>{{up.depth}}</td>
+        <td>{{up.via_label}}</td>
+        <td><span class="pill {{ 'red' if up.criticality in ('Critical', 'High') else 'yellow' if up.criticality == 'Medium' else 'grey' }}">{{up.criticality}}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% endif %}
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Add dependency</h2>
+  <form method="post" action="/service-map/add" class="svcmap-grid">
+    <div>
+      <label for="source_type">Source type</label>
+      <select id="source_type" name="source_type">
+        <option value="asset">Device (asset)</option>
+        <option value="service">Business service</option>
+      </select>
+    </div>
+    <div>
+      <label for="source_id">Source item</label>
+      <select id="source_id" name="source_id">
+        <optgroup label="Devices (assets)">
+          {% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}
+        </optgroup>
+        <optgroup label="Business services">
+          {% for s in services %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}
+        </optgroup>
+      </select>
+    </div>
+    <div>
+      <label for="rel_type">Relationship</label>
+      <select id="rel_type" name="rel_type">
+        {% for rk, rl in rel_types %}<option value="{{rk}}">{{rl}}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="target_type">Target type</label>
+      <select id="target_type" name="target_type">
+        <option value="asset">Device (asset)</option>
+        <option value="service" selected>Business service</option>
+      </select>
+    </div>
+    <div>
+      <label for="target_id">Target item</label>
+      <select id="target_id" name="target_id">
+        <optgroup label="Devices (assets)">
+          {% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}
+        </optgroup>
+        <optgroup label="Business services">
+          {% for s in services %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}
+        </optgroup>
+      </select>
+    </div>
+    <div>
+      <label for="criticality">Criticality</label>
+      <select id="criticality" name="criticality">
+        {% for cr in crit_levels %}<option value="{{cr}}"{% if cr == 'Medium' %} selected{% endif %}>{{cr}}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="svcmap-notes">
+      <label for="notes">Notes (optional)</label>
+      <input id="notes" name="notes" type="text" maxlength="500" placeholder="Optional context for change reviewers">
+    </div>
+    <div>
+      <button class="btn" type="submit">Add dependency</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Recorded dependencies ({{deps|length}})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Source</th>
+        <th scope="col">Relationship</th>
+        <th scope="col">Target</th>
+        <th scope="col">Criticality</th>
+        <th scope="col">Notes</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in deps %}
+      <tr>
+        <td><a href="/service-map?focus_type={{d.source_type}}&amp;focus_id={{d.source_id}}">{{d.source_name}}</a> <span class="muted">({{d.source_type}})</span></td>
+        <td>{{d.rel_label}}</td>
+        <td><a href="/service-map?focus_type={{d.target_type}}&amp;focus_id={{d.target_id}}">{{d.target_name}}</a> <span class="muted">({{d.target_type}})</span></td>
+        <td><span class="pill {{ 'red' if d.criticality in ('Critical', 'High') else 'yellow' if d.criticality == 'Medium' else 'grey' }}">{{d.criticality}}</span></td>
+        <td class="muted">{{d.notes or '—'}}</td>
+        <td>
+          {% if can_write %}
+          <form method="post" action="/service-map/{{d.id}}/delete">
+            <button class="btn sm sec" type="submit">Remove</button>
+          </form>
+          {% else %}
+          <span class="muted">Read-only</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No service dependencies recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% import "_fields.html" as fx %}{% block body %}
+<p><a class="btn sec" href="/catalog">← Back to Request something</a></p>
+{% if errors %}<div class="card u-1e6c764b"><b>Please fix {{errors|length}} problem(s) below — nothing was submitted.</b></div>{% endif %}
+{% set i = item %}
+<div class="card gc-full" id="item{{i.id}}"><div class="u-13313b1a"><div class="u-e7fec3d0">{{i.icon}}</div>{% if i.fulfillment_mode == 'auto_after_approval' %}<span class="pill green" title="Generates a preview/plan and runs automatically once the linked change is Approved (falls back to Manual if unsupported)">⚡ Auto-fulfilled (after approval)</span>{% else %}<span class="pill grey" title="Opens a ticket{{ ' and change' if i.needs_change else '' }} for IT staff">📝 Manual ({{ 'ticket + change' if i.needs_change else 'ticket' }})</span>{% endif %}</div><h1 class="u-557d84c0">{{i.icon}} {{i.name}}</h1>
+<p class="muted">{{i.description}} · goes to <b>{{i.group_name}}</b> · SLA {{i.priority}}{% if i.needs_change %} · creates a change{% endif %}</p>
+<form class="sf" method="post" action="/catalog/{{i.id}}/order" data-catalog-id="{{i.id}}"><div class="ff"><label>Short title *</label><input name="title" required value="{{ vals.get('title','') }}">{% if errors.get('title') %}<div class="err">⚠ {{errors.title}}</div>{% endif %}</div>
+{{ fx.form_fields(i, vals, errors, roles) }}
+<div class="vendor-hook u-bb20088b" data-vendor-hook="{{i.id}}"></div>
+<p><button class="btn green">Submit request</button></p></form></div>
+{{ fx.script(roles) }}
+<script nonce="{{ csp_nonce() }}">
+(function(){
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function renderVendorHook(box, d){
+    if(!d){box.style.display='none';box.innerHTML='';return;}
+    var modePill = d.effective_mode==='auto_after_approval'
+      ? '<span class="pill green">⚡ Auto-fulfilled (after approval)</span>'
+      : '<span class="pill yellow">📝 Manual fallback</span>';
+    var html = '<div class="u-00fd11e4"><b>Detected: '+esc(d.vendor_or_os)+'</b> '+modePill;
+    if(d.push_target) html += ' <span class="muted small">Target: '+esc(d.push_target)+'</span>';
+    html += '</div>';
+    if(d.manual_reason) html += '<div class="muted small u-4e420aff">ℹ '+esc(d.manual_reason)+'</div>';
+    (d.vendor_fields||[]).forEach(function(f){
+      var nm='vf__'+esc(f.name), req=f.required?' required':'', ph=f.placeholder?' placeholder="'+esc(f.placeholder)+'"':'';
+      html += '<div class="ff"><label>'+esc(f.label)+(f.required?' *':'')+'</label>';
+      if(f.type==='dropdown'){
+        html += '<select name="'+nm+'"'+req+'><option value="">— select —</option>'+(f.options||[]).map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join('')+'</select>';
+      } else if(f.type==='checkbox'){
+        html += '<input class="u-30e741d9" type="checkbox" name="'+nm+'" value="1">';
+      } else {
+        html += '<input type="text" name="'+nm+'"'+req+ph+'>';
+      }
+      html += '</div>';
+    });
+    box.innerHTML = html;
+    box.style.display = '';
+  }
+  document.querySelectorAll('form.sf[data-catalog-id]').forEach(function(form){
+    var cid = form.dataset.catalogId;
+    var box = form.querySelector('.vendor-hook');
+    if(!box) return;
+    form.addEventListener('change', function(ev){
+      var el = ev.target;
+      if(!el || el.tagName!=='SELECT') return;
+      var nm = el.name || '';
+      if(['firewall','lb','asset','switch','server','device'].indexOf(nm) === -1) return;
+      var aid = el.value;
+      if(!aid || !/^\d+$/.test(aid)){renderVendorHook(box, null);return;}
+      fetch('/catalog/asset-schema?item_id='+encodeURIComponent(cid)+'&asset_id='+encodeURIComponent(aid))
+        .then(function(r){return r.ok ? r.json() : null;})
+        .then(function(d){renderVendorHook(box, d);})
+        .catch(function(){renderVendorHook(box, null);});
+    });
+  });
+})();
+<\/script>
+{% endblock %}

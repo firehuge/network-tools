@@ -1,4 +1,4 @@
-import sqlite3, os, secrets, datetime as dt, json
+import sqlite3, os, sys, secrets, datetime as dt, json
 DB_PATH = os.environ.get("ITOPS_DB", os.path.join(os.path.dirname(__file__), "..", "data", "itops.db"))
 DATA_DIR = os.path.dirname(os.path.abspath(DB_PATH))
 from .isolation import guard_app_data_dir
@@ -192,7 +192,14 @@ def _thread_state():
 def _open():
     _keep_open()
     c = _connect_main()
-    c.row_factory = sqlite3.Row
+    if isinstance(c, sqlite3.Connection):
+        c.row_factory = sqlite3.Row
+    else:
+        # B-90: SQLCipher connections (or their closing proxy) keep the driver's own Row set by db_backend.open_sqlcipher().
+        inner = getattr(c, "_c", c)
+        if not isinstance(inner, sqlite3.Connection) and getattr(inner, "row_factory", None) is None:
+            rf = getattr(sys.modules.get(type(inner).__module__), "Row", None)
+            if rf is not None: inner.row_factory = rf
     c.execute("PRAGMA journal_mode=WAL")
     return c
 

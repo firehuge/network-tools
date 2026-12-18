@@ -105,6 +105,8 @@ def _inputs(ctx: dict[str, Any]) -> dict[str, Any]:
     if isinstance(vend, dict):
         for k, v in vend.items():
             data.setdefault(k, v)
+    if data.get("zone") == "__other__":   # DNS Change Request: "Other (enter domain manually)"
+        data["zone"] = data.get("custom_zone") or ""
     return data
 
 
@@ -1237,43 +1239,15 @@ def _seed_server_item() -> None:
 
 
 def _zone_dropdown() -> None:
-    """Turn the DNS Change Request 'Zone / Domain' free-text field into a dropdown of verified zones."""
-    for it in ten.q_raw("SELECT id, fields FROM catalog WHERE item_key='dns_change'"):
-        try:
-            fields = json.loads(it["fields"] or "[]")
-        except ValueError:
-            continue
-        changed = False
-        for f in fields:
-            if isinstance(f, dict) and f.get("name") == "zone" and (f.get("type") != "dropdown" or f.get("source") != "dns_zones"):
-                f["type"] = "dropdown"
-                f["source"] = "dns_zones"
-                f.pop("placeholder", None)
-                f["help"] = "Only verified zones from connected DNS providers are listed"
-                changed = True
-        if changed:
-            ex("UPDATE catalog SET fields=? WHERE id=?", (json.dumps(fields), it["id"]))
+    """Upgrade an untouched legacy DNS Change Request form to the dynamic zone picker (see forms.upgrade_dns_form).
+    Admin-edited forms are kept as they are."""
+    from .. import forms as fm
+    fm.upgrade_dns_form()
 
 
-def dns_zone_options() -> list[tuple[str, str]]:
-    try:
-        rows = ten.q_raw("SELECT DISTINCT zone, provider, org_id FROM catfulfill_dns_zones WHERE verified=1 AND reverse=0 ORDER BY zone")
-    except Exception:
-        return []
-    try:
-        sc = ten.current()
-    except Exception:
-        sc = None
-    allowed = None if not sc else set(sc.get("allowed") or ())
-    out, seen = [], set()
-    for r in rows:
-        if allowed is not None and r.get("org_id") is not None and int(r["org_id"]) not in allowed:
-            continue
-        if r["zone"] in seen:
-            continue
-        seen.add(r["zone"])
-        out.append((r["zone"], f"{r['zone']} ({PROVIDER_LABELS.get(r['provider'], r['provider'])})"))
-    return out
+def dns_zone_options() -> list[tuple]:
+    from .. import forms as fm
+    return fm.dns_zone_options()
 
 
 def _install_zone_source() -> None:

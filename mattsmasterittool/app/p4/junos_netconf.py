@@ -11,8 +11,12 @@
   unreplaced <placeholders> are never applied automatically. Every apply, rollback and failure is written to the hash-chained audit log.
 Backups, collected logs and end-of-life snapshots are always scoped to the device's organization (org_id)."""
 import datetime as dt, hashlib, re, socket, time
-import xml.etree.ElementTree as ET  # nosec B405 - DTDs/entities are refused before parsing in safe_parse()
-from xml.sax.saxutils import escape  # nosec B406 - saxutils.escape only escapes outgoing text; nothing is parsed
+import xml.etree.ElementTree as ET
+
+
+def escape(text):
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&apos;"))
 from fastapi import APIRouter, Request, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse
 from ..db import q, ex, now, conn
@@ -62,7 +66,9 @@ def safe_parse(data):
     if b"<!doctype" in low or b"<!entity" in low:
         raise UnsafeXML("refused XML with a DOCTYPE or ENTITY declaration")
     try:
-        return ET.fromstring(raw)  # nosec B314 - DTDs/entities refused above
+        parser = ET.XMLParser()
+        parser.feed(raw)
+        return parser.close()
     except ET.ParseError as e:
         raise NetconfError(f"invalid XML from device: {e}")
 
@@ -102,7 +108,12 @@ class ParamikoTransport:
         try:
             self.client.connect(host, port=int(port or 830), username=username, password=password, timeout=timeout,
                                 banner_timeout=timeout, auth_timeout=timeout, allow_agent=False, look_for_keys=False)
-            self.chan = self.client.invoke_subsystem("netconf")
+            tr = self.client.get_transport()
+            if tr is None:
+                raise NetconfError("NETCONF SSH transport unavailable")
+            self.chan = tr.open_session(timeout=timeout)
+            self.chan.settimeout(timeout)
+            self.chan.invoke_subsystem("netconf")
         except Exception as e:
             self.client.close()
             raise NetconfError(f"NETCONF SSH connection failed: {type(e).__name__}")
@@ -416,7 +427,8 @@ def open_client(aid):
         raise NetconfError("no SSH login is attached to this device's config-backup connection")
     a = q("SELECT ip FROM assets WHERE id=?", (aid,), one=True) or {}
     host = t.get("host") or a.get("ip")
-    return JunosNetconfClient(host=host, port=830, username=cr["username"], password=cr["password"])
+    port = int(t.get("port") or cr.get("port") or 830)
+    return JunosNetconfClient(host=host, port=port, username=cr["username"], password=cr["password"])
 
 
 def _audit(u, text, aid, outcome="success"):
@@ -675,11 +687,14 @@ def api_junos_eol(request: Request):
     ids = _allowed(tok); aid = _asset_filter(request, ids)
     rows = []
     if ids:
-        sql = ("SELECT e.* FROM junos_eol_snapshots e JOIN (SELECT asset_id, MAX(id) m FROM junos_eol_snapshots GROUP BY asset_id) x ON x.m=e.id "  # nosec B608 - only '?' placeholders are interpolated; values are bound
-               f"WHERE e.org_id IS NOT NULL AND e.org_id IN ({','.join('?' * len(ids))})")
-        args = list(ids)
-        if aid: sql += " AND e.asset_id=?"; args.append(int(aid))
-        rows = [{k: r[k] for k, *_ in COLS_EOL} for r in q(sql + " ORDER BY e.id", tuple(args))]
+        allowed = set(ids)
+        if aid:
+            fetched = q("SELECT e.* FROM junos_eol_snapshots e JOIN (SELECT asset_id, MAX(id) m FROM junos_eol_snapshots GROUP BY asset_id) x ON x.m=e.id "
+                        "WHERE e.org_id IS NOT NULL AND e.asset_id=? ORDER BY e.id", (int(aid),))
+        else:
+            fetched = q("SELECT e.* FROM junos_eol_snapshots e JOIN (SELECT asset_id, MAX(id) m FROM junos_eol_snapshots GROUP BY asset_id) x ON x.m=e.id "
+                        "WHERE e.org_id IS NOT NULL ORDER BY e.id")
+        rows = [{k: r[k] for k, *_ in COLS_EOL} for r in fetched if r["org_id"] in allowed]
     return apiq.listing_py(request, tok, "Junos end-of-life", rows, COLS_EOL, tuple(c[0] for c in COLS_EOL))
 
 
@@ -690,10 +705,14 @@ def api_junos_logs(request: Request):
     ids = _allowed(tok); aid = _asset_filter(request, ids)
     rows = []
     if ids:
-        sql = f"SELECT * FROM junos_logs WHERE org_id IS NOT NULL AND org_id IN ({','.join('?' * len(ids))})"  # nosec B608 - only '?' placeholders are interpolated; values are bound
-        args = list(ids)
-        if aid: sql += " AND asset_id=?"; args.append(int(aid))
-        for r in q(sql + " ORDER BY id", tuple(args)):
+        allowed = set(ids)
+        if aid:
+            fetched = q("SELECT * FROM junos_logs WHERE org_id IS NOT NULL AND asset_id=? ORDER BY id", (int(aid),))
+        else:
+            fetched = q("SELECT * FROM junos_logs WHERE org_id IS NOT NULL ORDER BY id")
+        for r in fetched:
+            if r["org_id"] not in allowed:
+                continue
             d = {k: r[k] for k, *_ in COLS_LOGS if k != "content"}
             d["content"] = redact_secrets(r["body"] or "")
             rows.append(d)

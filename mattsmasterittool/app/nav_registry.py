@@ -120,6 +120,7 @@ PAGES = (
     Page('/change/models', 'Standard changes', 'itsm', 'changes', roles=None),
     Page('/change/policy', 'Change rules', 'itsm', 'changes', roles=None),
     Page('/change/metrics', 'Change reports', 'itsm', 'changes', roles=None),
+    Page('/service-map', 'Service dependencies', 'itsm', 'changes', roles=('Network', 'Server', 'ISSO')),
     # Knowledge
     Page('/kb', 'Knowledge base', 'itsm', 'knowledge', roles=None),
     # On-call
@@ -369,6 +370,7 @@ HIDDEN = (
     Page('/tickets/new', 'New ticket', None, None, kind='detail', parent='/tickets', reason='linked from /tickets'),
     Page('/changes/new', 'New change', None, None, kind='detail', parent='/changes', reason='linked from /changes'),
     Page('/catalog/admin', 'Request form builder', None, None, kind='detail', parent='/catalog', reason='linked from /catalog'),
+    Page('/catalog/{cid}', 'Request', None, None, kind='detail', parent='/catalog', reason='linked from /catalog'),
     Page('/kb/new', 'New article', None, None, kind='detail', parent='/kb', reason='linked from /kb'),
     Page('/hr/new', 'New HR request', None, None, kind='detail', parent='/hr', reason='linked from /hr'),
     Page('/contacts/new', 'New contact', None, None, kind='detail', parent='/contacts', reason='linked from /contacts'),

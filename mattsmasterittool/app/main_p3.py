@@ -820,7 +820,7 @@ def change_page(request: Request, cid: int, qs: str = "", u=Depends(user)):
         like = f"%{qs}%"
         cand = q("SELECT id,name,type,ip,site,owner_group FROM assets WHERE name LIKE ? OR ip LIKE ? OR type LIKE ? OR vendor LIKE ? OR model LIKE ? OR tags LIKE ? ORDER BY name LIMIT 200", [like] * 6)
     lf, lf_done = linked_findings("change", cid); fq = request.query_params.get("fq", "")
-    from .p4 import catfulfill as _cf; return render(request, "change.html", u, fulfillment=_cf.fulfillment_for_change(cid), life=remed.agg_lifecycle(lf) if lf else None, lf=lf, lf_done=lf_done, fq=fq, fcand=finding_candidates(fq, {r["id"] for r in lf}), sevc=SEV_COLOR, c=c, steps=q("SELECT * FROM change_approvals WHERE change_id=? ORDER BY step", (cid,)), it=it, imp=impact(cid, it), hard=hard, soft=soft, qs=qs, cand=cand,
+    from .p4 import catfulfill as _cf, servicedep as _sd; return render(request, "change.html", u, fulfillment=_cf.fulfillment_for_change(cid), blast=_sd.change_blast_radius(cid, org_id=c.get("org_id")), life=remed.agg_lifecycle(lf) if lf else None, lf=lf, lf_done=lf_done, fq=fq, fcand=finding_candidates(fq, {r["id"] for r in lf}), sevc=SEV_COLOR, c=c, steps=q("SELECT * FROM change_approvals WHERE change_id=? ORDER BY step", (cid,)), it=it, imp=impact(cid, it), hard=hard, soft=soft, qs=qs, cand=cand,
                   tickets=q("SELECT t.* FROM ticket_changes x JOIN tickets t ON t.id=x.ticket_id WHERE x.change_id=? ORDER BY t.id", (cid,)), msg=request.query_params.get("msg", ""),
                   sites=[r["site"] for r in q("SELECT DISTINCT site FROM assets WHERE site IS NOT NULL AND site!='' ORDER BY site")],
                   types=[r["type"] for r in q("SELECT DISTINCT type FROM assets WHERE type IS NOT NULL ORDER BY type")],
@@ -903,9 +903,20 @@ def _store_ctx(items):
 @router.get("/catalog", response_class=HTMLResponse)
 def store(request: Request, open_: int = Query(0, alias="open"), u=Depends(user)):
     from .p4 import catfulfill as _cf
+    if open_:   # older links such as /catalog?open=3 go to the dedicated request page
+        return RedirectResponse(f"/catalog/{int(open_)}", 303)
     items = _cf.list_catalog_items(_cf.user_active_org(u), include_disabled=False)
     for i in items: i["form"] = fm.load(i)
-    return render(request, "catalog.html", u, items=_store_ctx(items), open_id=open_, errors={}, vals={}, roles=fm.app_roles(), can_admin=u["is_admin"])
+    return render(request, "catalog.html", u, items=_store_ctx(items), open_id=0, errors={}, vals={}, roles=fm.app_roles(), can_admin=u["is_admin"])
+
+def _request_item(cid, u):
+    from .p4 import catfulfill as _cf
+    item = q("SELECT * FROM catalog WHERE id=?", (cid,), one=True)
+    if not item: raise HTTPException(404)
+    if not _cf.is_item_enabled(item, _cf.user_active_org(u)):
+        raise HTTPException(403, "This catalog item is currently hidden for your organization")
+    item["form"] = fm.load(item)
+    return item
 
 def _order_org(u, asset_ids, org_id=None):
     """Owner org for a catalog order (ticket + change). Every referenced asset must be visible to the
@@ -947,7 +958,8 @@ async def store_order(request: Request, cid: int, u=Depends(user)):
     if errors:
         items = _cf.list_catalog_items(active_org, include_disabled=False)
         for i in items: i["form"] = fm.load(i)
-        r = render(request, "catalog.html", u, items=_store_ctx(items), open_id=cid, errors=errors, vals=dict(data, title=title), roles=fm.app_roles(), can_admin=u["is_admin"])
+        it = dict(item); it["form"] = fields
+        r = render(request, "catalog_item.html", u, item=_store_ctx([it])[0], errors=errors, vals=dict(data, title=title), roles=fm.app_roles(), can_admin=u["is_admin"])
         r.status_code = 422; return r
     aids = sorted(fm.asset_ids(fields, data))
     details = fm.to_text(fields, data)
@@ -986,6 +998,12 @@ def store_admin(request: Request, u=Depends(user)):
         i["effective_enabled"] = _cf.is_item_enabled(i, active_org)
         i["fulfillment_mode"] = i.get("fulfillment_mode") or "manual"
     return render(request, "catalog_admin.html", u, items=items, it=None, active_org=active_org, msg=request.query_params.get("msg", ""), types=fm.TYPES, sources=fm.SOURCES, apps=q("SELECT * FROM applications ORDER BY name"))
+
+@router.get("/catalog/{cid}", response_class=HTMLResponse)
+def store_item(request: Request, cid: int, u=Depends(user)):
+    """Dedicated single-item request page (the tiles on /catalog link here)."""
+    item = _request_item(cid, u)
+    return render(request, "catalog_item.html", u, item=_store_ctx([item])[0], errors={}, vals={}, roles=fm.app_roles(), can_admin=u["is_admin"])
 
 @router.get("/catalog/admin/{cid}", response_class=HTMLResponse)
 def store_admin_item(cid: int, request: Request, u=Depends(user)):

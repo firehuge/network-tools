@@ -24,7 +24,7 @@ SQLITE_MAGIC = b"SQLite format 3\x00"
 COLS_ATREST = [
     ("status", "Overall encryption-at-rest posture (encrypted, attested, unencrypted, unverified)"),
     ("db_encrypted", "True if the SQLite database file does not have a plaintext SQLite header", "bool"),
-    ("db_format", "Detected database file format"),
+    ("db_format", "Detected database file format (sqlite3, sqlcipher when SQLCipher decryption and cipher_version are confirmed, sqlcipher_or_encrypted otherwise)"),
     ("disk_encrypted", "True if host storage encryption was detected on the active mount", "bool"),
     ("mechanism", "Detected storage encryption mechanism or none"),
     ("cloud_attested", "True if a platform administrator attested cloud volume encryption", "bool"),
@@ -160,6 +160,23 @@ def _detect_zfs_encrypted(dev: str, zfs_props: dict[str, str] | None = None) -> 
     return False
 
 
+def _confirm_sqlcipher(db_path: str, db_enc: bool, db_fmt: str) -> tuple[bool, str]:
+    """B-90: when MMIT_DB_ENGINE=sqlcipher and the file has no plaintext SQLite header, confirm real SQLCipher encryption by
+    decrypting with the configured passphrase and reading PRAGMA cipher_version. Reports sqlcipher when confirmed, otherwise
+    sqlcipher_unconfirmed (for example wrong or missing passphrase). Never raises and never exposes the passphrase."""
+    if not db_enc or db_fmt != "sqlcipher_or_encrypted":
+        return db_enc, db_fmt
+    try:
+        from .. import db_backend
+        if not db_backend.sqlcipher_active():
+            return db_enc, db_fmt
+        if db_backend.sqlcipher_cipher_version(db_path):
+            return True, "sqlcipher"
+        return True, "sqlcipher_unconfirmed"
+    except Exception:
+        return db_enc, db_fmt
+
+
 def _backend_fields() -> dict:
     """B-87: configured database backend posture from db.backend_status() (no DSNs, passwords, keys or paths)."""
     try:
@@ -185,6 +202,7 @@ def assess(
     """Assess SQLite and host storage encryption at rest."""
     target = os.path.realpath(db_path or _DB_PATH)
     db_enc, db_fmt = _check_db_header(target)
+    db_enc, db_fmt = _confirm_sqlcipher(target, db_enc, db_fmt)
 
     if cloud_attested is None:
         cloud_attested = _setting("sec_atrest_cloud_attested", "0") == "1"

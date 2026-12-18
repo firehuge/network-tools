@@ -70,7 +70,7 @@ OA, OB = (_db.execute("SELECT id FROM orgs WHERE name=?", (_n,)).fetchone()[0] f
 _db.execute("UPDATE assets SET org_id=? WHERE name='E2E-PA-FW'", (OA,))
 fwB = _db.execute("INSERT INTO assets(name,type,vendor,status,org_id) VALUES('E2E-B-FW','Firewall','Palo Alto Networks','Active',?)", (OB,)).lastrowid; _db.commit()
 for _u, _r in (("cust.demo", "operator"), ("net.demo", "operator"), ("isso.demo", "isso")): adm.post(f"/orgs/{OA}/member", data={"username": _u, "role": _r})
-cust = S("cust.demo"); fwopt = re.search(r'<select name="firewall"[^>]*>(.*?)</select>', cust.get("/catalog").text, re.S).group(1); fwid = re.findall(r'value="(\d+)"', fwopt)[0]
+cust = S("cust.demo"); fwopt = re.search(r'<select name="firewall"[^>]*>(.*?)</select>', cust.get("/catalog/1").text, re.S).group(1); fwid = re.findall(r'value="(\d+)"', fwopt)[0]
 r = cust.post("/catalog/1/order", data={"title": "Allow 443 to TEST-UBU-01", "firewall": fwid, "environment": "Production", "rows__rules__0__src": "10.30.0.0/24", "rows__rules__0__dst": "127.0.0.1", "rows__rules__0__ports": "tcp/443", "rows__rules__0__action": "Allow", "rows__rules__0__justification": "web"})
 assert f'value="{fwB}"' not in fwopt; ok("customer catalog lists only own-tenant firewalls")
 rb = cust.post("/catalog/1/order", data={"title": "cross-tenant", "firewall": str(fwB), "environment": "Production", "rows__rules__0__src": "1.1.1.1", "rows__rules__0__dst": "2.2.2.2", "rows__rules__0__ports": "tcp/1", "rows__rules__0__action": "Allow", "rows__rules__0__justification": "x"})

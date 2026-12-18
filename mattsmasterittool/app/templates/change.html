@@ -19,6 +19,13 @@
 {% if fulfillment.push_target %}<div class="small u-96ad6099"><b>Push target:</b> {{fulfillment.push_target}}{% if fulfillment.management_mode %} <span class="muted">({{fulfillment.management_mode}})</span>{% endif %}</div>{% endif %}
 {% if fulfillment.summary %}<div class="muted small u-96ad6099">{{fulfillment.summary}}</div>{% endif %}
 {% if fulfillment.error %}<div class="small u-1a08586b">⚠ {{fulfillment.error}}</div>{% endif %}
+{% macro ff_dump(v) %}{% if v is mapping %}{% for k, x in v.items() %}<b>{{k}}</b>: {% if x is mapping or (x is iterable and x is not string) %}
+{{ ff_dump(x) }}{% else %}{{x}}
+{% endif %}{% endfor %}{% elif v is iterable and v is not string %}{% for x in v %}{% if x is mapping or (x is iterable and x is not string) %}{{ ff_dump(x) }}{% else %}{{x}}
+{% endif %}{% endfor %}{% else %}{{v}}
+{% endif %}{% endmacro %}
+{% if fulfillment.preview %}<details class="u-96ad6099"><summary>Planned commands / diff</summary><pre>{{ ff_dump(fulfillment.preview) | trim }}</pre></details>{% endif %}
+{% if fulfillment.output %}<details class="u-96ad6099" open><summary>Automation / device output</summary><pre>{{ ff_dump(fulfillment.output) | trim }}</pre></details>{% endif %}
 </div>{% endif %}
 {% if staff and (c.status in prb_failed_change or (c.close_code and c.close_code not in ('Successful','Successful with issues'))) %}{% set prbs = prb_for('change', c.id) %}<div class="card row u-3877ff12" id="chg-problem">{% for p in prbs %}<a class="pill yellow" href="/problems/{{p.id}}">🔎 {{prb_key(p)}} · {{p.status}}</a>{% else %}<span class="muted small">This change failed.</span><form method="post" action="/problems/from/change/{{c.id}}"><button class="btn sm sec">🔎 Create Problem / RCA</button></form>{% endfor %}</div>{% endif %}
 {% set ro = c.status in ('Completed','Failed - Backed Out') %}<div class="rec-grid"><fieldset class="u-ae125572" {{'disabled' if ro}} title="{{ 'Closed changes are read-only; add a work note' if ro }}">
@@ -91,6 +98,37 @@ Services <select name="services" multiple size="4">{% for x in apps %}<option va
 <section class="tab" id="tab-impact"><div class="card"><h2>📊 Impact summary</h2><div class="tiles"><div class="tile"><div class="n">{{imp.n_assets}}</div><div class="l">assets</div></div><div class="tile {{'red' if imp.high else 'grey'}}"><div class="n">{{imp.high}}</div><div class="l">high criticality</div></div>
 <div class="tile"><div class="n">{{imp.n_circuits}}</div><div class="l">circuits</div></div><div class="tile"><div class="n">{{imp.n_services}}</div><div class="l">services / apps</div></div></div>
 {% if imp.n_assets %}<p><b>By type:</b> {% for k,v in imp.by_type.items() %}{{k}} {{v}}{{', ' if not loop.last}}{% endfor %}<br><b>By criticality:</b> {% for k,v in imp.by_crit.items() %}{{k}} {{v}}{{', ' if not loop.last}}{% endfor %}<br><b>By site:</b> {% for k,v in imp.by_site.items() %}{{k}} {{v}}{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
-<p><b>Owners to notify:</b> {{imp.owners|join(', ') or '—'}} <span class="muted">({{imp.emails|length}} users)</span></p><form method="post" action="/changes/{{c.id}}/notify"><button class="btn sm sec">📣 Notify owners</button></form></div></section>
+<p><b>Owners to notify:</b> {{imp.owners|join(', ') or '—'}} <span class="muted">({{imp.emails|length}} users)</span></p><form method="post" action="/changes/{{c.id}}/notify"><button class="btn sm sec">📣 Notify owners</button></form></div>
+{% if blast %}
+<div class="card">
+  <h2>Dependency blast-radius preview</h2>
+  <div class="tiles svcmap-tiles">
+    <div class="tile {{ 'red' if blast.impact_tier in ('Critical', 'High') else 'yellow' if blast.impact_tier == 'Medium' else 'green' if blast.impact_tier == 'Low' else 'grey' }}"><div class="n">{{blast.impact_tier}}</div><div class="l">Impact tier</div></div>
+    <div class="tile"><div class="n">{{blast.total_downstream_count}}</div><div class="l">Downstream impacted</div></div>
+    <div class="tile"><div class="n">{{blast.direct_downstream_count}} / {{blast.transitive_downstream_count}}</div><div class="l">Direct / Indirect</div></div>
+    <div class="tile"><div class="n">{{blast.upstream_count}}</div><div class="l">Upstream dependencies</div></div>
+  </div>
+  <p>{{blast.summary}}</p>
+  {% if blast.downstream %}
+  <table class="dense">
+    <thead><tr><th scope="col">Impacted item</th><th scope="col">Type</th><th scope="col">Hop</th><th scope="col">Relationship</th><th scope="col">Criticality</th><th scope="col">Path</th></tr></thead>
+    <tbody>
+      {% for d in blast.downstream %}
+      <tr>
+        <td>{% if d.type == 'asset' %}<a href="/assets/{{d.id}}">{{d.name}}</a>{% else %}{{d.name}}{% endif %}</td>
+        <td>{{d.type|title}}</td>
+        <td>{{d.depth}}</td>
+        <td>{{d.via_label}}</td>
+        <td><span class="pill {{ 'red' if d.criticality in ('Critical', 'High') else 'yellow' if d.criticality == 'Medium' else 'grey' }}">{{d.criticality}}</span></td>
+        <td class="muted">{{d.path}}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p><a class="btn sm sec" href="/service-map">Open service dependency map</a></p>
+</div>
+{% endif %}
+</section>
 <section class="tab" id="tab-history"><div class="card"><table class="dense"><tr><th>When</th><th>Who</th><th>What</th></tr>{% for h in rec_history('change', c.id) %}<tr><td class="muted">{{h.ts}}</td><td>{{h.who}}</td><td>{{h.action}}</td></tr>{% else %}<tr><td colspan="3">No history.</td></tr>{% endfor %}</table></div></section>
 {% endblock %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}{% block title %}{{meta.name}} Cloud Posture{% endblock %}{% block body %}
+<div class="ph"><h1>{{meta.title}}</h1><p class="sub">Read-only security posture checks across IAM/MFA, Storage, Logging, Encryption, and Network exposure. Opt-in per target. <a href="/cloud">Back to Cloud &amp; FinOps</a></p></div>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+
+<div class="tiles">
+<div class="tile blue"><div class="n">{{targets|length}}</div><div class="l">Configured targets</div></div>
+<div class="tile green"><div class="n">{{tot_pass}}</div><div class="l">Checks passed (latest)</div></div>
+<div class="tile {{'red' if tot_crit else 'yellow' if tot_fail else 'green'}}"><div class="n">{{tot_fail}}</div><div class="l">Checks failed (latest)</div></div>
+<div class="tile {{'red' if tot_crit else 'grey'}}"><div class="n">{{tot_crit}}</div><div class="l">Critical failed ({{tot_high}} high)</div></div>
+</div>
+
+<div class="card"><h2>Posture targets</h2>
+<table><thead><tr><th scope="col">Label</th><th scope="col">{{meta.scope_label}}</th><th scope="col">Region / Partition</th><th scope="col">Auth mode</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody>
+{% for t in targets %}<tr>
+<td><b>{{t.label}}</b>{% if t.org_id %} <span class="muted small">org {{t.org_id}}</span>{% endif %}</td>
+<td><code>{{t.scope_id or '—'}}</code></td>
+<td>{{t.region}} <span class="muted small">{{t.partition}}</span></td>
+<td>{{t.auth_mode}}{% if t.tenant_id %} <span class="muted small">{{t.tenant_id}}</span>{% endif %}</td>
+<td><span class="pill {{'green' if t.enabled else 'grey'}}">{{'enabled' if t.enabled else 'disabled'}}</span></td>
+<td>{% if can_write %}
+<form method="post" action="/cloud/{{provider}}/targets/{{t.id}}/scan" class="u-cccfa456"><button class="btn sm">Run scan</button></form>
+<form method="post" action="/cloud/{{provider}}/targets/{{t.id}}/toggle" class="u-cccfa456"><button class="btn sm sec">{{'Disable' if t.enabled else 'Enable'}}</button></form>
+<form method="post" action="/cloud/{{provider}}/targets/{{t.id}}/delete" class="u-cccfa456" data-confirm="Remove this {{meta.name}} posture target and its scan history?"><button class="btn sm sec">Delete</button></form>
+{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No {{meta.name}} posture targets configured yet.</td></tr>{% endfor %}</tbody></table>
+
+{% if can_write %}<details><summary class="btn sm sec">Add {{meta.name}} posture target</summary>
+<form method="post" action="/cloud/{{provider}}/targets" class="u-1b0f4999">
+<div class="grid2">
+<label>Organization <select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(platform)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
+<label>Target label <input name="label" required maxlength="80" placeholder="e.g. Production {{meta.name}}"></label>
+<label>{{meta.scope_label}} <input name="scope_id" required maxlength="120" placeholder="{{meta.scope_placeholder}}"></label>
+<label>Region / location <input name="region" value="{{meta.region_default}}" maxlength="40"></label>
+<label>Partition <select name="partition"><option value="commercial">Commercial</option><option value="government">Government</option></select></label>
+<label>Auth mode <select name="auth_mode"><option value="default">Default credentials (env / ADC)</option><option value="vault">Vault-referenced credential</option><option value="cloud_account">Connected Cloud &amp; FinOps account</option></select></label>
+{% if provider == 'azure' %}<label>Entra Tenant ID (optional) <input name="tenant_id" maxlength="80" placeholder="00000000-0000-0000-0000-000000000000"></label>{% endif %}
+<label>Vault credential ID (optional) <input name="vault_cred_id" maxlength="20"></label>
+<label>Cloud account ID (optional) <input name="cloud_account_id" maxlength="20"></label>
+<label><input type="checkbox" name="enabled" value="1"> Enable target</label>
+</div>
+<p class="muted small">Read-only access only. Credentials and service account keys are never echoed in HTML or API responses.</p>
+<p><button class="btn">Save target</button></p>
+</form></details>{% endif %}
+</div>
+
+<div class="card"><h2>Latest findings</h2>
+<form class="tbar" method="get" action="/cloud/{{provider}}/posture">
+<label>Service <select name="service" data-autosubmit><option value="">All services</option>{% for sv in services %}<option value="{{sv}}" {{'selected' if sv==service}}>{{sv|upper}}</option>{% endfor %}</select></label>
+<label>Status <select name="status" data-autosubmit><option value="">All</option><option value="fail" {{'selected' if status=='fail'}}>Fail</option><option value="pass" {{'selected' if status=='pass'}}>Pass</option></select></label>
+<label>Severity <select name="severity" data-autosubmit><option value="">All</option>{% for sev in ('critical','high','medium','low') %}<option value="{{sev}}" {{'selected' if sev==severity}}>{{sev|title}}</option>{% endfor %}</select></label>
+<button class="btn sm" type="submit">Filter</button>
+{% if service or status or severity or target_id %}<a class="btn sm sec" href="/cloud/{{provider}}/posture">Clear</a>{% endif %}
+</form>
+<table><thead><tr><th scope="col">Status</th><th scope="col">Severity</th><th scope="col">Service</th><th scope="col">Check</th><th scope="col">Resource</th><th scope="col">Controls</th><th scope="col">Detail &amp; remediation</th></tr></thead><tbody>
+{% for f in findings %}<tr>
+<td><span class="pill {{'green' if f.status=='pass' else 'red'}}">{{f.status}}</span></td>
+<td><span class="pill {{'red' if f.severity=='critical' else 'yellow' if f.severity=='high' else 'grey'}}">{{f.severity}}</span></td>
+<td>{{f.service|upper}}</td>
+<td><b>{{f.check_id}}</b><br><span class="small muted">{{f.title}}</span></td>
+<td><code>{{f.resource_id}}</code></td>
+<td class="small">{{f.nist_controls}}<br><span class="muted">{{f.cis_controls}}</span></td>
+<td class="small">{{f.detail}}{% if f.status=='fail' %}<br><span class="muted">{{f.remediation}}</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No findings match the current filter.</td></tr>{% endfor %}</tbody></table>
+</div>
+
+<div class="card"><h2>Scan history</h2>
+<table><thead><tr><th scope="col">Run</th><th scope="col">{{meta.scope_label}}</th><th scope="col">Region</th><th scope="col">Status</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Triggered by</th><th scope="col">Started</th></tr></thead><tbody>
+{% for r in runs %}<tr>
+<td>#{{r.id}}</td><td><code>{{r.scope_id or '—'}}</code></td><td>{{r.region}}</td>
+<td><span class="pill {{'green' if r.status=='ok' else 'red'}}">{{r.status}}</span>{% if r.error %}<br><span class="small muted">{{r.error}}</span>{% endif %}</td>
+<td>{{r.passed}}</td><td>{{r.failed}}</td><td>{{r.triggered_by}}</td><td class="small">{{r.started_at}}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No scans recorded yet.</td></tr>{% endfor %}</tbody></table>
+</div>
+{% endblock %}

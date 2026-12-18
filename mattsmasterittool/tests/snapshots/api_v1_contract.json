@@ -1,9 +1,104 @@
 {
   "api_major_version": "1",
   "contract": "MMIT API v1",
-  "path_count": 70,
-  "route_count": 80,
+  "path_count": 79,
+  "route_count": 90,
   "routes": {
+    "DELETE /api/v1/dependencies/{dep_id}": {
+      "auth_required": true,
+      "operation_id": "deleteDependency",
+      "pagination": [],
+      "parameters": {
+        "path:dep_id": {
+          "required": true
+        }
+      },
+      "responses": {
+        "200": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "404": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "assets:write"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
     "GET /api/v1/alerts": {
       "auth_required": true,
       "operation_id": "listAlerts",
@@ -1950,6 +2045,105 @@
         "oauth2"
       ]
     },
+    "GET /api/v1/changes/{cid}/blast-radius": {
+      "auth_required": true,
+      "operation_id": "getChangeBlastRadius",
+      "pagination": [],
+      "parameters": {
+        "path:cid": {
+          "required": true
+        },
+        "query:max_depth": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {},
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "404": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "changes:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
     "GET /api/v1/cloud/aws/findings": {
       "auth_required": true,
       "operation_id": "listAwsPostureFindings",
@@ -2195,6 +2389,654 @@
           "items[].org_id": "integer",
           "items[].passed": "integer",
           "items[].region": "string",
+          "items[].started_at": "string",
+          "items[].status": "string",
+          "items[].target_id": "integer",
+          "items[].total_checks": "integer",
+          "items[].triggered_by": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "compliance:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/cloud/azure/findings": {
+      "auth_required": true,
+      "operation_id": "listAzurePostureFindings",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_check_id": {
+          "required": false
+        },
+        "query:f_checked_at": {
+          "required": false
+        },
+        "query:f_cis_controls": {
+          "required": false
+        },
+        "query:f_detail": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_nist_controls": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_provider": {
+          "required": false
+        },
+        "query:f_remediation": {
+          "required": false
+        },
+        "query:f_resource_id": {
+          "required": false
+        },
+        "query:f_run_id": {
+          "required": false
+        },
+        "query:f_service": {
+          "required": false
+        },
+        "query:f_severity": {
+          "required": false
+        },
+        "query:f_status": {
+          "required": false
+        },
+        "query:f_target_id": {
+          "required": false
+        },
+        "query:f_title": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].check_id": "string",
+          "items[].checked_at": "string",
+          "items[].cis_controls": "string",
+          "items[].detail": "string",
+          "items[].id": "integer",
+          "items[].nist_controls": "string",
+          "items[].org_id": "integer",
+          "items[].provider": "string",
+          "items[].remediation": "string",
+          "items[].resource_id": "string",
+          "items[].run_id": "integer",
+          "items[].service": "string",
+          "items[].severity": "string",
+          "items[].status": "string",
+          "items[].target_id": "integer",
+          "items[].title": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "compliance:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/cloud/azure/posture": {
+      "auth_required": true,
+      "operation_id": "listAzurePostureRuns",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_critical_failed": {
+          "required": false
+        },
+        "query:f_failed": {
+          "required": false
+        },
+        "query:f_finished_at": {
+          "required": false
+        },
+        "query:f_high_failed": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_passed": {
+          "required": false
+        },
+        "query:f_provider": {
+          "required": false
+        },
+        "query:f_region": {
+          "required": false
+        },
+        "query:f_scope_id": {
+          "required": false
+        },
+        "query:f_started_at": {
+          "required": false
+        },
+        "query:f_status": {
+          "required": false
+        },
+        "query:f_target_id": {
+          "required": false
+        },
+        "query:f_total_checks": {
+          "required": false
+        },
+        "query:f_triggered_by": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].critical_failed": "integer",
+          "items[].failed": "integer",
+          "items[].finished_at": "string",
+          "items[].high_failed": "integer",
+          "items[].id": "integer",
+          "items[].org_id": "integer",
+          "items[].passed": "integer",
+          "items[].provider": "string",
+          "items[].region": "string",
+          "items[].scope_id": "string",
+          "items[].started_at": "string",
+          "items[].status": "string",
+          "items[].target_id": "integer",
+          "items[].total_checks": "integer",
+          "items[].triggered_by": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "compliance:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/cloud/gcp/findings": {
+      "auth_required": true,
+      "operation_id": "listGcpPostureFindings",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_check_id": {
+          "required": false
+        },
+        "query:f_checked_at": {
+          "required": false
+        },
+        "query:f_cis_controls": {
+          "required": false
+        },
+        "query:f_detail": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_nist_controls": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_provider": {
+          "required": false
+        },
+        "query:f_remediation": {
+          "required": false
+        },
+        "query:f_resource_id": {
+          "required": false
+        },
+        "query:f_run_id": {
+          "required": false
+        },
+        "query:f_service": {
+          "required": false
+        },
+        "query:f_severity": {
+          "required": false
+        },
+        "query:f_status": {
+          "required": false
+        },
+        "query:f_target_id": {
+          "required": false
+        },
+        "query:f_title": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].check_id": "string",
+          "items[].checked_at": "string",
+          "items[].cis_controls": "string",
+          "items[].detail": "string",
+          "items[].id": "integer",
+          "items[].nist_controls": "string",
+          "items[].org_id": "integer",
+          "items[].provider": "string",
+          "items[].remediation": "string",
+          "items[].resource_id": "string",
+          "items[].run_id": "integer",
+          "items[].service": "string",
+          "items[].severity": "string",
+          "items[].status": "string",
+          "items[].target_id": "integer",
+          "items[].title": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "compliance:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/cloud/gcp/posture": {
+      "auth_required": true,
+      "operation_id": "listGcpPostureRuns",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_critical_failed": {
+          "required": false
+        },
+        "query:f_failed": {
+          "required": false
+        },
+        "query:f_finished_at": {
+          "required": false
+        },
+        "query:f_high_failed": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_passed": {
+          "required": false
+        },
+        "query:f_provider": {
+          "required": false
+        },
+        "query:f_region": {
+          "required": false
+        },
+        "query:f_scope_id": {
+          "required": false
+        },
+        "query:f_started_at": {
+          "required": false
+        },
+        "query:f_status": {
+          "required": false
+        },
+        "query:f_target_id": {
+          "required": false
+        },
+        "query:f_total_checks": {
+          "required": false
+        },
+        "query:f_triggered_by": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].critical_failed": "integer",
+          "items[].failed": "integer",
+          "items[].finished_at": "string",
+          "items[].high_failed": "integer",
+          "items[].id": "integer",
+          "items[].org_id": "integer",
+          "items[].passed": "integer",
+          "items[].provider": "string",
+          "items[].region": "string",
+          "items[].scope_id": "string",
           "items[].started_at": "string",
           "items[].status": "string",
           "items[].target_id": "integer",
@@ -4213,6 +5055,249 @@
         "oauth2"
       ]
     },
+    "GET /api/v1/dependencies": {
+      "auth_required": true,
+      "operation_id": "listDependencies",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_created_by": {
+          "required": false
+        },
+        "query:f_created_ts": {
+          "required": false
+        },
+        "query:f_criticality": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_notes": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_rel_label": {
+          "required": false
+        },
+        "query:f_rel_type": {
+          "required": false
+        },
+        "query:f_source_id": {
+          "required": false
+        },
+        "query:f_source_name": {
+          "required": false
+        },
+        "query:f_source_type": {
+          "required": false
+        },
+        "query:f_target_id": {
+          "required": false
+        },
+        "query:f_target_name": {
+          "required": false
+        },
+        "query:f_target_type": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].created_by": "string",
+          "items[].created_ts": "string",
+          "items[].criticality": "string",
+          "items[].id": "integer",
+          "items[].notes": "string",
+          "items[].org_id": "integer",
+          "items[].rel_label": "string",
+          "items[].rel_type": "string",
+          "items[].source_id": "integer",
+          "items[].source_name": "string",
+          "items[].source_type": "string",
+          "items[].target_id": "integer",
+          "items[].target_name": "string",
+          "items[].target_type": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "assets:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/dependencies/blast-radius": {
+      "auth_required": true,
+      "operation_id": "getDependencyBlastRadius",
+      "pagination": [],
+      "parameters": {
+        "query:entity_id": {
+          "required": false
+        },
+        "query:entity_type": {
+          "required": false
+        },
+        "query:max_depth": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {},
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "assets:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
     "GET /api/v1/edge-eos": {
       "auth_required": true,
       "operation_id": "listEdgeEos",
@@ -5686,6 +6771,182 @@
       },
       "scopes": [
         "licenses:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/lifecycle": {
+      "auth_required": true,
+      "operation_id": "listLifecycle",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_eol": {
+          "required": false
+        },
+        "query:f_eosale": {
+          "required": false
+        },
+        "query:f_eosoftware": {
+          "required": false
+        },
+        "query:f_eosupport": {
+          "required": false
+        },
+        "query:f_hw_eol_date": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_junos_branch": {
+          "required": false
+        },
+        "query:f_junos_status": {
+          "required": false
+        },
+        "query:f_life_status": {
+          "required": false
+        },
+        "query:f_lifecycle_status": {
+          "required": false
+        },
+        "query:f_model": {
+          "required": false
+        },
+        "query:f_name": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_os_eol_date": {
+          "required": false
+        },
+        "query:f_os_version": {
+          "required": false
+        },
+        "query:f_overall_eol": {
+          "required": false
+        },
+        "query:f_site": {
+          "required": false
+        },
+        "query:f_type": {
+          "required": false
+        },
+        "query:f_vendor": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].eol": "string",
+          "items[].eosale": "string",
+          "items[].eosoftware": "string",
+          "items[].eosupport": "string",
+          "items[].hw_eol_date": "string",
+          "items[].id": "integer",
+          "items[].junos_branch": "string",
+          "items[].junos_status": "string",
+          "items[].life_status": "string",
+          "items[].lifecycle_status": "string",
+          "items[].model": "string",
+          "items[].name": "string",
+          "items[].org_id": "integer",
+          "items[].os_eol_date": "string",
+          "items[].os_version": "string",
+          "items[].overall_eol": "string",
+          "items[].site": "string",
+          "items[].type": "string",
+          "items[].vendor": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "inventory:read"
       ],
       "security_schemes": [
         "bearer",
@@ -10454,6 +11715,131 @@
       },
       "scopes": [
         "compliance:write"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "POST /api/v1/dependencies": {
+      "auth_required": true,
+      "operation_id": "createDependency",
+      "pagination": [],
+      "parameters": {
+        "header:Idempotency-Key": {
+          "required": true
+        }
+      },
+      "responses": {
+        "201": {
+          "created_by": "string",
+          "created_ts": "string",
+          "criticality": "string",
+          "id": "integer",
+          "notes": "string",
+          "org_id": "integer",
+          "rel_label": "string",
+          "rel_type": "string",
+          "source_id": "integer",
+          "source_name": "string",
+          "source_type": "string",
+          "target_id": "integer",
+          "target_name": "string",
+          "target_type": "string"
+        },
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "409": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "422": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "assets:write"
       ],
       "security_schemes": [
         "bearer",

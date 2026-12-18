@@ -712,3 +712,20 @@ html[data-theme=dark] .msg a{color:#93c5fd}
 .set-grp legend{font-weight:600;font-size:13px;margin-bottom:4px}
 .set-chk{font-weight:400;display:inline-flex;align-items:center;gap:4px;margin-right:10px}
 .set-chk input{width:auto}
+
+/* Service dependency map (offline SVG, zero inline styles) */
+.svcmap-form { align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.svcmap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+.svcmap-notes { grid-column: 1 / -1; }
+.svcmap-tiles { margin: 14px 0; }
+.svcmap-wrap { overflow-x: auto; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px; margin: 12px 0; background: var(--card, #ffffff); }
+.svcmap-svg { display: block; max-width: 100%; height: auto; }
+.svcmap-edge { stroke: var(--muted, #64748b); stroke-width: 1.5; }
+.svcmap-edge-label { font-size: 10px; fill: var(--muted, #475569); }
+.svcmap-node rect { fill: var(--bg, #f8fafc); stroke: var(--border, #94a3b8); stroke-width: 1.5; }
+.svcmap-role-seed rect { stroke: #2563eb; stroke-width: 2.5; }
+.svcmap-role-down.svcmap-crit-critical rect,
+.svcmap-role-down.svcmap-crit-high rect { stroke: #dc2626; }
+.svcmap-role-down.svcmap-crit-medium rect { stroke: #d97706; }
+.svcmap-node-title { font-size: 12px; font-weight: 600; fill: var(--text, #0f172a); }
+.svcmap-node-sub { font-size: 10px; fill: var(--muted, #475569); }
