@@ -1,22 +1,22 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.39.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.44.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
-MMIT is a self-hosted IT operations platform: one web app that gives every part of an IT shop (network, servers, security, service desk, finance and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
+MMIT is a self-hosted, offline-first IT operations, service management, and compliance platform: one web app that gives every part of an IT shop (network, servers, security/ISSO, service desk, finance, and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
-> **Beta notice:** MMIT works and is tested in a lab, but it is still in beta and changing quickly. Try it in a lab or a small environment first, keep backups, and please send feedback through GitHub issues. MMIT is provided as-is (see [LICENSE](LICENSE) and [install/LEGAL_NOTICE.txt](install/LEGAL_NOTICE.txt)).
+> **Beta notice:** MMIT works and is actively tested in a lab and against vendor developer sandboxes, but it is still in beta and changing quickly. Try it in a lab or small environment first, keep backups, and send feedback through GitHub issues. MMIT is provided as-is (see [LICENSE](LICENSE) and [install/LEGAL_NOTICE.txt](install/LEGAL_NOTICE.txt)).
 
 ## Who it is for
 
 | You are… | MMIT helps you… |
 |---|---|
-| Finance / TBM | See cost by customer and service, licenses, renewals, cloud spend and end-of-life spending |
-| Homelabber | Inventory, monitor and back up everything in your lab from one place |
-| IT manager | Track tickets, changes, projects, risk and spend, with reports for leadership |
-| Network engineer | Back up configs, build IPsec tunnels, map topology, review firewall rules, track IPs and circuits |
-| Security / ISSO team | Run scans, track CVEs and findings, STIG / CIS / NIST checklists, POA&M and audit evidence |
-| Server engineer | Agents, software inventory, patch status, certificates and automation |
-| Solo IT admin | Run a full service desk, CMDB and monitoring stack without buying 20 tools |
+| Finance / TBM | See cost by customer and service, licenses, renewals, cloud spend, and end-of-life spending |
+| Homelabber | Inventory, monitor, and back up everything in your lab from one place |
+| IT manager | Track tickets, ITIL 4 changes, change calendars, projects, risk, and spend, with scheduled reports for leadership |
+| Network engineer | Back up configs, build IPsec tunnels, map topology, review firewall rules, track IPs and circuits, and fulfill approved catalog requests |
+| Security / ISSO / Auditor | Run scans, track CVEs and findings, STIG / CIS / NIST 800-53 / CSF 2.0 / FedRAMP / DoD IL4-5 / SOC 2 / ISO 27001 / HIPAA / PCI-DSS 4.0 rollups, IRS Pub 1075 FTI mode, POA&M, time-bounded Auditor Assessment Windows, and signed evidence packs |
+| Server engineer | Outbound-443 agents, software inventory, Linux/Windows patch and compliance status, certificates, and automation |
+| Solo IT admin / MSP | Run a multi-tenant service desk, CMDB, monitoring, and compliance stack without buying 20 tools |
 
 ## Quick start
 
@@ -35,7 +35,7 @@ For TLS on 443 with nginx in front: `cd install/container && MMIT_ACCEPT_LICENSE
 
 ### Linux (Debian / Ubuntu / Fedora / RHEL / Rocky / Alma)
 
-The installer needs Python 3.10 or newer. On RHEL / Rocky / Alma 9 (system Python 3.9) it installs python3.12 with dnf automatically.
+The installer needs Python 3.10 or newer. On RHEL / Rocky / Alma 9 (system Python 3.9) it installs `python3.12` with `dnf` automatically.
 
 ```bash
 git clone https://github.com/firehuge/network-tools.git && cd network-tools/mattsmasterittool
@@ -60,22 +60,6 @@ powershell -ExecutionPolicy Bypass -File install\server\install-windows.ps1 -Acc
 
 It creates a virtual environment and a Scheduled Task that starts MMIT at boot as `NT AUTHORITY\LocalService` (not an administrator).
 
-### Tested platforms
-
-What the maintainers installed and checked live in a lab (not vendor certification). Alphabetical.
-
-| Platform | Linux / Windows installer | Container installer | Agent | Last tested |
-|---|---|---|---|---|
-| Fedora 45 Server (SELinux enforcing) | Live-tested: `install.sh` (dnf), service runs as `mmit`, clean uninstall | Live-tested: rootless Podman 6.2, runs as uid 999 | Live-tested (Linux agent 2.4.x) | 2026-12-11 |
-| Rocky Linux 9.9 (RHEL 9 family; SELinux enforcing, firewalld on) | Live-tested: `install.sh --standalone` (dnf); the system Python is 3.9, so the installer adds python3.12; service runs as `mmit`, clean uninstall, 0 SELinux denials | Live-tested: rootless Podman 5.8, runs as uid 999 | Live-tested: OS facts, `rpm` package inventory, `dnf check-update` and security advisories | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
-| Rocky Linux 10.3 (RHEL 10 family; SELinux enforcing, firewalld on) | Live-tested: `install.sh --standalone` (dnf), service runs as `mmit`, clean uninstall, 0 SELinux denials | Live-tested: rootless Podman 6.1, runs as uid 999 | Live-tested: OS facts, `rpm` package inventory, `dnf check-update` and security advisories | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
-| Ubuntu 24.04 LTS | Live-tested: `install.sh --standalone` (apt), service runs as `mmit`, clean uninstall | Live-tested: Docker 29, runs as uid 999 | Live-tested (Linux agent 2.4.x) | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
-| Windows Server 2025 | Live-tested: `install-windows.ps1`, Scheduled Task as LocalService, clean uninstall | Not applicable | Live-tested (Windows agent 2.4.x) | 2026-12-13 (0.37.0-beta.1: installers and containers re-tested) |
-
-Add Agent wizard with pinned TLS, offline bundles and live status (0.37.0-beta.1): live-tested 2026-12-13 against a temporary MMIT with a self-signed HTTPS certificate. **Rocky Linux 9.9** (SELinux enforcing): the wizard's pinned one-liner (certificate SHA-256 verified, agent enrolls, service runs as the unprivileged `mmit-agent` user with the pinned CA, status page flips to connected, heartbeats arrive over pinned TLS). **Rocky Linux 10.3**: the offline bundle (SHA256SUMS verified) with the same pinned enrollment. Refusals checked live on Linux: wrong pin (nothing installed), platform mismatch (403 with a plain reason), system-CA mode against a self-signed certificate (TLS error). **Windows Server 2025 (Datacenter Evaluation, Windows PowerShell 5.1)**: pinned one-liner, compiled certificate policy for the ca.pem download, SHA-256 pin check, `MMIT Agent` scheduled task as SYSTEM, enrollment and heartbeats over pinned TLS, plus wrong pin / platform mismatch / used token / untrusted certificate refusals with nothing scheduled. Still to run before release: Fedora 45, Ubuntu and macOS pinned installs.
-
-AlmaLinux and RHEL 9 / 10 use the same dnf and SELinux paths as Rocky Linux and are expected to work, but were not installed separately. Debian 12 / Ubuntu 22.04 use the same apt path as Ubuntu 24.04.
-
 ### After installing
 
 1. Open the address the installer printed. A fresh install has no default password: you are sent to **/setup/first-admin** to create the platform admin.
@@ -85,34 +69,40 @@ AlmaLinux and RHEL 9 / 10 use the same dnf and SELinux paths as Rocky Linux and 
 ### Get the latest version and verify it
 
 - **Get the latest version:** <https://github.com/firehuge/network-tools/tree/main/mattsmasterittool>
-- Releases are tagged `mmit-v<version>` on [network-tools Releases](https://github.com/firehuge/network-tools/releases) with the source bundle (`.tar.gz` and `.zip`), `SHA256SUMS.txt`, and for signed releases `SHA256SUMS` + `SHA256SUMS.sig`.
+- Releases are tagged `mmit-v<version>` on [network-tools Releases](https://github.com/firehuge/network-tools/releases) with the source bundle (`.tar.gz` and `.zip`), `SHA256SUMS.txt`, signed `SHA256SUMS` + `SHA256SUMS.sig`, and a signed CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json` + `.sig`).
 - Verify before installing:
 
-Download the release files into one folder, then run these commands from that folder:
-
 ```bash
-tar -xzf mattsmasterittool-0.39.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.39.0-beta.1/ (holds scripts/sign_sums.py)
+tar -xzf mattsmasterittool-0.44.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.44.0-beta.1/ (holds scripts/sign_sums.py)
 sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
 sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
-python3 mattsmasterittool-0.39.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+python3 mattsmasterittool-0.44.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+python3 mattsmasterittool-0.44.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify mmit-0.44.0-beta.1.cdx.json mmit-0.44.0-beta.1.cdx.json.sig
 ```
 
-- `SHA256SUMS.txt` lists the SHA-256 of the download bundle: `mattsmasterittool-0.39.0-beta.1.tar.gz`, `mattsmasterittool-0.39.0-beta.1.zip` and `mmit-release-ed25519.pub`.
-- `SHA256SUMS` is the **signed** list used by the in-app **Check for updates** button: `mmit-src-0.39.0-beta.1.tar.gz`, `release.json` and `mmit-release-ed25519.pub`. `SHA256SUMS.sig` is its Ed25519 signature.
-- `--ignore-missing` skips files you chose not to download (for example the `.zip` if you only took the `.tar.gz`). Any file you did download must still say **OK**; a `FAILED` line means do not install.
-- The last command checks the signature with the public key. It prints `verified with ...` when the signature is good. Put `--pubfile` **before** `verify`, as shown, because some Python versions can reject options placed after the command. If you unpacked the `.zip` instead, use the same path inside it.
+- Already running MMIT? Platform admins click **Check for updates** in the footer. MMIT accepts only releases signed with its pinned Ed25519 key.
 
-  On Windows: `Get-FileHash -Algorithm SHA256 <file>` and compare with the line in `SHA256SUMS.txt`.
-- Already running MMIT? Platform admins click **Check for updates** in the footer. MMIT accepts only releases signed with its pinned key.
+---
+
+## Tested Integrations & Verification Status
+
+See the full, item-by-item **[Testing & Verification Matrix](docs/TESTING-MATRIX.md)** for every device vendor, OS platform, external integration, and core feature labeled honestly as:
+- **Live-tested (real device / lab)** — verified on real lab hardware/VMs (PAN-OS & Panorama, FortiGate, Juniper vSRX, F5 BIG-IP, Cisco FTD/IOS-XE, MikroTik CHR, VyOS, pfSense, AD/IIS, Rocky Linux 9.9 FIPS & 10.3, Ubuntu 24.04 LTS, Fedora 45, Windows Server 2025).
+- **Live-tested (public / dev API)** — verified against official developer sandboxes or live APIs (Cisco DevNet APIC/IOS-XE/NX-OS, Cisco Meraki, Juniper Mist, Okta SSO, ServiceNow PDI, AWS Route 53, Let's Encrypt ACME, SAM.gov).
+- **Simulated / automated tests** — verified by automated test suites/emulators (Cloudflare DNS, FortiManager/FMC controller push, Ubiquiti UniFi, Cisco ASA parser, commercial compliance crosswalks, IRS FTI mode, Auditor Assessment Windows).
+- **Inferred / not live-tested** — built from standards/docs, not yet live-tested (Entra ID SSO, Google Workspace SSO).
+
+---
 
 ## Security and design highlights
 
-- **Non-root web app.** Linux and container installs run as the system user `mmit`; Windows runs as `NT AUTHORITY\LocalService`. Root helpers (NTP, approved updates) are root-owned and live outside the app folder.
-- **Encrypted credential vault.** Device passwords, API keys, SSH keys, IPsec PSKs and tokens are encrypted at rest and never shown in full again.
-- **Click-only updates.** MMIT and agent updates happen only when an admin clicks, and are checked by signature and SHA-256.
-- **Everything OFF by default.** Scans, discovery, certificate checks, topology refresh, CMDB sync, patching and config exports never run at startup or in the background until you turn on a schedule.
-- **Outbound-443 pull agents.** Server agents call home over HTTPS 443, so no inbound ports open on your servers. Firewalls and appliances are monitored agentlessly (Device API, read-only account, SSH, SNMPv3 only).
-- **RBAC, tenants and audit.** Role-based menus and page checks, strict customer (tenant) isolation, CSRF protection on every browser action, login lockout, optional MFA / SSO / CAC, and a tamper-evident audit log.
+- **Non-root web app.** Linux and container installs run as the system user `mmit`; Windows runs as `NT AUTHORITY\LocalService`. Root helpers live outside the app folder.
+- **Encrypted credential vault.** Device passwords, API keys, SSH keys, IPsec PSKs, and tokens are encrypted at rest and never shown in full again.
+- **Click-only signed updates & SBOM.** MMIT and agent updates run only when an admin clicks, verified by Ed25519 signature and SHA-256, with a signed CycloneDX 1.5 SBOM per release.
+- **Everything OFF by default.** Scans, discovery, certificate checks, topology refresh, CMDB sync, patching, API writes, and config exports never run until an admin enables them.
+- **Outbound-443 pull agents.** Server agents call home over pinned HTTPS 443; network appliances are monitored agentlessly (Device API, SSH, SNMPv3).
+- **RBAC, tenants, SSRF & audit.** Role-based menus and strict per-tenant isolation, CSRF protection, scoped API tokens with per-tenant write toggles, SSRF-hardened pinned-IP outbound webhooks, optional MFA / SSO / CAC, IRS Pub 1075 FTI mode, and a hash-chained tamper-evident audit log.
+- **Self-assessment docs.** See [docs/security/](docs/security/) for MMIT's security architecture note, honest DISA ASD STIG self-assessment CKLB, VPAT baseline, and VEX template.
 
 ## What's inside
 
@@ -120,24 +110,19 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 
 | Section | What you get |
 |---|---|
-| [Admin](docs/USER_GUIDE.md#5-admin) | Users and roles, customers and API clients, Settings, SSO / CAC, backup and HA, time sync, diagnostics, About and updates |
-| [Assets & Network](docs/USER_GUIDE.md#6-assets--network) | CMDB and Master CMDB Sync, software inventory, config backups and Git / FTP / SFTP export, IPAM / DHCP / DNS, IPsec tunnels, topology map with Visio / SVG / PNG export, certificates and auto-renewal, DCIM, circuits, lifecycle / EOL, renewal & EOL reminders |
-| [Monitoring](docs/USER_GUIDE.md#7-monitoring) | Agents for servers and PCs (Linux, macOS, Windows) with 1-click self-update, agentless monitoring for firewalls and appliances (Device API, SSH, SNMPv3), logs / SIEM, backup jobs |
+| [Admin](docs/USER_GUIDE.md#5-admin) | Users and roles, customers (including IRS FTI tenant mode) and scoped API clients, Settings, SSO / CAC, backup and HA, time sync, diagnostics, About and signed updates |
+| [Assets & Network](docs/USER_GUIDE.md#6-assets--network) | CMDB and Master CMDB Sync, software inventory, config backups and Git / FTP / SFTP export, IPAM / DHCP / DNS, IPsec tunnels, topology map (Visio / SVG / PNG), certificates and auto-renewal (vendored ACR core + `/certmon/expiring`), DCIM, circuits, lifecycle / EOL |
+| [Monitoring](docs/USER_GUIDE.md#7-monitoring) | Agents for servers and PCs (Linux, macOS, Windows) with 1-click self-update, agentless monitoring for firewalls and appliances (Device API, SSH, SNMPv3, native SNMP trap receiver), logs / SIEM, backup jobs |
 | [Operations](docs/USER_GUIDE.md#8-operations) | Server patching, Ansible automation, cloud and FinOps, finance, TBM cost showback, licenses, property, SBOM and vendor risk, vendors and support cases, contacts |
-| [Reports](docs/USER_GUIDE.md#9-reports) | Report library with an in-browser viewer and export, customer reports, CVE posture |
-| [Security & Compliance](docs/USER_GUIDE.md#10-security--compliance) | Scans, CVEs and findings, STIG / CIS / NIST checklists and OSCAL, POA&M, RMF / SSP, ISSO remediation loop, credential vault, privileged access, file integrity, firewall rule analyzer, audit log and evidence packages |
-| [Service Desk](docs/USER_GUIDE.md#11-service-desk) | Tickets, ITIL 4 changes and change calendar, service catalog, knowledge base, major incidents, on-call, projects, status page |
-
-The guide also covers [first-time login and setup](docs/USER_GUIDE.md#2-first-time-login-and-setup), [users and roles](docs/USER_GUIDE.md#3-users-roles-rbac-and-customers), [agents and 1-click self-update](docs/USER_GUIDE.md#12-agents-and-1-click-self-update), [checking for updates](docs/USER_GUIDE.md#13-check-for-updates-upgrading-mmit), [safety defaults](docs/USER_GUIDE.md#14-safety-defaults-what-never-runs-on-its-own) and [troubleshooting](docs/USER_GUIDE.md#15-troubleshooting).
-
-## Supported devices
-
-The full live list (alphabetical, built from the connector code) is on **Admin → About** in the app. Agents: Linux, macOS, Windows. Agentless: firewalls, switches, routers, load balancers, hypervisors and appliances from major vendors through Device API, SSH and SNMPv3.
+| [Reports](docs/USER_GUIDE.md#9-reports) | Searchable report catalog with categories and favorites, scheduler for all 34 reports with run history and webhook delivery, customer reports, CVE posture |
+| [Security & Compliance](docs/USER_GUIDE.md#10-security--compliance) | Compliance Workspace, NIST 800-53 Rev 5 + OSCAL 1.2.3, CMMC / SPRS, CIS Controls v8.1, NIST CSF 2.0, FedRAMP Rev 5 & DoD IL4/5 overlays, SOC 2 / ISO 27001 / HIPAA / PCI-DSS 4.0 crosswalks (IDs/mappings only), STIG / OpenSCAP / Windows config evidence, POA&M, time-bounded Auditor Assessment View + PBC checklist, signed Auditor Evidence ZIP/PDF packs, hash-chained audit log |
+| [Service Desk](docs/USER_GUIDE.md#11-service-desk) | Tickets with visual workflow bar, Work Notes vs. Customer Comments, "My Group's Unassigned" queue, ITIL 4 / ISO 20000-1 Changes with multi-stage approvals, Standard Change templates, Change Calendar with CI/freeze conflict detection, approval-gated Service Catalog ("Request something") with automated fulfillment, knowledge base, major incidents, on-call, projects, status page |
 
 ## Ports
 
 | Port | Use |
 |---|---|
+| 162/udp | Native SNMP trap receiver (optional) |
 | 2055/udp | NetFlow / IPFIX |
 | 443 / 80 | Web UI through nginx (Linux full install, compose) |
 | 5514/udp + tcp | Syslog |
@@ -147,11 +132,12 @@ The full live list (alphabetical, built from the connector code) is on **Admin �
 
 ## More documentation
 
+- **[Testing & Verification Matrix](docs/TESTING-MATRIX.md):** exact live-tested vs. sandbox vs. simulated vs. inferred status for every integration and feature
 - [User Guide](docs/USER_GUIDE.md): every page, step by step
+- [REST API v1 Reference](docs/api/README.md): endpoints, scopes, webhooks, and OpenAPI spec
 - [Network patching](docs/NETWORK-PATCHING.md): firmware compliance, vendor support, Palo Alto and FortiGate upgrades, lab live-verification
-- [Upgrading](docs/UPGRADING.md)
-- [Container install](install/container/README.md) · [Linux install notes](install/server/INSTALL.md)
-- [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+- [Upgrading](docs/UPGRADING.md) · [Container install](install/container/README.md) · [Linux install notes](install/server/INSTALL.md)
+- [Security policy](SECURITY.md) · [Security self-assessment pack](docs/security/) · [Changelog](CHANGELOG.md)
 
 ## Feedback and contributing
 
