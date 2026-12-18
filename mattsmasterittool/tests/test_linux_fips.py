@@ -33,7 +33,8 @@ def test_fips_on_passes_and_notes_inconsistencies():
     assert le._ev_fips(synth("1", "ro fips=10"), {})[1].count("no fips=1") == 2      # fips=10 is not fips=1
 
 def test_unreadable_kernel_flag_is_review_not_pass():
-    assert le._ev_fips(synth("cat: /proc/sys/crypto/fips_enabled: No such file or directory"), {})[0] == "review"
+    # a missing flag with no fips=1 on the command line is deterministically off (Ubuntu/Debian); no output at all stays review
+    assert le._ev_fips(synth("cat: /proc/sys/crypto/fips_enabled: No such file or directory"), {})[0] == "fail"
     assert le._ev_fips({}, {})[0] == "review"
     assert le._ev_fips(synth(""), {})[0] == "review"
 

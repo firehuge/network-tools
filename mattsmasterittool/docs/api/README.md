@@ -49,6 +49,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `changes:read` | Change records and approvals |
 | `changes:write` | Create and update changes and attach implementation evidence |
 | `compliance:read` | Control status per device (framework and control IDs, no licensed text) |
+| `compliance:write` | Toggle per-organization compliance crosswalks/overlays and record manual attestations |
 | `config_text:read` | Extra: include device configuration text (already redacted of passwords, keys and communities) |
 | `configs:read` | Configuration backup history; the text itself also needs config_text:read |
 | `edge:read` | BOD 26-02 end-of-support edge devices |
@@ -95,9 +96,19 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `PATCH /api/v1/changes/{cid}` | `changes:write` | Update change status or implementation result |
 | `POST /api/v1/changes/{cid}/evidence` | `changes:write` | Attach implementation evidence to a change |
 | `GET /api/v1/compliance` | `compliance:read` | Control status per device |
+| `GET /api/v1/compliance/audit-windows` | `compliance:read` | List auditor assessment windows |
+| `GET /api/v1/compliance/audit-windows/{wid}` | `compliance:read` | Get one auditor assessment window with in-scope frameworks, assets and action items |
+| `GET /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:read` | List provided-by-client (PBC) request checklist items of an assessment window |
+| `POST /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:write` | Add a provided-by-client (PBC) request to an assessment window |
+| `GET /api/v1/compliance/crosswalks` | `compliance:read` | List compliance framework crosswalks (SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0) |
+| `GET /api/v1/compliance/crosswalks/{key}` | `compliance:read` | Evaluate one compliance framework crosswalk |
+| `PATCH /api/v1/compliance/crosswalks/{key}` | `compliance:write` | Enable or disable a crosswalk framework for this organization |
 | `GET /api/v1/compliance/export/pdf` | `compliance:read` | Download compliance auditor Executive Summary PDF |
 | `GET /api/v1/compliance/export/zip` | `compliance:read` | Download compliance auditor ZIP package |
 | `GET /api/v1/compliance/finding-controls` | `compliance:read` | Finding-to-control map with owners |
+| `GET /api/v1/compliance/fti` | `compliance:read` | Get IRS Pub 1075 FTI safeguard status for this organization |
+| `GET /api/v1/compliance/overlays` | `compliance:read` | List FedRAMP Rev 5 and DoD IL4/IL5 OSCAL 1.2.3 overlays |
+| `GET /api/v1/compliance/overlays/{key}` | `compliance:read` | Evaluate one FedRAMP/DoD overlay or export its OSCAL 1.2.3 profile |
 | `GET /api/v1/configs` | `configs:read` | List configuration backups |
 | `GET /api/v1/configs/changes` | `configs:read` | List config change checks |
 | `GET /api/v1/configs/{vid}` | `configs:read` | Get one configuration backup |
@@ -116,6 +127,9 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/openapi.json` | signed-in session or any valid token | This document |
 | `GET /api/v1/problems` | `problems:read` | List problems |
 | `GET /api/v1/reports` | `reports:read` | List customer report snapshots |
+| `GET /api/v1/reports/catalog` | `reports:read` | List the report catalogue |
+| `GET /api/v1/reports/runs` | `reports:read` | List report run history |
+| `GET /api/v1/reports/schedules` | `reports:read` | List report schedules |
 | `GET /api/v1/reports/{rid}` | `reports:read` | Get one report snapshot |
 | `GET /api/v1/software` | `software:read` | Software inventory per device |
 | `GET /api/v1/systems` | `grc:read` | List RMF systems |
@@ -143,7 +157,8 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `certs:read` | alerting, aname, asset_id, cert_role, days, expires, fingerprint, host, id, issuer, key_size, key_type, kind, last_seen, name, not_after, not_before, org_id, port, sans, serial, sig_alg, status, subject, use, where |
 | `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, backout, change_key, change_type, close_code, description, end, id, impl_result, org_id, requester, risk, start, status, ticket_id, title |
 | `changes:write` | author, backout, change_id, change_key, change_type, close_code, description, end, id, impl_result, kind, org_id, requester, result, risk, source, start, status, summary, ticket_id, title, ts |
-| `compliance:read` | asset, asset_id, control_id, finding_id, finding_status, framework, id, org_id, owner, severity, source, standard, status, ts, who |
+| `compliance:read` | asset, asset_id, assets, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, base, classification_marking, client_note, closed_message, closed_ts, control_id, counts, coverage_pct, created_by, created_ts, data_class, description, due_date, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, export_marking, finding_id, finding_status, fips_active, fips_warning, framework, framework_keys, frameworks, fti_enabled, id, impact_level, key, licensed, mfa_enforced, mfa_enrolled_users, mfa_total_users, org_id, org_name, oscal_version, owner, owner_username, poam, ready, recommended_profile, ref_code, scope_asset_ids, severity, short_title, source, sprs_isolated, standard, starts_at, status, title, total_additional, total_controls, ts, updated_by, updated_ts, version, who, window_id |
+| `compliance:write` | auditor_note, client_note, control_id, created_by, created_ts, description, due_date, enabled, evidence_artifact_id, evidence_name, evidence_sha256, id, key, org_id, owner_username, ref_code, status, title, updated_by, updated_ts, window_id |
 | `configs:read` | added, alert_id, asset, asset_id, baseline, change_id, change_key, config_text, decided_by, decided_ts, id, note, org_id, prev_id, removed, sha, size, source, status, ts, version_id, who, window_from, window_to |
 | `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |
 | `esign:read` | active_alg, algorithms, head, ok, problems.id, problems.problem, records, unverifiable, unverifiable_note |
@@ -157,7 +172,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `kb:read` | created, id, kind, next_review, org_id, owner_group, tags, title, updated |
 | `licenses:read` | devices, installs, metric, named_users, product, prohibited, publisher |
 | `problems:read` | created, fix_change_id, id, kb_article_id, org_id, owner, priority, problem_key, resolved_ts, service_id, status, title, updated |
-| `reports:read` | cdrl_id, created, html, id, org_id, period_from, period_to, sha256, title, who |
+| `reports:read` | alert_on_failure, alert_recorded, artifact_available, artifact_hash, audience, category, cdrl_id, created, cron, duration_ms, email, enabled, error_summary, fail_count, finished, fmt, formats, freq, href, html, id, key, last_run, last_status, name, needs_review, next_run, org_id, owner, paused_reason, period_from, period_to, ran_at, report_key, row_count, schedulable, schedule_id, schedule_name, sha256, size, status, tags, title, to_archive, to_email, triggered_by, tz, webhook, who |
 | `software:read` | asset, asset_id, id, seen, software, source, version |
 | `tickets:read` | asset_id, assignee, change_id, closed, created, description, due, group_name, id, org_id, priority, requester, status, ticket_key, title |
 | `tickets:write` | asset_id, assignee, author, change_id, closed, created, description, due, group_name, id, key, note, org_id, priority, requester, status, ticket_id, ticket_key, title, ts, visibility |

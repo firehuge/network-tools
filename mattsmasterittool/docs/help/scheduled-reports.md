@@ -34,7 +34,7 @@ Scheduling on/off; shortest gap (15 min); default and maximum retention (90 and 
 
 ## Not included
 
-Delivery to folders or webhooks, and a report builder.
+Delivery to folders or webhooks, a report builder, and a report builder. See docs/handoff/REPORT-SCHEDULING-STATUS.md.
 
 ## Schedules moved from the old report viewer
 

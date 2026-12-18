@@ -3,6 +3,7 @@
 <div class="card"><div class="rec-kind">{{ 'Request' if t.ticket_type=='Service Request' else 'Issue' }}</div><h1>{{t.ticket_key or t.id}} · {{t.title}}</h1>
 <p><span class="pill {{'green' if t.status in ('Resolved','Closed') else 'yellow' if t.status=='Waiting' else 'grey'}}">{{ 'Waiting on you' if t.status=='Waiting' else t.status }}</span> <span class="muted small">opened {{t.created}}</span></p>
 <p style="white-space:pre-wrap">{{t.description or ''}}</p></div>
+{% set wf = wf_ticket(t) %}{% set wf_kind = "Request" if t.ticket_type=='Service Request' else "Issue" %}{% include "_workflow.html" %}
 {% if sugg %}<div class="card"><h3>These articles may help</h3>{% for a in sugg %}<div>📄 <a href="/portal/kb/{{a.id}}">{{a.title}}</a></div>{% endfor %}</div>{% endif %}
 {% if approvals %}<div class="card"><h3>Pending approvals</h3>{% for c in approvals %}<div>{{c.change_key or c.id}} {{c.title}} <span class="pill yellow">{{c.status}}</span></div>{% endfor %}</div>{% endif %}
 <div class="card" id="portal-updates"><h3>Updates</h3>{% for n in notes %}<div class="note" style="border-left:4px solid var(--line);padding:6px 10px;margin:8px 0"><b>{{n.author}}</b> <span class="muted small">{{n.ts}}</span><div style="white-space:pre-wrap">{{n.note}}</div></div>{% else %}<p class="muted">No updates yet.</p>{% endfor %}

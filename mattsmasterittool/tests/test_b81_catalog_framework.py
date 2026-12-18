@@ -321,7 +321,7 @@ with TestClient(app) as _boot:
         # Failure capture test
         catfulfill.register_catalog_handler("cert_request", lambda ctx: {"summary": "cert preview"}, lambda ctx: (_ for _ in ()).throw(RuntimeError("CA unreachable")))
         try:
-            r_cf = _boot.post(f"/api/v1/catalog/{cert_id}/order", json={"title": "New TLS cert"}, headers={**hA_rw, "Idempotency-Key": "req-cert-fail-1"})
+            r_cf = _boot.post(f"/api/v1/catalog/{cert_id}/order", json={"title": "New TLS cert"}, headers={**hA_rw, "Idempotency-Key": "b81-cert-fail-001"})
             assert r_cf.status_code == 201
             cf_chg = r_cf.json()["change_id"]; cf_fid = r_cf.json()["fulfillment_id"]
             ex("UPDATE changes SET status='Approved' WHERE id=?", (cf_chg,))

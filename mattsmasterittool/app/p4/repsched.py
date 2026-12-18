@@ -237,10 +237,15 @@ def run_schedule(sid, trigger="schedule"):
         if not u: raise RunError("the owner's account is disabled, expired or removed")
         params = json.loads(s["params"] or "{}")
         with owner_scope(u, s["org_id"]):
-            exports.authorize(s["report_key"], u)
-            if s["report_key"] not in {d.key for d in reportreg.all_for(u)}: raise RunError("the owner can no longer open this report")
+            from . import repcatalog
+            if repcatalog.is_doc(s["report_key"]):
+                if not repcatalog.doc_allowed(s["report_key"], u): raise RunError("the owner can no longer open this report")
+            else:
+                exports.authorize(s["report_key"], u)
+                if s["report_key"] not in {d.key for d in reportreg.all_for(u)}: raise RunError("the owner can no longer open this report")
             _rate(u)
-            resp = exports.export(s["report_key"], s["fmt"], params=params, who=u["username"])
+            if repcatalog.is_doc(s["report_key"]): resp = repcatalog.doc_export(s["report_key"], s["fmt"], params=params, who=u["username"], org_id=s["org_id"])
+            else: resp = exports.export(s["report_key"], s["fmt"], params=params, who=u["username"])
             data = _body(resp)
         h = resp.headers; sha = hashlib.sha256(data).hexdigest()
         if h.get("x-export-sha256") and h["x-export-sha256"] != sha: raise RunError("the export bytes do not match their own digest")
@@ -257,6 +262,9 @@ def run_schedule(sid, trigger="schedule"):
                 except Exception as e: res["email"] = "failed"; errs.append("email: " + (str(e) if isinstance(e, RunError) else type(e).__name__ + ": " + str(e))[:160])
             else: res["email"] = "failed"; errs.append("no allowed recipient left") if not bad else None
         else: res["email"] = "off"
+        if (s.get("webhook_url") or "").strip():
+            try: res["webhook"] = _post_webhook(s, rid, res, sha)
+            except Exception as e: res["webhook"] = "failed"; errs.append("webhook: " + (str(e) if isinstance(e, RunError) else type(e).__name__)[:120])
         res["status"] = "partial" if errs else "ok"; res["error"] = "; ".join(e for e in errs if e)[:300]
     except Deferred:
         ex("DELETE FROM rs_runs WHERE id=?", (rid,))
@@ -270,8 +278,8 @@ def run_schedule(sid, trigger="schedule"):
 
 def _finish(s, rid, r, trigger):
     ok_ = r["status"] == "ok"; fc = 0 if ok_ else int(s["fail_count"] or 0) + 1; fin = iso(utc_now())
-    ex("UPDATE rs_runs SET finished=?, status=?, rows=?, size=?, sha256=?, filename=?, path=?, truncated=?, archived=?, email=?, error=? WHERE id=?",
-       (fin, r["status"], r["rows"], r["size"], r["sha"], r["fname"], r["path"], r["trunc"], r["archived"], r["email"], r["error"], rid))
+    ex("UPDATE rs_runs SET finished=?, status=?, rows=?, size=?, sha256=?, filename=?, path=?, truncated=?, archived=?, email=?, error=?, webhook=? WHERE id=?",
+       (fin, r["status"], r["rows"], r["size"], r["sha"], r["fname"], r["path"], r["trunc"], r["archived"], r["email"], r["error"], r.get("webhook"), rid))
     upd = "UPDATE rs_schedules SET last_run=?, last_status=?, fail_count=?, updated=?"; args = [fin, r["status"], fc, now()]
     c = cfg(); paused = False
     if not ok_ and fc >= _int(c, "rs_pause_after", 1, 100) and s["enabled"]:
@@ -279,15 +287,30 @@ def _finish(s, rid, r, trigger):
     ex(upd + " WHERE id=?", (*args, s["id"]))
     _audit(s["owner"], f"report: scheduled run id={rid} sched={s['id']} key={s['report_key']} fmt={s['fmt']} rows={r['rows'] if r['rows'] is not None else ''} sha={(r['sha'] or '')[:12]} "
                        f"status={r['status']} email={r['email'] or 'off'} archive={r['archived']} trigger={trigger} owner={s['owner']}" + (f" error={r['error'][:120]}" if r["error"] else ""))
-    if not ok_:
+    if not ok_ and int(s.get("alert_on_failure") if s.get("alert_on_failure") is not None else 1):
         try:
             from .. import alerts
             alerts.fire("REPORT_SCHEDULE", "warning", f"Scheduled report '{s['name']}' ({s['report_key']}, owner {s['owner']}) {r['status']}: {r['error'] or 'see run history'}" + ("; schedule paused" if paused else ""), org_id=s["org_id"])
+            ex("UPDATE rs_runs SET alert_recorded=1 WHERE id=?", (rid,))
         except Exception: log.exception("alert for schedule %s", s["id"])
     if paused: _audit(s["owner"], f"report: schedule paused automatically sched={s['id']} failures={fc}")
     try: sweep(s["id"])
     except Exception: log.exception("retention sweep")
     return rid
+
+def _post_webhook(s, rid, res, sha):
+    """Tell the schedule's webhook that a run finished. Metadata only (no report rows): schedule, run, report, status, rows, SHA-256.
+    The URL is validated again now and the connection goes to the address that was validated (same protection as outbound webhooks)."""
+    import httpx
+    url, ip = ten._resolve_webhook_target(s["webhook_url"])
+    ip_url, headers, ext = ten._pinned_webhook_request(url, ip)
+    body = json.dumps({"event": "report.run", "schedule_id": s["id"], "schedule": s["name"], "run_id": rid, "org_id": s["org_id"], "report": s["report_key"],
+                       "format": s["fmt"], "rows": res.get("rows"), "sha256": sha, "generated": iso(utc_now())}).encode()
+    headers.update({"Content-Type": "application/json", "User-Agent": "MMIT-report-schedule"})
+    with httpx.Client(timeout=10, follow_redirects=False) as c:
+        r = c.post(ip_url, content=body, headers=headers, extensions=ext)
+    if r.status_code >= 300: raise RunError(f"webhook answered HTTP {r.status_code}")
+    return f"sent (HTTP {r.status_code})"
 
 def kick(sid, trigger="manual"):
     if os.environ.get("MMIT_RS_NO_THREAD") == "1": return run_schedule(sid, trigger)
@@ -362,8 +385,9 @@ def sched_list(request: Request, msg: str = "", u=Depends(user)):
     return render(request, "repsched_list.html", u, rows=rows, msg=msg, admin=admin, cfg=c, on=enabled(c), smtp=bool(_smtp()["smtp_host"]), tz=local_tz(), can_allow=bool(admin or ten.admin_orgs(u)))
 
 def _form_ctx(u, s=None, **kw):
+    from . import repcatalog
     reps = reportreg.all_for(u)
-    return dict(s=s, reports=[dict(key=d.key, title=d.title, category=d.category) for d in reps], orgs=my_orgs(u), admin=bool(u.get("is_platform_admin")), cfg=cfg(), tz=local_tz(),
+    return dict(s=s, reports=[dict(key=d.key, title=d.title, category=d.category) for d in reps] + [dict(key=d["key"], title=d["title"], category=d["category"]) for d in repcatalog.docs_for(u)], orgs=my_orgs(u), admin=bool(u.get("is_platform_admin")), cfg=cfg(), tz=local_tz(),
                 formats=exports.FORMATS, weekdays=list(enumerate(crontab.WEEKDAY_NAMES)), smtp=bool(_smtp()["smtp_host"]), **kw)
 
 @router.get("/reports/schedules/new")
@@ -392,7 +416,11 @@ def _save(u, sid, f):
     if cur and u.get("is_platform_admin") and (f.get("owner") or "").strip() and f["owner"].strip() != owner: owner = f["owner"].strip()   # platform admin may hand a schedule to another owner
     ou = owner_ctx(owner)
     if not ou: return None, "The owner's account is missing, disabled or expired: a platform admin must choose another owner"
-    if key not in {d.key for d in reportreg.all_for(ou)}: return None, "The owner cannot open that report, so it cannot be scheduled"
+    from . import repcatalog
+    doc = repcatalog.is_doc(key)
+    if doc:
+        if not repcatalog.doc_allowed(key, ou): return None, "The owner cannot open that report, so it cannot be scheduled"
+    elif key not in {d.key for d in reportreg.all_for(ou)}: return None, "The owner cannot open that report, so it cannot be scheduled"
     params = clean_params(f["query"], owner)
     try: cron = build_cron(f["freq"], f["at_time"], f["dow"], f["dom"], f["cron"])
     except (ValueError, TypeError) as e: return None, "Schedule: " + str(e)
@@ -420,7 +448,9 @@ def _save(u, sid, f):
     if dup: return None, "You already have a schedule with that name"
     if not sid and q("SELECT COUNT(*) n FROM rs_schedules WHERE owner=?", (u["username"],), one=True)["n"] >= _int(c, "rs_max_per_user", 1, 1000): return None, "Too many schedules for one user"
     try:   # dry run under the owner's own scope: an unknown filter column is a 400 here, not a failed run every night
-        with owner_scope(ou, org): reportreg.run(reportreg.get(key), params, me=owner, limit=1)
+        if not doc:
+            with owner_scope(ou, org): reportreg.run(reportreg.get(key), params, me=owner, limit=1)
+        elif key == "customer_report" and not org and not str(params.get("org") or "").isdigit(): return None, "The customer report needs an organisation: choose one"
     except HTTPException as e: return None, str(e.detail)
     except RunError as e: return None, str(e)
     vals = (name, org, key, json.dumps(params, sort_keys=True), fmt, f["freq"], f["at_time"] or None, int(f["dow"] or 0) if str(f.get("dow") or "").isdigit() else None,

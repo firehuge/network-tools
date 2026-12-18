@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Framework Crosswalks{% endblock %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Compliance Framework Crosswalks</h1>
+    <p class="mut">Live NIST SP 800-53 Rev 5 technical evidence rolled up into commercial and regulated frameworks. Administrative and physical controls require guided manual attestation.</p>
+  </div>
+  <div class="row">
+    <a class="btn" href="/compliance/overlays{% if org_id %}?org={{ org_id }}{% endif %}">FedRAMP &amp; DoD Overlays</a>
+    <a class="btn" href="/compliance/controls">Compliance Workspace</a>
+  </div>
+</div>
+
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+
+{% if orgs %}
+<form method="get" action="/compliance/crosswalks" class="card row" style="margin-bottom:14px;align-items:center;gap:10px">
+  <label class="mut" for="org-sel">Organization:</label>
+  <select id="org-sel" name="org" onchange="this.form.submit()">
+    {% for o in orgs %}
+    <option value="{{ o.id }}" {% if o.id == org_id %}selected{% endif %}>{{ o.name }}{% if o.data_class == 'FTI' %} (FTI){% elif o.data_class == 'CUI' %} (CUI){% endif %}</option>
+    {% endfor %}
+  </select>
+</form>
+{% endif %}
+
+<div class="g" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px">
+  {% for p in packs %}
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <div>
+        <h3 style="margin:0">{{ p.short_title }}</h3>
+        <div class="mut" style="font-size:12px">{{ p.title }} · {{ p.version }}</div>
+      </div>
+      <span class="badge {% if p.enabled %}ok{% else %}mut{% endif %}">{% if p.enabled %}Enabled{% else %}Disabled{% endif %}</span>
+    </div>
+    <div style="margin:12px 0;font-size:24px;font-weight:700">{{ p.coverage_pct }}% <span class="mut" style="font-size:13px;font-weight:400">satisfied ({{ p.counts.satisfied }}/{{ p.total }})</span></div>
+    <div class="mut" style="font-size:12px;margin-bottom:12px">
+      Partial: {{ p.counts.partial }} · Not satisfied: {{ p.counts.not_satisfied }} · Manual needed: {{ p.counts.manual_needed }}
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <a class="btn" href="/compliance/crosswalks/{{ p.key }}{% if org_id %}?org={{ org_id }}{% endif %}">Open controls</a>
+      {% if can_edit and org_id %}
+      <form method="post" action="/compliance/crosswalks/{{ p.key }}/toggle" style="margin:0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+        <input type="hidden" name="org_id" value="{{ org_id }}">
+        <input type="hidden" name="enabled" value="{{ '0' if p.enabled else '1' }}">
+        <button class="btn" type="submit">{{ 'Disable' if p.enabled else 'Enable for org' }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

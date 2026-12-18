@@ -16,7 +16,7 @@ CUSTOMER_MENU = {"/portal", "/tickets", "/catalog", "/kb", "/changes", "/calenda
 # Server-side allow-list for customer accounts (users whose only role is Customer).
 # Everything else is IT-staff only and answers with the friendly 403, whatever the method.
 CUSTOMER_ALLOW = ("/", "/portal", "/search", "/tickets", "/catalog", "/kb", "/changes", "/calendar", "/statuspage", "/contacts",
-                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/banner", "/me/timezone", "/me/password", "/me/sessions", "/lock", "/status", "/status.json", "/page", "/contacts.csv",
+                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/banner", "/me/timezone", "/me/password", "/me/security-keys", "/me/webauthn", "/me/sessions", "/lock", "/status", "/status.json", "/page", "/contacts.csv",
                   "/api/search/quick", "/api/ui", "/api/activity", "/preview/exit", "/home/start-here")
 CUSTOMER_TENANT_ADMIN_ALLOW = ("/reports/customer", "/orgs", "/admin/users")
 

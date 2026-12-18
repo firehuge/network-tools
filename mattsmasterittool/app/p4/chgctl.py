@@ -387,6 +387,24 @@ def change_incident(cid: int, u=Depends(user), ticket_id: int = Form(...), remov
 def incidents(cid): return q("SELECT t.id, t.title, t.status, t.priority FROM change_incidents i JOIN tickets t ON t.id=i.ticket_id WHERE i.change_id=? ORDER BY t.id", (cid,))
 
 # ---- standard change catalog (change models) ----
+def _template_org(u, org_id=""):
+    """Owner of a new template: global admins create shared templates (no customer) unless they pick one; tenant staff create
+    templates for their own customer (their single customer, or the one they name)."""
+    from . import tenancy as _ten
+    if u.get("is_platform_admin"):
+        return int(org_id) if str(org_id).strip().isdigit() else None
+    if str(org_id).strip().isdigit(): return _ten.require_create_org(u, org_id)
+    allowed = sorted((_ten.scope_for_user(u["username"]) or {}).get("allowed") or [])
+    if len(allowed) == 1: return _ten.require_org_access(u, allowed[0], write=True)
+    raise HTTPException(400, "Choose which customer this template belongs to")
+
+def _model_write(u, m):
+    """Shared templates (no customer) keep the existing staff edit rules; a customer's own template only by that customer's staff."""
+    from . import tenancy as _ten
+    if u.get("is_platform_admin"): return
+    if m.get("org_id") is None: return
+    _ten.require_org_access(u, m["org_id"], write=True)
+
 @router.get("/change/models", response_class=HTMLResponse)
 def models_page(request: Request, u=Depends(user), edit: int = 0):
     _staff(u)
@@ -396,24 +414,30 @@ def models_page(request: Request, u=Depends(user), edit: int = 0):
 
 @router.post("/change/models/save")
 def model_save(u=Depends(user), mid: str = Form(""), name: str = Form(...), description: str = Form(""), impl_plan: str = Form(...), backout: str = Form(...),
-               test_plan: str = Form(""), owner_group: str = Form("Network"), max_hours: str = Form("4")):
+               test_plan: str = Form(""), owner_group: str = Form("Network"), max_hours: str = Form("4"), category: str = Form(""), org_id: str = Form("")):
     require(u, *STAFF_EDIT)
+    from . import tenancy as _ten
+    category = category.strip()[:40] or None
     if not (name.strip() and impl_plan.strip() and backout.strip()): return go("/change/models", "A model needs a name, implementation plan and backout plan")
     hrs = int(max_hours) if max_hours.isdigit() and 0 < int(max_hours) <= 72 else 4
     vals = (name.strip(), description, impl_plan, backout, test_plan, owner_group, hrs)
     if mid.isdigit() and model(int(mid)):
+        _model_write(u, model(int(mid)))
+        ex("UPDATE change_models SET category=? WHERE id=?", (category, int(mid)))
         # any edit puts the model back to Proposed: pre-authorization covers exactly what was approved
         ex("UPDATE change_models SET name=?, description=?, impl_plan=?, backout=?, test_plan=?, owner_group=?, max_hours=?, status='Proposed', approved_by=NULL, approved_ts=NULL, review_due=NULL, created_by=? WHERE id=?",
            (*vals, u["username"], int(mid))); audit(u, f"change model {mid} edited (back to Proposed)")
         return go("/change/models", f"Model #{mid} saved; it needs approval again before it pre-authorizes changes")
-    nid = ex("INSERT INTO change_models(name,description,impl_plan,backout,test_plan,owner_group,max_hours,status,created_by,created_ts) VALUES(?,?,?,?,?,?,?,?,?,?)",
-             (*vals, "Proposed", u["username"], now()))
+    oid = _template_org(u, org_id)
+    nid = ex("INSERT INTO change_models(name,description,impl_plan,backout,test_plan,owner_group,max_hours,status,created_by,created_ts,category,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+             (*vals, "Proposed", u["username"], now(), category, oid))
     audit(u, f"change model {nid} proposed"); return go("/change/models", f"Model #{nid} proposed; an Admin (change manager) approves it")
 
 @router.post("/change/models/{mid}/approve")
 def model_approve(mid: int, u=Depends(user), password: str = Form(""), decision: str = Form("Approved")):
     require(u, "Admin"); m = model(mid)
     if not m: raise HTTPException(404)
+    _model_write(u, m)
     if decision not in ("Approved", "Retired"): raise HTTPException(400)
     from . import approvals
     sig, err = approvals.sign(u, password, "chgmodel", mid, decision, f"standard change model: {m['name']}", force=True)
@@ -438,6 +462,8 @@ def model_use(mid: int, u=Depends(user), title: str = Form(""), start: str = For
     if fz: return go("/change/models", f"Window overlaps change freeze '{fz[0]['name']}' ({fz[0]['start']} to {fz[0]['end']})")
     from ..main_p3 import _order_org
     oid = _order_org(u, [asset_id] if asset_id.isdigit() else [], org_id)
+    if m.get("org_id") is not None and oid is not None and int(oid) != int(m["org_id"]): return go("/change/models", "That standard change template belongs to another customer")
+    if m.get("org_id") is not None and oid is None: oid = m["org_id"]
     cid = ex("INSERT INTO changes(title,description,change_type,risk,requester,start,end,status,backout,impl_plan,test_plan,model_id,org_id,submitted_ts,approved_ts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
              (f"{m['name']}: {title.strip()}" if title.strip() else m["name"], m["description"], "Standard", "Low", u["username"], s, e, "Scheduled", m["backout"], m["impl_plan"], m["test_plan"], mid, oid, now(), now()))
     if asset_id.isdigit(): ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (cid, "asset", int(asset_id)))

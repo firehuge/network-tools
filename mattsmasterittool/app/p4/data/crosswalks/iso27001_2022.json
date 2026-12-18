@@ -1,0 +1,418 @@
+{
+  "key": "iso27001_2022",
+  "title": "ISO/IEC 27001:2022 Annex A",
+  "short_title": "ISO 27001",
+  "version": "2022",
+  "licensed": true,
+  "notice": "Control IDs, neutral functional labels, and NIST 800-53 crosswalk mappings only. Import organization-owned ISO text if needed.",
+  "requirements": [
+    {
+      "id": "A.5.1",
+      "domain": "A.5 Organizational Controls",
+      "title": "Information security policies",
+      "nist_800_53": [
+        "PM-1",
+        "PL-1"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.2",
+      "domain": "A.5 Organizational Controls",
+      "title": "Security roles and responsibilities",
+      "nist_800_53": [
+        "PM-2",
+        "PS-2"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.7",
+      "domain": "A.5 Organizational Controls",
+      "title": "Threat intelligence awareness",
+      "nist_800_53": [
+        "PM-16",
+        "SI-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.9",
+      "domain": "A.5 Organizational Controls",
+      "title": "Asset inventory maintenance",
+      "nist_800_53": [
+        "CM-8"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.15",
+      "domain": "A.5 Organizational Controls",
+      "title": "Access control enforcement",
+      "nist_800_53": [
+        "AC-1",
+        "AC-2",
+        "AC-3"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.16",
+      "domain": "A.5 Organizational Controls",
+      "title": "Identity lifecycle management",
+      "nist_800_53": [
+        "IA-2",
+        "IA-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.17",
+      "domain": "A.5 Organizational Controls",
+      "title": "Authentication credential management",
+      "nist_800_53": [
+        "IA-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.18",
+      "domain": "A.5 Organizational Controls",
+      "title": "Access rights provisioning and review",
+      "nist_800_53": [
+        "AC-2",
+        "AC-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.19",
+      "domain": "A.5 Organizational Controls",
+      "title": "Supplier relationship security",
+      "nist_800_53": [
+        "SA-9",
+        "SR-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.23",
+      "domain": "A.5 Organizational Controls",
+      "title": "Cloud service security governance",
+      "nist_800_53": [
+        "SA-9",
+        "AC-20"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.24",
+      "domain": "A.5 Organizational Controls",
+      "title": "Incident management preparation",
+      "nist_800_53": [
+        "IR-1",
+        "IR-8"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.25",
+      "domain": "A.5 Organizational Controls",
+      "title": "Security event triage and assessment",
+      "nist_800_53": [
+        "IR-4",
+        "IR-5",
+        "AU-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.5.29",
+      "domain": "A.5 Organizational Controls",
+      "title": "Continuity during disruption",
+      "nist_800_53": [
+        "CP-2",
+        "CP-10"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.30",
+      "domain": "A.5 Organizational Controls",
+      "title": "ICT continuity readiness",
+      "nist_800_53": [
+        "CP-4",
+        "CP-9"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.31",
+      "domain": "A.5 Organizational Controls",
+      "title": "Legal and regulatory alignment",
+      "nist_800_53": [
+        "PM-1",
+        "PT-1"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.5.36",
+      "domain": "A.5 Organizational Controls",
+      "title": "Policy compliance review",
+      "nist_800_53": [
+        "CA-2",
+        "CA-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.6.1",
+      "domain": "A.6 People Controls",
+      "title": "Pre-employment screening",
+      "nist_800_53": [
+        "PS-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.6.2",
+      "domain": "A.6 People Controls",
+      "title": "Employment security terms",
+      "nist_800_53": [
+        "PS-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.6.3",
+      "domain": "A.6 People Controls",
+      "title": "Security awareness and training",
+      "nist_800_53": [
+        "AT-2",
+        "AT-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.6.5",
+      "domain": "A.6 People Controls",
+      "title": "Offboarding access revocation",
+      "nist_800_53": [
+        "PS-4",
+        "AC-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.6.7",
+      "domain": "A.6 People Controls",
+      "title": "Remote access security",
+      "nist_800_53": [
+        "AC-17",
+        "IA-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.7.1",
+      "domain": "A.7 Physical Controls",
+      "title": "Physical security perimeters",
+      "nist_800_53": [
+        "PE-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.7.2",
+      "domain": "A.7 Physical Controls",
+      "title": "Physical entry controls",
+      "nist_800_53": [
+        "PE-2",
+        "PE-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.7.4",
+      "domain": "A.7 Physical Controls",
+      "title": "Physical security monitoring",
+      "nist_800_53": [
+        "PE-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.7.10",
+      "domain": "A.7 Physical Controls",
+      "title": "Storage media lifecycle",
+      "nist_800_53": [
+        "MP-2",
+        "MP-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A.8.1",
+      "domain": "A.8 Technological Controls",
+      "title": "Endpoint security configuration",
+      "nist_800_53": [
+        "CM-6",
+        "AC-19"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.2",
+      "domain": "A.8 Technological Controls",
+      "title": "Privileged access management",
+      "nist_800_53": [
+        "AC-6",
+        "IA-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.5",
+      "domain": "A.8 Technological Controls",
+      "title": "Strong authentication mechanisms",
+      "nist_800_53": [
+        "IA-2",
+        "IA-5",
+        "AC-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.7",
+      "domain": "A.8 Technological Controls",
+      "title": "Malware protection",
+      "nist_800_53": [
+        "SI-3"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.8",
+      "domain": "A.8 Technological Controls",
+      "title": "Technical vulnerability management",
+      "nist_800_53": [
+        "RA-5",
+        "SI-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.9",
+      "domain": "A.8 Technological Controls",
+      "title": "System configuration hardening",
+      "nist_800_53": [
+        "CM-2",
+        "CM-6",
+        "CM-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.12",
+      "domain": "A.8 Technological Controls",
+      "title": "Data leakage prevention",
+      "nist_800_53": [
+        "SC-7",
+        "AC-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.13",
+      "domain": "A.8 Technological Controls",
+      "title": "Information backup and restore",
+      "nist_800_53": [
+        "CP-9"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.15",
+      "domain": "A.8 Technological Controls",
+      "title": "Event logging and protection",
+      "nist_800_53": [
+        "AU-2",
+        "AU-3",
+        "AU-9",
+        "AU-12"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.16",
+      "domain": "A.8 Technological Controls",
+      "title": "Continuous activity monitoring",
+      "nist_800_53": [
+        "SI-4",
+        "AU-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.17",
+      "domain": "A.8 Technological Controls",
+      "title": "Time source synchronization",
+      "nist_800_53": [
+        "AU-8"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.20",
+      "domain": "A.8 Technological Controls",
+      "title": "Network boundary security",
+      "nist_800_53": [
+        "SC-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.21",
+      "domain": "A.8 Technological Controls",
+      "title": "Network service hardening",
+      "nist_800_53": [
+        "SC-7",
+        "CM-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.22",
+      "domain": "A.8 Technological Controls",
+      "title": "Network segmentation",
+      "nist_800_53": [
+        "SC-7",
+        "AC-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.24",
+      "domain": "A.8 Technological Controls",
+      "title": "Cryptographic protection",
+      "nist_800_53": [
+        "SC-8",
+        "SC-12",
+        "SC-13",
+        "SC-28"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A.8.32",
+      "domain": "A.8 Technological Controls",
+      "title": "Controlled change management",
+      "nist_800_53": [
+        "CM-3",
+        "CM-4"
+      ],
+      "mode": "auto_mapped"
+    }
+  ]
+}

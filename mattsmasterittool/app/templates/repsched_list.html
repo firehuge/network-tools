@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}Scheduled reports{% endblock %}{% block body %}
 <h1>Scheduled reports</h1>
 <p class="small">Any report in the catalogue, with the filter you saved, run on a schedule in {{tz}} and delivered by email, kept in an archive, or both. Each run reads the data as its owner (what they may see <em>when the run starts</em>), through the same export code and limits as the Download menu, and leaves an audit line. Nothing leaves this server except email through the SMTP server in Settings.</p>
+<p><a href="/reports/runs">Run history for all schedules</a></p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% if not on %}<div class="msg warn">Report scheduling is switched off by an administrator. Nothing runs.</div>{% endif %}
 {% if not smtp %}<p class="small">Email delivery is unavailable until an SMTP server is set in Settings; archive delivery works.</p>{% endif %}

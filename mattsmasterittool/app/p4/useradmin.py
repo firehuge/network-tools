@@ -35,6 +35,9 @@ def managed_orgs(u):
     if u.get("is_platform_admin"): return None
     return set(ten.admin_orgs(u))
 
+def _key_ids():
+    from . import passkeys; return passkeys.user_ids_with_keys()
+
 def can_manage(u):
     return u.get("is_platform_admin") or bool(managed_orgs(u))
 
@@ -75,7 +78,7 @@ def _row(r):
         locked = bool(ten.q_raw("SELECT 1 FROM login_lock WHERE k LIKE ? AND until > strftime('%s','now')", (f"%{r['username']}%",)))
     except Exception: pass
     return dict(id=r["id"], username=r["username"], name=r.get("name") or "", email=r.get("email") or "", groups=r.get("groups") or "",
-                source=(r.get("source") or "local"), active=bool(r.get("active", 1)), mfa=bool(r.get("totp_enabled") and r.get("totp_secret")),
+                source=(r.get("source") or "local"), active=bool(r.get("active", 1)), mfa=bool(r.get("totp_enabled") and r.get("totp_secret")) or r["id"] in _key_ids(),
                 last_login=r.get("last_login") or "", template=a.get("template_key") or "", tname=a.get("tname") or "", scope=a.get("scope_mode") or "",
                 side=a.get("side") or rbac.side_of_user_row(r), orgs=orgs, pa=bool(r.get("platform_admin")), locked=locked,
                 must_change=bool(r.get("must_change_pw")), auditor=bool(r.get("auditor")))
@@ -187,7 +190,9 @@ def user_reset_pw(request: Request, uid: int, u=Depends(user)):
 @router.post("/admin/users/{uid:int}/reset-mfa")
 def user_reset_mfa(uid: int, u=Depends(user)):
     _need(u); t = _target(u, uid)
-    ex("UPDATE users SET totp_secret=NULL, totp_enabled=0, totp_recovery=NULL WHERE id=?", (uid,)); audit(u, f"Users: MFA reset for {t['username']}")
+    ex("UPDATE users SET totp_secret=NULL, totp_enabled=0, totp_recovery=NULL WHERE id=?", (uid,))
+    from . import passkeys; nk = passkeys.reset_user(uid)
+    audit(u, f"Users: MFA reset for {t['username']} (authenticator app and {nk} security key(s))")
     return go(f"/admin/users/{uid}", "MFA reset; they enroll again at next sign-in if required")
 
 @router.post("/admin/users/{uid:int}/status")

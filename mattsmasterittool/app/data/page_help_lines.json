@@ -887,5 +887,9 @@
  "/integrations/device-sources": {
   "label": "Device sources",
   "help": "Connect read-only to network controllers such as Cisco Catalyst Center and SD-WAN so their devices show up in the asset list."
+ },
+ "/compliance/audit-windows": {
+  "label": "Auditor assessments",
+  "help": "Open time-bounded read-only assessment windows for auditors and track the documents they request."
  }
 }

@@ -421,6 +421,13 @@ Pages in this section: [Certificate Automation](#certificate-automation) · [Cer
   2. Fill local/peer addresses (for example `203.0.113.10` and `198.51.100.20`) and protected networks.
   3. Export the worksheet for the other party, copy the generated CLI, then track status.
 - **Tips / safety defaults:** The tool warns when a vendor does not support the chosen encryption.
+- **pfSense status prerequisite:** A pfSense SSH account that is not root cannot read strongSwan's control socket, so the read-only status check first tries `swanctl --list-sas` and, if that is refused, retries it with `sudo -n`. To let a non-root account (for example a read-only MMIT account) report real Up / Down:
+  1. Install the **sudo** package on pfSense (System > Package Manager > Available Packages).
+  2. As an administrator, create `/usr/local/etc/sudoers.d/mmit-swanctl` (mode 0440) containing only this rule, with your MMIT SSH account in place of `mmit`:
+     `mmit ALL=(root) NOPASSWD: /usr/local/sbin/swanctl --list-sas`
+  3. Check it with `visudo -c`, then click **Check tunnel status** in MMIT.
+  The rule allows only that one read-only command; other `swanctl` commands, extra arguments and a shell are refused. Without it, MMIT shows **Unknown** with the reason (permission denied, sudo package missing, or sudo not allowed), never Down.
+- **Status meanings (pfSense):** **Up** = IKE SA established and a child SA installed. **Down** = the SA is present but not established, or the SA list was read and the peer has no SA. **Unknown** = the SA list could not be read.
 - **Status meanings (Juniper Junos, beta):** the device's SSH account only needs the read-only class (it runs three 'show' commands: IKE security associations, IPsec security associations, and the configured IKE gateway addresses). **Up** = an IKE SA is UP and an IPsec SA is installed for the peer. **Down** = the SA lists were read and the peer has no usable SA. **Unknown** = the output could not be read, or no IKE gateway to that peer is configured on the device.
 - **Junos hardening checks (beta):** open Hardening on a Juniper asset that has a Config backup (SSH). MMIT scores the newest stored backup and shows suggested commands that you copy and apply yourself (use `commit confirmed 5`, check a new SSH session, then `commit`). MMIT never pushes Junos changes. Replace every <placeholder> before applying.
 

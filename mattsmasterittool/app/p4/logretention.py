@@ -140,6 +140,20 @@ def page(request: Request, msg: str = "", u=Depends(user)):
     return render(request, "log_retention.html", u, s=s, a=a, st=st, human=human, files=_files()[:400], oldest=oldest, ok=compliant(), msg=msg,
                   fwd=setting("syslog_fwd_hec") == "1" or bool(setting("syslog_fwd_host")), M_S=M2614_SEARCH, M_A=M2614_ARCHIVE, gov=_gov())
 
+
+def _check_fti_floor(s: int, a: int):
+    try:
+        from . import crosswalks as _cw
+        if _cw.any_fti_org() and max(s, a) < _cw.FTI_RETENTION_DAYS:
+            raise HTTPException(
+                400,
+                f"IRS Pub 1075 FTI mode requires at least {_cw.FTI_RETENTION_DAYS} days (7 years) of audit log retention.",
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+
 @router.post("/logs/retention")
 def save(u=Depends(user), searchable_days: str = Form(...), archive_days: str = Form(...)):
     require(u)   # global administrator
@@ -147,6 +161,7 @@ def save(u=Depends(user), searchable_days: str = Form(...), archive_days: str = 
     except ValueError: raise HTTPException(400, "Days must be whole numbers")
     if s < 1 or s > 3650 or a < 0 or a > 3650: raise HTTPException(400, "Days must be 1-3650 (archive 0 = off)")
     if a and a <= s: raise HTTPException(400, "Archive period must be longer than the searchable period (or 0 for no archive)")
+    _check_fti_floor(s, a)
     for k, v in (("syslog_retention_days", s), ("log_archive_days", a)): ex("INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)", (k, str(v)))
     try:
         from . import profiles; profiles.note_change("syslog_retention_days")
@@ -157,6 +172,7 @@ def save(u=Depends(user), searchable_days: str = Form(...), archive_days: str = 
 @router.post("/logs/retention/m2614")
 def use_m2614(u=Depends(user)):
     require(u)
+    _check_fti_floor(M2614_SEARCH, M2614_ARCHIVE)
     for k, v in (("syslog_retention_days", M2614_SEARCH), ("log_archive_days", M2614_ARCHIVE)): ex("INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)", (k, str(v)))
     audit(u, "log retention: set to M-26-14 defaults (183 days searchable, 365 days archive)")
     return go("/logs/retention", "Set to M-26-14: 6 months searchable, 1 year retrievable.")

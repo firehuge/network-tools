@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ w.title }}{% endblock %}
+{% block body %}
+{% if fti_marking %}<div class="msg" role="status" style="border-left:4px solid #991b1b"><strong>{{ fti_marking }}</strong></div>{% endif %}
+<div class="hd"><div><h1>{{ w.title }}</h1>
+<p class="mut">{{ org_name }} · {{ w.starts_at[:10] }} &rarr; {{ w.ends_at[:10] }} · <span class="badge">{{ w.effective_status }}</span>{% if role == 'auditor' %} · Read-only auditor view{% endif %}</p></div>
+<div class="row">
+<a class="btn" href="/compliance/audit-windows/{{ w.id }}/export/zip">Auditor evidence pack (ZIP)</a>
+<a class="btn" href="/compliance/audit-windows/{{ w.id }}/export/pdf">Executive summary (PDF)</a>
+<a class="btn" href="/compliance/audit-windows">All windows</a>
+</div></div>
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+
+<div class="g" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+{% for f in summ.frameworks %}<div class="card"><h3 style="margin:0">{{ f.title }}</h3>
+<div style="font-size:22px;font-weight:700">{{ f.coverage_pct }}%</div>
+<div class="mut" style="font-size:12px">{{ f.counts.satisfied }} satisfied · {{ f.counts.get('partial', 0) }} partial · {{ f.counts.not_satisfied }} not satisfied · {{ f.counts.manual_needed }} manual · {{ f.total }} total</div></div>
+{% else %}<div class="card mut">No frameworks selected for this window.</div>{% endfor %}
+<div class="card"><h3 style="margin:0">Assets in scope</h3><div style="font-size:22px;font-weight:700">{{ summ.assets | length }}</div></div>
+<div class="card"><h3 style="margin:0">POA&amp;M items in scope</h3><div style="font-size:22px;font-weight:700">{{ summ.poam | length }}</div></div>
+</div>
+
+{% if role == 'staff' %}
+<div class="card"><h3 style="margin-top:0">Manage window</h3>
+<div class="row" style="gap:8px;flex-wrap:wrap">
+{% if w.status == 'draft' %}<form method="post" action="/compliance/audit-windows/{{ w.id }}/activate"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><button class="btn">Activate</button></form>{% endif %}
+{% if w.status != 'closed' %}<form method="post" action="/compliance/audit-windows/{{ w.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><button class="btn sec">Close early</button></form>{% endif %}
+</div>
+<form method="post" action="/compliance/audit-windows/{{ w.id }}/assign" class="row" style="gap:8px;margin-top:8px">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<label>Assigned auditors (comma separated) <input name="auditors_csv" value="{{ w.auditor_usernames | join(', ') }}"></label>
+<button class="btn">Save auditors</button></form>
+</div>
+{% endif %}
+
+{% for f in summ.frameworks %}
+<div class="card"><h2 style="margin-top:0">{{ f.title }} — controls and evidence</h2>
+<table class="tbl"><thead><tr><th>Control</th><th>Area</th><th>Mapped controls</th><th>Status</th><th>Evidence</th></tr></thead><tbody>
+{% for c in f.controls %}<tr><td><code>{{ c.id }}</code></td><td>{{ c.title }}</td><td>{{ c.nist_800_53 | join(', ') }}</td><td>{{ c.status }}</td><td>{{ c.evidence }}</td></tr>
+{% else %}<tr><td colspan="5" class="mut">No results recorded for in-scope assets.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endfor %}
+
+<div class="card"><h2 style="margin-top:0">POA&amp;M items in scope</h2>
+<table class="tbl"><thead><tr><th>Item</th><th>Weakness</th><th>Control</th><th>Risk</th><th>Status</th><th>Scheduled</th></tr></thead><tbody>
+{% for p in summ.poam %}<tr><td>{{ p.item_key }}</td><td>{{ p.weakness }}</td><td>{{ p.security_control }}</td><td>{{ p.risk_level }}</td><td>{{ p.status }}</td><td>{{ p.scheduled_completion }}</td></tr>
+{% else %}<tr><td colspan="6" class="mut">No POA&amp;M items in scope.</td></tr>{% endfor %}
+</tbody></table></div>
+
+<div class="card"><h2 style="margin-top:0">Provided-by-client (PBC) request checklist</h2>
+<table class="tbl"><thead><tr><th>Ref</th><th>Request</th><th>Control</th><th>Owner</th><th>Due</th><th>Status</th><th>Evidence</th><th>Notes</th><th>Update</th></tr></thead><tbody>
+{% for p in pbc %}<tr>
+<td>{{ p.ref_code }}</td><td><strong>{{ p.title }}</strong>{% if p.description %}<div class="mut" style="font-size:12px">{{ p.description }}</div>{% endif %}</td>
+<td>{{ p.control_id or '' }}</td><td>{{ p.owner_username or '' }}</td><td>{{ p.due_date or '' }}</td><td>{{ p.status }}</td>
+<td>{% if p.evidence_name %}<a href="/compliance/audit-windows/{{ w.id }}/pbc/{{ p.id }}/evidence">{{ p.evidence_name }}</a><div class="mut" style="font-size:11px">SHA-256 {{ (p.evidence_sha256 or '')[:16] }}</div>{% endif %}</td>
+<td>{% if p.client_note %}<div style="font-size:12px">Client: {{ p.client_note }}</div>{% endif %}{% if p.auditor_note %}<div style="font-size:12px">Auditor: {{ p.auditor_note }}</div>{% endif %}</td>
+<td>
+{% if role == 'staff' %}
+<form method="post" action="/compliance/audit-windows/{{ w.id }}/pbc/{{ p.id }}" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:4px">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<select name="status">{% for s in staff_statuses %}<option value="{{ s }}" {% if s == p.status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+<input name="note" placeholder="Client note">
+<input type="file" name="evidence">
+<button class="btn sm">Save</button></form>
+{% elif p.status == 'provided' %}
+<form method="post" action="/compliance/audit-windows/{{ w.id }}/pbc/{{ p.id }}" style="display:flex;flex-direction:column;gap:4px">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<select name="status"><option value="accepted">accepted</option><option value="needs_rework">needs_rework</option></select>
+<input name="note" placeholder="Auditor note">
+<button class="btn sm">Record review</button></form>
+{% endif %}
+</td></tr>
+{% else %}<tr><td colspan="9" class="mut">No PBC requests yet.</td></tr>{% endfor %}
+</tbody></table>
+<h3>Add a PBC request</h3>
+<form method="post" action="/compliance/audit-windows/{{ w.id }}/pbc" class="row" style="gap:8px;flex-wrap:wrap">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<input name="title" placeholder="Requested document" required maxlength="200">
+<input name="control_id" placeholder="Control (optional)">
+<input name="owner_username" placeholder="Owner (optional)">
+<input type="date" name="due_date">
+<input name="description" placeholder="Description">
+<button class="btn">Add request</button></form>
+</div>
+{% endblock %}

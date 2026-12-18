@@ -1,0 +1,5 @@
+Contact: https://github.com/firehuge/network-tools/security/advisories/new
+Expires: 2027-12-31T23:59:59Z
+Preferred-Languages: en
+Policy: https://github.com/firehuge/network-tools/blob/main/mattsmasterittool/SECURITY.md
+Canonical: https://github.com/firehuge/network-tools/blob/main/mattsmasterittool/docs/security/security.txt

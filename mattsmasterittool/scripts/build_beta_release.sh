@@ -25,6 +25,7 @@ mkdir -p "$D/data"; echo "$SHA" > "$D/data/DEPLOYED_COMMIT"; echo "$DATE" > "$D/
 tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mattsmasterittool-$VERSION.tar.gz" "mattsmasterittool-$VERSION"
 (cd "$STAGE" && python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', '.', sys.argv[2])" "$ABS/mattsmasterittool-$VERSION" "mattsmasterittool-$VERSION")
 cp install/keys/mmit-release-ed25519.pub "$OUT/"
+python3 scripts/gen_sbom.py --output "$OUT/mmit-$VERSION.cdx.json" --version "$VERSION" --git-sha "$SHA" --build-date "$DATE" --dep-check
 (cd "$OUT" && sha256sum $(ls | grep -v '^SHA256SUMS') > SHA256SUMS.txt && sha256sum -c --quiet SHA256SUMS.txt)
 if [ "$SIGN" = 1 ]; then scripts/release.sh; cp dist/release/"$VERSION"/* "$OUT/"; fi
 ls -l "$OUT"; echo "bundle $VERSION ($SHA) ready in $OUT: create prerelease mmit-v$VERSION on firehuge/network-tools and attach every file"

@@ -1,0 +1,328 @@
+{
+  "key": "pci_dss_4",
+  "title": "PCI-DSS v4.0",
+  "short_title": "PCI-DSS 4.0",
+  "version": "4.0",
+  "licensed": true,
+  "notice": "Requirement IDs, neutral functional labels, and NIST 800-53 crosswalk mappings only. Import organization-owned PCI text if needed.",
+  "requirements": [
+    {
+      "id": "1.1",
+      "domain": "Req 1 Network Security Controls",
+      "title": "Network security governance",
+      "nist_800_53": [
+        "SC-1",
+        "SC-7"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "1.2",
+      "domain": "Req 1 Network Security Controls",
+      "title": "Firewall and router baseline rules",
+      "nist_800_53": [
+        "SC-7",
+        "CM-3",
+        "CM-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "1.3",
+      "domain": "Req 1 Network Security Controls",
+      "title": "Cardholder network boundary restriction",
+      "nist_800_53": [
+        "SC-7",
+        "AC-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "1.4",
+      "domain": "Req 1 Network Security Controls",
+      "title": "Trusted and untrusted network separation",
+      "nist_800_53": [
+        "SC-7",
+        "AC-17"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "2.2",
+      "domain": "Req 2 Secure Configurations",
+      "title": "Hardened system baselines and no defaults",
+      "nist_800_53": [
+        "CM-2",
+        "CM-6",
+        "CM-7",
+        "IA-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "2.3",
+      "domain": "Req 2 Secure Configurations",
+      "title": "Wireless configuration hardening",
+      "nist_800_53": [
+        "AC-18",
+        "SC-8"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "3.5",
+      "domain": "Req 3 Stored Account Data Protection",
+      "title": "Strong cryptography for stored data",
+      "nist_800_53": [
+        "SC-13",
+        "SC-28"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "3.6",
+      "domain": "Req 3 Stored Account Data Protection",
+      "title": "Cryptographic key lifecycle protection",
+      "nist_800_53": [
+        "SC-12"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "4.2",
+      "domain": "Req 4 Strong Cryptography in Transit",
+      "title": "Encrypted transmission over open networks",
+      "nist_800_53": [
+        "SC-8",
+        "SC-13"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "5.2",
+      "domain": "Req 5 Malware Protection",
+      "title": "Anti-malware deployment and detection",
+      "nist_800_53": [
+        "SI-3"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "5.3",
+      "domain": "Req 5 Malware Protection",
+      "title": "Active anti-malware updates and logging",
+      "nist_800_53": [
+        "SI-3",
+        "AU-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "6.2",
+      "domain": "Req 6 Secure Systems and Software",
+      "title": "Secure software development practices",
+      "nist_800_53": [
+        "SA-10",
+        "SA-11"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "6.3",
+      "domain": "Req 6 Secure Systems and Software",
+      "title": "Security vulnerability patching",
+      "nist_800_53": [
+        "RA-5",
+        "SI-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "6.5",
+      "domain": "Req 6 Secure Systems and Software",
+      "title": "Controlled production changes",
+      "nist_800_53": [
+        "CM-3",
+        "CM-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "7.2",
+      "domain": "Req 7 Restrict Access by Need to Know",
+      "title": "Least-privilege role assignment",
+      "nist_800_53": [
+        "AC-2",
+        "AC-3",
+        "AC-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "8.2",
+      "domain": "Req 8 Identify Users and Authenticate",
+      "title": "Unique user IDs and lifecycle management",
+      "nist_800_53": [
+        "IA-2",
+        "IA-4",
+        "AC-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "8.3",
+      "domain": "Req 8 Identify Users and Authenticate",
+      "title": "Strong authentication and password policy",
+      "nist_800_53": [
+        "IA-2",
+        "IA-5",
+        "AC-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "8.4",
+      "domain": "Req 8 Identify Users and Authenticate",
+      "title": "Multifactor authentication enforcement",
+      "nist_800_53": [
+        "IA-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "8.2.8",
+      "domain": "Req 8 Identify Users and Authenticate",
+      "title": "Idle session timeout",
+      "nist_800_53": [
+        "AC-11",
+        "AC-12"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "9.2",
+      "domain": "Req 9 Restrict Physical Access",
+      "title": "Physical facility entry controls",
+      "nist_800_53": [
+        "PE-2",
+        "PE-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "9.4",
+      "domain": "Req 9 Restrict Physical Access",
+      "title": "Physical media storage and destruction",
+      "nist_800_53": [
+        "MP-2",
+        "MP-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "10.2",
+      "domain": "Req 10 Log and Monitor All Access",
+      "title": "Audit log generation for security events",
+      "nist_800_53": [
+        "AU-2",
+        "AU-3",
+        "AU-12"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "10.3",
+      "domain": "Req 10 Log and Monitor All Access",
+      "title": "Audit log integrity protection",
+      "nist_800_53": [
+        "AU-9"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "10.4",
+      "domain": "Req 10 Log and Monitor All Access",
+      "title": "Periodic audit log review",
+      "nist_800_53": [
+        "AU-6",
+        "SI-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "10.5",
+      "domain": "Req 10 Log and Monitor All Access",
+      "title": "Audit log retention",
+      "nist_800_53": [
+        "AU-11"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "10.6",
+      "domain": "Req 10 Log and Monitor All Access",
+      "title": "Clock synchronization",
+      "nist_800_53": [
+        "AU-8"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "11.3",
+      "domain": "Req 11 Test Security Regularly",
+      "title": "Internal and external vulnerability scanning",
+      "nist_800_53": [
+        "RA-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "11.5",
+      "domain": "Req 11 Test Security Regularly",
+      "title": "Intrusion detection and file integrity monitoring",
+      "nist_800_53": [
+        "SI-4",
+        "SI-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "12.1",
+      "domain": "Req 12 Organizational Security Policy",
+      "title": "Security policy maintenance",
+      "nist_800_53": [
+        "PM-1",
+        "PL-1"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "12.6",
+      "domain": "Req 12 Organizational Security Policy",
+      "title": "Security awareness program",
+      "nist_800_53": [
+        "AT-2"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "12.8",
+      "domain": "Req 12 Organizational Security Policy",
+      "title": "Third-party service provider management",
+      "nist_800_53": [
+        "SA-9"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "12.10",
+      "domain": "Req 12 Organizational Security Policy",
+      "title": "Incident response readiness",
+      "nist_800_53": [
+        "IR-4",
+        "IR-8"
+      ],
+      "mode": "auto_mapped"
+    }
+  ]
+}

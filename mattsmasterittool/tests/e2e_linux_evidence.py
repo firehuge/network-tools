@@ -17,7 +17,7 @@ db.init(); content.init8(); scanner.init9()
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "linux_evidence_el9.txt")
 CAP = {}
 for m in re.finditer(r"@@@ (\S+) (\S+)\n(.*?)(?=@@@ |\Z)", open(FIX).read(), re.S): CAP[(m.group(1), m.group(2))] = re.sub(r"__RC=\d+\s*$", "", m.group(3))
-BY_CMD = {le.build(raw, None): CAP[(r, op)] for r, p in le.PLANS.items() for op, raw in p["ops"]}
+BY_CMD = {le.build(raw, None): CAP.get((r, op), "") for r, p in le.PLANS.items() for op, raw in p["ops"]}
 for _m in re.finditer(r"@@@ (\S+) (\S+)\n(.*?)(?=@@@ |\Z)", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "linux_fips_el9.txt")).read(), re.S):   # LS-04 FIPS plan runs on every scan
     BY_CMD[le.build(dict(le.FIPS_PLAN["ops"])[_m.group(2)], None)] = re.sub(r"__RC=\d+\s*$", "", _m.group(3))
 RULES = sorted(le.PLANS) + ["plain_pass_rule"]

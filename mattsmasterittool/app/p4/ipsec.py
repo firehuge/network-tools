@@ -574,12 +574,11 @@ def check_side(asset, peer_ip, names):
         if v == "mikrotik": return G.parse_ros_peers(out.get(cmds[0]), out.get(cmds[1]), peer_ip)
         if v == "pfsense":
             txt = out.get(cmds[0]) or ""
-            if G.swanctl_denied(txt):   # read-only account: try a non-interactive sudo (never prompts), else say so instead of "no SA"
+            t2 = ""
+            if G.swanctl_denied(txt):   # read-only account: retry with non-interactive sudo (only 'swanctl --list-sas'), never prompts
                 o2, _ = topo.ssh_run(cn, [G.PFSENSE_SWANCTL_SUDO])
                 t2 = o2.get(G.PFSENSE_SWANCTL_SUDO) or ""
-                if t2.strip() and "MMIT_NO_SUDO" not in t2 and not G.swanctl_denied(t2) and "password is required" not in t2 and "not found" not in t2: return G.parse_swanctl(t2, peer_ip)
-                if "MMIT_NO_SUDO" in t2: return "Unknown", G.PFSENSE_PERM_MSG + " The sudo package is not installed on this pfSense (System > Package Manager)."
-            return G.parse_swanctl(txt, peer_ip)
+            return G.pfsense_status(txt, t2, peer_ip)
         return G.parse_ios_sa("\n".join(out.get(c) or "" for c in cmds), peer_ip)
     except Exception as e:
         return "Unknown", f"check failed: {type(e).__name__}"[:200]

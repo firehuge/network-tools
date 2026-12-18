@@ -64,10 +64,19 @@ def change_save(cid: int, u=Depends(user), title: str = Form(""), description: s
     return RedirectResponse(f"/changes?msg=CHG{cid:07d}+updated", 303) if go == "list" else RedirectResponse(f"/changes/{cid}?msg={msg}", 303)
 
 @router.post("/changes/{cid}/notes")
-def change_note(cid: int, u=Depends(user), note: str = Form(...)):
-    _staff(u)
-    if note.strip(): ex("INSERT INTO change_notes(change_id,ts,author,note,kind) VALUES(?,?,?,?,?)", (cid, now(), u["username"], note.strip(), "work"))
-    return RedirectResponse(f"/changes/{cid}?msg=Work+note+added#tab-notes", 303)
+def change_note(cid: int, u=Depends(user), note: str = Form(...), visibility: str = Form("internal")):
+    # Work notes are internal (staff only); customer comments are visible to the requester / customer.
+    c = q("SELECT id FROM changes WHERE id=?", (cid,), one=True)   # tenant-scoped: another customer's change is 404
+    if not c: raise HTTPException(404, "Not found")
+    staff = not _nav.is_customer_only(u)
+    if staff:
+        from ..main import _change_for_write
+        _change_for_write(u, cid)
+    vis = "customer" if (not staff or visibility == "customer") else "internal"
+    if not note.strip(): return RedirectResponse(f"/changes/{cid}?msg=Write+something+first#tab-notes", 303)
+    ex("INSERT INTO change_notes(change_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (cid, now(), u["username"], note.strip()[:10000], "work", vis))
+    audit(u, f"change {cid} {'customer comment' if vis == 'customer' else 'work note'} added")
+    return RedirectResponse(f"/changes/{cid}?msg=" + ("Customer+comment+added" if vis == "customer" else "Work+note+added") + "#tab-notes", 303)
 
 def change_notes(cid): return q("SELECT * FROM change_notes WHERE change_id=? ORDER BY id DESC", (cid,))
 def rec_history(kind, oid):

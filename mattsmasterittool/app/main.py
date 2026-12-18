@@ -134,6 +134,8 @@ def user(request: Request):
         if _al.expired(u):
             ex("UPDATE users SET active=0 WHERE id=?", (u["id"],)); request.session.clear(); raise NeedLogin()
         _al.enforce_readonly(request, u)
+        from .p4 import auditview as _av   # auditor accounts assigned to an assessment window stay inside it
+        _av.enforce_auditor_scope(request, u)
     except (HTTPException, NeedLogin):
         raise
     except Exception:
@@ -393,7 +395,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     # Tenant require_mfa (opt-in, default off) forces enrollment; it does not auto-enable TOTP.
     # Failure counters are NOT cleared before the code is accepted, or a stolen password would give unlimited code guesses.
     from .p4 import mfa as _mfa2
-    if _mfa2.user_has_totp(u):
+    if _mfa2.user_has_second_factor(u):   # TOTP or a WebAuthn security key (B-06)
         ag.new_session(request, mfa_uid=u["id"], mfa_ts=__import__("time").time())
         ag.log_event("LOGIN_PASSWORD_OK", request, un, next="mfa")
         return RedirectResponse("/login/mfa", 303)
@@ -963,11 +965,15 @@ TICKET_COLS = [("number", "Number"), ("ticket_type", "Type"), ("title", "Short d
 def tickets(request: Request, group: str = "", view: str = "list", msg: str = "", u=Depends(user)):
     sql, args = "SELECT * FROM tickets WHERE 1=1", []
     if _nav.is_customer_only(u): sql += " AND requester=?"; args.append(u["username"])
+    gq = request.query_params.get("queue") == "group" and not _nav.is_customer_only(u)
+    if gq:
+        from .p4 import itsmpolish as _pol
+        w, a = _pol.group_unassigned_sql(u); sql += w; args += a
     if view == "cards":
         if group: sql += " AND group_name=?"; args.append(group)
         rows = q(sql + " ORDER BY status IN ('Resolved','Closed'), priority, due", args)
         queue = q("SELECT group_name, COUNT(*) n, AVG((julianday('now','localtime')-julianday(created))*24) age FROM tickets WHERE status NOT IN ('Resolved','Closed') GROUP BY group_name")
-        return render(request, "tickets.html", u, rows=rows, group=group, queue=queue, states=TICKET_STATES, msg=msg)
+        return render(request, "tickets.html", u, rows=rows, group=group, queue=queue, states=TICKET_STATES, msg=msg, gq=gq)
     from . import listview
     base = ("SELECT t.*, COALESCE(t.ticket_key, printf('TKT%07d', t.id)) number, COALESCE((SELECT MAX(ts) FROM ticket_notes n WHERE n.ticket_id=t.id), t.created) updated FROM ("
             + sql + ") t")
@@ -975,7 +981,7 @@ def tickets(request: Request, group: str = "", view: str = "list", msg: str = ""
         return RedirectResponse("/tickets?f_group_name=" + __import__("urllib.parse").parse.quote("=" + group), 303)
     L = listview.build(request, base, args, TICKET_COLS, "updated", me=u["username"])
     return render(request, "tickets_list.html", u, L=L, msg=msg, states=TICKET_STATES, users=_assignable_users(u),
-                  staff=not _nav.is_customer_only(u))
+                  staff=not _nav.is_customer_only(u), gq=gq)
 
 def _assignable_users(u):
     """Assignee choices. Global administrators: everyone. Tenant users: only people who share one of their customers
@@ -1245,12 +1251,20 @@ def calendar_view(request: Request, ym: str = "", u=Depends(user)):
     today = dt.date.today(); y, m = (map(int, ym.split("-")) if ym else (today.year, today.month))
     weeks = cal.Calendar(firstweekday=6).monthdatescalendar(y, m)
     ch = q("SELECT * FROM changes WHERE start IS NOT NULL AND substr(start,1,7)=?", (f"{y:04d}-{m:02d}",))
+    from .p4 import itsmpolish as _pol
+    # conflicts are computed over every change overlapping the displayed weeks (a change may start in the previous month)
+    span = q("SELECT * FROM changes WHERE start IS NOT NULL AND end IS NOT NULL AND start <= ? AND end >= ?", (f"{weeks[-1][-1].isoformat()} 23:59", f"{weeks[0][0].isoformat()} 00:00"))
+    conflicts = _pol.conflicts_map(span + [c for c in ch if c["id"] not in {x["id"] for x in span}])
+    for c in ch: c["conflicts"] = conflicts.get(c["id"], [])
     by_day = {}
     for c in ch: by_day.setdefault(c["start"][:10], []).append(c)
+    agenda = {}
+    for c in sorted(ch, key=lambda c: (c["start"], c["id"])):
+        if c["status"] not in ("Cancelled", "Rejected"): agenda.setdefault(c["start"][:10], []).append(c)
     prev = (dt.date(y, m, 1) - dt.timedelta(days=1)).strftime("%Y-%m"); nxt = (dt.date(y, m, 28) + dt.timedelta(days=7)).strftime("%Y-%m")
     fz = q("SELECT * FROM change_freeze WHERE start <= ? AND end >= ?", (f"{weeks[-1][-1].isoformat()} 23:59", f"{weeks[0][0].isoformat()} 00:00"))
     frozen = {d.isoformat(): [f["name"] for f in fz if f["start"][:10] <= d.isoformat() <= f["end"][:10]] for w in weeks for d in w}
-    return render(request, "calendar.html", u, weeks=weeks, by_day=by_day, m=m, title=dt.date(y, m, 1).strftime("%B %Y"), prev=prev, nxt=nxt, today=today, frozen=frozen)
+    return render(request, "calendar.html", u, weeks=weeks, by_day=by_day, m=m, title=dt.date(y, m, 1).strftime("%B %Y"), prev=prev, nxt=nxt, today=today, frozen=frozen, agenda=agenda, freezes=fz, n_conflicts=sum(1 for c in ch if c["conflicts"]))
 
 # ---------- compliance ----------
 @app.get("/compliance", response_class=HTMLResponse)
@@ -1317,8 +1331,20 @@ def reports(request: Request, rq: str = "", cat: str = "", u=Depends(user)):
         return all(w in h for w in rq.lower().split())
     shown = [d for d in allr if (not cat or d.category == cat) and (not rq or hit(d))]
     groups = [(c, [d for d in shown if d.category == c]) for c in reportreg.CATEGORIES]
-    return render(request, "reports.html", u, bycat=[g for g in groups if g[1]], total=len(allr), shown=len(shown), rq=rq, cat=cat,
-                  cats=[c for c in reportreg.CATEGORIES if any(d.category == c for d in allr)], trends=__import__("app.main_p2", fromlist=["x"]).sla_trends())
+    from .p4 import repcatalog as rc
+    cat_rows = rc.catalog_for(u); favs = rc.favorites(u)
+    for d in cat_rows: d["favorite"] = d["key"] in favs
+    docs = [d for d in cat_rows if d["doc"] and (not cat or d["category"] == cat) and (not rq or rc.matches(d, rq))]
+    fav_rows = [d for d in cat_rows if d["favorite"] and (not cat or d["category"] == cat) and (not rq or rc.matches(d, rq))]
+    last = {}
+    try:
+        from .p4 import repsched as _rs
+        for s_ in q("SELECT * FROM rs_schedules"):
+            if _rs.visible(u, s_) and s_["last_run"] and (s_["report_key"] not in last or s_["last_run"] > last[s_["report_key"]][0]): last[s_["report_key"]] = (s_["last_run"], s_["last_status"])
+    except Exception: last = {}
+    return render(request, "reports.html", u, bycat=[g for g in groups if g[1]], total=len(allr) + len([d for d in cat_rows if d["doc"]]), shown=len(shown) + len(docs), rq=rq, cat=cat,
+                  cats=[c for c in reportreg.CATEGORIES if any(d["category"] == c for d in cat_rows)], trends=__import__("app.main_p2", fromlist=["x"]).sla_trends(),
+                  favs=favs, fav_rows=fav_rows, docs=docs, catalog=cat_rows, last_runs=last)
 
 # ---------- admin ----------
 @app.get("/settings", response_class=HTMLResponse)

@@ -269,6 +269,23 @@ def collect(
     if include_pii and requester:
         summary["prepared_by"] = requester
 
+    cw_data = []
+    ov_data = []
+    fti_marking = None
+    eff_oid = scope_org["id"] if scope_org else org_id
+    try:
+        from ..p4 import crosswalks as _cw
+        if eff_oid is not None:
+            for item in _cw.list_crosswalks_summary(int(eff_oid), only_enabled=True):
+                cw_data.append(_cw.evaluate_crosswalk(item["key"], int(eff_oid)))
+            for item in _cw.list_overlays_summary(int(eff_oid), only_enabled=True):
+                ov_data.append(_cw.evaluate_overlay(item["key"], int(eff_oid)))
+            fti_marking = _cw.fti_marking_for_org(int(eff_oid))
+    except Exception:
+        pass
+    if fti_marking:
+        summary["classification_marking"] = fti_marking
+
     return {
         "summary": summary,
         "devices": devices,
@@ -276,6 +293,9 @@ def collect(
         "findings": findings,
         "exceptions": exceptions,
         "proofs": proofs,
+        "crosswalks": cw_data,
+        "overlays": ov_data,
+        "fti_marking": fti_marking,
         "include_pii": bool(include_pii),
     }
 
@@ -360,7 +380,12 @@ def build_pdf(bundle: dict) -> bytes:
     prep_line = f" &nbsp; <b>Prepared by:</b> {escape(s['prepared_by'])}" if s.get("prepared_by") else ""
     score_str = f"{s['score_percent']}%" if s["score_percent"] is not None else "No scored checks"
 
-    flow = [
+    fti_marking = bundle.get("fti_marking") or s.get("classification_marking")
+    flow = []
+    if fti_marking:
+        fti_st = ParagraphStyle("fti", fontName=bold, fontSize=9.5, leading=13, spaceAfter=6, textColor=colors.HexColor("#991b1b"))
+        flow.append(Paragraph(escape(fti_marking), fti_st))
+    flow += [
         Paragraph("Compliance Auditor Executive Summary", h1),
         Paragraph(
             f"<b>Scope:</b> {escape(scope_desc)} &nbsp; <b>Generated (UTC):</b> {escape(s['created_utc'])}{prep_line}<br/>"
@@ -452,6 +477,31 @@ def build_pdf(bundle: dict) -> bytes:
     else:
         flow.append(Paragraph("No exceptions or action items in scope.", meta_st))
 
+    # Enabled Framework Crosswalks & Overlays
+    cws = bundle.get("crosswalks") or []
+    ovs = bundle.get("overlays") or []
+    if cws or ovs:
+        flow.append(Paragraph("Enabled Framework Crosswalks & Overlays", h2))
+        cw_rows = [[Paragraph("Type", head), Paragraph("Framework", head), Paragraph("Version", head), Paragraph("Coverage", head), Paragraph("Satisfied / Total", head)]]
+        for c in cws:
+            cw_rows.append([
+                Paragraph("Crosswalk", cell),
+                Paragraph(escape(c.get("short_title") or c.get("title", "")), cell),
+                Paragraph(escape(c.get("version", "")), cell),
+                Paragraph(f"{c.get('coverage_pct', 0)}%", cell_r),
+                Paragraph(f"{c.get('counts', {}).get('satisfied', 0)} / {c.get('total', 0)}", cell_r),
+            ])
+        for o in ovs:
+            cw_rows.append([
+                Paragraph("Overlay", cell),
+                Paragraph(escape(o.get("title", "")), cell),
+                Paragraph(escape(o.get("version", "")), cell),
+                Paragraph(f"{o.get('coverage_pct', 0)}%", cell_r),
+                Paragraph(f"{o.get('counts', {}).get('satisfied', 0)} / {o.get('total', 0)}", cell_r),
+            ])
+        flow.append(_tbl(cw_rows, [W * 0.14, W * 0.36, W * 0.18, W * 0.14, W * 0.18]))
+        flow.append(Spacer(1, 6))
+
     # Redacted failing evidence proofs
     fail_proofs = [p for p in bundle["proofs"] if p["state"] == "fail"]
     if fail_proofs:
@@ -483,7 +533,7 @@ def build_pdf(bundle: dict) -> bytes:
                 self.__dict__.update(st)
                 self.setFont(reg, 7.5)
                 self.setFillColor(colors.HexColor("#475569"))
-                self.drawString(0.55 * inch, 0.35 * inch, "MMIT Compliance Auditor Export (offline)")
+                self.drawString(0.55 * inch, 0.35 * inch, fti_marking or "MMIT Compliance Auditor Export (offline)")
                 self.drawRightString(letter[0] - 0.55 * inch, 0.35 * inch, f"Page {self._pageNumber} of {total}")
                 super().showPage()
             super().save()
@@ -521,6 +571,16 @@ def build_zip(bundle: dict) -> tuple[bytes, dict]:
     ecols = ["kind", "item", "device", "due", "status", "note", "reason"] + (["by"] if bundle["include_pii"] else [])
     payload["exceptions-poam.json"] = _json_bytes(bundle["exceptions"])
     payload["exceptions-poam.csv"] = _csv_bytes(bundle["exceptions"], ecols)
+    if bundle.get("crosswalks"):
+        payload["crosswalks.json"] = _json_bytes(bundle["crosswalks"])
+    if bundle.get("overlays"):
+        payload["overlays.json"] = _json_bytes(bundle["overlays"])
+    fti_marking = bundle.get("fti_marking") or bundle["summary"].get("classification_marking")
+    if fti_marking:
+        hdr = f"# {fti_marking}\n".encode("utf-8")
+        for k in list(payload):
+            if k.endswith(".csv"):
+                payload[k] = hdr + payload[k]
 
     for p in bundle["proofs"]:
         lines = [
@@ -561,6 +621,8 @@ def build_zip(bundle: dict) -> tuple[bytes, dict]:
         "  manifest.json           Structured file manifest with SHA-256 and sizes\n"
         f"  manifest.sig            {alg} signature (base64) over manifest.json\n"
     ).encode("utf-8")
+    if fti_marking:
+        readme = f"*** {fti_marking} ***\n\n".encode("utf-8") + readme
     payload["README.txt"] = readme
 
     file_entries = []
@@ -584,6 +646,8 @@ def build_zip(bundle: dict) -> tuple[bytes, dict]:
         "signature": {"alg": alg, "file": "manifest.sig", "public_key": "/approvals/pubkey.pem?alg=" + alg},
         "files": file_entries,
     }
+    if fti_marking:
+        manifest["classification_marking"] = fti_marking
     if bundle["summary"].get("prepared_by"):
         manifest["prepared_by"] = bundle["summary"]["prepared_by"]
     mbytes = _json_bytes(manifest)

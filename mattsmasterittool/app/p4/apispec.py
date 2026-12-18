@@ -10,9 +10,12 @@ from .. import main as _main   # loads every module and route first (matters whe
 from . import tenancy as ten
 from . import apiq
 from . import apiread as R
+from . import repcatalog as RC
 from . import inbound_webhooks
 from . import apiwrite
 from . import catfulfill
+from . import crosswalks
+from . import auditview
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -98,7 +101,26 @@ PUBLIC = {
                                                    desc="Offline Executive Summary PDF built from the single compliance status rule. Optional org_id and asset_id narrow the scope (within the token's allowed customers). Personal details (prepared_by, exception/action-item owners) need pii:read."),
     ("GET", "/api/v1/compliance/export/zip"): dict(id="exportComplianceZip", kind="doc", media_type="application/zip", summary="Download compliance auditor ZIP package", scope="compliance:read", tag="Compliance",
                                                    desc="Deterministic offline auditor ZIP containing executive-summary.pdf, CSV/JSON device/control/finding/exception tables, redacted evidence proofs, SHA256SUMS, manifest.json and manifest.sig. Optional org_id and asset_id narrow the scope. Personal details need pii:read."),
-    ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
+    ("GET", "/api/v1/compliance/audit-windows"): _P("listAuditorAssessmentWindows", "List auditor assessment windows", "compliance:read", "Compliance", auditview.COLS_WINDOW,
+                                                    desc="Time-bounded read-only assessment windows of the token's customers, with stored and effective status."),
+    ("GET", "/api/v1/compliance/audit-windows/{wid}"): _I("getAuditorAssessmentWindow", "Get one auditor assessment window with in-scope frameworks, assets and action items", "compliance:read", "Compliance", auditview.COLS_WINDOW,
+                                                          desc="Returns 403 window_closed when the window has expired or was closed early."),
+    ("GET", "/api/v1/compliance/audit-windows/{wid}/pbc"): _P("listAuditorAssessmentPbc", "List provided-by-client (PBC) request checklist items of an assessment window", "compliance:read", "Compliance", auditview.COLS_PBC),
+    ("POST", "/api/v1/compliance/audit-windows/{wid}/pbc"): dict(id="createAuditorAssessmentPbc", kind="create", summary="Add a provided-by-client (PBC) request to an assessment window", scope="compliance:write", tag="Compliance", model="PbcCreateIn", cols=auditview.COLS_PBC,
+                                                                   desc="Creates a PBC item with status requested. Requires the per-tenant compliance:write toggle and Idempotency-Key."),
+    ("GET", "/api/v1/compliance/crosswalks"): _P("listComplianceCrosswalks", "List compliance framework crosswalks (SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0)", "compliance:read", "Compliance", crosswalks.COLS_CROSSWALK,
+                                                 desc="Returns all available crosswalk frameworks with per-organization enablement and live NIST 800-53 rollup counts."),
+    ("GET", "/api/v1/compliance/crosswalks/{key}"): _I("getComplianceCrosswalk", "Evaluate one compliance framework crosswalk", "compliance:read", "Compliance", crosswalks.COLS_CROSSWALK,
+                                                       desc="Returns all requirements for the named crosswalk with live NIST 800-53 status and any manual attestations."),
+    ("PATCH", "/api/v1/compliance/crosswalks/{key}"): dict(id="toggleComplianceCrosswalk", kind="update", summary="Enable or disable a crosswalk framework for this organization", scope="compliance:write", tag="Compliance", model="CrosswalkToggleIn", cols=crosswalks.COLS_CROSSWALK_TOGGLE,
+                                                           desc="Toggles whether a crosswalk framework is active for the token's organization."),
+    ("GET", "/api/v1/compliance/overlays"): _P("listComplianceOverlays", "List FedRAMP Rev 5 and DoD IL4/IL5 OSCAL 1.2.3 overlays", "compliance:read", "Compliance", crosswalks.COLS_OVERLAY,
+                                               desc="Returns all available OSCAL 1.2.3 overlays with live NIST 800-53 coverage."),
+    ("GET", "/api/v1/compliance/overlays/{key}"): _I("getComplianceOverlay", "Evaluate one FedRAMP/DoD overlay or export its OSCAL 1.2.3 profile", "compliance:read", "Compliance", crosswalks.COLS_OVERLAY,
+                                                     desc="Pass format=oscal to retrieve an OSCAL 1.2.3 profile JSON document."),
+    ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
+                                          desc="Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking."),
+        ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
     ("GET", "/api/v1/configs"): _L("listConfigs", "List configuration backups", "configs:read", "Configurations", R.COLS_CONFIGS, desc="Metadata only. who needs pii:read."),
     ("GET", "/api/v1/configs/changes"): _L("listConfigChanges", "List config change checks", "configs:read", "Configurations", R.COLS_CFGCHANGES, extra=("status",),
@@ -111,6 +133,9 @@ PUBLIC = {
     ("GET", "/api/v1/problems"): _L("listProblems", "List problems", "problems:read", "Service desk", R.COLS_PROBLEMS, desc="owner needs pii:read."),
     ("GET", "/api/v1/reports"): _L("listReports", "List customer report snapshots", "reports:read", "Reports", R.COLS_REPORTS, desc="who needs pii:read."),
     ("GET", "/api/v1/reports/{rid}"): _I("getReport", "Get one report snapshot", "reports:read", "Reports", R.COLS_REPORTS + [("html", "The report (HTML)")]),
+    ("GET", "/api/v1/reports/catalog"): _P("listReportCatalog", "List the report catalogue", "reports:read", "Reports", RC.COLS_CATALOG, desc="Every built-in report that can be scheduled, with its category and tags. Platform-wide reports are not listed."),
+    ("GET", "/api/v1/reports/schedules"): _L("listReportSchedules", "List report schedules", "reports:read", "Reports", RC.COLS_SCHED, desc="Schedules of the customers this key may see. Schedules with no organisation are left out."),
+    ("GET", "/api/v1/reports/runs"): _P("listReportRuns", "List report run history", "reports:read", "Reports", RC.COLS_RUNS, desc="Runs of the customers this key may see: status, duration, rows, SHA-256 and error summary. Runs with no organisation are left out."),
     ("GET", "/api/v1/vpn-tunnels"): _L("listVpnTunnels", "List IPsec VPN tunnels", "vpn:read", "VPN", R.COLS_VPN,
                                        desc="Pre-shared keys are never returned. partner_contact_* need pii:read."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
@@ -136,6 +161,12 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/esign/verify"): {k: True for k in ("active_alg", "algorithms", "head", "ok", "records", "unverifiable", "unverifiable_note")} | {"problems": {"id": True, "problem": True}},
     ("GET", "/api/v1/finance"): {"budgets": {k: True for k in ("amount", "category", "fy", "org_id")}, "contracts": {k: True for k in _CONTRACT},
                                  "limit": True, "next_page": True, "page": True, "total_budgets": True, "total_contracts": True},
+    ("GET", "/api/v1/compliance/audit-windows"): {"items": {**{c[0]: True for c in auditview.COLS_WINDOW}, "framework_keys": True, "scope_asset_ids": True, "auditor_usernames": True}, **_ENV},
+    ("GET", "/api/v1/compliance/audit-windows/{wid}"): {**{c[0]: True for c in auditview.COLS_WINDOW}, "framework_keys": True, "scope_asset_ids": True, "auditor_usernames": True, "assets": True, "frameworks": True, "poam": True, "classification_marking": True},
+    ("GET", "/api/v1/compliance/crosswalks"): {"items": {**{c[0]: True for c in crosswalks.COLS_CROSSWALK}, "counts": True}, **_ENV},
+    ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
+    ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
+    ("GET", "/api/v1/compliance/overlays/{key}"): True,
     ("GET", "/api/v1/systems/{sid}/poam"): True,   # one OSCAL document built from a fixed schema (grc.oscal_poam), not table rows
     ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},
     ("POST", "/api/v1/tickets"): {k: True for k in ("created", "due", "group_name", "id", "key", "org_id", "priority", "status", "title")},
@@ -261,7 +292,7 @@ def _op(method, path, m, op):
         _MODS = {"TicketIn": apiq.TicketIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},
@@ -277,7 +308,7 @@ def _op(method, path, m, op):
                                     "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}}
     elif k == "update":
         _MODS = {"TicketPatchIn": apiwrite.TicketPatchIn, "ChangePatchIn": apiwrite.ChangePatchIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogVisibilityIn": catfulfill.CatalogVisibilityIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogVisibilityIn": catfulfill.CatalogVisibilityIn, "CrosswalkToggleIn": crosswalks.CrosswalkToggleIn}
         mod = _MODS[m["model"]].model_json_schema()
         mod.pop("title", None)
         for v in mod.get("properties", {}).values(): v.pop("title", None)

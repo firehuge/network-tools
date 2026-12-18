@@ -42,13 +42,7 @@ def assert_read_only(cmd: str):
 def _txt(o, op): return (o.get(op) or (255, ""))[1]
 def _missing(t): return bool(re.search(r"command not found|not found|No such file or directory|Unknown command", t[:300])) and len(t.strip()) < 400
 
-def _ev_crypto(o, c):
-    t = _txt(o, "check")
-    if _missing(t): return "review", "update-crypto-policies is not available on this host"
-    over = [l.split()[-1] for l in _txt(o, "backends").splitlines() if l.startswith("-") and l.split()[-1] != "nss.config"]
-    if "matches the generated policy" not in t: return "fail", "update-crypto-policies --check: " + (t.strip().splitlines() or ["no output"])[-1][:200]
-    if over: return "fail", "back-end files are regular files, not links to the policy: " + ", ".join(over)
-    return "pass", "configured policy matches the generated policy and every back-end is a link into /usr/share/crypto-policies (nss.config is a file by design)"
+
 
 def _ev_sshkeys(o, c):
     t = _txt(o, "keys")
@@ -95,9 +89,78 @@ def _ev_homepaths(o, c):
     return "pass", f"{n} PATH assignment(s) in shell start-up files, none with an empty, '.', or relative entry"
 
 def _kv(t): return dict((m[0], m[1].strip()) for m in re.findall(r"^(\w+)=(.*)$", t, re.M))
+# ---------------- Ubuntu/Debian fallbacks (ufw / nftables / iptables, OpenSSL + SSH posture) ----------------
+_DEB = ("ubuntu", "debian")
+def _alt_sections(t):
+    out, cur = {}, None
+    for l in t.splitlines():
+        m = re.fullmatch(r"__(OS|UFW|NFT|IPT|OPENSSL|SECLEVEL|SSHD)__", l.strip())
+        if m: cur = m.group(1); out[cur] = []; continue
+        if l.strip() == "__END__": cur = None; continue
+        if cur: out[cur].append(l)
+    return {k: "\n".join(v) for k, v in out.items()}
+def _os_id(sec): return (re.search(r"^os_id=(\S+)", sec.get("OS", ""), re.M) or [0, ""])[1].lower()
+def _na(t): return bool(re.search(r"command not found|not found|No such file", t[:300])) or not t.strip()
+def _denied(t): return bool(_DENIED.search(t)) or bool(re.search(r"permission denied|you must be root|Operation not permitted", t, re.I))
+
+def _fw_state(sec):
+    """Host firewall posture from ufw / nftables / iptables. Returns (engine, enforcing, default_deny, detail, open_items) or None when nothing could be read."""
+    ufw, nft, ipt = sec.get("UFW", ""), sec.get("NFT", ""), sec.get("IPT", "")
+    ufw_active = bool(re.search(r"^Status:\s*active", ufw, re.M | re.I))
+    if not ufw_active and any(_denied(x) for x in (nft, ipt) if x):
+        return ("denied", False, False, "the firewall rules could not be read (root privilege needed)", [])
+    opened = []
+    # ufw
+    if ufw and not _na(ufw):
+        st = re.search(r"^Status:\s*(\w+)", ufw, re.M)
+        if st and st.group(1).lower() == "active":
+            d = re.search(r"^Default:\s*([^\n]*)", ufw, re.M); din = (d.group(1) if d else "").lower()
+            deny = bool(re.search(r"(deny|reject)\s*\(incoming\)", din))
+            for l in ufw.splitlines():
+                m = re.match(r"^(\S+(?: \(v6\))?)\s+(ALLOW|LIMIT)\s+IN", l.strip())
+                if m: opened.append(m.group(1).replace(" (v6)", ""))
+            return ("ufw", True, deny, "ufw is active; default incoming: " + ((d.group(1).split(",")[0].strip()) if d else "unknown"), sorted(set(opened)))
+        ufw_note = "ufw is installed but inactive" if st else "ufw status could not be read"
+    else: ufw_note = "ufw is not installed"
+    # nftables
+    if nft and not _na(nft) and "table " in nft:
+        chains = re.findall(r"chain\s+(\S+)\s*\{([^}]*)", nft, re.S)
+        inp = [b for n, b in chains if re.search(r"hook\s+input\b", b)]
+        if inp:
+            pol = [re.search(r"policy\s+(\w+)", b) for b in inp]; pols = [m.group(1) if m else "accept" for m in pol]
+            deny = all(x == "drop" for x in pols)
+            for b in inp:
+                for m in re.finditer(r"\b(?:tcp|udp)\s+dport\s+(\{[^}]*\}|\S+)\s+accept", b):
+                    opened += [x.strip() for x in m.group(1).strip("{}").split(",")]
+            return ("nftables", True, deny, f"{ufw_note}; nftables input chain policy " + "/".join(pols), sorted(set(opened)))
+    # iptables
+    if ipt and not _na(ipt) and re.search(r"^-P\s+INPUT", ipt, re.M):
+        pol = re.search(r"^-P\s+INPUT\s+(\w+)", ipt, re.M).group(1)
+        rules = [l for l in ipt.splitlines() if l.startswith("-A INPUT")]
+        only_default = not rules
+        deny = pol in ("DROP", "REJECT")
+        for l in rules:
+            if re.search(r"-j\s+ACCEPT", l):
+                m = re.search(r"--dport\s+(\S+)", l)
+                if m: opened.append(m.group(1))
+        if only_default and pol == "ACCEPT":
+            return ("none", False, False, f"{ufw_note}; no nftables input chain and iptables INPUT policy ACCEPT with no rules", [])
+        return ("iptables", True, deny, f"{ufw_note}; iptables INPUT policy {pol}", sorted(set(opened)))
+    return ("none", False, False, f"{ufw_note}; no nftables input chain and no iptables rules loaded", [])
+
+def _fw_missing(t, k):
+    return (_missing(t) and "state" not in k) or "not found" in k.get("state", "")
+
 def _ev_fwdeny(o, c):
     t = _txt(o, "state"); k = _kv(t)
-    if _missing(t) and "state" not in k or "not found" in k.get("state", ""): return "review", "firewalld is not installed / firewall-cmd not available"
+    if _fw_missing(t, k):
+        if "alt" in o:
+            fw = _fw_state(_alt_sections(_txt(o, "alt")))
+            if fw[0] == "denied": return "review", fw[3]
+            if not fw[1]: return "fail", "No host firewall enforces a default deny: " + fw[3]
+            if fw[2]: return "pass", f"{fw[0]} denies incoming traffic by default: " + fw[3]
+            return "fail", f"{fw[0]} is active but incoming traffic is allowed by default: " + fw[3]
+        return "review", "firewalld is not installed / firewall-cmd not available"
     if k.get("state") != "running": return "fail", f"firewalld is not running ({k.get('state', 'unknown')[:60]})"
     z, tg = k.get("zone", ""), k.get("target", "")
     if tg in ("DROP", "REJECT", "%%REJECT%%") or z == "drop": return "pass", f"default zone '{z}' has target {tg or 'DROP'} (deny by default)"
@@ -105,6 +168,16 @@ def _ev_fwdeny(o, c):
 
 def _ev_fwports(o, c):
     t = _txt(o, "zones"); k = _kv(t)
+    alt = "alt" in o and (k.get("state") != "running") and (_fw_missing(t, k) or "not found" in t[:300] or not k.get("state"))
+    if alt:
+        fw = _fw_state(_alt_sections(_txt(o, "alt")))
+        if fw[0] == "denied": return "review", fw[3]
+        if not fw[1]: return "fail", "No host firewall is enforcing, so every listening port is reachable: " + fw[3]
+        items = fw[4]
+        allow = {x.strip().lower() for x in re.split(r"[,\s]+", c.get("approved_ports") or "") if x.strip()}
+        if not allow: return "review", f"no approved ports/services baseline configured; {fw[0]} opened: " + (", ".join(items) or "none")
+        extra = [x for x in items if x.lower() not in allow and x.split("/")[0] not in allow]
+        return ("fail", f"{fw[0]} opens ports not in the approved baseline: " + ", ".join(extra)) if extra else ("pass", f"{fw[0]}: {len(items)} opened port(s), all in the approved baseline")
     if k.get("state") != "running": return "review", f"firewalld not running ({k.get('state', 'unknown')[:40]}) - nothing to compare"
     allow = {x.strip().lower() for x in re.split(r"[,\s]+", c.get("approved_ports") or "") if x.strip()}
     items = sorted({x for l in t.splitlines() if l.startswith(("ports=", "services=")) for x in l.split("=", 1)[1].split()})
@@ -112,6 +185,31 @@ def _ev_fwports(o, c):
     extra = [x for x in items if x.lower() not in allow]
     return ("fail", "opened but not in the approved baseline: " + ", ".join(extra)) if extra else ("pass", f"{len(items)} opened port/service(s), all in the approved baseline")
 
+_WEAK = re.compile(r"(^|[-_,@])(rc4|3des|des-cbc3|des|null|md5|export|arcfour|blowfish|cast128)([-_,@]|$)|ssh-rsa$|diffie-hellman-group1-|diffie-hellman-group14-sha1", re.I)
+def _ev_crypto(o, c):
+    t = _txt(o, "check")
+    if _missing(t):
+        if "alt" in o:
+            sec = _alt_sections(_txt(o, "alt")); osid = _os_id(sec)
+            fam = "Ubuntu/Debian" if osid in _DEB or not osid else osid
+            lvl = sec.get("SECLEVEL", ""); ssh = sec.get("SSHD", "")
+            weak = sorted({m.group(0).strip("-_,@") for l in lvl.splitlines() for m in [_WEAK.search(l.split()[0] if l.split() else "")] if m})
+            weak_ssh = []
+            for l in ssh.splitlines():
+                if l.split(" ", 1)[0] in ("ciphers", "macs", "kexalgorithms"):
+                    weak_ssh += [x for x in l.split(" ", 1)[-1].split(",") if _WEAK.search(x.strip())]
+            ver = (sec.get("OPENSSL", "").strip().splitlines() or ["unknown"])[0][:60]
+            base = f"{fam} has no crypto-policies framework (update-crypto-policies is not installed); checked {ver} and the SSH server instead"
+            if not lvl.strip() or _na(lvl): return "review", base + ": the OpenSSL cipher list could not be read"
+            if weak or weak_ssh: return "fail", base + ": weak algorithms offered: " + ", ".join(weak + sorted(set(weak_ssh)))[:200]
+            return "pass", base + ": the default OpenSSL cipher list and the SSH server offer no weak algorithms (RC4, DES/3DES, NULL, MD5, export)"
+        return "review", "update-crypto-policies is not available on this host"
+    over = [l.split()[-1] for l in _txt(o, "backends").splitlines() if l.startswith("-") and l.split()[-1] != "nss.config"]
+    if "matches the generated policy" not in t: return "fail", "update-crypto-policies --check: " + (t.strip().splitlines() or ["no output"])[-1][:200]
+    if over: return "fail", "back-end files are regular files, not links to the policy: " + ", ".join(over)
+    return "pass", "configured policy matches the generated policy and every back-end is a link into /usr/share/crypto-policies (nss.config is a file by design)"
+
+def _kv(t): return dict((m[0], m[1].strip()) for m in re.findall(r"^(\w+)=(.*)$", t, re.M))
 def _ev_libreswan(o, c):
     t = _txt(o, "tunnels")
     if not t.strip(): return "review", "no output from the host"
@@ -163,7 +261,8 @@ def _ev_luks(o, c):
 PLANS = {
  "crypto_policy_not_overridden": dict(id="LNX-CRYPTO", bucket="auto", title="System crypto policy is not overridden", ev=_ev_crypto, ops=[
    ("check", "@S@update-crypto-policies --show 2>&1; @S@update-crypto-policies --check 2>&1 | head -5"),
-   ("backends", "ls -l /etc/crypto-policies/back-ends/ 2>&1 | awk '{print $1,$9,$10,$11}'")]),
+   ("backends", "ls -l /etc/crypto-policies/back-ends/ 2>&1 | awk '{print $1,$9,$10,$11}'"),
+   ("alt", "echo __OS__; echo \"os_id=$(. /etc/os-release 2>/dev/null; echo ${ID:-unknown})\"; echo __OPENSSL__; openssl version 2>&1; echo __SECLEVEL__; openssl ciphers -v 'DEFAULT' 2>&1 | head -120; echo __SSHD__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin sshd -T 2>/dev/null | grep -E '^(ciphers|macs|kexalgorithms) '; echo __END__")]),
  "ssh_keys_passphrase_protected": dict(id="LNX-SSHKEY", bucket="auto", title="SSH private keys are passphrase protected", ev=_ev_sshkeys, ops=[
    ("keys", "@S@sh -c 'find /root/.ssh /home/*/.ssh -maxdepth 1 -type f -name \"id_*\" ! -name \"*.pub\" 2>/dev/null | while read k; do if ssh-keygen -y -P \"\" -f \"$k\" >/dev/null 2>&1; then echo \"$k NO_PASSPHRASE\"; else echo \"$k PROTECTED_OR_UNREADABLE\"; fi; done'; echo __SCANNED")]),
  "security_patches_up_to_date": dict(id="LNX-PATCH", bucket="auto", title="Security patches are current", ev=_ev_patches, ops=[
@@ -171,7 +270,8 @@ PLANS = {
  "accounts_user_home_paths_only": dict(id="LNX-PATHS", bucket="auto", title="PATH in start-up files has no working-directory entries", ev=_ev_homepaths, ops=[
    ("paths", "@S@sh -c 'for f in /etc/profile /etc/profile.d/*.sh /etc/bashrc /root/.bash_profile /root/.bashrc /home/*/.bash_profile /home/*/.bashrc /home/*/.profile; do [ -f \"$f\" ] && grep -H -E \"^[[:space:]]*(export[[:space:]]+)?PATH=\" \"$f\"; done; true'; echo __SCANNED")]),
  "configured_firewalld_default_deny": dict(id="LNX-FWDENY", bucket="auto", title="firewalld default zone denies by default", ev=_ev_fwdeny, ops=[
-   ("state", "echo \"state=$(@S@firewall-cmd --state 2>&1)\"; Z=$(@S@firewall-cmd --get-default-zone 2>&1); echo \"zone=$Z\"; echo \"target=$(@S@firewall-cmd --permanent --zone=$Z --get-target 2>&1)\"")]),
+   ("state", "echo \"state=$(@S@firewall-cmd --state 2>&1)\"; Z=$(@S@firewall-cmd --get-default-zone 2>&1); echo \"zone=$Z\"; echo \"target=$(@S@firewall-cmd --permanent --zone=$Z --get-target 2>&1)\""),
+   ("alt", "echo __OS__; echo \"os_id=$(. /etc/os-release 2>/dev/null; echo ${ID:-unknown})\"; echo __UFW__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ufw status verbose 2>&1; echo __NFT__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin nft list ruleset 2>&1 | head -300; echo __IPT__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin iptables -S 2>&1 | head -200; echo __END__")]),
  "libreswan_approved_tunnels": dict(id="LNX-IPSEC", bucket="auto", title="libreswan tunnels are approved ones", ev=_ev_libreswan, ops=[
    ("tunnels", "rpm -q libreswan 2>&1; echo \"active=$(systemctl is-active ipsec 2>&1)\"; @S@sh -c \"grep -rh -E '^[[:space:]]*conn[[:space:]]' /etc/ipsec.conf /etc/ipsec.d 2>/dev/null; true\"")]),
  "sssd_has_trust_anchor": dict(id="LNX-SSSD", bucket="auto", title="sssd LDAP has a trust anchor", ev=_ev_sssd, ops=[
@@ -182,7 +282,8 @@ PLANS = {
  "account_temp_expire_date": dict(id="LNX-TEMPACCT", bucket="ai", title="Temporary accounts have an expiration date", ev=_ev_temp, ops=[
    ("accounts", "awk -F: '$3>=1000 && $3<60000 && $1!=\"nobody\"{print $1\"|\"$5}' /etc/passwd | while IFS='|' read u g; do echo \"== $u|$g\"; @S@chage -l \"$u\" 2>&1 | grep -E 'Account expires'; done")]),
  "configure_firewalld_ports": dict(id="LNX-FWPORTS", bucket="ai", title="firewalld opens only approved ports/services", ev=_ev_fwports, ops=[
-   ("zones", "echo \"state=$(@S@firewall-cmd --state 2>&1)\"; for z in $(@S@firewall-cmd --get-active-zones 2>/dev/null | grep -v '^[[:space:]]' | awk '{print $1}'); do echo \"zone=$z\"; echo \"ports=$(@S@firewall-cmd --zone=$z --list-ports 2>&1)\"; echo \"services=$(@S@firewall-cmd --zone=$z --list-services 2>&1)\"; done")]),
+   ("zones", "echo \"state=$(@S@firewall-cmd --state 2>&1)\"; for z in $(@S@firewall-cmd --get-active-zones 2>/dev/null | grep -v '^[[:space:]]' | awk '{print $1}'); do echo \"zone=$z\"; echo \"ports=$(@S@firewall-cmd --zone=$z --list-ports 2>&1)\"; echo \"services=$(@S@firewall-cmd --zone=$z --list-services 2>&1)\"; done"),
+   ("alt", "echo __OS__; echo \"os_id=$(. /etc/os-release 2>/dev/null; echo ${ID:-unknown})\"; echo __UFW__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ufw status verbose 2>&1; echo __NFT__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin nft list ruleset 2>&1 | head -300; echo __IPT__; @S@env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin iptables -S 2>&1 | head -200; echo __END__")]),
  "encrypt_partitions": dict(id="LNX-LUKS", bucket="manual", title="Persistent partitions are encrypted", ev=_ev_luks, ops=[
    ("mounts", "echo \"luks_devices=$(@S@blkid -t TYPE=crypto_LUKS -o device 2>/dev/null | wc -l)\"; findmnt -rno SOURCE,TARGET,FSTYPE 2>/dev/null | while read s t f; do case \"$s\" in /dev/*) ;; *) continue;; esac; case \"$t\" in /boot|/boot/*) continue;; esac; s=$(echo \"$s\" | cut -d'[' -f1); echo \"mount $t $s $f chain=$(lsblk -srno TYPE \"$s\" 2>/dev/null | tr '\\n' ',')\"; done"),
    ("luks", "@S@blkid -t TYPE=crypto_LUKS 2>&1; lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT 2>&1")]),
@@ -192,17 +293,27 @@ PLANS = {
 FIPS_RULE = "fips_mode_enabled"
 FIPS_SSG_RULES = ("sysctl_crypto_fips_enabled", "enable_fips_mode", "etc_system_fips_exists", "system_booted_in_fips_mode")   # FIPS-mode rules; configure_crypto_policy (policy FIPS) is a different control
 FIPS_PLAN = dict(id="LNX-FIPS", bucket="auto", title="FIPS mode enabled on the Linux host", ops=[
-  ("kernel", "echo \"fips_enabled=$(cat /proc/sys/crypto/fips_enabled 2>&1)\"; echo \"cmdline=$(cat /proc/cmdline 2>&1)\"; echo \"kernel=$(uname -r 2>&1)\"; echo \"system_fips=$(cat /etc/system-fips 2>&1)\""),
+  ("kernel", "echo \"fips_enabled=$(cat /proc/sys/crypto/fips_enabled 2>&1)\"; echo \"cmdline=$(cat /proc/cmdline 2>&1)\"; echo \"kernel=$(uname -r 2>&1)\"; echo \"system_fips=$(cat /etc/system-fips 2>&1)\"; echo \"os_id=$(. /etc/os-release 2>/dev/null; echo ${ID:-unknown})\"; echo \"pro_fips=$(pro status 2>/dev/null | grep -i fips | head -2 | tr '\\n' ' ')\""),
   ("policy", "update-crypto-policies --show 2>&1; echo \"fips_mode_setup=$(command -v fips-mode-setup >/dev/null 2>&1 && echo present || echo absent)\"; if command -v fips-mode-setup >/dev/null 2>&1; then fips-mode-setup --check 2>&1 | head -5; fi; echo __SCANNED"),
   ("openssl", "openssl version 2>&1; openssl list -providers 2>&1 | head -20")])
 for _op, _c in FIPS_PLAN["ops"]: assert_read_only(_c)
 
 def _ev_fips(o, c):
     k = _txt(o, "kernel"); p = _txt(o, "policy"); v = _kv(k)
-    fe = v.get("fips_enabled", "").strip(); cmd = v.get("cmdline", ""); pol = next((l.strip() for l in p.splitlines() if l.strip() and not l.startswith(("fips_mode_setup=", "__"))), "")
+    fe = v.get("fips_enabled", "").strip(); cmd = v.get("cmdline", ""); pol = next((l.strip() for l in p.splitlines() if l.strip() and not l.startswith(("fips_mode_setup=", "__")) and "not found" not in l), "")
     boot = "fips=1" in cmd.split(); setup = (re.search(r"^fips_mode_setup=(\w+)", p, re.M) or [0, "?"])[1]
     extra = f"crypto policy {pol or 'unknown'}, kernel cmdline {'has' if boot else 'has no'} fips=1, fips-mode-setup {setup}"
-    if fe not in ("0", "1"): return "review", "/proc/sys/crypto/fips_enabled could not be read (" + (fe or "no output")[:80] + "); " + extra
+    if fe not in ("0", "1"):
+        gone = bool(re.search(r"No such file or directory", fe))
+        if gone and not boot and "fips=1" not in cmd.split():
+            osid = (v.get("os_id") or "").strip().lower()
+            fam = "Ubuntu/Debian" if osid in ("ubuntu", "debian") or not osid else osid
+            prof = (v.get("pro_fips") or "").strip()
+            note = f"; Ubuntu Pro FIPS: {prof[:80]}" if prof and "not found" not in prof else ""
+            return "fail", ("FIPS mode is OFF: /proc/sys/crypto/fips_enabled does not exist and the kernel command line has no fips=1, "
+                              f"so the kernel is not running in FIPS mode ({fam} FIPS is disabled unless Ubuntu Pro FIPS or a FIPS kernel is enabled)" + note + "; " + extra
+                              + ". MMIT never enables FIPS: it needs an approved change and a reboot.")
+        return "review", "/proc/sys/crypto/fips_enabled could not be read (" + (fe or "no output")[:80] + "); " + extra
     if fe == "1":
         warn = "" if boot else "; note: the kernel reports FIPS on but the boot command line has no fips=1"
         if pol and not pol.upper().startswith("FIPS"): warn += f"; note: crypto policy is {pol}, not FIPS"

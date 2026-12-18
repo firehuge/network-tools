@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.43.x (beta) | Yes |
-| 0.42.x (beta) | Until 0.43 is installed |
-| < 0.42  | No (upgrade recommended) |
+| 0.44.x (beta) | Yes |
+| 0.43.x (beta) | Until 0.44 is installed |
+| < 0.43  | No (upgrade recommended) |
 
 Security fixes ship on the current minor line. Upgrade with `install/server/upgrade.sh` (see `docs/UPGRADING.md`).
 
@@ -40,3 +40,19 @@ You should receive an acknowledgement within 7 days. We aim to ship a fix or mit
 ## Out of scope / deferred
 
 See the hardening notes in `docs/INSTALL.md` for operator checklist items (TLS termination, firewall, backup encryption passphrase, dependency upgrades deferred by compatibility).
+
+## Safe harbor
+
+We consider good-faith security research conducted against your own self-hosted MMIT instance to be authorized. If you make a good-faith effort to avoid privacy violations, data destruction, and service disruption, and report findings privately through GitHub Security Advisories or the maintainer contact before public disclosure, we will not pursue legal action against you for your research. See `docs/security/security.txt` for machine-readable contact metadata.
+
+## SBOM and release verification
+
+Each signed public release attaches a CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json`), a detached Ed25519 signature (`mmit-<version>.cdx.json.sig`), and a signed `SHA256SUMS` / `SHA256SUMS.sig` manifest. Verify both with the pinned public key:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS
+python3 scripts/sign_sums.py verify --pubfile mmit-release-ed25519.pub SHA256SUMS SHA256SUMS.sig
+python3 scripts/sign_sums.py verify --pubfile mmit-release-ed25519.pub mmit-<version>.cdx.json mmit-<version>.cdx.json.sig
+```
+
+When a third-party dependency CVE does not affect MMIT, maintainers publish a CycloneDX VEX note based on `docs/security/VEX-TEMPLATE.cdx.json`.

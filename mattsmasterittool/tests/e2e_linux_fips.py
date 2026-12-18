@@ -89,8 +89,8 @@ if st(fips_fw, "FIPS-01") != "NotAFinding" or st(nist_fw, "SC-13") != "NotAFindi
 ok("FIPS on: pass, finding closed, FIPS-01 and SC-13 Not a Finding, summary FIPS ON")
 
 state["mode"] = "unreadable"; j3 = J(); scanner.compliance_linux(j3, A(), None)
-if latest()["verdict"] != "review" or "; FIPS unknown" not in summary(): fail(f"unreadable kernel flag: {latest()['verdict']} {summary()}")
-ok("unreadable /proc/sys/crypto/fips_enabled: needs review, never a pass, summary FIPS unknown")
+if latest()["verdict"] != "fail" or "; FIPS OFF" not in summary(): fail(f"missing kernel flag: {latest()['verdict']} {summary()}")
+ok("missing /proc/sys/crypto/fips_enabled with no fips=1 on the command line: deterministically off (fail), summary FIPS OFF")
 
 from fastapi.testclient import TestClient
 from app.main import app, user
@@ -98,7 +98,7 @@ app.dependency_overrides[user] = lambda: dict(username="e2e_fips_admin", is_admi
 c = TestClient(app, base_url="http://testserver")
 pg = c.get(f"/linux-evidence?asset_id={aid}"); ap = c.get(f"/assets/{aid}")
 if pg.status_code != 200 or "LNX-FIPS" not in pg.text: fail(f"evidence page does not list the FIPS plan ({pg.status_code})")
-if ap.status_code != 200 or "FIPS unknown" not in ap.text: fail(f"asset page does not show the FIPS pill ({ap.status_code})")
+if ap.status_code != 200 or "FIPS off" not in ap.text.lower() and "FIPS OFF" not in ap.text: fail(f"asset page does not show the FIPS pill ({ap.status_code})")
 app.dependency_overrides.clear()
 ok("evidence page lists LNX-FIPS; asset page shows the FIPS status pill")
 print("ALL LINUX FIPS E2E PASS")

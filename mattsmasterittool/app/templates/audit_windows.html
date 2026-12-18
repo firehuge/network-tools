@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Auditor assessments{% endblock %}
+{% block body %}
+<div class="hd"><div><h1>Auditor assessment windows</h1>
+<p class="mut">Time-bounded, read-only assessment windows. Assigned auditors see only the frameworks, controls, evidence and action items in scope, plus the provided-by-client request checklist.</p></div></div>
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<div class="card"><table class="tbl">
+<thead><tr><th>Title</th><th>Organization</th><th>Window</th><th>Status</th><th>Auditors</th><th></th></tr></thead>
+<tbody>
+{% for w in rows %}<tr>
+<td>{{ w.title }}</td><td>{{ names.get(w.org_id, w.org_id) }}</td>
+<td>{{ w.starts_at[:10] }} &rarr; {{ w.ends_at[:10] }}</td>
+<td><span class="badge">{{ w.effective_status }}</span>{% if w.closed_message %}<div class="mut" style="font-size:12px">{{ w.closed_message }}</div>{% endif %}</td>
+<td>{{ w.auditor_usernames | join(', ') }}</td>
+<td>{% if w.effective_status == 'active' or is_staff %}<a class="btn" href="/compliance/audit-windows/{{ w.id }}">Open</a>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="6" class="mut">No assessment windows.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if is_staff %}
+<div class="card"><h2 style="margin-top:0">New assessment window</h2>
+<form method="post" action="/compliance/audit-windows" class="row" style="flex-wrap:wrap;gap:10px">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<label>Organization <select name="org_id" required>{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></label>
+<label>Title <input name="title" required maxlength="200" placeholder="Annual assessment"></label>
+<label>Starts <input type="date" name="starts_at" value="{{ today }}" required></label>
+<label>Ends <input type="date" name="ends_at" required></label>
+<fieldset><legend>Frameworks in scope</legend>{% for k, l in frameworks %}<label style="display:inline-block;margin-right:10px"><input type="checkbox" name="framework_keys" value="{{ k }}"> {{ l }}</label>{% endfor %}</fieldset>
+<fieldset><legend>Assigned auditors</legend>{% for a in auditors %}<label style="display:inline-block;margin-right:10px"><input type="checkbox" name="auditor_usernames" value="{{ a.username }}"> {{ a.username }} (org {{ a.org_id }})</label>{% else %}<span class="mut">No auditor accounts yet. Create one under Auditor accounts.</span>{% endfor %}</fieldset>
+<fieldset><legend>Assets in scope (none checked = whole organization)</legend><div style="max-height:140px;overflow:auto">{% for a in assets %}<label style="display:inline-block;width:220px"><input type="checkbox" name="scope_asset_ids" value="{{ a.id }}"> {{ a.name }}</label>{% endfor %}</div></fieldset>
+<label><input type="checkbox" name="draft" value="1"> Save as draft</label>
+<button class="btn" type="submit">Create window</button>
+</form></div>
+<div class="card"><h2 style="margin-top:0">Compliance API writes</h2>
+<p class="mut">Allow outside tools to add provided-by-client requests over the API (off by default).</p>
+{% for o in orgs %}<form method="post" action="/compliance/audit-windows/write-toggle/{{ o.id }}" class="row" style="gap:8px;align-items:center">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+<span>{{ o.name }}</span><select name="enabled"><option value="0" {% if not toggles.get(o.id) %}selected{% endif %}>Off</option><option value="1" {% if toggles.get(o.id) %}selected{% endif %}>On</option></select>
+<button class="btn sm">Save</button></form>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

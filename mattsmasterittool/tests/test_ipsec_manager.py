@@ -67,7 +67,7 @@ assert G.parse_vyos_sa(VY, "198.51.100.2")[0] == "Up" and G.parse_vyos_sa(VY, "1
 ROS = " 0 R  id=\"198.51.100.2\" local-address=203.0.113.1 remote-address=198.51.100.2 state=established side=initiator"
 assert G.parse_ros_peers(ROS, "", "198.51.100.2")[0] == "Up" and G.parse_ros_peers("", "0 name=p address=192.0.2.9/32", "192.0.2.9")[0] == "Down" and G.parse_ros_peers("", "", "192.0.2.1")[0] == "Unknown"
 SW = "con1: #3, ESTABLISHED, IKEv2\n  local  '203.0.113.1' @ 203.0.113.1[500]\n  remote '198.51.100.2' @ 198.51.100.2[500]\n  con1: #5, reqid 1, INSTALLED, TUNNEL\ncon2: #4, CONNECTING, IKEv2\n  remote '192.0.2.9' @ 192.0.2.9[500]\n"
-assert G.parse_swanctl(SW, "198.51.100.2")[0] == "Up" and G.parse_swanctl(SW, "192.0.2.9")[0] == "Down" and G.parse_swanctl(SW, "192.0.2.1")[0] == "Unknown"
+assert G.parse_swanctl(SW, "198.51.100.2")[0] == "Up" and G.parse_swanctl(SW, "192.0.2.9")[0] == "Down" and G.parse_swanctl(SW, "192.0.2.1")[0] == "Down"   # list read, peer has no SA
 IOS = "Tunnel-id Local                 Remote                fvrf/ivrf            Status\n1         203.0.113.1/500       198.51.100.2/500      none/none            READY\n2         203.0.113.1/500       192.0.2.9/500         none/none            DELETE\n"
 assert G.parse_ios_sa(IOS, "198.51.100.2")[0] == "Up" and G.parse_ios_sa(IOS, "192.0.2.9")[0] == "Down" and G.parse_ios_sa(IOS, "192.0.2.1")[0] == "Unknown"
 assert G.overall([("Up", ""), ("Down", "")]) == "Down" and G.overall([("Up", ""), ("Unknown", "")]) == "Up" and G.overall([("Unknown", "")]) == "Unknown"

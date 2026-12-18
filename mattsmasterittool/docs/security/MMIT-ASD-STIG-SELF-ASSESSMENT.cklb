@@ -1,0 +1,107 @@
+{
+  "title": "MMIT Self-Assessment \u2014 DISA Application Security and Development (ASD) STIG Baseline",
+  "id": "f4dde736-e396-496a-9ea0-af1aa4dc8c10",
+  "cklb_version": "1.0",
+  "active": true,
+  "mode": 1,
+  "target_data": {
+    "target_type": "Computing",
+    "host_name": "mmit-application",
+    "ip_address": "",
+    "mac_address": "",
+    "fqdn": "",
+    "comments": "Honest self-assessment of MMIT Public Beta (0.44.0-beta.1 line). Open items reflect tracked backlog work."
+  },
+  "stigs": [
+    {
+      "display_name": "Application Security and Development STIG (Selected Core Controls)",
+      "stig_id": "ASD_STIG_MMIT_SELF",
+      "release_info": "MMIT Self-Assessment Baseline 2026-12-18",
+      "version": "5",
+      "uuid": "734feaf2-3e8d-4099-ba04-2f350da1540b",
+      "rules": [
+        {
+          "group_id": "V-222400",
+          "rule_id": "SV-222400r879587_rule",
+          "severity": "high",
+          "rule_title": "Application must enforce approved authorizations for logical access (RBAC & tenancy).",
+          "status": "not_a_finding",
+          "finding_details": "Server-side RBAC, per-tenant org_id isolation, and read-only Auditor Assessment Window locks verified by automated e2e RBAC/tenancy suites.",
+          "comments": ""
+        },
+        {
+          "group_id": "V-222432",
+          "rule_id": "SV-222432r879619_rule",
+          "severity": "medium",
+          "rule_title": "Application must display an approved system use notification banner before logon.",
+          "status": "not_a_finding",
+          "finding_details": "Admin-editable sign-in use notification banner with acknowledgement audit logging shipped (B-03).",
+          "comments": ""
+        },
+        {
+          "group_id": "V-222481",
+          "rule_id": "SV-222481r879668_rule",
+          "severity": "medium",
+          "rule_title": "Application must generate tamper-evident audit records with required fields.",
+          "status": "not_a_finding",
+          "finding_details": "Hash-chained audit_log v2 records event type, actor, outcome, source IP, session, and target object, with RFC 5424/CEF SIEM forwarding.",
+          "comments": ""
+        },
+        {
+          "group_id": "V-222577",
+          "rule_id": "SV-222577r879764_rule",
+          "severity": "high",
+          "rule_title": "Application must protect against SQL injection.",
+          "status": "not_a_finding",
+          "finding_details": "Parameterized SQLite queries enforced via q()/ex() helpers across app modules and verified by OWASP API pass.",
+          "comments": ""
+        },
+        {
+          "group_id": "V-222578",
+          "rule_id": "SV-222578r879765_rule",
+          "severity": "high",
+          "rule_title": "Application must protect against Cross-Site Request Forgery (CSRF).",
+          "status": "not_a_finding",
+          "finding_details": "CSRF token enforcement on all browser mutations verified by test_api_csrf and e2e suites.",
+          "comments": ""
+        },
+        {
+          "group_id": "V-222579",
+          "rule_id": "SV-222579r879766_rule",
+          "severity": "medium",
+          "rule_title": "Application must enforce strict Content Security Policy without unsafe-inline.",
+          "status": "open",
+          "finding_details": "Tracked in B-50: style-src-attr unsafe-inline still present on legacy templates; scheduled for removal.",
+          "comments": "POA&M item B-50."
+        },
+        {
+          "group_id": "V-222596",
+          "rule_id": "SV-222596r879783_rule",
+          "severity": "medium",
+          "rule_title": "Application must protect data at rest using FIPS-validated cryptography.",
+          "status": "open",
+          "finding_details": "Tracked in B-51: host full-disk encryption recommended today; application-level SQLite encryption check pending. Rocky 9 FIPS runtime tested.",
+          "comments": "POA&M item B-51."
+        },
+        {
+          "group_id": "V-222609",
+          "rule_id": "SV-222609r879796_rule",
+          "severity": "medium",
+          "rule_title": "Application must protect against Server-Side Request Forgery (SSRF).",
+          "status": "not_a_finding",
+          "finding_details": "Outbound webhooks enforce HTTPS-only, follow_redirects=False, private/metadata IP blocking, and pinned-IP delivery with TLS SNI (0.43 OWASP pass).",
+          "comments": ""
+        },
+        {
+          "group_id": "V-222642",
+          "rule_id": "SV-222642r879829_rule",
+          "severity": "medium",
+          "rule_title": "Application must provide an SBOM and dependency vulnerability review per release.",
+          "status": "open",
+          "finding_details": "Tracked in B-28: signed CycloneDX SBOM per public release currently in progress.",
+          "comments": "POA&M item B-28."
+        }
+      ]
+    }
+  ]
+}

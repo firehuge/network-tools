@@ -36,10 +36,10 @@ def tenant_requires_mfa(u) -> bool:
         # (no tenant scope yet) or when an admin is in a narrowed job scope.
         with conn() as c:
             rows = c.execute(
-                "SELECT o.require_mfa FROM orgs o JOIN org_members m ON m.org_id=o.id WHERE m.username=?",
+                "SELECT o.require_mfa, COALESCE(o.data_class,'standard') FROM orgs o JOIN org_members m ON m.org_id=o.id WHERE m.username=?",
                 (u["username"],),
             ).fetchall()
-        return any(int(r[0] or 0) == 1 for r in rows)
+        return any(int(r[0] or 0) == 1 or str(r[1] or "").upper() == "FTI" for r in rows)
     except Exception:
         return False
 
@@ -51,6 +51,13 @@ def user_has_totp(u) -> bool:
     # login path may have a fresh users row
     return False
 
+def user_has_second_factor(u) -> bool:
+    """TOTP or at least one usable WebAuthn key (B-06 second item). Every MFA rule (profile requirement, shorter minimum length, forced enrollment) asks this."""
+    if not u: return False
+    if user_has_totp(u): return True
+    from . import passkeys
+    return bool(u.get("id")) and passkeys.has_active(u["id"])
+
 def admin_mfa_required(u) -> bool:
     """Admin > Sign-in security can require TOTP for local administrator accounts (off by default; SSO/directory accounts are the IdP's job)."""
     from .. import authguard as ag
@@ -59,15 +66,18 @@ def admin_mfa_required(u) -> bool:
 def user_needs_mfa_enroll(u) -> bool:
     """Tenant or the administrator policy requires MFA and this account has not opted in yet. Does not flip totp_enabled."""
     if not u or user_has_totp(u): return False
-    if tenant_requires_mfa(u) or admin_mfa_required(u): return True
     from . import pwpolicy   # B-06: a profile or organization parameter can also require MFA (break-glass and the last administrator are exempt)
-    return pwpolicy.profile_requires_mfa(u)
+    if not (tenant_requires_mfa(u) or admin_mfa_required(u) or pwpolicy.profile_requires_mfa(u)): return False
+    return not user_has_second_factor(u)   # a registered security key satisfies the requirement
 
 def mfa_enroll_path(path: str) -> bool:
     pth = path or "/"
     return (
         pth.startswith("/settings/mfa")
         or pth.startswith("/login/mfa")
+        or pth.startswith("/login/webauthn")
+        or pth.startswith("/me/security-keys")
+        or pth.startswith("/me/webauthn")
         or pth in ("/logout", "/login", "/health", "/status")
     )
 
@@ -200,15 +210,15 @@ def mfa_login_page(request: Request):
     from .. import authguard as ag
     if not ag.mfa_pending_ok(request.session):
         return RedirectResponse("/login", 303)
-    try: csrf = sec.ensure_csrf(request.session)
-    except Exception: csrf = ""
-    return T.TemplateResponse(request, "login_mfa.html",
-                              {"error": None, "theme": request.cookies.get("theme", "system"), "csrf_token": csrf})
+    return _mfa_page(request, None, 200)
 
 def _mfa_page(request, msg, status):
+    from . import passkeys
     try: csrf = sec.ensure_csrf(request.session)
     except Exception: csrf = ""
-    return T.TemplateResponse(request, "login_mfa.html", {"error": msg, "theme": request.cookies.get("theme", "system"), "csrf_token": csrf}, status_code=status)
+    u = q("SELECT * FROM users WHERE id=?", (request.session.get("mfa_uid"),), one=True) or {}
+    return T.TemplateResponse(request, "login_mfa.html", {"error": msg, "theme": request.cookies.get("theme", "system"), "csrf_token": csrf,
+                              "has_totp": user_has_totp(u), "has_key": bool(u.get("id")) and passkeys.has_active(u["id"])}, status_code=status)
 
 @router.post("/login/mfa")
 def mfa_login_post(request: Request, code: str = Form(...)):
@@ -220,9 +230,11 @@ def mfa_login_post(request: Request, code: str = Form(...)):
         request.session.pop("mfa_uid", None); request.session.pop("mfa_ts", None)
         return RedirectResponse("/login", 303)
     u = q("SELECT * FROM users WHERE id=?", (uid,), one=True)
-    if not u or not u.get("totp_enabled"):
+    if not u or not user_has_second_factor(u):
         request.session.pop("mfa_uid", None)
         return RedirectResponse("/login", 303)
+    if not user_has_totp(u):   # key-only account: no code to check, use the key
+        return _mfa_page(request, "Use your security key", 400)
     wait = ag.blocked_seconds(request, u["username"])
     if wait:   # same lockout as the password step: a stolen password must not buy unlimited code guesses
         ag.log_event("LOGIN_LOCKED", request, u["username"], step="mfa")
@@ -232,14 +244,19 @@ def mfa_login_post(request: Request, code: str = Form(...)):
     if not (verify_totp_once(u, code) or verify_recovery(u, code)):
         ag.register_failure(request, u["username"], "mfa_bad_code")
         return _mfa_page(request, "Invalid code", 401)
+    return RedirectResponse(finish_login(request, u, "totp"), 303)
+
+def finish_login(request, u, how="totp", json_ok=False) -> str:
+    """Second factor accepted (code, recovery code or security key): fresh session, registry, audit. Returns where to go next."""
+    from .. import authguard as ag
     ag.register_success(request, u["username"])
     ag.new_session(request, uid=u["id"])
     from ..main import bind_session; bind_session(request, u["id"])
     sec.touch_session(request.session)
-    ag.log_event("LOGIN_OK", request, u["username"], mfa="yes")
-    audit(u, "login (mfa)")
+    ag.log_event("LOGIN_OK", request, u["username"], mfa="yes" if how == "totp" else "webauthn")
+    audit(u, "login (mfa)" if how == "totp" else f"login (mfa, {how})")
     try:
         from .banner import record_login; record_login(request, u, "password+mfa")
     except Exception:
         pass
-    return RedirectResponse("/", 303)
+    return "/"

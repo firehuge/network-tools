@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ ev.title }}{% endblock %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>{{ ev.title }}</h1>
+    <p class="mut">{{ ev.version }} · OSCAL {{ ev.oscal_version }} · Base: {{ ev.base }} · {{ ev.coverage_pct }}% satisfied</p>
+  </div>
+  <div class="row">
+    <a class="btn" href="/compliance/overlays/{{ ev.key }}?org={{ org_id or '' }}&format=oscal">Download OSCAL 1.2.3 Profile</a>
+    <a class="btn" href="/compliance/overlays{% if org_id %}?org={{ org_id }}{% endif %}">All Overlays</a>
+  </div>
+</div>
+
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if ev.notes %}<div class="card mut" style="margin-bottom:12px;font-size:13px">{{ ev.notes }}</div>{% endif %}
+
+<div class="card" style="margin-bottom:14px">
+  <h3 style="margin-top:0">Agency Parameter Values</h3>
+  <table class="tbl">
+    <thead><tr><th>Parameter ID</th><th>Required Value</th></tr></thead>
+    <tbody>
+      {% for k, v in ev.parameters.items() %}
+      <tr><td><code>{{ k }}</code></td><td>{{ v }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if ev.additional_requirements %}
+<div class="card" style="margin-bottom:14px">
+  <h3 style="margin-top:0">Overlay-Specific Additional Requirements</h3>
+  <table class="tbl">
+    <thead><tr><th>ID</th><th>Requirement</th><th>Mapped 800-53</th><th>Status</th><th>Attestation</th></tr></thead>
+    <tbody>
+      {% for r in ev.additional_requirements %}
+      <tr>
+        <td><code>{{ r.id }}</code></td>
+        <td>{{ r.title }}</td>
+        <td>{% for c in r.nist_800_53 %}<span class="badge">{{ c }}</span> {% endfor %}</td>
+        <td><span class="badge {% if r.status=='satisfied' %}ok{% elif r.status=='not_satisfied' %}err{% else %}mut{% endif %}">{{ r.status }}</span></td>
+        <td>
+          {% if can_edit and org_id %}
+          <form method="post" action="/compliance/overlays/{{ ev.key }}/attest" style="display:flex;gap:6px;align-items:center">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+            <input type="hidden" name="org_id" value="{{ org_id }}">
+            <input type="hidden" name="req_id" value="{{ r.id }}">
+            <select name="status"><option value="satisfied">Satisfied</option><option value="not_satisfied">Not satisfied</option><option value="not_applicable">N/A</option></select>
+            <input type="text" name="note" placeholder="Note">
+            <button class="btn" type="submit">Save</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top:0">Baseline NIST SP 800-53 Rev 5 Controls ({{ ev.total_controls }})</h3>
+  <table class="tbl">
+    <thead><tr><th>Control</th><th>Status</th><th>Source</th><th>Evidence Counts</th></tr></thead>
+    <tbody>
+      {% for c in ev.controls %}
+      <tr>
+        <td><code>{{ c.control_id }}</code></td>
+        <td><span class="badge {% if c.status=='satisfied' %}ok{% elif c.status=='not_satisfied' %}err{% elif c.status=='partial' %}warn{% else %}mut{% endif %}">{{ c.status }}</span></td>
+        <td class="mut">{{ c.source }}</td>
+        <td class="mut">{{ c.pass_count }} pass / {{ c.fail_count }} fail</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

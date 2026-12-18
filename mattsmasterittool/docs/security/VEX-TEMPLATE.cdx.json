@@ -1,0 +1,33 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-18T00:00:00Z",
+    "component": {
+      "type": "application",
+      "name": "mmit",
+      "version": "<RELEASE_VERSION>",
+      "purl": "pkg:github/firehuge/network-tools@mmit-v<RELEASE_VERSION>"
+    }
+  },
+  "vulnerabilities": [
+    {
+      "id": "CVE-YYYY-NNNNN",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-YYYY-NNNNN"
+      },
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_reachable",
+        "detail": "Explain why the vulnerable code path in the dependency is not reachable in MMIT, or change state to 'resolved' / 'in_triage' with mitigation notes."
+      },
+      "affects": [
+        {
+          "ref": "pkg:pypi/<package>@<version>"
+        }
+      ]
+    }
+  ]
+}

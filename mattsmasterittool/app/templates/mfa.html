@@ -4,6 +4,7 @@
 <p class="muted">Optional unless your organization turns on <b>Require MFA</b>. Off by default for every tenant; existing accounts are never auto-enrolled.</p>
 {% if required and not enabled %}<div class="msg" style="border-color:var(--y);background:#fef9c3">Your organization requires multi-factor authentication. Set up an authenticator app to continue.</div>{% endif %}
 {% if required and enabled %}<p class="muted">Your organization requires MFA, so it cannot be disabled while that setting is on.</p>{% endif %}
+<p class="small">Prefer a hardware key or passkey? <a href="/me/security-keys">Register a security key</a>; it counts as multi-factor authentication too.</p>
 {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
 {% if recovery_once %}
 <div class="msg" style="border-color:var(--y);background:#fef9c3">

@@ -183,7 +183,7 @@ def validate(pw, username="", user=None):
     """Policy check for a new password (set, change, reset, create). user = the account row when it exists (its MFA state picks the minimum length)."""
     try:
         from . import mfa
-        has_mfa = bool(user and mfa.user_has_totp(user))
+        has_mfa = bool(user and mfa.user_has_second_factor(user))
         pol = policy_for(user) if user else policy()
     except Exception:
         pol, has_mfa = policy(), False
@@ -223,7 +223,7 @@ def on_login(u, password):
     if not u or (u.get("source") or "local") != "local" or u.get("must_change_pw"): return None
     from ..main import audit
     from . import mfa
-    pol = policy_for(u); why = static_check(password, pol, u["username"], mfa.user_has_totp(u), explicit_only=True)
+    pol = policy_for(u); why = static_check(password, pol, u["username"], mfa.user_has_second_factor(u), explicit_only=True)
     age = pol["max_age"][0]
     if not why and age:
         if not u.get("pw_changed_ts"): ex("UPDATE users SET pw_changed_ts=? WHERE id=?", (now(), u["id"]))   # the clock starts at the first sign-in after the rule appears
@@ -291,7 +291,7 @@ def impact(p, kind, sid):
     if age and new["max_age"] != cur["max_age"]:
         old = [x for x in users if x.get("pw_changed_ts") and _age_days(x["pw_changed_ts"]) > age and not exempt(x)]
         out.append(f"{len(old)} account(s) have a password older than {age} days and are asked to change it at next sign-in (accounts with no recorded change date start their clock at next sign-in)")
-    need = [x for x in users if not mfa.user_has_totp(x) and not exempt(x) and (new["mfa"][0] == "all" or (new["mfa"][0] == "admins" and ag.is_admin_row(x)))
+    need = [x for x in users if not mfa.user_has_second_factor(x) and not exempt(x) and (new["mfa"][0] == "all" or (new["mfa"][0] == "admins" and ag.is_admin_row(x)))
             and not (cur["mfa"][0] == "all" or (cur["mfa"][0] == "admins" and ag.is_admin_row(x)))]
     if need: out.append(f"{len(need)} account(s) without MFA are sent to MFA enrollment at their next request, including you if you are one of them")
     for r in ("length", "length_mfa", "composition", "blocklist"):

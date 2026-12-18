@@ -186,6 +186,40 @@ def tiles(u, scope="assets", org=""):
     sp = q("SELECT id, ts, score, name FROM sprs_assess ORDER BY ts DESC LIMIT 1", one=True) if _has("sprs_assess") else None
     sc = _cnt("SELECT COUNT(*) n FROM sprs_assess") if sp else 0
     out.append(_tile("r171", "NIST SP 800-171 and SPRS", status_of(True, bool(sp), 0, poam_over if sp else 0), [("Latest SPRS score", sp["score"], f"/sprs/{sp['id']}"), ("Assessed", str(sp["ts"])[:10], ""), ("Assessments", sc, "/sprs")] if sp else [], L(("/conmon", "Monthly monitoring"), ("/sprs", "SPRS assessments"))))
+    # Framework Crosswalks & Overlays
+    cw = _optional("crosswalks")
+    if cw:
+        try:
+            oid_eff = _org_for(u, org) or None
+            if oid_eff is None and u.get("is_platform_admin"):
+                _r = q("SELECT id FROM orgs ORDER BY id LIMIT 1", one=True)
+                oid_eff = int(_r["id"]) if _r else None
+            en_cw = cw.list_crosswalks_summary(oid_eff, only_enabled=True)
+            for p_ in en_cw:
+                st = ST_READY if p_["coverage_pct"] >= 80 else (ST_ATTN if p_["counts"].get("not_satisfied") else ST_NODATA)
+                out.append(_tile(
+                    f"cw_{p_['key']}",
+                    p_["short_title"],
+                    st,
+                    [("Satisfied", f"{p_['coverage_pct']}%", f"/compliance/crosswalks/{p_['key']}"),
+                     ("Manual needed", p_["counts"].get("manual_needed", 0), ""),
+                     ("Not satisfied", p_["counts"].get("not_satisfied", 0), "")],
+                    L((f"/compliance/crosswalks/{p_['key']}", "Open crosswalk"), ("/compliance/crosswalks", "Manage crosswalks")),
+                ))
+            en_ov = cw.list_overlays_summary(oid_eff, only_enabled=True)
+            for o_ in en_ov:
+                st = ST_READY if o_["coverage_pct"] >= 80 else (ST_ATTN if o_["counts"].get("not_satisfied") else ST_NODATA)
+                out.append(_tile(
+                    f"ov_{o_['key']}",
+                    o_["title"],
+                    st,
+                    [("Satisfied", f"{o_['coverage_pct']}%", f"/compliance/overlays/{o_['key']}"),
+                     ("800-53 controls", o_["total_controls"], ""),
+                     ("OSCAL", o_["oscal_version"], "")],
+                    L((f"/compliance/overlays/{o_['key']}", "Inspect overlay"), ("/compliance/overlays", "All overlays")),
+                ))
+        except Exception:
+            pass
     # STIG
     out.append(_benchmark_tile(u, "stig", "DISA STIG and SRG", _fw("kind='stig'"), vis, scope, L(("/checklists/manual", "Manual checks"), ("/findings", "Findings"), ("/frameworks", "Framework rollups"), ("/library", "Control libraries"), ("/vuln-due", "Vulnerability due dates")), kind="stig"))
     for t_ in out:
@@ -239,7 +273,7 @@ def take_snapshot(u, org=""):
     return ov.get("pct")
 
 # ---------------- page ----------------
-STRIP = [("/compliance/hub", "Overview"), ("/compliance/poam", "Plans and action items"), ("/compliance/calendar", "Compliance calendar"), ("/compliance/coverage", "Coverage dashboard"), ("/evidence-package", "Evidence package"), ("/harden", "Hardening"), ("/settings/profiles", "Profiles"), ("/sbom", "SBOM"), ("/vuln-due", "Vulnerability due dates")]
+STRIP = [("/compliance/hub", "Overview"), ("/compliance/poam", "Plans and action items"), ("/compliance/calendar", "Compliance calendar"), ("/compliance/coverage", "Coverage dashboard"), ("/compliance/audit-windows", "Auditor assessments"), ("/compliance/crosswalks", "Framework crosswalks"), ("/compliance/overlays", "FedRAMP & DoD overlays"), ("/evidence-package", "Evidence package"), ("/harden", "Hardening"), ("/settings/profiles", "Profiles"), ("/sbom", "SBOM"), ("/vuln-due", "Vulnerability due dates")]
 
 def _scope(request, u):
     p = request.query_params; scope = p.get("scope", "assets"); scope = scope if scope in ("assets", "library") else "assets"
@@ -252,7 +286,9 @@ def page(request: Request, u=Depends(user)):
     try: nxt = cp.calendar_events(horizon=30, past=30)[:12] if cp else []
     except Exception: nxt = []
     orgs = q("SELECT id, name FROM orgs ORDER BY name COLLATE NOCASE") if u.get("is_platform_admin") else []
-    return render(request, "comp_workspace.html", u, tiles=T, scope=scope, org=org, orgs=orgs, strip=_links(u, STRIP), nxt=nxt, runs=_runs(u, org) if _optional("cisrollup") else [], can_snap=_can_snapshot(u) and bool(_optional("cisrollup")), msg=request.query_params.get("msg", ""))
+    cw_mod = _optional("crosswalks")
+    fti_warnings = cw_mod.fti_workspace_warnings(u, int(org) if str(org).isdigit() and int(org) else None) if cw_mod else []
+    return render(request, "comp_workspace.html", u, tiles=T, fti_warnings=fti_warnings, scope=scope, org=org, orgs=orgs, strip=_links(u, STRIP), nxt=nxt, runs=_runs(u, org) if _optional("cisrollup") else [], can_snap=_can_snapshot(u) and bool(_optional("cisrollup")), msg=request.query_params.get("msg", ""))
 
 @router.get("/compliance/workspace.json")
 def page_json(request: Request, u=Depends(user)):

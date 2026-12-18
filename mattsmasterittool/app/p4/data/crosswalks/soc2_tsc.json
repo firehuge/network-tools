@@ -1,0 +1,451 @@
+{
+  "key": "soc2_tsc",
+  "title": "SOC 2 Trust Services Criteria",
+  "short_title": "SOC 2",
+  "version": "2017 (2022 revised)",
+  "licensed": true,
+  "notice": "Control IDs, neutral category labels, and NIST 800-53 crosswalk mappings only. Import organization-owned criteria text if needed.",
+  "requirements": [
+    {
+      "id": "CC1.1",
+      "domain": "CC1 Control Environment",
+      "title": "Integrity and ethical governance",
+      "nist_800_53": [
+        "PL-4",
+        "PS-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC1.2",
+      "domain": "CC1 Control Environment",
+      "title": "Board oversight independence",
+      "nist_800_53": [
+        "PM-1",
+        "PM-2"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC1.3",
+      "domain": "CC1 Control Environment",
+      "title": "Organizational structure and authority",
+      "nist_800_53": [
+        "PM-2",
+        "PS-2"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC1.4",
+      "domain": "CC1 Control Environment",
+      "title": "Personnel competence and training",
+      "nist_800_53": [
+        "AT-2",
+        "AT-3",
+        "PS-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC1.5",
+      "domain": "CC1 Control Environment",
+      "title": "Accountability enforcement",
+      "nist_800_53": [
+        "PS-8",
+        "PL-4"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC2.1",
+      "domain": "CC2 Communication and Information",
+      "title": "Relevant quality security information",
+      "nist_800_53": [
+        "AU-6",
+        "CA-7",
+        "SI-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC2.2",
+      "domain": "CC2 Communication and Information",
+      "title": "Internal security communication",
+      "nist_800_53": [
+        "AT-2",
+        "PL-2"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC2.3",
+      "domain": "CC2 Communication and Information",
+      "title": "External security communication",
+      "nist_800_53": [
+        "IR-6",
+        "SA-9"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC3.1",
+      "domain": "CC3 Risk Assessment",
+      "title": "Risk objectives specification",
+      "nist_800_53": [
+        "RA-2",
+        "PM-9"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC3.2",
+      "domain": "CC3 Risk Assessment",
+      "title": "Risk identification and analysis",
+      "nist_800_53": [
+        "RA-3",
+        "RA-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC3.3",
+      "domain": "CC3 Risk Assessment",
+      "title": "Fraud risk consideration",
+      "nist_800_53": [
+        "RA-3",
+        "AU-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC3.4",
+      "domain": "CC3 Risk Assessment",
+      "title": "Change-driven risk assessment",
+      "nist_800_53": [
+        "CM-3",
+        "CM-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC4.1",
+      "domain": "CC4 Monitoring Activities",
+      "title": "Ongoing and separate evaluations",
+      "nist_800_53": [
+        "CA-2",
+        "CA-7",
+        "RA-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC4.2",
+      "domain": "CC4 Monitoring Activities",
+      "title": "Deficiency evaluation and remediation",
+      "nist_800_53": [
+        "CA-5",
+        "SI-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC5.1",
+      "domain": "CC5 Control Activities",
+      "title": "Risk-mitigating control selection",
+      "nist_800_53": [
+        "PL-2",
+        "CM-2"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC5.2",
+      "domain": "CC5 Control Activities",
+      "title": "Technology general controls",
+      "nist_800_53": [
+        "CM-6",
+        "CM-7",
+        "SC-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC5.3",
+      "domain": "CC5 Control Activities",
+      "title": "Policy and procedure deployment",
+      "nist_800_53": [
+        "AC-1",
+        "CM-1",
+        "AU-1"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC6.1",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Logical access security and cryptography",
+      "nist_800_53": [
+        "AC-2",
+        "AC-3",
+        "IA-2",
+        "IA-5",
+        "SC-8",
+        "SC-13"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC6.2",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "User registration and authorization",
+      "nist_800_53": [
+        "AC-2",
+        "IA-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC6.3",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Role-based access and least privilege",
+      "nist_800_53": [
+        "AC-2",
+        "AC-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC6.4",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Physical access restrictions",
+      "nist_800_53": [
+        "PE-2",
+        "PE-3",
+        "PE-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC6.5",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Asset and media disposal",
+      "nist_800_53": [
+        "MP-6",
+        "SR-12"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC6.6",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Boundary protection and external threats",
+      "nist_800_53": [
+        "SC-7",
+        "SC-8",
+        "AC-17"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC6.7",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Data transmission protection",
+      "nist_800_53": [
+        "SC-8",
+        "SC-12",
+        "SC-13"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC6.8",
+      "domain": "CC6 Logical and Physical Access",
+      "title": "Malicious software prevention",
+      "nist_800_53": [
+        "SI-3",
+        "CM-7",
+        "SI-7"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC7.1",
+      "domain": "CC7 System Operations",
+      "title": "Configuration and vulnerability detection",
+      "nist_800_53": [
+        "CM-8",
+        "RA-5",
+        "SI-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC7.2",
+      "domain": "CC7 System Operations",
+      "title": "Anomaly and security event monitoring",
+      "nist_800_53": [
+        "AU-2",
+        "AU-6",
+        "SI-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC7.3",
+      "domain": "CC7 System Operations",
+      "title": "Security event evaluation",
+      "nist_800_53": [
+        "IR-4",
+        "IR-5",
+        "AU-6"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC7.4",
+      "domain": "CC7 System Operations",
+      "title": "Incident response execution",
+      "nist_800_53": [
+        "IR-4",
+        "IR-6",
+        "IR-8"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC7.5",
+      "domain": "CC7 System Operations",
+      "title": "Incident recovery operations",
+      "nist_800_53": [
+        "CP-10",
+        "IR-4"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC8.1",
+      "domain": "CC8 Change Management",
+      "title": "Authorized system and config changes",
+      "nist_800_53": [
+        "CM-3",
+        "CM-4",
+        "SA-10"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "CC9.1",
+      "domain": "CC9 Risk Mitigation",
+      "title": "Business disruption risk mitigation",
+      "nist_800_53": [
+        "CP-2",
+        "CP-9",
+        "RA-3"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "CC9.2",
+      "domain": "CC9 Risk Mitigation",
+      "title": "Vendor and partner risk management",
+      "nist_800_53": [
+        "SA-9",
+        "SR-3",
+        "SR-6"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "A1.1",
+      "domain": "A1 Availability",
+      "title": "Capacity planning and monitoring",
+      "nist_800_53": [
+        "CP-2",
+        "SC-5"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A1.2",
+      "domain": "A1 Availability",
+      "title": "Environmental and backup protections",
+      "nist_800_53": [
+        "CP-9",
+        "CP-10",
+        "PE-11"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "A1.3",
+      "domain": "A1 Availability",
+      "title": "Recovery plan testing",
+      "nist_800_53": [
+        "CP-4",
+        "CP-9"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "C1.1",
+      "domain": "C1 Confidentiality",
+      "title": "Confidential information identification",
+      "nist_800_53": [
+        "RA-2",
+        "SC-28"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "C1.2",
+      "domain": "C1 Confidentiality",
+      "title": "Confidential information disposal",
+      "nist_800_53": [
+        "MP-6",
+        "SI-12"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "PI1.1",
+      "domain": "PI1 Processing Integrity",
+      "title": "Processing integrity objectives",
+      "nist_800_53": [
+        "SI-7",
+        "SI-10"
+      ],
+      "mode": "auto_mapped"
+    },
+    {
+      "id": "P1.1",
+      "domain": "P1-P8 Privacy",
+      "title": "Privacy notice and consent governance",
+      "nist_800_53": [
+        "PT-2",
+        "PT-5"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "P3.1",
+      "domain": "P1-P8 Privacy",
+      "title": "Personal data collection limitation",
+      "nist_800_53": [
+        "PT-3",
+        "DM-1"
+      ],
+      "mode": "manual_only"
+    },
+    {
+      "id": "P6.1",
+      "domain": "P1-P8 Privacy",
+      "title": "Disclosure and retention controls",
+      "nist_800_53": [
+        "PT-2",
+        "SI-12"
+      ],
+      "mode": "manual_only"
+    }
+  ]
+}

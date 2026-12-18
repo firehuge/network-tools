@@ -177,6 +177,7 @@ def _ensure_col(table, col, decl):
             c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
 def migrate():
+    _ensure_col("orgs", "data_class", "TEXT NOT NULL DEFAULT 'standard'")
     _ensure_col("users", "platform_admin", "INTEGER DEFAULT 0")
     _ensure_col("users", "active", "INTEGER DEFAULT 1")
     for t in ORG_TABLES:
@@ -734,10 +735,45 @@ def org_require_mfa(oid: int, u=Depends(user), require_mfa: str = Form("0")):
         _mfa.migrate()
     except Exception:
         pass
+    _ensure_col("orgs", "data_class", "TEXT NOT NULL DEFAULT 'standard'")
+    if not flag:
+        dc_row = q_raw("SELECT COALESCE(data_class,'standard') dc FROM orgs WHERE id=?", (oid,))
+        if dc_row and str(dc_row[0]["dc"]).upper() == "FTI":
+            raise HTTPException(400, "MFA cannot be disabled for an organization in IRS Pub 1075 FTI mode")
     ex("UPDATE orgs SET require_mfa=? WHERE id=?", (flag, oid))
     audit(u, f"org {oid}: require_mfa={'on' if flag else 'off'}")
     msg = ("MFA is now required for members of this organization. Existing accounts are not changed; they must enroll on next use."
            if flag else "MFA is no longer required for this organization. Members who already enrolled keep their authenticator.")
+    return go("/orgs", msg)
+
+@router.post("/orgs/{oid}/data_class")
+def org_data_class(oid: int, u=Depends(user), data_class: str = Form("standard")):
+    """Set organization data classification (standard | CUI | FTI). FTI enforces IRS Pub 1075 safeguards."""
+    if not _can(u, oid):
+        raise HTTPException(403, "Only a tenant administrator of this org can change data classification")
+    dc = (data_class or "standard").strip()
+    if dc not in ("standard", "CUI", "FTI"):
+        raise HTTPException(400, "data_class must be standard, CUI, or FTI")
+    _ensure_col("orgs", "data_class", "TEXT NOT NULL DEFAULT 'standard'")
+    try:
+        from . import mfa as _mfa
+        _mfa.migrate()
+    except Exception:
+        pass
+    if dc == "FTI":
+        ex("UPDATE orgs SET data_class=?, require_mfa=1 WHERE id=?", (dc, oid))
+    else:
+        ex("UPDATE orgs SET data_class=? WHERE id=?", (dc, oid))
+    audit(u, f"org {oid}: data_class={dc}")
+    try:
+        from . import approvals
+        approvals.record("org_data_class", str(oid), f"data_class={dc}", u["username"])
+    except Exception:
+        pass
+    msg = (
+        "Data classification set to FTI (IRS Pub 1075). Mandatory MFA, export markings, and 7-year audit retention floor are now active."
+        if dc == "FTI" else f"Data classification set to {dc}."
+    )
     return go("/orgs", msg)
 
 @router.post("/orgs/{oid}/member")

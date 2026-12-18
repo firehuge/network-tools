@@ -344,9 +344,15 @@ try:
         tok_id = apiq._hash(tA1)[:12]
         aud_rows = ten.q_raw("SELECT org_id, token_id, action FROM audit WHERE token_id=?", (tok_id,))
         assert len(aud_rows) >= 6 and all(r["org_id"] == A and r["token_id"] == tok_id for r in aud_rows)
+        ALLOWED_COMPLIANCE_WRITES = {
+            ("PATCH", "/api/v1/compliance/crosswalks/{key}"),
+            ("POST", "/api/v1/compliance/audit-windows/{wid}/pbc"),
+        }
         for (m, p) in S.PUBLIC:
             if m in ("POST", "PATCH", "PUT", "DELETE"):
                 assert m != "DELETE", f"DELETE route found: {p}"
+                if (m, p) in ALLOWED_COMPLIANCE_WRITES:
+                    continue
                 for forbidden in ("/finance", "/users", "/settings", "/approvals", "/esign", "/compliance", "/roles"):
                     assert not p.startswith("/api/v1" + forbidden), f"Forbidden write route: {m} {p}"
         ok("audit rows record org_id + token_id; zero DELETE routes and zero writes on verdicts/approvals/settings/finance/users")

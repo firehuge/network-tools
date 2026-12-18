@@ -19,10 +19,13 @@ git archive HEAD app agent install deploy ansible LICENSE NOTICE THIRD_PARTY_LIC
 mkdir -p "$D/data"; echo "$SHA" > "$D/data/DEPLOYED_COMMIT"; echo "$DATE" > "$D/data/BUILD_DATE"
 tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mmit-src-$VERSION.tar.gz" "mmit-src-$VERSION"
 cp install/keys/mmit-release-ed25519.pub "$OUT/"
+python3 scripts/gen_sbom.py --output "$OUT/mmit-$VERSION.cdx.json" --version "$VERSION" --git-sha "$SHA" --build-date "$DATE" --dep-check
+RELEASE_KEY_PASSFILE="${MMIT_RELEASE_KEY_PASSFILE:-}" python3 scripts/sign_sums.py sign --key "$MMIT_RELEASE_KEY" "$OUT/mmit-$VERSION.cdx.json"
+python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub "$OUT/mmit-$VERSION.cdx.json" "$OUT/mmit-$VERSION.cdx.json.sig"
 python3 - "$OUT/release.json" "$VERSION" "$SHA" "$DATE" <<'PY'
 import json, sys
 p, v, sha, d = sys.argv[1:]
-json.dump({"name": "mmit", "version": v, "git_sha": sha, "build_date": d, "prerelease": "-" in v}, open(p, "w"), indent=2)
+json.dump({"name": "mmit", "version": v, "git_sha": sha, "build_date": d, "prerelease": "-" in v, "sbom": f"mmit-{v}.cdx.json"}, open(p, "w"), indent=2)
 PY
 (cd "$OUT" && sha256sum $(ls | grep -v '^SHA256SUMS') > SHA256SUMS)
 RELEASE_KEY_PASSFILE="${MMIT_RELEASE_KEY_PASSFILE:-}" python3 scripts/sign_sums.py sign --key "$MMIT_RELEASE_KEY" "$OUT/SHA256SUMS"

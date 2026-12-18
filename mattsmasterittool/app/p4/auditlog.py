@@ -144,7 +144,7 @@ def tick():
 def is_auditor_only(u):
     return bool(u) and not u.get("is_platform_admin") and (u.get("auditor") or (u.get("group_list") or []) == ["Auditor"])
 
-READONLY_POST_OK = ("/logout", "/theme", "/settings/mfa", "/login", "/me/timezone", "/evidence-package/build", "/evidence-package/verify")
+READONLY_POST_OK = ("/compliance/audit-windows/", "/logout", "/theme", "/settings/mfa", "/login", "/me/timezone", "/me/webauthn", "/evidence-package/build", "/evidence-package/verify")
 def enforce_readonly(request, u):
     if not is_auditor_only(u) or request.method in ("GET", "HEAD", "OPTIONS"): return
     p = request.url.path or "/"
