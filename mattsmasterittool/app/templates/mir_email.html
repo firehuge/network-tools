@@ -1,5 +1,5 @@
 {% set H = 'style="background:#DBE5F1;font-weight:bold;width:28%;padding:4px;border:1px solid #999"' %}{% set V = 'style="padding:4px;border:1px solid #999"' %}{% set N = 'style="background:#D9D9D9;font-weight:bold;width:4%;text-align:center;border:1px solid #999"' %}
-<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt"><table style="border-collapse:collapse;width:100%;max-width:900px">
+<html lang="en"><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt"><table style="border-collapse:collapse;width:100%;max-width:900px">
 <tr><td colspan="3" style="background:#B6DDE8;padding:6px;border:1px solid #999"><b style="font-size:14pt">{{cc.name or (m.source ~ ' Command Center')}}</b> ( Bridge info in Section 11 )<br>
 {% if cc.phone %}<b>{{cc.phone}}</b> Primary : Command Center Operations contact number, 24/7.<br>{% endif %}{% if cc.email %}Email {{cc.email}}{% endif %}{% if cc.dl %} · DL {{cc.dl}}{% endif %}{% if cc.address %}<br>{{cc.address}}{% endif %}</td></tr>
 <tr><td colspan="3" style="background:#FABF8F;padding:4px;border:1px solid #999"><b>{{subject}}</b> · Source: {{m.source}}</td></tr>

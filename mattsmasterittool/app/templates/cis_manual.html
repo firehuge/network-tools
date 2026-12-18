@@ -2,7 +2,7 @@
 <h1>Manual CIS checks: {{asset.name}}</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">These CIS items need a person: MMIT cannot decide them from the device config. For each one, attach the evidence, then send it to an ISSO to sign. Signed items expire and come back here. {% if vendor not in ('paloalto','fortinet') %}Read-only evidence plans are only built for Palo Alto and FortiGate.{% endif %}</p>
-<div class="card" style="display:flex;flex-wrap:wrap;gap:0.75rem">
+<div class="card u-2a32eaa1">
 {% for k, l, c in (('needs','Not started','red'),('rereview','Device changed: check again','red'),('expired','Expired','red'),('proposed','Waiting for ISSO','yellow'),('expiring','Expiring in 30 days','yellow'),('signed','Signed','green')) %}
 <div class="tile {{c if cnt[k] else ''}}"><div class="n">{{cnt[k]}}</div><div class="l">{{l}}</div></div>{% endfor %}
 </div>

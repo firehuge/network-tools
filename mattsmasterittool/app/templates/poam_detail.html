@@ -61,7 +61,7 @@
 </details>{% endif %}</td></tr>
 {% else %}<tr><td colspan="8">No open items.</td></tr>{% endfor %}</table>
 
-{% if can_write %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Add item</h2>
+{% if can_write %}<div class="card u-1b0f4999"><h2 class="u-d462248a">Add item</h2>
 <form method="post" action="/poam/{{p.id}}/items" class="grid2">
 <label>Weakness / deficiency<textarea name="weakness" rows="2" required></textarea></label>
 <label>Security control<input name="security_control" placeholder="e.g. AC-2"></label>
@@ -86,7 +86,7 @@
 <td><span class="pill {{it.risk_color}}">{{it.risk_level}}</span></td>
 <td><span class="pill green">Completed</span> <small>{{(it.completed_ts or '')[:10]}}</small></td>
 <td><small>{{(it.comments or '')[:160]}}</small></td>
-<td>{% if can_write %}<form method="post" action="/poam/items/{{it.id}}/reopen" class="row" style="gap:4px;align-items:center" data-confirm="Reopen this item? History will record the reopen.">
+<td>{% if can_write %}<form method="post" action="/poam/items/{{it.id}}/reopen" class="row u-577c5fb5" data-confirm="Reopen this item? History will record the reopen.">
 <input name="reason" placeholder="Reason (optional)" size="18"><button class="btn sm sec">Reopen</button></form>{% endif %}</td>
 </tr>{% else %}<tr><td colspan="7">None completed yet.</td></tr>{% endfor %}</table>
 {% endif %}

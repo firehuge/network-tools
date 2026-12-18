@@ -443,7 +443,8 @@ def device_sources_page(request: Request, org: str = "", msg: str = "", u=Depend
     from . import juniper_mist
     return render(request, "device_sources.html", u, orgs=orgs, org=0 if oid is None else oid, sources=panel(oid if oid is not None else 0),
                   mist=juniper_mist.panel(oid if oid is not None else 0),
-                  meraki=__import__("app.p4.meraki", fromlist=["panel"]).panel(oid if oid is not None else 0, request), msg=msg)
+                  meraki=__import__("app.p4.meraki", fromlist=["panel"]).panel(oid if oid is not None else 0, request),
+                  netbox=__import__("app.p4.netbox", fromlist=["panel"]).panel(oid if oid is not None else 0), msg=msg)
 
 
 def _save_secret(c, password):

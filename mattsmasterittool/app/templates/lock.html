@@ -1,12 +1,12 @@
 {% extends "base.html" %}{% block title %}Session locked{% endblock %}{% block body %}
-<div class="card" style="max-width:420px;margin:60px auto">
+<div class="card u-97fc9da7">
 <h1>Session locked</h1>
 <p class="muted">{{ name }}, this session was locked. Nothing was lost and you are still signed in; enter your password to continue where you were.</p>
-{% if error %}<div class="msg" role="alert" style="border-color:var(--r);background:#fee2e2;color:#7f1d1d">{{error}}</div>{% endif %}
+{% if error %}<div class="msg u-283b7d81" role="alert">{{error}}</div>{% endif %}
 {% if local %}<form method="post" action="/lock/unlock"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="hidden" name="next" value="{{ next }}">
 <label for="pw">Password</label><input id="pw" name="password" type="password" autofocus required autocomplete="current-password">
 {% if totp %}<label for="cd">Authenticator code</label><input id="cd" name="code" inputmode="numeric" autocomplete="one-time-code" required>{% endif %}
-<p><button class="btn" style="width:100%">Unlock</button></p></form>
+<p><button class="btn u-0466783d">Unlock</button></p></form>
 {% else %}<p>This account signs in through another service, so it cannot be unlocked here. Sign out and sign in again.</p>{% endif %}
 <p class="small"><a href="/logout">Sign out instead</a></p>
 </div>{% endblock %}

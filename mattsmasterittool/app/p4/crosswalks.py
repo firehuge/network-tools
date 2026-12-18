@@ -913,8 +913,9 @@ async def web_crosswalk_attest(
     oid = _active_org_for_user(u, org_id)
     if oid is None or not _can_edit(u, oid):
         raise HTTPException(403, "Admin or ISSO access required")
-    ev_bytes = await evidence.read() if evidence and evidence.filename else None
-    ev_name = evidence.filename if evidence and evidence.filename else ""
+    from .. import security as sec
+    ev_bytes = await sec.read_upload_limited(evidence, max_bytes=32 * 1024 * 1024, allow_ext=sec.EVIDENCE_UPLOAD_EXT) if evidence and evidence.filename else None
+    ev_name = sec.safe_filename(evidence.filename) if ev_bytes is not None else ""
     try:
         save_attestation(oid, "crosswalk", key, req_id, status, u["username"], note=note, expires=expires, evidence_name=ev_name, evidence_bytes=ev_bytes)
     except ValueError as e:
@@ -931,7 +932,8 @@ async def web_crosswalk_import_text(key: str, org_id: str = Form(""), file: Uplo
     is_adm = bool(u.get("is_platform_admin") or u.get("is_admin") or (oid is not None and oid in set(ten.admin_orgs(u))))
     if oid is None or not is_adm:
         raise HTTPException(403, "Administrator access required to import licensed descriptions")
-    raw = (await file.read()).decode("utf-8", errors="replace")
+    from .. import security as sec
+    raw = (await sec.read_upload_limited(file, max_bytes=10 * 1024 * 1024, allow_ext={".csv", ".json", ".txt"})).decode("utf-8", errors="replace")
     valid_ids = {r["id"] for r in load_crosswalks()[key]["requirements"]}
     entries: list[tuple[str, str]] = []
     if (file.filename or "").lower().endswith(".json") or raw.lstrip().startswith(("{", "[")):
@@ -1025,8 +1027,9 @@ async def web_overlay_attest(
     oid = _active_org_for_user(u, org_id)
     if oid is None or not _can_edit(u, oid):
         raise HTTPException(403, "Admin or ISSO access required")
-    ev_bytes = await evidence.read() if evidence and evidence.filename else None
-    ev_name = evidence.filename if evidence and evidence.filename else ""
+    from .. import security as sec
+    ev_bytes = await sec.read_upload_limited(evidence, max_bytes=32 * 1024 * 1024, allow_ext=sec.EVIDENCE_UPLOAD_EXT) if evidence and evidence.filename else None
+    ev_name = sec.safe_filename(evidence.filename) if ev_bytes is not None else ""
     try:
         save_attestation(oid, "overlay", key, req_id, status, u["username"], note=note, expires=expires, evidence_name=ev_name, evidence_bytes=ev_bytes)
     except ValueError as e:

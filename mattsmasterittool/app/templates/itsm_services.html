@@ -3,7 +3,7 @@
 <p class="muted">IT services, owners, tiers and SLA targets (ISO/IEC 20000-1:2018 clause 8.2.4). Link CMDB assets to see impact, open incidents and active changes per service.</p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="row"><a class="btn sec sm {{'on' if not status}}" href="/services">Active</a>{% for x in statuses %}<a class="btn sec sm {{'on' if status==x}}" href="/services?status={{x|urlencode}}">{{x}}</a>{% endfor %}</div>
-<div class="card"><table class="dense" id="svc-table"><thead><tr><th>Service</th><th>Owner</th><th>Tier</th><th>SLA policy</th><th>Customer scope</th><th>Status</th><th>Assets</th><th>Open incidents</th><th>Active changes</th></tr></thead><tbody>
+<div class="card"><table class="dense" id="svc-table"><thead><tr><th scope="col">Service</th><th scope="col">Owner</th><th scope="col">Tier</th><th scope="col">SLA policy</th><th scope="col">Customer scope</th><th scope="col">Status</th><th scope="col">Assets</th><th scope="col">Open incidents</th><th scope="col">Active changes</th></tr></thead><tbody>
 {% for s in rows %}<tr><td><a href="/services/{{s.id}}">{{s.name}}</a></td><td>{{s.owner_group or ''}}{% if s.owner_user %} · {{s.owner_user}}{% endif %}</td><td>{{s.tier or '—'}}</td><td>{{s.sla_policy or 'Standard'}}</td><td>{{s.customer_scope or '—'}}</td>
 <td><span class="pill {{'green' if s.status=='Operational' else 'red' if s.status=='Outage' else 'grey' if s.status=='Retired' else 'yellow'}}">{{s.status}}</span></td><td>{{s.n_assets}}</td><td>{{s.n_inc}}</td><td>{{s.n_chg}}</td></tr>
 {% else %}<tr><td colspan="9" class="muted">No services yet. Add your first IT service below.</td></tr>{% endfor %}</tbody></table></div>

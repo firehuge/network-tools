@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}
 <h1>CAB agenda</h1><p class="muted">Changes waiting for authorization, emergency first, then by risk and window (ITIL change enablement; ISO/IEC 20000-1:2018 clause 8.5.1). Decisions use the change record's e-signed approval.</p>
-<div class="card"><h2>Awaiting authorization ({{pend|length}})</h2><table class="dense" id="cab-table"><thead><tr><th>Change</th><th>Type</th><th>Risk</th><th>Window</th><th>Waiting on</th><th>Flags</th><th></th></tr></thead><tbody>
+<div class="card"><h2>Awaiting authorization ({{pend|length}})</h2><table class="dense" id="cab-table"><thead><tr><th scope="col">Change</th><th scope="col">Type</th><th scope="col">Risk</th><th scope="col">Window</th><th scope="col">Waiting on</th><th scope="col">Flags</th><th scope="col"></th></tr></thead><tbody>
 {% for c in pend %}<tr><td><a href="/changes/{{c.id}}">{{itsm_ckey(c)}}</a> {{c.title}}<div class="muted small">by {{c.requester}}</div></td><td><span class="pill {{'red' if c.change_type=='Emergency' else 'grey'}}">{{c.change_type}}</span></td>
 <td><span class="pill {{'red' if c.risk=='High' else 'yellow' if c.risk=='Medium' else 'green'}}">{{c.risk}}</span></td><td class="small">{{c.start or 'unscheduled'}}{% if c.end %} → {{c.end}}{% endif %}</td>
 <td>{{c.step_label or c.step_group}}</td><td>{% for f in c.freeze %}<span class="pill red" title="Change freeze">❄ {{f}}</span>{% endfor %}{% if c.blockers %}<span class="pill yellow" title="{{c.blockers|join('; ')}}">Not ready</span>{% endif %}</td>

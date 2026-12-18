@@ -15,5 +15,5 @@
 <p class="muted">Reads sysName, sysDescr, model, and serial (ENTITY-MIB). SNMPv3 secrets are stored encrypted; nothing is echoed back. v2c is not used.</p></form>
 {% if results %}<h2>Results</h2><table><tr><th>IP</th><th>Found</th><th>Detail</th></tr>{% for ip,d,err in results %}<tr><td>{{ip}}</td><td><span class="pill {{'green' if d else 'grey'}}">{{'yes' if d else 'no answer'}}</span></td>
 <td>{% if d %}<b>{{d.sysName or ''}}</b> {{d.vendor or ''}} {{d.model or ''}} {{d.serial or ''}}<br><small>{{(d.sysDescr or '')[:140]}}</small>{% else %}<small>{{err}}</small>{% endif %}</td></tr>{% endfor %}</table>{% endif %}</div>
-<div class="card"><h2 style="margin-top:0">Device-side config (copy & paste)</h2><p class="muted">Replace &lt;authpass&gt;/&lt;privpass&gt; on the device. Only this server is allowed to poll.</p>
+<div class="card"><h2 class="u-d462248a">Device-side config (copy & paste)</h2><p class="muted">Replace &lt;authpass&gt;/&lt;privpass&gt; on the device. Only this server is allowed to poll.</p>
 {% for vname, text in snip.items() %}<details><summary><b>{{vname}}</b></summary><div class="copy"><button type="button" class="btn sm" data-onclick="cp" data-args='["$this"]'>📋 Copy</button><pre>{{text}}</pre></div></details>{% endfor %}</div></div>{% endblock %}

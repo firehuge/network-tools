@@ -2,7 +2,7 @@
 <div class="msg">⚠️ This command contains a one-time enrollment token. <b>It is shown only once</b>, is valid for {{hours}} h and {{max_uses}} machine(s). Do not paste it into chat or tickets.</div>
 {% if ca %}<p class="muted">Pinned certificate SHA-256: <code>{{ca.sha256_colon}}</code> ({{ca.subject}}). The installer refuses to continue if the certificate it downloads does not match.</p>{% endif %}
 {% for title, cmd in cmds %}<h3>{{title}}</h3><div class="copy cmdbox"><button type="button" class="btn sm cpy" data-copy>📋 Copy</button><pre>{{cmd}}</pre></div>{% endfor %}
-<div class="live" id="live" data-status="/monitoring/agents/enrollments/{{eid}}/status" style="border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0" aria-live="polite"><b id="live-title">Waiting for agent…</b><div id="live-list" class="muted"></div></div>
-<div class="card"><h2 style="margin-top:0">What happens next</h2><ol><li>The installer enrolls with <code>{{base}}</code> and receives its own agent key. The enrollment token is then used up.</li>
+<div class="live u-42c0e5cf" id="live" data-status="/monitoring/agents/enrollments/{{eid}}/status" aria-live="polite"><b id="live-title">Waiting for agent…</b><div id="live-list" class="muted"></div></div>
+<div class="card"><h2 class="u-d462248a">What happens next</h2><ol><li>The installer enrolls with <code>{{base}}</code> and receives its own agent key. The enrollment token is then used up.</li>
 <li>The machine appears in the CMDB automatically on its first check-in (within 1 minute).</li><li>Check <a href="/monitoring/agents">Agents</a> for "last seen". Rotate or revoke the key there at any time.</li></ol></div>
 <script src="/static/agents.js?v={{ asset_v }}" defer></script>{% endblock %}

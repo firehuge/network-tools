@@ -4,4 +4,4 @@
 {% for c in rows %}<tr><td><a href="/circuits/{{c.id}}"><b>{{c.carrier}} {{c.circuit_id}}</b></a>{% if c.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{c.ctype}} {{c.bandwidth}}</td><td>{{c.a_site}} ↔ {{c.z_site}}</td>
 <td><span class="pill {{c.color}}">{{c.why}}</span></td><td>{% if c.asset_id %}<a href="/assets/{{c.asset_id}}">{{c.aname}}</a> {{c.ifname or ''}}{% endif %}</td><td>${{'{:,.0f}'.format(c.monthly_cost or 0)}}</td>
 <td><span class="pill {{c.rcolor}}">{{c.renewal_date or '—'}}</span></td><td><small>{{c.support_phone or ''}}</small></td></tr>{% endfor %}</table>
-<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Add circuit</h2>{% set c = {} %}{% include "_circuit_form.html" %}</div>{% endblock %}
+<div class="card u-1b0f4999"><h2 class="u-d462248a">Add circuit</h2>{% set c = {} %}{% include "_circuit_form.html" %}</div>{% endblock %}

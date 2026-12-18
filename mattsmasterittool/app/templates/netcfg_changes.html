@@ -13,8 +13,8 @@
 <td>{% if r.change_id %}<a href="/changes/{{r.change_id}}">{{r.change_key or ('#' ~ r.change_id)}}</a>{% if r.ctitle %}<br><small class="muted">{{r.ctitle[:80]}}</small>{% endif %}{% elif r.note %}<small class="muted">{{r.note[:80]}}</small>{% else %}—{% endif %}</td>
 <td><a class="btn sm" href="{{r.diff}}">Side-by-side diff</a>
 {% if can_edit and r.status=='Unapproved' %}
-<form method="post" action="/netcfg/changes/{{r.id}}/link" class="row" style="display:inline" data-noconfirm><input type="hidden" name="back" value="/netcfg/changes"><input name="change" list="chg-list" placeholder="Approved change" required size="18"><button class="btn sm sec">Link ticket</button></form>
-<form method="post" action="/netcfg/changes/{{r.id}}/ack" class="row" style="display:inline" data-noconfirm><input type="hidden" name="back" value="/netcfg/changes"><input name="note" placeholder="Why this is OK" required size="24"><button class="btn sm sec">Acknowledge</button></form>
+<form method="post" action="/netcfg/changes/{{r.id}}/link" class="row u-cccfa456" data-noconfirm><input type="hidden" name="back" value="/netcfg/changes"><input name="change" list="chg-list" placeholder="Approved change" required size="18"><button class="btn sm sec">Link ticket</button></form>
+<form method="post" action="/netcfg/changes/{{r.id}}/ack" class="row u-cccfa456" data-noconfirm><input type="hidden" name="back" value="/netcfg/changes"><input name="note" placeholder="Why this is OK" required size="24"><button class="btn sm sec">Acknowledge</button></form>
 {% endif %}</td></tr>
 {% else %}<tr><td colspan="6">{{ ui.empty_state("No config changes recorded yet", "After two backups of a device, MMIT will list each change here. Pull a config now from Device configs.", [("/netcfg", "Device configs")]) }}</td></tr>{% endfor %}</table>
 {% if can_edit %}<datalist id="chg-list">{% for c in cand %}<option value="{{c.change_key or c.id}}">{{c.title}} ({{c.status}})</option>{% endfor %}</datalist>{% endif %}

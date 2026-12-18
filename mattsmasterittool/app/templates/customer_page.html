@@ -5,7 +5,7 @@
 <p class="muted">Customer page · org #{{org.id}}. Contact emails are stored for reference only; MMIT does not send messages from this page.</p>
 
 <div class="card">
-  <h2 style="margin-top:0">Contacts</h2>
+  <h2 class="u-d462248a">Contacts</h2>
   <table><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Roles</th><th>Status</th></tr>
   {% for c in contacts %}
   <tr><td><a href="/contacts/{{c.id}}">{{c.name}}</a></td><td>{{c.title or ''}}</td><td>{{c.email or ''}}</td>
@@ -17,16 +17,16 @@
 </div>
 
 <div class="card">
-  <h2 style="margin-top:0">Charge codes</h2>
+  <h2 class="u-d462248a">Charge codes</h2>
   <table><tr><th>Code</th><th>Description</th><th>Start</th><th>End</th><th>Status</th><th>Default</th>{% if can_edit %}<th></th>{% endif %}</tr>
   {% for x in codes %}
   <tr>
     <td><code>{{x.code}}</code></td><td>{{x.description or ''}}</td><td>{{x.start_date or ''}}</td><td>{{x.end_date or ''}}</td>
     <td>{{x.status}}</td><td>{% if x.is_default %}yes{% endif %}</td>
     {% if can_edit %}<td>
-      <form method="post" action="/orgs/{{org.id}}/charge-codes/{{x.id}}" class="row" style="flex-wrap:wrap">
+      <form method="post" action="/orgs/{{org.id}}/charge-codes/{{x.id}}" class="row u-62da0679">
         <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
-        <input name="code" value="{{x.code}}" style="width:7rem" required>
+        <input class="u-dafcc80e" name="code" value="{{x.code}}" required>
         <input name="description" value="{{x.description or ''}}" placeholder="description">
         <input type="date" name="start_date" value="{{x.start_date or ''}}">
         <input type="date" name="end_date" value="{{x.end_date or ''}}">
@@ -39,7 +39,7 @@
   {% else %}<tr><td colspan="7" class="muted">No charge codes yet.</td></tr>{% endfor %}
   </table>
   {% if can_edit %}
-  <form method="post" action="/orgs/{{org.id}}/charge-codes" class="row" style="flex-wrap:wrap;margin-top:8px">
+  <form method="post" action="/orgs/{{org.id}}/charge-codes" class="row u-3ec4c776">
     <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
     <input name="code" placeholder="code" required>
     <input name="description" placeholder="description">

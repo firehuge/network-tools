@@ -1,4 +1,38 @@
-{% extends "base.html" %}{% block title %}Device sources{% endblock %}{% block body %}
+{% extends "base.html" %}{% block title %}Device sources
+{% if netbox %}{% set c = netbox.c or {} %}
+<div class="card" id="source-netbox"><h2>NetBox CMDB / IPAM (beta, read-only)</h2>
+<p class="muted small">Read-only sync of sites, devices, prefixes and optional IP addresses from NetBox over HTTPS GET. Devices link into this customer's CMDB asset inventory; prefixes link into IPAM subnets. Off by default.</p>
+<form method="post" action="/integrations/netbox/save"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}">
+<label><input type="checkbox" name="enabled" value="1" {{'checked' if c.enabled}}> Connection on</label>
+<div class="row">
+<label>Server URL <input name="base_url" value="{{c.base_url or ''}}" placeholder="https://netbox.example.com" autocomplete="off"></label>
+<label>Authentication header <select name="auth_scheme">{% for k, lbl in netbox.schemes %}<option value="{{k}}" {{'selected' if (c.auth_scheme or 'auto')==k}}>{{lbl}}</option>{% endfor %}</select></label>
+</div>
+<label>API token <input type="password" name="api_token" value="" autocomplete="new-password" placeholder="{{'saved (leave blank to keep)' if c.has_token else 'NetBox v3 Token or v4 nbt_... token'}}"></label>
+<label><input type="checkbox" name="verify_tls" value="1" {{'checked' if c.get('verify_tls', 1)}}> Check the server TLS certificate (recommended)</label>
+<label><input type="checkbox" name="sync_ips" value="1" {{'checked' if c.get('sync_ips', 1)}}> Also sync IP addresses into matching IPAM subnets</label>
+<p><button class="btn green">Save</button></p></form>
+{% if netbox.c %}<p>{% if c.enabled %}<span class="pill green">On</span>{% else %}<span class="pill grey">Off</span>{% endif %}
+{% if c.last_test_ts %} Last test {{c.last_test_ts}}: {% if c.last_test_ok %}<span class="pill green">passed</span>{% else %}<span class="pill red">failed</span>{% endif %} <span class="small">{{c.last_test_msg}}</span>{% endif %}
+{% if c.last_sync_ts %} <span class="small">Last sync {{c.last_sync_ts}}: {{c.last_sync_msg}}</span>{% endif %}</p>
+<div class="row">
+<form method="post" action="/integrations/netbox/test"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Test connection</button></form>
+{% if c.enabled %}<form method="post" action="/integrations/netbox/sync"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Sync now</button></form>{% endif %}
+<form method="post" action="/integrations/netbox/delete" data-confirm="Turn this NetBox connection off and erase the saved API token?"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm ghost">Disconnect</button></form>
+</div>
+{% if netbox.sites %}<h3>Synced sites ({{netbox.sites|length}})</h3>
+<table class="dense" aria-label="Synced NetBox sites"><thead><tr><th scope="col">Site</th><th scope="col">Region</th><th scope="col">Status</th><th scope="col">Devices</th><th scope="col">State</th></tr></thead><tbody>
+{% for s in netbox.sites %}<tr><td>{{s.name}}</td><td class="small">{{s.region or ''}}</td><td class="small">{{s.status}}</td><td class="small">{{s.device_count}}</td><td class="small">{{'present' if s.present else 'not seen in last sync'}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if netbox.devices %}<h3>Synced devices ({{netbox.devices|length}})</h3>
+<table class="dense" aria-label="Synced NetBox devices"><thead><tr><th scope="col">Device</th><th scope="col">Vendor</th><th scope="col">Model</th><th scope="col">Site</th><th scope="col">IP</th><th scope="col">Status</th><th scope="col">State</th></tr></thead><tbody>
+{% for d in netbox.devices %}<tr><td>{% if d.asset_id %}<a href="/assets/{{d.asset_id}}">{{d.name}}</a>{% else %}{{d.name}}{% endif %}</td><td class="small">{{d.manufacturer or ''}}</td><td class="small">{{d.device_type or ''}}</td><td class="small">{{d.site_name or ''}}</td><td class="small">{{d.primary_ip or ''}}</td><td class="small">{{d.status or ''}}</td><td class="small">{{'present' if d.present else 'not seen in last sync'}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if netbox.prefixes %}<h3>Synced IPAM prefixes ({{netbox.prefixes|length}})</h3>
+<table class="dense" aria-label="Synced NetBox IPAM prefixes"><thead><tr><th scope="col">Prefix</th><th scope="col">VRF</th><th scope="col">Site</th><th scope="col">VLAN</th><th scope="col">Status</th><th scope="col">Description</th></tr></thead><tbody>
+{% for p in netbox.prefixes %}<tr><td>{{p.prefix}}</td><td class="small">{{p.vrf or 'global'}}</td><td class="small">{{p.site_name or ''}}</td><td class="small">{{p.vlan_id or ''}}</td><td class="small">{{p.status or ''}}</td><td class="small">{{p.description or ''}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% else %}<p class="muted">Not set up for this customer yet.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}{% block body %}
 {% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
 <div class="lv-head"><h1>Device sources</h1>
 {% if orgs|length > 1 %}<form method="get" class="row"><label>Customer <select name="org">{% for oid, name in orgs %}<option value="{{oid}}" {{'selected' if oid==org}}>{{name}}</option>{% endfor %}</select></label><button class="btn sm sec">Open</button></form>{% endif %}</div>

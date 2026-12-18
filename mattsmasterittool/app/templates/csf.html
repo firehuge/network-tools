@@ -10,11 +10,11 @@
 {% if d.docs|length > 1 %}<label>Crosswalk <select name="ref" aria-label="Crosswalk document">{% for x in d.docs %}<option {{'selected' if x==d.ref}}>{{x}}</option>{% endfor %}</select></label>{% endif %}
 {% if orgs %}<label>Customer <select name="org" aria-label="Customer"><option value="">All</option>{% for o in orgs %}<option value="{{o.id}}" {{'selected' if sc.org==o.id|string}}>{{o.name}}</option>{% endfor %}</select></label>{% endif %}
 <button class="btn sm">Apply</button>{% if request.query_params.function or request.query_params.tier or request.query_params.asset or request.query_params.org or request.query_params.ref %}<a class="btn sec sm" href="/compliance/csf">Clear</a>{% endif %}
-{% if admin %}<span style="margin-left:auto"><a class="btn sec sm" href="/compliance/csf/import">Import crosswalk</a></span>{% endif %}</form>
+{% if admin %}<span class="u-6d000617"><a class="btn sec sm" href="/compliance/csf/import">Import crosswalk</a></span>{% endif %}</form>
 <h2>Functions</h2>
-<div class="row" style="flex-wrap:wrap;gap:.75rem">
+<div class="row u-2e9b25c7">
 {% for f in d.funcs %}{% set c = f.counts %}{% set tot = (c['satisfied']+c['partial']+c['not satisfied']+c['unknown']) or 1 %}
-<a class="card" style="min-width:15rem;text-decoration:none" href="/compliance/csf/{{f.id}}" aria-label="{{f.title}}: {{ (f.pct|string ~ '% satisfied') if f.pct is not none else 'no scored subcategories' }}"><b>{{f.title}}</b> <span class="muted">{{f.id}}</span><br>
+<a class="card u-5782e114" href="/compliance/csf/{{f.id}}" aria-label="{{f.title}}: {{ (f.pct|string ~ '% satisfied') if f.pct is not none else 'no scored subcategories' }}"><b>{{f.title}}</b> <span class="muted">{{f.id}}</span><br>
 <span class="pill {{ {'not satisfied':'red','partial':'yellow','satisfied':'green'}.get(f.status,'grey') }}">{{f.status}}</span> {{ (f.pct|string ~ '%') if f.pct is not none else 'n/a' }}
 <svg width="200" height="10" role="img" aria-label="Status mix for {{f.title}}"><rect x="0" y="0" width="200" height="10" fill="#ddd"/>{% set ns = namespace(x=0) %}{% for k,col in [('satisfied','#2e7d32'),('partial','#f9a825'),('unknown','#9e9e9e'),('not satisfied','#c62828')] %}{% set w = 200*c[k]/tot %}<rect x="{{ns.x}}" y="0" width="{{w}}" height="10" fill="{{col}}"/>{% set ns.x = ns.x + w %}{% endfor %}</svg></a>{% endfor %}</div>
 <table class="dense"><caption class="sr-only">Subcategory status counts per Function</caption><thead><tr><th scope="col">Function</th><th scope="col">Status</th><th scope="col">Satisfied %</th><th scope="col">Satisfied</th><th scope="col">Partial</th><th scope="col">Not satisfied</th><th scope="col">Unknown</th><th scope="col">N/A</th><th scope="col">No mapping</th></tr></thead><tbody>

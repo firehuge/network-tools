@@ -12,7 +12,7 @@
 <div class="f wide"><label for="t_desc">Description</label><textarea id="t_desc" name="description" rows="8" placeholder="Steps to reproduce, impact, when it started, anything you already tried."></textarea></div>
 </div>
 <p class="muted">P1 tickets raise a critical alert to on-call. When a device is chosen, the ticket belongs to that device's customer. SLA due time is set from the priority.</p>
-<fieldset class="f wide" id="itsm-new" style="border:0;padding:0;margin:0"><label>Type</label><div class="seg">{% for y in itsm_types %}<label><input type="radio" name="ticket_type" value="{{y}}" {{'checked' if loop.first}}> {{y}}</label> {% endfor %}</div>
+<fieldset class="f wide u-e8f267a8" id="itsm-new"><label>Type</label><div class="seg">{% for y in itsm_types %}<label><input type="radio" name="ticket_type" value="{{y}}" {{'checked' if loop.first}}> {{y}}</label> {% endfor %}</div>
 <details><summary class="small">Set priority from impact × urgency (recommended)</summary><div class="row"><label>Impact <select name="impact"><option value="">—</option>{% for y in itsm_impacts %}<option>{{y}}</option>{% endfor %}</select></label>
 <label>Urgency <select name="urgency"><option value="">—</option>{% for y in itsm_urgencies %}<option>{{y}}</option>{% endfor %}</select></label>
 <label>Service <select name="service_id"><option value="">—</option>{% for s in itsm_services() %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select></label></div><p class="muted small">When both are set, the priority is calculated (P1–P4) and the SLA targets follow.</p></details></fieldset>

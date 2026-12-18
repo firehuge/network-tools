@@ -17,7 +17,7 @@
 <p class="muted">MMIT never checks by itself. <b>Check for updates</b> makes one read-only request to the GitHub Releases API (<code>mmit-v*</code> tags) now. No install ID, telemetry or usage data is sent.
 <b>Download and verify</b> keeps a release only if its SHA256SUMS is signed by the MMIT release key built into MMIT and the package matches it. Installing is the safe upgrade script ({{update_kind}} install), run by an administrator.
 Offline or air-gapped? Use <b>Get the latest version</b>, then <code>python -m app.updates --from &lt;folder&gt;</code>. Proxy: <code>MMIT_UPDATE_PROXY</code> or <code>HTTPS_PROXY</code>.</p>
-<form method="post" action="/about/update-check#updates" class="row" data-busy="Checking GitHub Releases…" style="gap:0.75rem;align-items:center;flex-wrap:wrap">
+<form method="post" action="/about/update-check#updates" class="row u-49548065" data-busy="Checking GitHub Releases…">
   <input type="hidden" name="action" value="check">
   <label><input type="checkbox" name="pre" value="1" {% if update_pre %}checked{% endif %}> Include pre-releases</label>
   <button class="btn sm">Check for updates</button>
@@ -52,20 +52,20 @@ Offline or air-gapped? Use <b>Get the latest version</b>, then <code>python -m a
     <a href="/login" id="upd-signin" hidden>Sign in again</a>
   </div>
 </div>
-{% if update_result %}<div style="margin-top:1rem">{{ update_html|safe }}</div>
-{% if update_result.private_warning %}<div class="upd-msg warn" id="upd-private" role="note" style="margin-top:0.5rem"><b>Private build.</b> {{ update_result.private_warning }}</div>{% endif %}
+{% if update_result %}<div class="u-2239d6d5">{{ update_html|safe }}</div>
+{% if update_result.private_warning %}<div class="upd-msg warn u-3dc98b5e" id="upd-private" role="note"><b>Private build.</b> {{ update_result.private_warning }}</div>{% endif %}
 {% if update_result.status == 'update-available' and update_result.signed %}
-<form method="post" action="/about/update-check#updates" data-busy="Downloading &amp; verifying SHA-256 + Ed25519 signature…" style="margin-top:0.75rem"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if update_pre else '' }}"><button class="btn sm">Download and verify</button></form>
+<form class="u-43cfd349" method="post" action="/about/update-check#updates" data-busy="Downloading &amp; verifying SHA-256 + Ed25519 signature…"><input type="hidden" name="action" value="download"><input type="hidden" name="pre" value="{{ '1' if update_pre else '' }}"><button class="btn sm">Download and verify</button></form>
 {% endif %}{% endif %}
-{% if update_ready %}<div class="card" style="margin-top:1rem" id="install"><h3 style="margin-top:0">Install MMIT {{update_ready.version}} (verified)</h3>
+{% if update_ready %}<div class="card u-2239d6d5" id="install"><h3 class="u-d462248a">Install MMIT {{update_ready.version}} (verified)</h3>
 <p class="muted">Signature {{update_ready.key_id}} valid and SHA-256 {{update_ready.sha256[:16]}}… matches. Installing runs as a separate system service that re-verifies first; the MMIT web app never runs as root.</p>
 <form method="post" action="/about/update-install#install" data-busy="Sending the install request to the upgrade service…"><input type="hidden" name="version" value="{{update_ready.version}}"><input type="hidden" name="tzoffset" id="tzoff" value="0">
 <p><label><input type="checkbox" name="ack" value="1" required> I understand: {{update_disclaimer}}</label></p>
-<p class="row" style="gap:.75rem;align-items:center;flex-wrap:wrap"><label><input type="radio" name="when" value="now" checked> Install now</label>
+<p class="row u-7d66e7c1"><label><input type="radio" name="when" value="now" checked> Install now</label>
 <label><input type="radio" name="when" value="later"> Schedule later at <input type="datetime-local" name="at"></label>
 <button class="btn sm">Install</button></p></form>
 <script nonce="{{ csp_nonce() }}">document.getElementById('tzoff').value=new Date().getTimezoneOffset();</script></div>{% endif %}
-{% if update_state and update_state.request %}<div id="upd-static"><p style="margin-bottom:0"><b>Install requested:</b> MMIT {{update_state.request.version}} by {{update_state.request.requested_by}}.</p>
+{% if update_state and update_state.request %}<div id="upd-static"><p class="u-ef0b7a11"><b>Install requested:</b> MMIT {{update_state.request.version}} by {{update_state.request.requested_by}}.</p>
 <form method="post" action="/about/update-install/cancel#updates"><button class="btn sm sec">Cancel</button></form></div>{% endif %}
 {% if update_state and update_state.result %}<p class="muted">Last install: MMIT {{update_state.result.version}}: {{update_state.result.status}} ({{update_state.result.ts}}). {{update_state.result.message}}</p>{% endif %}
 <script nonce="{{ csp_nonce() }}">

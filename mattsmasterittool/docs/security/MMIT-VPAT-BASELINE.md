@@ -1,15 +1,26 @@
-# MMIT Accessibility Conformance Baseline (WCAG 2.1 Level AA / Section 508)
+# MMIT Accessibility Conformance Report (VPAT 2.5 Baseline — WCAG 2.1 Level A / AA)
 
-**Product:** MMIT (Public Beta) | **Date:** 2026-12-18 | **Evaluation Method:** Automated `axe-core` e2e suite + manual keyboard/theme review across light and dark modes.
+**Product:** Matt's Master IT Tool (MMIT) Public Beta (`0.45.0-beta.1`)  
+**Evaluation Method:** Automated `axe-core` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`) audit across 13 primary pages and interactive states (Login, Home light & dark, Compliance Hub, Devices, Tickets, Changes, Service Catalog, Reports, Device Sources, Settings/Admin, Command Palette, Activity Drawer) plus keyboard focus-trap verification (`tests/test_b35_wcag_aa.py`).
 
-| Criterion | Level | Status | Notes |
+## Summary of `0.45.0-beta.1` Accessibility Improvements (B-35)
+
+- **Automated `axe-core` result:** **0 rule hits / 0 node violations** across all 13 audited pages and states (down from 34 rule hits / 261 node violations prior to `0.45.0-beta.1`).
+- **Landmarks & Document Structure:** `lang="en"` on root document, `<main tabindex="-1">` skip target, `scope="col"` table headers across shared and hub templates, and explicit `<label for>` associations.
+- **Non-Text Content (Charts & SVGs):** `role="img"`, `<title>`, and `.sr-only` text alternatives on charts (`chart.js`, `asset.html`, `topology.html`, `dcim_pdus.html`, `sprs.html`).
+- **Keyboard & Focus Management:** `window.mmitTrapFocus()` implementing Tab focus trapping, Escape dismissal, and focus restoration on Command Palette, Activity Drawer (`aria-modal="true"`), and Keyboard Shortcuts dialog, plus visible `:focus-visible` outlines.
+- **Visual Contrast & Links:** WCAG 2.1 AA contrast compliance verified in both light and dark themes, with inline link underlines for non-color link distinction.
+
+## WCAG 2.1 Conformance Table (Honest Self-Assessment)
+
+| Criteria Group | Level | Conformance | Remarks & Verification |
 |---|---|---|---|
-| 1.1.1 Non-text Content | A | Partially Supports | Standard UI icons/images labeled; complex chart text alternatives tracked in B-35. |
-| 1.3.1 Info and Relationships | A | Partially Supports | Semantic headings and landmarks in place; stacked responsive table `scope` pass tracked in B-35. |
-| 1.4.3 Contrast (Minimum) | AA | Partially Supports | High-contrast dark and light themes verified by automated checks; secondary badge contrast pass tracked in B-35. |
-| 2.1.1 Keyboard | A | Supports | Core navigation, forms, and dialogs operable via keyboard; single-key shortcut opt-out supported. |
-| 2.4.1 Bypass Blocks | A | Supports | Consistent 7-item top navigation and page structure across views. |
-| 3.1.1 Language of Page | A | Supports | `<html lang="en">` set in `base.html`. |
-| 4.1.2 Name, Role, Value | A | Partially Supports | Native HTML form controls used throughout; modal focus-trap polish tracked in B-35. |
-
-*Note: This is an honest pre-GA baseline (Beta). Full formal VPAT 2.5Rev508/WCAG publication follows completion of B-35.*
+| 1.1.1 Non-text Content | A | **Supports** | Charts and decorative/informational SVGs include `role="img"`, `<title>`, or `.sr-only` alternatives (B-35). |
+| 1.3.1 Info and Relationships | A | **Supports** | Semantic landmarks (`<main>`), `<label for>`, and `scope="col"` headers verified via `axe-core` (0 violations). |
+| 1.4.1 Use of Color | A | **Supports** | Inline link underlines and status text labels accompany color badges. |
+| 1.4.3 Contrast (Minimum) | AA | **Supports** | Light and dark themes verified at 0 `color-contrast` violations in `axe-core`. |
+| 2.1.1 Keyboard / 2.1.2 No Keyboard Trap | A | **Supports** | Modals and drawers use `mmitTrapFocus()` with Escape close and focus return; live keyboard trap checks pass. |
+| 2.4.7 Focus Visible | AA | **Supports** | Global `:focus-visible` ring enforced across interactive controls. |
+| 3.1.1 Language of Page | A | **Supports** | `<html lang="en">` present on all rendered templates. |
+| 4.1.2 Name, Role, Value | A | **Supports** | `aria-modal="true"`, accessible names, and ARIA attributes verified at 0 `axe-core` violations. |
+| Screen-Reader Manual Walkthrough (NVDA / JAWS / VoiceOver) | AA | **Partially Supports** | Automated `axe-core` and keyboard trap checks pass at 0 violations; full human screen-reader walkthrough across all 100+ routes is scheduled prior to 1.0 GA. |

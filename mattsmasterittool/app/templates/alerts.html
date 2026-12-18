@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}
-<div class="sect" style="margin-top:0"><h1>Alerts</h1><div class="row"><a class="btn sec sm" href="/monitoring">Monitoring</a><a class="btn sec sm" href="/noc">Wall display</a><a class="btn sec sm" href="/alerts/routing">Alert routing</a><a class="btn sec sm" href="/monitoring/maintenance">Maintenance windows</a></div></div>
+<div class="sect u-d462248a"><h1>Alerts</h1><div class="row"><a class="btn sec sm" href="/monitoring">Monitoring</a><a class="btn sec sm" href="/noc">Wall display</a><a class="btn sec sm" href="/alerts/routing">Alert routing</a><a class="btn sec sm" href="/monitoring/maintenance">Maintenance windows</a></div></div>
 {% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
 {% set sv_page = '/alerts' %}{% include "_saved_views.html" %}
 <nav class="al-tabs" aria-label="Alert state">{% for t in L.tabs %}<a href="{{t.url}}" class="al-tab{{' on' if t.k==L.f.tab}}" data-tab="{{t.k}}"{% if t.k==L.f.tab %} aria-current="page"{% endif %}>{{t.label}} <span class="al-n">{{t.n}}</span></a>{% endfor %}</nav>

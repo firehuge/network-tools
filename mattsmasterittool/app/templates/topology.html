@@ -34,10 +34,10 @@ Drag nodes (they stay where you put them), scroll to zoom, drag the background t
 <button class="btn sec" id="bFit">Fit to view</button><button class="btn sec" id="bRelayout">Re-layout</button><button class="btn sec" id="bReset">Reset layout</button>
 <label>Show <select id="preset"><option value="all">All</option><option value="custom">Custom</option><option value="core">Network core only</option></select></label>
 <label><input type="checkbox" id="fHosts"> Show servers / hosts</label><label><input type="checkbox" id="fHubs"> Show subnet hubs</label><label><input type="checkbox" id="fIso"> Hide isolated nodes</label>
-<small id="vcount" style="color:var(--muted)"></small>
+<small class="u-57f9e31d" id="vcount"></small>
 </div>
-<p id="legend" style="margin:6px 0"></p>
-<svg id="topo"><g id="vp"><g id="edges"></g><g id="nodes"></g></g></svg>
+<p class="u-c1fafc23" id="legend"></p>
+<svg id="topo" role="img" aria-label="Network topology diagram"><title>Network topology diagram</title><g id="vp"><g id="edges"></g><g id="nodes"></g></g></svg><p class="sr-only">Interactive network topology map showing {{ g.nodes|length if g is defined and g.nodes is defined else 0 }} node(s) and {{ g.edges|length if g is defined and g.edges is defined else 0 }} link(s).</p>
 <div id="tip"></div>
 <script nonce="{{ csp_nonce() }}" id="gdata" type="application/json">{{ g|tojson }}</script>
 <script nonce="{{ csp_nonce() }}">
@@ -179,6 +179,6 @@ syncUi();loadPins();render();})();
 </script>
 <h2>Collection status</h2><table><tr><th>Device</th><th>Source</th><th>Last</th><th>Result</th><th></th></tr>{% for r in raw %}<tr><td><a href="/assets/{{r.asset_id}}">{{r.name}}</a></td><td>{{r.label}}</td><td><small>{{r.ts}}</small></td><td>{{r.error or ('ok, ' ~ (r.sz or 0) ~ ' bytes')}}{% if r.notes and not r.error %} <small>({{r.notes}})</small>{% endif %}</td>
 <td>{% if u.is_admin or 'Network' in u.group_list %}<form method="post" action="/topology/collect"><input type="hidden" name="asset_id" value="{{r.asset_id}}"><button class="btn sec">Re-collect</button></form>{% endif %}</td></tr>{% endfor %}</table>
-{% if can_collect %}<form method="post" action="/topology/settings" class="card"><label><input type="checkbox" name="auto" value="1" {% if auto %}checked{% endif %}> Collect automatically</label> (off by default; never at startup) every <input name="interval" type="number" value="{{iv}}" style="width:5em"> min · treat a port as an access port when it has ≤ <input name="max_macs" type="number" value="{{max_macs}}" style="width:3em"> MACs <button class="btn sec">Save</button></form>{% endif %}
+{% if can_collect %}<form method="post" action="/topology/settings" class="card"><label><input type="checkbox" name="auto" value="1" {% if auto %}checked{% endif %}> Collect automatically</label> (off by default; never at startup) every <input class="u-2a82b273" name="interval" type="number" value="{{iv}}"> min · treat a port as an access port when it has ≤ <input class="u-abee3b10" name="max_macs" type="number" value="{{max_macs}}"> MACs <button class="btn sec">Save</button></form>{% endif %}
 <p><small>Neighbor API for controllers/scripts: <code>POST /api/topology/neighbors</code>, header <code>X-Topo-Token</code>, body <code>{"device": "sw1", "lldp": [{"local_port","remote_name","remote_port"}], "cdp": [...], "arp": [{"ip","mac"}], "mac": [{"mac","port"}], "ifaces": [{"name","ip","prefix"}], "routes": [{"dst","gw"}]}</code>.</small>
-{% if u.is_admin %}<form method="post" action="/topology/token" style="display:inline"><button class="btn sec">{{ 'Regenerate' if token_set else 'Generate' }} API token</button></form>{% endif %}</p>{% endblock %}
+{% if u.is_admin %}<form class="u-cccfa456" method="post" action="/topology/token"><button class="btn sec">{{ 'Regenerate' if token_set else 'Generate' }} API token</button></form>{% endif %}</p>{% endblock %}

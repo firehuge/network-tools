@@ -1,18 +1,18 @@
 {% extends "base.html" %}{% block body %}
-<div class="card" style="max-width:380px;margin:80px auto">
+<div class="card u-0f0490fb">
 <h1>Two-factor authentication</h1>
-{% if error %}<div class="msg" style="border-color:var(--r);background:#fee2e2;color:#7f1d1d">{{error}}</div>{% endif %}
+{% if error %}<div class="msg u-283b7d81">{{error}}</div>{% endif %}
 {% if has_totp or not has_key %}
 <form method="post" action="/login/mfa">
 <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
 <label>Authenticator or recovery code</label><input name="code" autofocus autocomplete="one-time-code">
-<p><button class="btn" style="width:100%">Verify</button></p>
+<p><button class="btn u-0466783d">Verify</button></p>
 </form>
 {% endif %}
 {% if has_key %}
-<p><button type="button" class="btn{{ ' sec' if has_totp }}" style="width:100%" data-wa="login">Use security key or passkey</button></p>
-<p id="wa-status" class="muted" role="status" style="text-align:center"></p>
+<p><button type="button" class="btn{{ ' sec' if has_totp }} u-0466783d" data-wa="login">Use security key or passkey</button></p>
+<p id="wa-status" class="muted u-91a87015" role="status"></p>
 <script src="/static/webauthn.js?v={{ asset_v }}" defer></script>
 {% endif %}
-<p class="muted" style="text-align:center"><a href="/login">← Back to login</a></p>
+<p class="muted u-91a87015"><a href="/login">← Back to login</a></p>
 </div>{% endblock %}

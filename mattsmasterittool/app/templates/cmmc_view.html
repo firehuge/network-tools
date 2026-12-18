@@ -4,8 +4,8 @@
 {% if a.closeout_due %}<div>Conditional close-out due {{a.closeout_due}} (180 days from the status date)</div>{% endif %}
 {% for i in st.poam['items'] %}<div class="{{'' if i.allowed else 'red'}}">{{i.id}}: {{i.why}}</div>{% endfor %}</div>
 {% for rid, objs in grid.items() %}<div class="card" id="r{{rid}}"><h3>{{rid}} {{reqs[rid].title}} <span class="muted">({{st.answers.get(rid,'not')}})</span></h3>
-{% for o in objs %}<form method="post" action="/cmmc/{{a.id}}/objective" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input type="hidden" name="objective" value="{{o.objective}}">
-<span style="min-width:90px"><b>{{o.objective}}</b></span><span class="muted" style="flex:1 1 220px">{{o.text}}{% if o.suggested %}<br>Suggested by MMIT evidence: <b>{{o.suggested}}</b> — {{o.suggested_note}}{% endif %}</span>
+{% for o in objs %}<form class="u-b5711ab0" method="post" action="/cmmc/{{a.id}}/objective"><input type="hidden" name="objective" value="{{o.objective}}">
+<span class="u-0143f2a4"><b>{{o.objective}}</b></span><span class="muted u-908fe149">{{o.text}}{% if o.suggested %}<br>Suggested by MMIT evidence: <b>{{o.suggested}}</b> — {{o.suggested_note}}{% endif %}</span>
 {% if can_write and not a.completed %}<select name="result"><option value="">Unassessed</option>{% for r in results %}<option {{'selected' if o.result==r}}>{{r}}</option>{% endfor %}</select>
 <select name="method"><option value=""></option>{% for m in methods %}<option {{'selected' if o.method==m}}>{{m}}</option>{% endfor %}</select>
 <input name="evidence" size="10" placeholder="{{o.suggested_ids|replace('[','')|replace(']','') or 'evidence ids'}}" value="{{o.evidence_ids|replace('[','')|replace(']','')}}"><input name="note" size="24" placeholder="note" value="{{o.note}}">

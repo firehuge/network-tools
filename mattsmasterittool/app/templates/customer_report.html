@@ -12,7 +12,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted noprint">On-demand report for one customer and a date range. Tenant-isolated. <b>No email</b> — download or print to PDF from the browser.</p>
 
-<form method="post" action="/reports/customer" class="card noprint row" style="gap:1rem;align-items:flex-end;flex-wrap:wrap">
+<form method="post" action="/reports/customer" class="card noprint row u-e762d1d4">
   <label>Customer
     <select name="org_id" required>
       <option value="">Select…</option>
@@ -26,14 +26,14 @@
 {% if not orgs %}<div class="card"><p>No customers yet. <a href="/setup/customer">Create a customer</a> first.</p></div>{% endif %}
 
 {% if data and org_row %}
-<div class="row noprint" style="margin:0.5rem 0;gap:0.5rem">
+<div class="row noprint u-38ab2b29">
   <button class="btn sm" data-print>🖨 Print / Save PDF</button>
   <a class="btn sm sec" href="/reports/customer.xlsx?org={{org}}&date_from={{date_from}}&date_to={{date_to}}">⬇ Download XLSX</a>
   <a class="btn sm sec" href="/reports/customer">Clear</a>
 </div>
 
 <div class="card">
-  <h2 style="margin-top:0">{{org_row.name}}</h2>
+  <h2 class="u-d462248a">{{org_row.name}}</h2>
   <p class="muted">{{date_from}} → {{date_to}} · Generated {{data.generated}}</p>
   <div class="cr-tiles">
     <div class="tile"><div class="n">{{data.assets|length}}</div><div class="l">Devices</div></div>

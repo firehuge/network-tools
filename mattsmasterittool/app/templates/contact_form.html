@@ -30,7 +30,7 @@
   <div class="wide"><h3>Role tags</h3>
     <p class="muted">Check every role that applies. Mark at most one contact as primary for a given role in this customer.</p>
     {% for r in roles %}
-    <label style="display:inline-block;margin-right:1rem">
+    <label class="u-6b2c4082">
       <input type="checkbox" name="role" value="{{r.id}}" {% if r.id in selected %}checked{% endif %}> {{r.name}}{% if r.org_id %} <span class="muted">(this customer)</span>{% endif %}
       <span class="muted"> · <input type="checkbox" name="primary" value="{{r.id}}" {% if r.id in primaries %}checked{% endif %}> primary</span>
     </label>

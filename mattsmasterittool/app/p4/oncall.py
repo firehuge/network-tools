@@ -313,8 +313,9 @@ def page_act(pid: int, act: str, u=Depends(user)):
 def page_token(request: Request, token: str):
     p = q("SELECT id, title, severity, status, ts FROM pages WHERE token=?", (token,), one=True)
     if not p: raise HTTPException(404)
-    b = "" if p["status"] == "Resolved" else (f'<form method="post"><button name="a" value="ack" style="font-size:20px">✔ Acknowledge</button> <button name="a" value="resolve" style="font-size:20px">Resolve</button></form>')
-    return HTMLResponse(f"<!doctype html><meta name=viewport content='width=device-width'><title>Page #{p['id']}</title><h2>[{p['severity']}] {__import__('html').escape(p['title'])}</h2><p>Status: <b>{p['status']}</b> · {p['ts']}</p>{b}")
+    from .. import security as _sec
+    b = "" if p["status"] == "Resolved" else '<form method="post"><button name="a" value="ack">✔ Acknowledge</button> <button name="a" value="resolve">Resolve</button></form>'
+    return HTMLResponse(f"<!doctype html><meta name=viewport content='width=device-width'><title>Page #{p['id']}</title><style nonce='{_sec.csp_nonce()}'>button{{font-size:20px}}</style><h2>[{p['severity']}] {__import__('html').escape(p['title'])}</h2><p>Status: <b>{p['status']}</b> · {p['ts']}</p>{b}")
 
 @router.post("/page/{token}")
 def page_token_act(token: str, a: str = Form("ack")):

@@ -1,11 +1,11 @@
 <div class="card" id="lifecycle">
-  <h2 style="margin-top:0">Vendor lifecycle dates</h2>
+  <h2 class="u-d462248a">Vendor lifecycle dates</h2>
   <p class="muted">End of Sale, End of Software Updates, End of Support, and Overall EOL with the vendor’s term, source, and when it was checked. Nothing is written to this asset until you click <b>Accept and fill</b>.</p>
   {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 
   <div class="grid2">
     <div>
-      <h3 style="margin-top:0">Hardware{% if a.model %} · {{a.model}}{% endif %}</h3>
+      <h3 class="u-d462248a">Hardware{% if a.model %} · {{a.model}}{% endif %}</h3>
       <table>
         <tr><th>Milestone</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th></tr>
         {% for f in (life.fields if life else []) %}
@@ -21,7 +21,7 @@
       </table>
     </div>
     <div>
-      <h3 style="margin-top:0">Software{% if a.os_version %} · {{a.os_version}}{% endif %}</h3>
+      <h3 class="u-d462248a">Software{% if a.os_version %} · {{a.os_version}}{% endif %}</h3>
       <p class="muted small">PAN-OS / OS version EOL when a lookup finds data (from endoflife.date or an accepted row).</p>
       <table>
         <tr><th>Milestone</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th></tr>
@@ -40,7 +40,7 @@
   </div>
 
   {% if can_write_life %}
-  <form method="post" action="/assets/{{a.id}}/lifecycle/lookup" class="row" style="margin:12px 0">
+  <form method="post" action="/assets/{{a.id}}/lifecycle/lookup" class="row u-d60550f6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
     <input type="hidden" name="return" value="asset">
     <button class="btn" type="submit">Look up lifecycle dates</button>
@@ -52,8 +52,8 @@
 
   {% if life and life.pending %}
     {% for prev in life.pending %}
-    <div class="card" style="background:var(--msg);margin-top:12px" id="lifecycle-preview-{{prev.id}}">
-      <h3 style="margin-top:0">Pending preview #{{prev.id}} <span class="pill yellow">unaccepted</span></h3>
+    <div class="card u-4e2bbc87" id="lifecycle-preview-{{prev.id}}">
+      <h3 class="u-d462248a">Pending preview #{{prev.id}} <span class="pill yellow">unaccepted</span></h3>
       <p class="muted">{{prev.ts}} · {{prev.who or ''}} · {{prev.payload.vendor or a.vendor}} · {{prev.payload.model or a.model}} · {{prev.payload.os_version or a.os_version}}</p>
       <p class="pill yellow">Nothing is written until you click Accept and fill.</p>
       <form method="post" action="/assets/{{a.id}}/lifecycle/preview/{{prev.id}}/accept">
@@ -63,7 +63,7 @@
         <table>
           <tr><th></th><th>Scope</th><th>Field</th><th>Proposed date</th><th>Vendor term</th><th>Current</th><th>Source</th></tr>
           {% for r in prev.payload.rows or [] %}
-          <tr {% if r.would_overwrite %}style="background:#fef3c7"{% endif %}>
+          <tr {% if r.would_overwrite %}class="hl-warn"{% endif %}>
             <td>{% if r.date and can_write_life %}<input type="checkbox" name="sel" value="{{r.scope}}:{{r.field}}" {% if not r.would_overwrite %}checked{% endif %}>{% endif %}</td>
             <td>{{r.scope}}</td>
             <td>{{ life.labels.get(r.field, r.field) }}</td>

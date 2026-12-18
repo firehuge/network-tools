@@ -3,7 +3,7 @@
 <div class="card"><div class="row"><span id="st" class="pill {{'green' if j.status=='Done' else 'red' if j.status=='Failed' else 'yellow'}}">{{j.status}}</span>
 <span>Types: <b>{{j.types}}</b></span><span>Targets: {{j.tlabel}}</span><span class="muted">queued {{j.created}} by {{j.who}}</span>
 {% if j.status in ['Queued','Running'] %}<form method="post" action="/scans/jobs/{{j.id}}/cancel" id="cf"><button class="btn sec sm">⛔ Cancel</button></form>{% endif %}</div>
-<progress id="pb" max="{{j.total or 1}}" value="{{j.progress}}" style="width:100%;height:22px"></progress>
+<progress class="u-de0dbc6d" id="pb" max="{{j.total or 1}}" value="{{j.progress}}"></progress>
 <div><b id="step">{{j.step or ''}}</b> <span id="pct"></span> <span id="sum" class="muted">{{j.summary or ''}}</span></div>
 <h3>Live log</h3><pre class="log" id="log">{{j.log}}</pre></div>
 {% if rep %}<h2>Compliance results</h2><table><tr><th>Asset</th><th>OS</th><th>Profile</th><th>Score</th><th>Summary</th><th></th></tr>{% for r in rep %}<tr><td><a href="/assets/{{r.asset_id}}">{{r.name}}</a></td><td>{{r.os or ''}}</td><td>{{r.profile or ''}}</td>

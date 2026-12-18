@@ -13,8 +13,8 @@
 {% endfor %}</table>
 
 {% if module %}
-<div class="card" style="margin-top:16px">
-<h2 style="margin-top:0">{{module}} — NULL org_id rows</h2>
+<div class="card u-1b0f4999">
+<h2 class="u-d462248a">{{module}} — NULL org_id rows</h2>
 {% if child_notes %}<p class="muted">{{child_notes}}</p>{% endif %}
 <form method="get" action="/setup/assign" class="row"><input type="hidden" name="module" value="{{module}}"><input name="q" value="{{q}}" placeholder="filter label"><button class="btn sm">Filter</button></form>
 <form method="post" action="/setup/assign/preview">
@@ -23,8 +23,8 @@
 <select name="org_id" required><option value="">— pick customer —</option>{% for o in orgs %}<option value="{{o.id}}" {% if org==o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select>
 </label>
 <label>Note (audit) <input name="note" placeholder="why / ticket #"></label>
-<div style="max-height:320px;overflow:auto;margin:8px 0">
-{% for r in rows %}<label style="display:block"><input type="checkbox" name="row" value="{{r.pk}}"> #{{r.pk}} — {{r.label}}</label>
+<div class="u-73fc221d">
+{% for r in rows %}<label class="u-2a1b75c9"><input type="checkbox" name="row" value="{{r.pk}}"> #{{r.pk}} — {{r.label}}</label>
 {% else %}<p class="muted">No matching NULL-org rows.</p>{% endfor %}
 </div>
 <button class="btn">Dry-run preview (no live change)</button>
@@ -33,8 +33,8 @@
 {% endif %}
 
 {% if preview %}
-<div class="card" style="border-color:#c90">
-<h2 style="margin-top:0">Dry-run preview — nothing changed yet</h2>
+<div class="card u-4d8c0133">
+<h2 class="u-d462248a">Dry-run preview — nothing changed yet</h2>
 <p>Batch <code>#{{preview.batch_id}}</code> → customer <b>{{preview.org_name}}</b> (org #{{preview.org_id}}): <b>{{preview.count}}</b> row(s) in <code>{{preview.module}}</code>.</p>
 {% if preview.notes %}<ul>{% for n in preview.notes %}<li>{{n}}</li>{% endfor %}</ul>{% endif %}
 <table><tr><th>Table</th><th>Row</th><th>From</th><th>To</th></tr>

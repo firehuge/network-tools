@@ -355,8 +355,8 @@ async def upload(request: Request, u=Depends(user), file: UploadFile = File(...)
     if action == "remove":
         if os.path.exists(UPLOADED): os.remove(UPLOADED)
         audit(u, "password policy: uploaded blocklist removed"); return _go("Uploaded blocklist removed")
-    data = await file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD: return _go("Blocklist file is larger than 5 MB")
+    from .. import security as sec
+    data = await sec.read_upload_limited(file, max_bytes=MAX_UPLOAD, allow_ext={".txt", ".lst", ".csv"})
     lines = sorted({ln.strip().lower() for ln in data.decode("utf-8", "ignore").splitlines() if ln.strip() and not ln.startswith("#") and len(ln.strip()) <= 128})
     if not lines: return _go("No passwords found in that file (one per line)")
     tmp = UPLOADED + ".tmp"

@@ -15,7 +15,7 @@
 <td><small>{{p.date_last_update or p.updated}}</small></td>
 </tr>{% else %}<tr><td colspan="8">No POA&amp;Ms yet.</td></tr>{% endfor %}
 </table>
-{% if can_write %}<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Create POA&amp;M</h2>
+{% if can_write %}<div class="card u-1b0f4999"><h2 class="u-d462248a">Create POA&amp;M</h2>
 <form method="post" action="/poam/new" class="grid2">
 <label>Customer organization<select name="org_id" required>{% if not orgs %}<option value="" disabled>No writable orgs</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
 <label>System name<input name="system_name" required placeholder="e.g. Boundary Protection System"></label>

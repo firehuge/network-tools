@@ -5,5 +5,5 @@
 <label>Severity<select name="severity">{% for s in ['P1','P2','P3','P4'] %}<option {{'selected' if s==ctx.sev}}>{{s}}</option>{% endfor %}</select></label></div>
 {% if ctx.a %}<p>Device: <a href="/assets/{{ctx.a.id}}">{{ctx.a.name}}</a> · serial {{(ctx.ent or {}).get('serial') or ctx.a.serial or '?'}}{% if ctx.ent %} · contract {{ctx.ent.contract_id}} {{ctx.ent.level}} exp {{ctx.ent.expires}}{% else %} · <span class="pill yellow">no entitlement on file</span>{% endif %}</p>{% endif %}
 {% if ctx.c %}<p>Circuit: {{ctx.c.carrier}} {{ctx.c.circuit_id}}</p>{% endif %}
-<label>Summary (edit freely)<textarea name="summary" rows="18" style="font-family:monospace">{{draft}}</textarea></label><label>Our contact<input name="contact" value="{{u.name}}"></label>
+<label>Summary (edit freely)<textarea class="u-72126da2" name="summary" rows="18">{{draft}}</textarea></label><label>Our contact<input name="contact" value="{{u.name}}"></label>
 <button class="btn">Save draft + link to ticket</button></form>{% endblock %}

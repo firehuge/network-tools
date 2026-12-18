@@ -9,8 +9,8 @@
 {% if ocr.pii %}<tr><th scope="row">Warning</th><td>The text looks like it contains personal data ({{ocr.pii}}). MMIT does not store SSNs or card numbers: remove the evidence if it should not be kept.</td></tr>{% endif %}
 </table>
 <p class="small">OCR can misread characters. Check the text against the original before relying on it. {% if ocr.mean_conf is not none and ocr.mean_conf < 70 %}<b>Low confidence.</b>{% endif %}</p>
-{% if ocr.role == 'source' and ocr.previewable %}<p><img src="/ocr/item/{{it.id}}/preview" alt="Uploaded evidence image" style="max-width:100%;max-height:50vh;border:1px solid var(--border,#888)"></p>{% endif %}
+{% if ocr.role == 'source' and ocr.previewable %}<p><img class="u-bac9bcec" src="/ocr/item/{{it.id}}/preview" alt="Uploaded evidence image"></p>{% endif %}
 <p class="row"><a class="btn sec sm" href="/ocr/result/{{it.result_id}}">Control view</a>
-<form method="post" action="/ocr/item/{{it.id}}/run" style="display:inline"><button class="btn sec sm">Read again</button></form>
-<form method="post" action="/ocr/item/{{it.id}}/verify" style="display:inline"><button class="btn sm">Verify OCR hashes</button></form></p>
+<form class="u-cccfa456" method="post" action="/ocr/item/{{it.id}}/run"><button class="btn sec sm">Read again</button></form>
+<form class="u-cccfa456" method="post" action="/ocr/item/{{it.id}}/verify"><button class="btn sm">Verify OCR hashes</button></form></p>
 </div>{% endif %}

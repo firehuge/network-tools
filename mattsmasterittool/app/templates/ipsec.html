@@ -4,7 +4,7 @@
 <p class="muted">Build site-to-site tunnels between two devices MMIT manages, or between one managed device and an external partner. MMIT generates matching vendor configs for <b>copy only</b> (never pushed), a partner handoff sheet (the shared key is left out by default), an optional Change Request, and a click-only, read-only tunnel status check. Tunnels show on the <a href="/topology">Topology map</a>.</p>
 
 {% if not form_mode %}
-<p>{% if u.is_platform_admin %}<form method="get" action="/ipsec" class="row" style="display:inline-flex"><label>Tenant filter
+<p>{% if u.is_platform_admin %}<form method="get" action="/ipsec" class="row u-f984c520"><label>Tenant filter
 <select name="org" data-autosubmit><option value="0">All</option>{% for o in orgs %}<option value="{{o.id}}" {{"selected" if filter_org==o.id}}>{{o.name}}</option>{% endfor %}</select></label></form>{% endif %}
 <a class="btn" href="/ipsec/new?mode=managed">New Managed &harr; Managed tunnel</a>
 <a class="btn" href="/ipsec/new?mode=partner">New Managed &harr; External partner tunnel</a></p>
@@ -261,9 +261,9 @@
 {% if tun.id %}
 <div class="card">
   <h2>Actions</h2>
-  <form method="post" action="/ipsec/{{tun.id}}/check" style="display:inline"><button class="btn">Check tunnel status</button></form>
-  <form method="post" action="/ipsec/{{tun.id}}/monitor" style="display:inline" id="ip-mon"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><input type="hidden" name="on" value="{{'0' if tun.monitor else '1'}}"><button class="btn sec" title="Opt-in: poll this tunnel on a schedule (read-only) and raise an alert when it goes down">{{'Stop scheduled down alerts' if tun.monitor else 'Alert me when this tunnel goes down'}}</button></form>{% if tun.monitor_status %} <span class="muted small">Scheduled check: {{tun.monitor_status}}</span>{% endif %}
-  <form method="post" action="/ipsec/{{tun.id}}/change" style="display:inline"><button class="btn sec">Create Change Request</button></form>
+  <form class="u-cccfa456" method="post" action="/ipsec/{{tun.id}}/check"><button class="btn">Check tunnel status</button></form>
+  <form class="u-cccfa456" method="post" action="/ipsec/{{tun.id}}/monitor" id="ip-mon"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><input type="hidden" name="on" value="{{'0' if tun.monitor else '1'}}"><button class="btn sec" title="Opt-in: poll this tunnel on a schedule (read-only) and raise an alert when it goes down">{{'Stop scheduled down alerts' if tun.monitor else 'Alert me when this tunnel goes down'}}</button></form>{% if tun.monitor_status %} <span class="muted small">Scheduled check: {{tun.monitor_status}}</span>{% endif %}
+  <form class="u-cccfa456" method="post" action="/ipsec/{{tun.id}}/change"><button class="btn sec">Create Change Request</button></form>
   {% if tun.change_id %}<a href="/changes/{{tun.change_id}}">Change #{{tun.change_id}}</a>{% endif %}
   <a class="btn sec" href="/ipsec/{{tun.id}}/worksheet.csv">Export worksheet (CSV)</a>
   <p class="muted small">Status check is read-only (saved read connection; no config change; never runs in the background).
@@ -279,7 +279,7 @@
   <a class="btn sec" href="/ipsec/{{tun.id}}/handoff" target="_blank">Printable view</a>
   {% if u.is_platform_admin and tun.psk_enc %}
   <p class="small"><label><input type="checkbox" id="incpsk" data-onchange="showIfChecked" data-args='["pskdl"]'> I need to include the PSK in this sheet (it will be in the file in clear text)</label>
-  <span id="pskdl" style="display:none"><a class="btn sm sec" href="/ipsec/{{tun.id}}/handoff.md?include_psk=1&amp;confirm=1">Download Markdown with PSK</a></span></p>
+  <span class="u-6b99de8b" id="pskdl"><a class="btn sm sec" href="/ipsec/{{tun.id}}/handoff.md?include_psk=1&amp;confirm=1">Download Markdown with PSK</a></span></p>
   {% endif %}
 </div>
 {% endif %}

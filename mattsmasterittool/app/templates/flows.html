@@ -8,7 +8,7 @@ Range <select name="rng">{% for r in ranges %}<option {{'selected' if r==rng}}>{
 {% if ctr_chart %}<h4>Interface counters (sFlow)</h4>{{ctr_chart|safe}}{% endif %}
 <form method="post" action="/flows/ifname"><input type="hidden" name="exporter" value="{{exporter}}"><input type="hidden" name="ifindex" value="{{ifindex}}"><input name="name" placeholder="name this interface (e.g. Gi1/0/1 uplink)"><button>Save name</button></form></div>
 {% elif not exps %}<div class="card">No flow data yet. Point your routers / switches at this server: NetFlow/IPFIX → UDP {{stats.get('netflow_port','2055')}}, sFlow → UDP {{stats.get('sflow_port','6343')}}.</div>{% endif %}
-<div style="display:flex;gap:1em;flex-wrap:wrap">
+<div class="u-273a845f">
 <div class="card"><h3>Top talkers</h3><table><tr><th>Source</th><th>Destination</th><th>Avg rate</th><th>Bytes</th></tr>{% for t in talkers %}<tr><td>{{t.src}}</td><td>{{t.dst}}</td><td>{{fmt_bps(t.bps)}}</td><td>{{'{:,}'.format(t.bytes)}}</td></tr>{% endfor %}</table></div>
 <div class="card"><h3>Top applications</h3><table><tr><th>Service</th><th>Proto</th><th>Avg rate</th></tr>{% for a in apps %}<tr><td>{{a.svc}}</td><td>{{a.proto_name}}</td><td>{{fmt_bps(a.bps)}}</td></tr>{% endfor %}</table></div>
 <div class="card"><h3>Protocols</h3><table>{% for p in protos %}<tr><td>{{p.proto_name}}</td><td>{{fmt_bps(p.bps)}}</td></tr>{% endfor %}</table></div></div>

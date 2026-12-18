@@ -66,3 +66,19 @@ document.addEventListener('change',function(ev){
   if(el&&el.form)el.form.submit()},false);
 /* image load failures (mfa QR) */
 })();
+
+/* Dynamic layout/color values applied via CSSOM (no inline style="..." attributes, compatible with style-src-attr 'none'). */
+(function(){
+  function applyDynamicStyles(root){
+    var r = root || document;
+    r.querySelectorAll('[data-w]').forEach(function(e){ e.style.width = e.getAttribute('data-w'); });
+    r.querySelectorAll('[data-h]').forEach(function(e){ e.style.height = e.getAttribute('data-h'); });
+    r.querySelectorAll('[data-pl]').forEach(function(e){ e.style.paddingLeft = e.getAttribute('data-pl'); });
+    r.querySelectorAll('[data-color]').forEach(function(e){ e.style.color = e.getAttribute('data-color'); });
+    r.querySelectorAll('[data-grid-row]').forEach(function(e){ e.style.gridRow = e.getAttribute('data-grid-row'); });
+    r.querySelectorAll('[data-grid-rows]').forEach(function(e){ e.style.gridTemplateRows = e.getAttribute('data-grid-rows'); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ applyDynamicStyles(document); });
+  else applyDynamicStyles(document);
+  window.mmitApplyDynamicStyles = applyDynamicStyles;
+})();

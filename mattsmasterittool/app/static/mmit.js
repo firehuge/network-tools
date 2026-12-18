@@ -10,7 +10,8 @@ function score(it,q){var l=it.l.toLowerCase(),s=(it.s+' '+it.g).toLowerCase(),al
  // B-70: labels and hubs are shorter, so match when every query word appears somewhere in label + section + hub
  if(q.split(/\s+/).every(function(w){return w&&all.indexOf(w)>=0;}))return 35;
  var j=0;for(var k=0;k<l.length&&j<q.length;k++)if(l[k]===q[j])j++;return j===q.length?20:0}
-var all=[],byH={},open=false,bg,inp,ul,sel=0,rows=[];
+var all=[],byH={},open=false,bg,inp,ul,sel=0,rows=[],untrap=null;
+window.mmitTrapFocus=function(dialog,onClose){var prev=document.activeElement;var SEL='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';function onKey(e){if(e.key==='Escape'){e.preventDefault();if(onClose)onClose();return}if(e.key!=='Tab')return;var f=[].slice.call(dialog.querySelectorAll(SEL)).filter(function(el){return el.offsetParent!==null&&!el.hidden});if(!f.length){e.preventDefault();return}var first=f[0],last=f[f.length-1];if(e.shiftKey){if(document.activeElement===first||!dialog.contains(document.activeElement)){e.preventDefault();last.focus()}}else{if(document.activeElement===last||!dialog.contains(document.activeElement)){e.preventDefault();first.focus()}}}dialog.addEventListener('keydown',onKey);return function(){dialog.removeEventListener('keydown',onKey);if(prev&&typeof prev.focus==='function'&&document.contains(prev)){try{prev.focus()}catch(e){}}}};
 function recordVisit(){var p=location.pathname,it=byH[p];if(!it)return;var r=LS.get('recent',[]).filter(function(h){return h!==p});r.unshift(p);LS.set('recent',r.slice(0,6))}
 window.mmitPins=window.mmitPins||[];
 function pins(){return window.mmitPins.filter(function(h){return byH[h]})}
@@ -30,12 +31,12 @@ function build(){var q=inp.value.trim().toLowerCase(),out=[],P=pins();
   var lr=live.q===inp.value.trim()?live.res:[];out.push({hd:lr.length?'Records ('+lr.length+')':'Records'});lr.forEach(function(x){out.push(x)});out.push({h:'/search?q='+encodeURIComponent(inp.value.trim()),l:'Search devices, tickets, changes and KB for "'+inp.value.trim()+'"',s:'Global search',g:'',search:true})}
  rows=out;var n=0;sel=Math.min(sel,Math.max(0,out.filter(function(x){return!x.hd}).length-1));
  ul.innerHTML=out.map(function(it){if(it.hd)return '<li class="hd" role="presentation">'+esc(it.hd)+'</li>';var i=n++;var pinned=P.indexOf(it.h)>=0;
-  return '<li role="option" data-i="'+i+'" data-h="'+esc(it.h)+'"'+(it.rec?' data-rec="1"':'')+(i===sel?' class="sel" aria-selected="true"':'')+'><span>'+esc(it.l)+'</span><span class="s">'+esc(it.g?it.s+' › '+it.g:it.s)+'</span>'+(it.search||it.rec?'':'<button type="button" class="pin'+(pinned?' on':'')+'" title="'+(pinned?'Unpin':'Pin to sidebar')+'" aria-label="Pin">'+(pinned?'★':'☆')+'</button>')+'</li>'}).join('');
+  return '<li role="option" data-i="'+i+'" data-h="'+esc(it.h)+'"'+(it.rec?' data-rec="1"':'')+(i===sel?' class="sel" aria-selected="true"':' aria-selected="false"')+'><span>'+esc(it.l)+'</span><span class="s">'+esc(it.g?it.s+' › '+it.g:it.s)+'</span>'+(it.search||it.rec?'':'<span class="pin'+(pinned?' on':'')+'" role="presentation" title="'+(pinned?'Unpin':'Pin to sidebar')+'">'+(pinned?'★':'☆')+'</span>')+'</li>'}).join('');
  var s=ul.querySelector('li.sel');if(s&&s.scrollIntoView)s.scrollIntoView({block:'nearest'})}
 function go(h){if(h){close();location.href=h}}
-function show(){if(open)return;open=true;bg=document.createElement('div');bg.className='pal-bg';bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');bg.setAttribute('aria-label','Jump to a page');
- bg.innerHTML='<div class="pal"><input type="search" placeholder="Jump to a page, or type to search records…" aria-label="Jump to a page" autocomplete="off"><ul role="listbox"></ul><div class="ft"><span>↑↓ move</span><span>Enter open</span><span>☆ pin</span><span>Esc close</span></div></div>';
- document.body.appendChild(bg);inp=bg.querySelector('input');ul=bg.querySelector('ul');sel=0;build();inp.focus();
+function show(){if(open)return;open=true;bg=document.createElement('div');bg.className='pal-bg';bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');bg.setAttribute('aria-labelledby','pal-title');
+ bg.innerHTML='<div class="pal"><h2 id="pal-title" class="sr-only">Jump to a page</h2><input type="search" placeholder="Jump to a page, or type to search records…" aria-label="Jump to a page" autocomplete="off"><ul role="listbox" tabindex="0" aria-label="Pages and actions"></ul><div class="ft"><span>↑↓ move</span><span>Enter open</span><span>☆ pin</span><span>Esc close</span></div></div>';
+ document.body.appendChild(bg);inp=bg.querySelector('input');ul=bg.querySelector('ul');sel=0;build();untrap=window.mmitTrapFocus(bg,close);inp.focus();
  inp.addEventListener('input',function(){sel=0;build();liveFetch(inp.value.trim())});
  bg.addEventListener('mousedown',function(e){if(e.target===bg)close()});
  ul.addEventListener('click',function(e){var li=e.target.closest('li[data-h]');if(!li)return;var h=li.getAttribute('data-h');
@@ -43,7 +44,7 @@ function show(){if(open)return;open=true;bg=document.createElement('div');bg.cla
  inp.addEventListener('keydown',function(e){var cnt=ul.querySelectorAll('li[data-h]').length;
   if(e.key==='ArrowDown'){e.preventDefault();sel=(sel+1)%Math.max(cnt,1);build()}else if(e.key==='ArrowUp'){e.preventDefault();sel=(sel-1+cnt)%Math.max(cnt,1);build()}
   else if(e.key==='Enter'){e.preventDefault();var li=ul.querySelector('li.sel');if(li)go(li.getAttribute('data-h'))}else if(e.key==='Escape'){e.preventDefault();close()}})}
-function close(){if(!open)return;open=false;if(bg)bg.remove();bg=null}
+function close(){if(!open)return;open=false;if(untrap){var u=untrap;untrap=null;u()}if(bg)bg.remove();bg=null}
 window.mmitPalette={open:show,close:close,items:function(){return all.slice()}};
 document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='k'||e.key==='K')){if(!all.length)return;e.preventDefault();open?close():show();return}
  if(e.key==='/'&&!open&&all.length&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')&&!(document.activeElement||{}).isContentEditable){e.preventDefault();show()}});

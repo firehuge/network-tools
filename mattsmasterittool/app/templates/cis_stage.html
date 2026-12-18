@@ -3,9 +3,9 @@
 <form method="post">{% for p in st.parts %}{% set i = loop.index0 %}<div class="card">
 {% if p.kind in ('pdf', 'bench') %}<h2>{{'📄' if p.kind == 'pdf' else '🧾'}} {{p.fname}} — {{p.name}} v{{p.version}}{% if p.kind == 'bench' %} <small class="muted">(structured export)</small>{% endif %}</h2>
 {% set s = p.stats %}<div class="tiles">
-<div class="card"><div class="muted">Recommendations</div><div style="font-size:28px;font-weight:700">{{s.total}}</div><small>summary table lists {{s.summary}} {% if s.summary == s.total and not s.missing %}<span class="pill green">match</span>{% else %}<span class="pill red">mismatch</span>{% endif %}</small></div>
-<div class="card"><div class="muted">Automated / Manual</div><div style="font-size:28px;font-weight:700">{{s.automated}} / {{s.manual}}</div></div>
-<div class="card"><div class="muted">Level 1 / Level 2</div><div style="font-size:28px;font-weight:700">{{s.l1}} / {{s.l2}}</div><small>{{s.total - s.l1 - s.l2}} other profiles</small></div>
+<div class="card"><div class="muted">Recommendations</div><div class="u-a59d8d78">{{s.total}}</div><small>summary table lists {{s.summary}} {% if s.summary == s.total and not s.missing %}<span class="pill green">match</span>{% else %}<span class="pill red">mismatch</span>{% endif %}</small></div>
+<div class="card"><div class="muted">Automated / Manual</div><div class="u-a59d8d78">{{s.automated}} / {{s.manual}}</div></div>
+<div class="card"><div class="muted">Level 1 / Level 2</div><div class="u-a59d8d78">{{s.l1}} / {{s.l2}}</div><small>{{s.total - s.l1 - s.l2}} other profiles</small></div>
 <div class="card"><div class="muted">Fields present</div><small>description {{s.has_description}} · rationale {{s.has_rationale}} · audit {{s.has_audit}} · remediation {{s.has_remediation}} · default {{s.has_default}} · CIS Controls {{s.has_controls}}</small></div></div>
 {% if s.missing %}<p class="msg err">In the summary table but not parsed: {{s.missing|join(', ')}}</p>{% endif %}{% for n in p.notes or [] %}<p class="msg">⚠ {{n}}</p>{% endfor %}
 <div class="row"><label>Product <input name="product_{{i}}" value="{{p.product}}"></label><label>Version <input name="version_{{i}}" value="{{p.version}}" size="8"></label>

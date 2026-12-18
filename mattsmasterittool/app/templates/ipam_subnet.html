@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}<p><a href="/ipam">← IP addresses</a> · <a href="/ipam/dns?subnet={{s.id}}">DNS check</a> · <a href="/ipam/dhcp?subnet={{s.id}}">DHCP leases</a></p><h1>{{s.cidr}} <span class="pill {{s.color}}">{{s.used}}/{{s.size}} used ({{s.pct}}%)</span></h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}<p class="muted">VRF <b>{{s.vrf or 'global'}}</b> · {{s.site}} · VLAN {{s.vlan_id or '—'}} {{s.vlan_name or ''}} · gateway {{s.gateway or '—'}} · {{s.description or ''}}</p>
-<div class="card"><h2 style="margin-top:0">Allocate an IP</h2><form method="post" action="/ipam/{{s.id}}/allocate" class="row">
+<div class="card"><h2 class="u-d462248a">Allocate an IP</h2><form method="post" action="/ipam/{{s.id}}/allocate" class="row">
 <input name="ip" placeholder="blank = next free ({{nxt or 'FULL'}})"><input name="hostname" placeholder="hostname"><input name="mac" placeholder="MAC (for DHCP reservation)" size="16"><select name="asset_id"><option value="">— link to asset —</option>{% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}</select>
 <select name="status">{% for x in ['Allocated','Reserved','DHCP'] %}<option>{{x}}</option>{% endfor %}</select><input name="note" placeholder="note"><button class="btn">Allocate</button></form></div>
 <table><tr><th>IP</th><th>Hostname</th><th>Asset</th><th>Status</th><th>Note</th><th></th></tr>

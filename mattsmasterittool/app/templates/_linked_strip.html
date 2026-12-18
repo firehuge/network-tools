@@ -1,6 +1,6 @@
 {# Compact linked-items strip. ls_kind = ticket | change. Linked rows are tenant-scoped by the query layer. #}
 {% if ls_kind == 'ticket' %}{% set L = polish_ticket_links(t) %}{% else %}{% set L = polish_change_links(c) %}{% endif %}
-<div class="card row" id="linked-strip" style="padding:6px 14px;margin:6px 0;flex-wrap:wrap;gap:6px;align-items:center"><b class="small">Linked:</b>
+<div class="card row u-d875472f" id="linked-strip"><b class="small">Linked:</b>
 {% if ls_kind == 'change' %}{% for x in L.tickets %}<a class="pill grey" href="/tickets/{{ x.id }}">🎫 {{ x.ticket_key or ('#' ~ x.id) }} · {{ x.status }}</a>{% endfor %}{% endif %}
 {% if ls_kind == 'ticket' %}{% for x in L.changes %}{% if not cust %}<a class="pill grey" href="/changes/{{ x.id }}">🔁 {{ x.change_key or ('CHG #' ~ x.id) }} · {{ x.status }}</a>{% else %}<span class="pill grey">🔁 Change request · {{ x.status }}</span>{% endif %}{% endfor %}{% endif %}
 {% if not cust %}{% for p in L.problems %}<a class="pill yellow" href="/problems/{{ p.id }}">🔎 {{ prb_key(p) }} · {{ p.status }}</a>{% endfor %}{% endif %}

@@ -14,9 +14,9 @@
 </div>
 
 {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
-{% if ev.notice %}<div class="card mut" style="margin-bottom:12px;font-size:13px">{{ ev.notice }}</div>{% endif %}
+{% if ev.notice %}<div class="card mut u-26773a94">{{ ev.notice }}</div>{% endif %}
 
-<div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
+<div class="row u-2ba61fe7">
   <a class="btn {% if not status_filter %}pri{% endif %}" href="/compliance/crosswalks/{{ ev.key }}?org={{ org_id or '' }}">All ({{ ev.total }})</a>
   <a class="btn {% if status_filter=='satisfied' %}pri{% endif %}" href="/compliance/crosswalks/{{ ev.key }}?org={{ org_id or '' }}&status=satisfied">Satisfied ({{ ev.counts.satisfied }})</a>
   <a class="btn {% if status_filter=='partial' %}pri{% endif %}" href="/compliance/crosswalks/{{ ev.key }}?org={{ org_id or '' }}&status=partial">Partial ({{ ev.counts.partial }})</a>
@@ -43,7 +43,7 @@
         <td class="mut">{{ r.domain }}</td>
         <td>
           <strong>{{ r.title }}</strong>
-          {% if r.description %}<div class="mut" style="font-size:12px;margin-top:3px">{{ r.description }}</div>{% endif %}
+          {% if r.description %}<div class="mut u-33ad0287">{{ r.description }}</div>{% endif %}
         </td>
         <td>
           {% if r.nist_800_53 %}
@@ -54,17 +54,17 @@
         </td>
         <td>
           <span class="badge {% if r.status == 'satisfied' %}ok{% elif r.status == 'not_satisfied' %}err{% elif r.status == 'partial' %}warn{% else %}mut{% endif %}">{{ r.status }}</span>
-          <div class="mut" style="font-size:11px">{{ r.source }}{% if r.pass_count or r.fail_count %} ({{ r.pass_count }}P/{{ r.fail_count }}F){% endif %}</div>
+          <div class="mut u-11a50812">{{ r.source }}{% if r.pass_count or r.fail_count %} ({{ r.pass_count }}P/{{ r.fail_count }}F){% endif %}</div>
         </td>
         <td>
           {% if r.attestation %}
-            <div style="font-size:12px">{{ r.attestation.note or 'Attested' }} <span class="mut">by {{ r.attestation.attested_by }}</span></div>
-            {% if r.attestation.evidence_name %}<div class="mut" style="font-size:11px">File: {{ r.attestation.evidence_name }}</div>{% endif %}
+            <div class="u-6cb285c6">{{ r.attestation.note or 'Attested' }} <span class="mut">by {{ r.attestation.attested_by }}</span></div>
+            {% if r.attestation.evidence_name %}<div class="mut u-11a50812">File: {{ r.attestation.evidence_name }}</div>{% endif %}
           {% endif %}
           {% if can_edit and org_id %}
-          <details style="margin-top:4px">
-            <summary class="mut" style="cursor:pointer;font-size:12px">Upload evidence / attest</summary>
-            <form method="post" action="/compliance/crosswalks/{{ ev.key }}/attest" enctype="multipart/form-data" style="margin-top:6px;display:flex;flex-direction:column;gap:6px">
+          <details class="u-96ad6099">
+            <summary class="mut u-decbbb81">Upload evidence / attest</summary>
+            <form class="u-5ee8490a" method="post" action="/compliance/crosswalks/{{ ev.key }}/attest" enctype="multipart/form-data">
               <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
               <input type="hidden" name="org_id" value="{{ org_id }}">
               <input type="hidden" name="req_id" value="{{ r.id }}">
@@ -88,10 +88,10 @@
 </div>
 
 {% if can_import and org_id %}
-<div class="card" style="margin-top:14px">
-  <h3 style="margin-top:0">Import Organization-Licensed Control Descriptions</h3>
-  <p class="mut" style="font-size:13px">Upload a CSV (columns: <code>id,description</code>) or JSON object mapping requirement IDs to your organization's licensed text. Stored strictly per organization.</p>
-  <form method="post" action="/compliance/crosswalks/{{ ev.key }}/import-text" enctype="multipart/form-data" class="row" style="gap:8px;align-items:center">
+<div class="card u-d6f2af6e">
+  <h3 class="u-d462248a">Import Organization-Licensed Control Descriptions</h3>
+  <p class="mut u-5e0faad2">Upload a CSV (columns: <code>id,description</code>) or JSON object mapping requirement IDs to your organization's licensed text. Stored strictly per organization.</p>
+  <form method="post" action="/compliance/crosswalks/{{ ev.key }}/import-text" enctype="multipart/form-data" class="row u-c58a8246">
     <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
     <input type="hidden" name="org_id" value="{{ org_id }}">
     <input type="file" name="file" accept=".csv,.json" required>

@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.44.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.45.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted, offline-first IT operations, service management, and compliance platform: one web app that gives every part of an IT shop (network, servers, security/ISSO, service desk, finance, and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -73,11 +73,11 @@ It creates a virtual environment and a Scheduled Task that starts MMIT at boot a
 - Verify before installing:
 
 ```bash
-tar -xzf mattsmasterittool-0.44.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.44.0-beta.1/ (holds scripts/sign_sums.py)
+tar -xzf mattsmasterittool-0.45.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.45.0-beta.1/ (holds scripts/sign_sums.py)
 sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
 sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
-python3 mattsmasterittool-0.44.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
-python3 mattsmasterittool-0.44.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify mmit-0.44.0-beta.1.cdx.json mmit-0.44.0-beta.1.cdx.json.sig
+python3 mattsmasterittool-0.45.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+python3 mattsmasterittool-0.45.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify mmit-0.45.0-beta.1.cdx.json mmit-0.45.0-beta.1.cdx.json.sig
 ```
 
 - Already running MMIT? Platform admins click **Check for updates** in the footer. MMIT accepts only releases signed with its pinned Ed25519 key.
@@ -87,9 +87,9 @@ python3 mattsmasterittool-0.44.0-beta.1/scripts/sign_sums.py --pubfile mmit-rele
 ## Tested Integrations & Verification Status
 
 See the full, item-by-item **[Testing & Verification Matrix](docs/TESTING-MATRIX.md)** for every device vendor, OS platform, external integration, and core feature labeled honestly as:
-- **Live-tested (real device / lab)** — verified on real lab hardware/VMs (PAN-OS & Panorama, FortiGate, Juniper vSRX, F5 BIG-IP, Cisco FTD/IOS-XE, MikroTik CHR, VyOS, pfSense, AD/IIS, Rocky Linux 9.9 FIPS & 10.3, Ubuntu 24.04 LTS, Fedora 45, Windows Server 2025).
-- **Live-tested (public / dev API)** — verified against official developer sandboxes or live APIs (Cisco DevNet APIC/IOS-XE/NX-OS, Cisco Meraki, Juniper Mist, Okta SSO, ServiceNow PDI, AWS Route 53, Let's Encrypt ACME, SAM.gov).
-- **Simulated / automated tests** — verified by automated test suites/emulators (Cloudflare DNS, FortiManager/FMC controller push, Ubiquiti UniFi, Cisco ASA parser, commercial compliance crosswalks, IRS FTI mode, Auditor Assessment Windows).
+- **Live-tested (real device / lab)** — verified on real lab hardware/VMs (PAN-OS & Panorama, FortiGate, Juniper vSRX, F5 BIG-IP, Cisco FTD/IOS-XE, MikroTik CHR, VyOS, pfSense, AD/IIS, Rocky Linux 9.9 FIPS & 10.3, Ubuntu 24.04 LTS, Fedora 45, Windows Server 2025, Kubernetes TLS Secret via ACR 1.0.2).
+- **Live-tested (public / dev API)** — verified against official developer sandboxes or live APIs (Cisco DevNet APIC/IOS-XE/NX-OS, Cisco Meraki, Juniper Mist, Okta SSO, ServiceNow PDI, AWS Route 53, Jira Cloud, Let's Encrypt ACME, NetBox, PagerDuty, SAM.gov).
+- **Simulated / automated tests** — verified by automated test suites/emulators (Cloudflare DNS, FortiManager/FMC controller push, Ubiquiti UniFi, Cisco ASA parser, commercial compliance crosswalks, IRS FTI mode, Auditor Assessment Windows, AWS Cloud Posture via Moto).
 - **Inferred / not live-tested** — built from standards/docs, not yet live-tested (Entra ID SSO, Google Workspace SSO).
 
 ---
@@ -102,7 +102,7 @@ See the full, item-by-item **[Testing & Verification Matrix](docs/TESTING-MATRIX
 - **Everything OFF by default.** Scans, discovery, certificate checks, topology refresh, CMDB sync, patching, API writes, and config exports never run until an admin enables them.
 - **Outbound-443 pull agents.** Server agents call home over pinned HTTPS 443; network appliances are monitored agentlessly (Device API, SSH, SNMPv3).
 - **RBAC, tenants, SSRF & audit.** Role-based menus and strict per-tenant isolation, CSRF protection, scoped API tokens with per-tenant write toggles, SSRF-hardened pinned-IP outbound webhooks, optional MFA / SSO / CAC, IRS Pub 1075 FTI mode, and a hash-chained tamper-evident audit log.
-- **Self-assessment docs.** See [docs/security/](docs/security/) for MMIT's security architecture note, honest DISA ASD STIG self-assessment CKLB, VPAT baseline, and VEX template.
+- **Self-assessment docs.** Strict CSP (`style-src-attr 'none'`), chunked upload size/extension bounds, SQLite/host encryption-at-rest inspection, and WCAG 2.1 AA polish (0 `axe-core` violations across 13 pages/states). See [docs/security/](docs/security/) for MMIT's security architecture note, 0-Open DISA ASD STIG self-assessment CKLB, VPAT baseline, Ports/Protocols/Services Matrix (`MMIT-PPSM.md`), and VEX template.
 
 ## What's inside
 
@@ -111,12 +111,12 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 | Section | What you get |
 |---|---|
 | [Admin](docs/USER_GUIDE.md#5-admin) | Users and roles, customers (including IRS FTI tenant mode) and scoped API clients, Settings, SSO / CAC, backup and HA, time sync, diagnostics, About and signed updates |
-| [Assets & Network](docs/USER_GUIDE.md#6-assets--network) | CMDB and Master CMDB Sync, software inventory, config backups and Git / FTP / SFTP export, IPAM / DHCP / DNS, IPsec tunnels, topology map (Visio / SVG / PNG), certificates and auto-renewal (vendored ACR core + `/certmon/expiring`), DCIM, circuits, lifecycle / EOL |
+| [Assets & Network](docs/USER_GUIDE.md#6-assets--network) | CMDB, Master CMDB Sync, and read-only NetBox CMDB/IPAM connector, software inventory, config backups and Git / FTP / SFTP export, IPAM / DHCP / DNS, IPsec tunnels, topology map (Visio / SVG / PNG), certificates and auto-renewal (vendored ACR 1.0.2 core including Kubernetes TLS Secret adapter + `/certmon/expiring`), DCIM, circuits, lifecycle / EOL |
 | [Monitoring](docs/USER_GUIDE.md#7-monitoring) | Agents for servers and PCs (Linux, macOS, Windows) with 1-click self-update, agentless monitoring for firewalls and appliances (Device API, SSH, SNMPv3, native SNMP trap receiver), logs / SIEM, backup jobs |
-| [Operations](docs/USER_GUIDE.md#8-operations) | Server patching, Ansible automation, cloud and FinOps, finance, TBM cost showback, licenses, property, SBOM and vendor risk, vendors and support cases, contacts |
+| [Operations](docs/USER_GUIDE.md#8-operations) | Server patching, Ansible automation, cloud posture (AWS IAM/S3/EC2/SG/CloudTrail/KMS) and FinOps, finance, TBM cost showback, licenses, property, SBOM and vendor risk, vendors and support cases, contacts |
 | [Reports](docs/USER_GUIDE.md#9-reports) | Searchable report catalog with categories and favorites, scheduler for all 34 reports with run history and webhook delivery, customer reports, CVE posture |
 | [Security & Compliance](docs/USER_GUIDE.md#10-security--compliance) | Compliance Workspace, NIST 800-53 Rev 5 + OSCAL 1.2.3, CMMC / SPRS, CIS Controls v8.1, NIST CSF 2.0, FedRAMP Rev 5 & DoD IL4/5 overlays, SOC 2 / ISO 27001 / HIPAA / PCI-DSS 4.0 crosswalks (IDs/mappings only), STIG / OpenSCAP / Windows config evidence, POA&M, time-bounded Auditor Assessment View + PBC checklist, signed Auditor Evidence ZIP/PDF packs, hash-chained audit log |
-| [Service Desk](docs/USER_GUIDE.md#11-service-desk) | Tickets with visual workflow bar, Work Notes vs. Customer Comments, "My Group's Unassigned" queue, ITIL 4 / ISO 20000-1 Changes with multi-stage approvals, Standard Change templates, Change Calendar with CI/freeze conflict detection, approval-gated Service Catalog ("Request something") with automated fulfillment, knowledge base, major incidents, on-call, projects, status page |
+| [Service Desk](docs/USER_GUIDE.md#11-service-desk) | Tickets with visual workflow bar, Work Notes vs. Customer Comments, "My Group's Unassigned" queue, ITIL 4 / ISO 20000-1 Changes with multi-stage approvals, Standard Change templates, Change Calendar with CI/freeze conflict detection, approval-gated Service Catalog ("Request something") with automated fulfillment, knowledge base, major incidents, on-call, Jira Cloud & PagerDuty beta connectors, projects, status page |
 
 ## Ports
 

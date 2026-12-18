@@ -6,19 +6,20 @@ MMIT carries its own copy of ACR's certificate core so it runs with **zero runti
 | Item | Value |
 |---|---|
 | Source repo | private `firehuge/Auto-Certificate-Renewal` |
-| Source version | 1.0.1 |
-| Source commit | `9ce1ab44eb6a0a293a99e876a3633ece5fce125f` (origin/main, 2026-12-11) |
-| Vendored on | 2026-12-11 (MMIT 0.25.0) |
+| Source version | 1.0.2 |
+| Source commit | `e494b7618e4cf9e1cb06ef88f3aa21f2e5dfcaab` (origin/main, 2026-12-18) |
+| Vendored on | 2026-12-18 (MMIT 0.45.0-beta.1) |
 
 ## Files (copied verbatim, relative imports unchanged)
 
 - `acr/certs.py`, `acr/cryptopolicy.py`, `acr/fips_guidance.py`, `acr/levels.py`, `acr/winrmx.py`
-- `acr/adapters/`: `base.py`, `cisco_iosxe.py`, `f5.py`, `fortigate.py`, `ftd.py`, `iis.py`, `mikrotik.py`, `panos.py`, `pfsense.py`, `simulated.py`, `sshcli.py`, `sshfiles.py`, `vyos.py`
+- `acr/adapters/`: `base.py`, `cisco_iosxe.py`, `f5.py`, `fortigate.py`, `ftd.py`, `iis.py`, `kubernetes.py` (live-verified `KubernetesSecret` extracted from upstream `inferred.py`), `mikrotik.py`, `panos.py`, `pfsense.py`, `simulated.py`, `sshcli.py`, `sshfiles.py`, `vyos.py`
 
 ## Local changes
 
 - `acr/adapters/__init__.py` is MMIT's own registry: ACR's `acrself` (ACR's own web certificate) and the
-  `inferred` theory adapters (never run against a device) are left out.
+  untested `inferred` theory adapters are left out. Only live-verified adapters (including `KubernetesSecret`
+  promoted in ACR 1.0.2) are registered.
 - MMIT glue lives outside `acr/`: `app/certauto/__init__.py` (engine) and `app/p4/certauto.py` (UI/routes).
 
 ## Re-sync

@@ -22,11 +22,11 @@ def svg_lines(labels, series, h=160, w=640, ylab=""):
     """series: list of (name, color, values). Server-rendered line chart, no JS."""
     vals = [v for _, _, s in series for v in s if v is not None] or [0]; n = max(len(labels) - 1, 1)
     if not any(vals):  # nothing happened yet: say so instead of drawing a flat line with made-up axis labels
-        return (f'<div class="muted" style="height:{h // 2}px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--line);border-radius:8px">'
-                f'No data in this period yet.</div><div class="legend">' + " &nbsp; ".join(f'<span style="color:{c}">■</span> {html.escape(nm)}' for nm, c, _ in series) + (f" · {ylab}" if ylab else "") + "</div>")
+        return (f'<div class="muted chart-empty" data-h="{h // 2}px">'
+                f'No data in this period yet.</div><div class="legend">' + " &nbsp; ".join(f'<span data-color="{c}">■</span> {html.escape(nm)}' for nm, c, _ in series) + (f" · {ylab}" if ylab else "") + "</div>")
     mx = max(vals)
     if mx < 4 and all(float(v).is_integer() for v in vals): mx = 4  # small counts: whole-number axis 0..4 (no repeated 1 1 0 0 labels)
-    out = [f'<svg viewBox="0 0 {w} {h + 30}" class="chart" style="width:100%;border-radius:8px">']
+    out = [f'<svg viewBox="0 0 {w} {h + 30}" class="chart chart-svg">']
     for i in range(5):
         y = 10 + h * i / 4; out.append(f'<line x1="40" x2="{w}" y1="{y}" y2="{y}" stroke="#e2e8f0"/><text x="2" y="{y + 4}" font-size="10" fill="#64748b">{mx * (4 - i) / 4:,.0f}</text>')
     for name, col, s in series:
@@ -35,7 +35,7 @@ def svg_lines(labels, series, h=160, w=640, ylab=""):
     step = max(1, len(labels) // 8)
     for i, l in enumerate(labels):
         if i % step == 0: out.append(f'<text x="{40 + (w - 50) * i / n:.1f}" y="{h + 26}" font-size="10" fill="#64748b" text-anchor="middle">{html.escape(str(l))}</text>')
-    out.append('</svg><div class="legend">' + " &nbsp; ".join(f'<span style="color:{c}">■</span> {html.escape(nm)}' for nm, c, _ in series) + (f" · {ylab}" if ylab else "") + "</div>")
+    out.append('</svg><div class="legend">' + " &nbsp; ".join(f'<span data-color="{c}">■</span> {html.escape(nm)}' for nm, c, _ in series) + (f" · {ylab}" if ylab else "") + "</div>")
     return "".join(out)
 
 def sla_trends(days=30):
@@ -637,7 +637,7 @@ def gantt(tasks):
     ds = [dt.date.fromisoformat(t[k]) for t in tasks for k in ("start", "finish") if t[k]]
     if not ds: return ""
     lo, hi = min(ds), max(ds); span = max((hi - lo).days, 1); W, L, rh = 900, 260, 26; H = rh * len(tasks) + 30; X = lambda d: L + (W - L - 10) * (d - lo).days / span
-    out = [f'<svg viewBox="0 0 {W} {H}" class="chart" style="width:100%;border-radius:8px">']
+    out = [f'<svg viewBox="0 0 {W} {H}" class="chart chart-svg">']
     m = dt.date(lo.year, lo.month, 1)
     while m <= hi:
         x = max(X(m), L); out.append(f'<line x1="{x:.0f}" x2="{x:.0f}" y1="0" y2="{H}" stroke="#e2e8f0"/><text x="{x + 3:.0f}" y="12" font-size="10" fill="#64748b">{m:%b %Y}</text>')

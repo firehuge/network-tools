@@ -774,10 +774,12 @@ async def pbc_add(request: Request, wid: int, u=Depends(user)):
 async def pbc_update(request: Request, wid: int, pid: int, evidence: Optional[UploadFile] = File(None), u=Depends(user)):
     w, role = _get_window_for(u, wid)
     f = await request.form()
-    data = await evidence.read() if evidence is not None and evidence.filename else None
+    from .. import security as sec
+    data = await sec.read_upload_limited(evidence, max_bytes=32 * 1024 * 1024, allow_ext=sec.EVIDENCE_UPLOAD_EXT) if evidence is not None and evidence.filename else None
+    ev_name = sec.safe_filename(evidence.filename) if data else ""
     try:
         item = update_pbc(w, pid, role=role, status=f.get("status") or "", note=f.get("note") or "", actor=u["username"],
-                          evidence_name=evidence.filename if data else "", evidence_bytes=data)
+                          evidence_name=ev_name, evidence_bytes=data)
     except LookupError:
         raise HTTPException(404, "PBC item not found")
     except PermissionError as e:

@@ -1,14 +1,14 @@
 {% extends "base.html" %}{% block body %}<p><a href="/monitoring">← Monitoring</a></p><h1>Add Device — agentless</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="legend">For firewalls and hardened appliances. <b>No agent is ever installed.</b> MMIT uses the vendor's API with a read-only token, a read-only service account over SSH, or SNMP. Credentials are encrypted at rest.</p>
-<div class="card"><h2 style="margin-top:0">1 · Vendor</h2><div class="row">{% for k,v in vendors.items()|sort(attribute='1.label') %}<a class="btn {{'' if k==vendor else 'sec'}}" href="/monitoring/add?vendor={{k}}{% if a %}&asset_id={{a.id}}{% endif %}">{{v.label}}</a>{% endfor %}</div></div>
+<div class="card"><h2 class="u-d462248a">1 · Vendor</h2><div class="row">{% for k,v in vendors.items()|sort(attribute='1.label') %}<a class="btn {{'' if k==vendor else 'sec'}}" href="/monitoring/add?vendor={{k}}{% if a %}&asset_id={{a.id}}{% endif %}">{{v.label}}</a>{% endfor %}</div></div>
 {% if vendor %}{% set v = vendors[vendor] %}
-<div class="card"><h2 style="margin-top:0">2 · Method</h2><div class="row">{% for m in v.methods %}<a class="btn {{'' if m==method else 'sec'}}" href="/monitoring/add?vendor={{vendor}}&method={{m}}{% if a %}&asset_id={{a.id}}{% endif %}">{{ {'api':'🔑 API key / token','ssh':'👤 Read-only service account (SSH)','snmp':'📶 SNMP'}[m] }}</a>{% endfor %}</div></div>
-<div class="grid2"><div class="card"><h2 style="margin-top:0">3 · Set up least-privilege access on the device</h2>
+<div class="card"><h2 class="u-d462248a">2 · Method</h2><div class="row">{% for m in v.methods %}<a class="btn {{'' if m==method else 'sec'}}" href="/monitoring/add?vendor={{vendor}}&method={{m}}{% if a %}&asset_id={{a.id}}{% endif %}">{{ {'api':'🔑 API key / token','ssh':'👤 Read-only service account (SSH)','snmp':'📶 SNMP'}[m] }}</a>{% endfor %}</div></div>
+<div class="grid2"><div class="card"><h2 class="u-d462248a">3 · Set up least-privilege access on the device</h2>
 {% if method=='snmp' %}{% for vname, text in snip.items() %}<details {{'open' if (vendor=='paloalto' and 'Palo' in vname) or (vendor=='cisco' and 'IOS' in vname) or (vendor=='juniper' and 'Juniper' in vname) or (vendor=='gigamon' and 'Gigamon' in vname) or (vendor=='f5' and 'F5' in vname)}}><summary>{{vname}}</summary><div class="copy"><button type="button" class="btn sm" data-onclick="cp" data-args='["$this"]'>📋 Copy</button><pre>{{text}}</pre></div></details>{% endfor %}{% if v.snmp %}<pre>{{v.snmp}}</pre>{% endif %}
 {% else %}<div class="copy"><button type="button" class="btn sm" data-onclick="cp" data-args='["$this"]'>📋 Copy</button><pre>{{ v[method] }}</pre></div>{% endif %}
 <p class="muted">Allow only this server (<code>{{server}}</code>) on the management interface.</p></div>
-<div class="card"><h2 style="margin-top:0">4 · Connect & test</h2><form method="post" action="/monitoring/add"><input type="hidden" name="vendor" value="{{vendor}}"><input type="hidden" name="method" value="{{method}}">
+<div class="card"><h2 class="u-d462248a">4 · Connect & test</h2><form method="post" action="/monitoring/add"><input type="hidden" name="vendor" value="{{vendor}}"><input type="hidden" name="method" value="{{method}}">
 <label>Existing asset (optional)<select name="asset_id"><option value="">— create new from device info —</option>{% for x in assets %}<option value="{{x.id}}" {{'selected' if a and a.id==x.id}}>{{x.name}} {{x.ip or ''}}</option>{% endfor %}</select></label>
 <div class="grid2"><label>Management IP / host<input name="host" value="{{a.ip if a else ''}}" required></label><label>Port<input name="port" placeholder="{{161 if method=='snmp' else v.port if method=='api' else 22}}"></label></div>
 <label>Name (if new)<input name="name"></label>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}<h1>Findings</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="tiles">{% for s,c in [('Critical','red'),('CAT I','red'),('High','red'),('Medium','yellow'),('CAT II','yellow'),('Low','grey'),('CAT III','grey')] %}{% if by.get(s) %}<a class="tile {{c}}" href="/findings?status=Open&sev={{s}}"><div class="n">{{by[s]}}</div><div class="l">{{s}} open</div></a>{% endif %}{% endfor %}
 <a class="tile green" href="/findings?status=Fixed"><div class="n">{{fixed30}}</div><div class="l">fixed in 30 days</div></a></div>
-<div class="row" style="margin:8px 0">{% for k,l in kinds.items() %}{% if bk.get(k) %}<a class="btn {{'' if fl.kind==k else 'sec'}} sm" href="/findings?status=Open&kind={{k}}">{{l}} · {{bk[k]}}</a>{% endif %}{% endfor %}<a class="btn sec sm" href="/findings?status=Open&kev=1">🔥 KEV only</a></div>
+<div class="row u-f5554e45">{% for k,l in kinds.items() %}{% if bk.get(k) %}<a class="btn {{'' if fl.kind==k else 'sec'}} sm" href="/findings?status=Open&kind={{k}}">{{l}} · {{bk[k]}}</a>{% endif %}{% endfor %}<a class="btn sec sm" href="/findings?status=Open&kev=1">🔥 KEV only</a></div>
 <div class="card">{{chart|safe}}</div>
 <form method="get" class="row card noprint">Status <select name="status"><option value="">any</option>{% for s in statuses %}<option {{'selected' if s==fl.status}}>{{s}}</option>{% endfor %}</select>
 Kind <select name="kind"><option value="">any</option>{% for k,l in kinds.items() %}<option value="{{k}}" {{'selected' if k==fl.kind}}>{{l}}</option>{% endfor %}</select>

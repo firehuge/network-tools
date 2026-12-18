@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block body %}
-<div class="card" style="max-width:420px;margin:60px auto">
+<div class="card u-97fc9da7">
 <h1>Create platform admin</h1>
 <p class="muted">This install has no users yet. Create the first global administrator. No default password is shipped.</p>
-{% if error %}<div class="msg" style="border-color:var(--r);background:#fee2e2;color:#7f1d1d">{{error}}</div>{% endif %}
+{% if error %}<div class="msg u-283b7d81">{{error}}</div>{% endif %}
 <form method="post" action="/setup/first-admin">
 <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
 <label>Username</label><input name="username" autofocus required pattern="[A-Za-z0-9._@-]{2,64}">
@@ -10,9 +10,9 @@
 <label>Email</label><input name="email" type="email">
 <label>Password</label><input name="password" type="password" required minlength="12" autocomplete="new-password">
 <label>Confirm password</label><input name="password2" type="password" required minlength="12" autocomplete="new-password">
-<p class="muted" style="font-size:12px">Min 12 characters, at least one letter and one digit, and not a commonly used password. Existing accounts (if any) are not changed.</p>
-<p class="muted" style="font-size:12px">Multi-factor authentication is required for administrators from the first run; you will set it up next.</p>
-<label style="font-size:12px"><input type="checkbox" name="mfa_optout" value="1"> I understand the risk and choose not to require MFA for administrators now (it can be turned on later under Sign-in security).</label>
-<p><button class="btn" style="width:100%">Create admin &amp; sign in</button></p>
+<p class="muted u-6cb285c6">Min 12 characters, at least one letter and one digit, and not a commonly used password. Existing accounts (if any) are not changed.</p>
+<p class="muted u-6cb285c6">Multi-factor authentication is required for administrators from the first run; you will set it up next.</p>
+<label class="u-6cb285c6"><input type="checkbox" name="mfa_optout" value="1"> I understand the risk and choose not to require MFA for administrators now (it can be turned on later under Sign-in security).</label>
+<p><button class="btn u-0466783d">Create admin &amp; sign in</button></p>
 </form>
 </div>{% endblock %}

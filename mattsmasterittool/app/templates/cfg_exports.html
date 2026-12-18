@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}Config backup export{% endblock %}{% block body %}
 <p><a href="/netcfg">← Config backups</a> · <a href="/netcfg/destinations">Offsite copy destinations (S3)</a></p>
 <div class="lv-head"><h1>Config backup export</h1><span class="exports">
-<form method="post" action="/netcfg/exports/sync-all" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn green sm" {{'disabled' if not dests}}>Sync all enabled destinations</button></form></span></div>
+<form class="u-cccfa456" method="post" action="/netcfg/exports/sync-all"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn green sm" {{'disabled' if not dests}}>Sync all enabled destinations</button></form></span></div>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Admins only. Copies the latest stored config of every device ({{devices}} with backups) off this server to <b>FTP / FTPS</b>, <b>Git</b> or <b>SFTP</b>, in a top-down folder tree:
 <code>&lt;base prefix&gt;/&lt;site&gt;/&lt;vendor&gt;/&lt;device&gt;/YYYY/MM/DD/&lt;device&gt;_&lt;date-time&gt;_v&lt;version&gt;.cfg</code> plus <code>…/&lt;device&gt;/latest.cfg</code> (Git history of latest.cfg shows every change). Unchanged devices are skipped, so a repeat sync uploads nothing and makes no empty commit. Nothing runs until you click <b>Sync now</b>; schedules are <b>off by default</b>, never run when MMIT starts and skip a missed time. Passwords, tokens and keys are stored encrypted and never shown again.</p>
@@ -15,15 +15,15 @@
 <td>{% if d.last_test %}<span class="pill {{'green' if d.last_test_ok else 'red'}}">{{'ok' if d.last_test_ok else 'failed'}}</span> <small>{{d.last_test}}<br>{{d.last_test_msg}}</small>{% else %}—{% endif %}</td>
 <td><small>{{ 'ON' if d.sched_enabled else 'OFF' }} · next: {{d.next_run}}</small></td>
 <td>
-<form method="post" action="/netcfg/exports/{{d.id}}/test" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">Test connection</button></form>
-<form method="post" action="/netcfg/exports/{{d.id}}/sync" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm" {{'disabled' if d.busy or not d.enabled}}>Sync now</button></form>
+<form class="u-cccfa456" method="post" action="/netcfg/exports/{{d.id}}/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">Test connection</button></form>
+<form class="u-cccfa456" method="post" action="/netcfg/exports/{{d.id}}/sync"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm" {{'disabled' if d.busy or not d.enabled}}>Sync now</button></form>
 <a class="btn sm sec" href="/netcfg/exports?edit={{d.id}}">Edit</a>
-<form method="post" action="/netcfg/exports/{{d.id}}/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
-<form method="post" action="/netcfg/exports/{{d.id}}/delete" style="display:inline" data-confirm="Delete this destination? Files already exported stay where they are."><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm red">Delete</button></form>
+<form class="u-cccfa456" method="post" action="/netcfg/exports/{{d.id}}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
+<form class="u-cccfa456" method="post" action="/netcfg/exports/{{d.id}}/delete" data-confirm="Delete this destination? Files already exported stay where they are."><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn sm red">Delete</button></form>
 <details><summary class="small">Schedule</summary><form method="post" action="/netcfg/exports/{{d.id}}/schedule"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <label><input type="checkbox" name="enabled" value="1" {{'checked' if d.sched_enabled}}> Enable scheduled export</label>
-<label style="font-weight:400"><input type="radio" name="mode" value="interval" {{'checked' if d.sched_mode != 'time'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if d.sched_hours == h}}>{{h}}</option>{% endfor %}</select> hours</label>
-<label style="font-weight:400"><input type="radio" name="mode" value="time" {{'checked' if d.sched_mode == 'time'}}> Daily at <input name="time" value="{{d.sched_time or '02:00'}}" pattern="[0-2][0-9]:[0-5][0-9]" style="width:6em"> local time</label>
+<label class="u-7e3a9447"><input type="radio" name="mode" value="interval" {{'checked' if d.sched_mode != 'time'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if d.sched_hours == h}}>{{h}}</option>{% endfor %}</select> hours</label>
+<label class="u-7e3a9447"><input type="radio" name="mode" value="time" {{'checked' if d.sched_mode == 'time'}}> Daily at <input class="u-30c49d9f" name="time" value="{{d.sched_time or '02:00'}}" pattern="[0-2][0-9]:[0-5][0-9]"> local time</label>
 <p class="muted small">Off by default. Never runs at startup; a missed time is skipped.</p><button class="btn sm">Save schedule</button></form></details>
 </td></tr>{% else %}<tr><td colspan="8" class="muted">No export destinations yet.</td></tr>{% endfor %}</table>
 

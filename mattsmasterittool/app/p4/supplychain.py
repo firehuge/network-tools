@@ -122,8 +122,8 @@ def prohibited_add(u=Depends(user), name: str = Form(...), aliases: str = Form("
 @router.post("/supply-chain/prohibited/import")
 async def prohibited_import(u=Depends(user), file: UploadFile = File(...), clause: str = Form("52.204-29")):
     if not u.get("is_platform_admin"): raise HTTPException(403, "The shared list is imported by a global administrator (for example FASCSA orders from SAM.gov)")
-    body = (await file.read(5_000_001)).decode("utf-8", "replace")
-    if len(body) > 5_000_000: raise HTTPException(413)
+    from .. import security as sec
+    body = (await sec.read_upload_limited(file, max_bytes=5_000_000, allow_ext={".json", ".csv", ".txt"})).decode("utf-8", "replace")
     try: data = json.loads(body) if body.lstrip()[:1] in "[{" else list(csv.DictReader(io.StringIO(body)))
     except Exception as e: raise HTTPException(400, f"Unreadable: {e}")
     if isinstance(data, dict): data = data.get("entries") or []
@@ -150,8 +150,8 @@ def prohibited_delete(pid: int, u=Depends(user)):
 @router.post("/supply-chain/taa/import")
 async def taa_import(u=Depends(user), file: UploadFile = File(...)):
     if not u.get("is_platform_admin"): raise HTTPException(403, "The designated-country list is shared; a global administrator imports it")
-    body = (await file.read(1_000_001)).decode("utf-8", "replace")
-    if len(body) > 1_000_000: raise HTTPException(413)
+    from .. import security as sec
+    body = (await sec.read_upload_limited(file, max_bytes=1_000_000, allow_ext={".json", ".csv", ".txt"})).decode("utf-8", "replace")
     names = json.loads(body) if body.lstrip()[:1] == "[" else [ln.split(",")[0] for ln in body.splitlines()[1:]] if body.lower().startswith("country") else body.splitlines()
     rows = {S._norm_country(str(n)): str(n).strip()[:80] for n in names if S._norm_country(str(n))}
     if not rows: raise HTTPException(400, "No countries found")
@@ -188,8 +188,8 @@ async def artifact_add(vid: int, u=Depends(user), kind: str = Form("SBOM"), prod
     pii_guard.reject("supply-chain", product, version, note, who=u["username"])
     for d in (received, expires):
         if d and not re.fullmatch(r"\d{4}-\d\d-\d\d", d): raise HTTPException(400, "Dates look like 2026-12-15")
-    raw = await file.read(20_000_001)
-    if len(raw) > 20_000_000: raise HTTPException(413)
+    from .. import security as sec
+    raw = await sec.read_upload_limited(file, max_bytes=20_000_000, allow_ext=sec.EVIDENCE_UPLOAD_EXT | {".spdx", ".cdx"})
     if not raw: raise HTTPException(400, "Empty file")
     fmt, comps, hits = "", 0, []
     if kind == "SBOM":
@@ -202,7 +202,7 @@ async def artifact_add(vid: int, u=Depends(user), kind: str = Form("SBOM"), prod
                     k = (name, sup, h["name"])
                     if k not in seen and len(hits) < 50: seen.add(k); hits.append({"component": name[:80], "supplier": sup[:80], "match": h["name"], "clause": h["clause"], "how": h["how"]})
     ex("INSERT INTO sc_artifacts(org_id,vendor_id,kind,product,version,filename,sha256,size,fmt,components,hits,received,expires,note,by,ts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-       (v["org_id"], vid, kind, product.strip()[:120], version.strip()[:40], (file.filename or "")[:120], hashlib.sha256(raw).hexdigest(), len(raw), fmt, comps, json.dumps(hits), received or now()[:10], expires, note.strip()[:300], u["username"], now()))
+       (v["org_id"], vid, kind, product.strip()[:120], version.strip()[:40], sec.safe_filename(file.filename, "artifact")[:120], hashlib.sha256(raw).hexdigest(), len(raw), fmt, comps, json.dumps(hits), received or now()[:10], expires, note.strip()[:300], u["username"], now()))
     audit(u, f"Supply chain: {kind} recorded for {v['name'][:60]} ({len(hits)} possible prohibited component(s))")
     return go(f"/supply-chain/vendors/{vid}", f"Recorded; {len(hits)} possible prohibited component(s)")
 

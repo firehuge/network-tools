@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hd">
+  <div>
+    <h1>Jira Cloud &amp; PagerDuty (beta)</h1>
+    <p class="mut">Opt-in, off by default per organization. Read-only issue and incident sync with optional alert escalation. Credentials are encrypted at rest and never shown again.</p>
+  </div>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Jira Cloud (beta)</h2>
+    <p class="mut">Status: <strong>{{ 'Enabled' if jira.enabled else 'Disabled' }}</strong>{% if jira.last_test_ts %} · Last test ({{ jira.last_test_ts }}): {{ jira.last_test_msg }}{% endif %}</p>
+    <form method="post" action="/integrations/jira-pagerduty/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="kind" value="jira">
+      <input type="hidden" name="org_id" value="{{ org }}">
+      <label>Instance URL (HTTPS)
+        <input type="url" name="base_url" value="{{ jira.base_url }}" placeholder="https://your-site.atlassian.net" required>
+      </label>
+      <label>Account Email
+        <input type="email" name="email" value="{{ jira_email }}" placeholder="bot@example.com" required>
+      </label>
+      <label>API Token {% if jira.secret_set %}<span class="badge">Stored</span>{% endif %}
+        <input type="password" name="api_token" placeholder="{{ 'Leave blank to keep stored token' if jira.secret_set else 'Atlassian API token' }}" autocomplete="new-password">
+      </label>
+      <label>Project Key (optional)
+        <input type="text" name="project_key" value="{{ jira.project_key }}" placeholder="OPS">
+      </label>
+      <label>Issue Type (for alert escalation)
+        <input type="text" name="issue_type" value="{{ jira_issue_type }}" placeholder="Incident">
+      </label>
+      <label>Poll Interval (minutes)
+        <select name="poll_minutes">
+          {% for pm in poll_minutes %}<option value="{{ pm }}" {% if jira.poll_minutes == pm %}selected{% endif %}>{{ pm }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" name="enabled" value="1" {% if jira.enabled %}checked{% endif %}> Enable Jira Cloud connector</label>
+      <label class="chk"><input type="checkbox" name="alerts_on" value="1" {% if jira.alerts_on %}checked{% endif %}> Allow opt-in urgent alert escalation to Jira issues</label>
+      <div class="row">
+        <button class="btn sm" type="submit">Save Jira settings</button>
+      </div>
+    </form>
+    <div class="row">
+      <form method="post" action="/integrations/jira-pagerduty/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="jira"><input type="hidden" name="org_id" value="{{ org }}"><button class="btn sm sec" type="submit">Test connection</button></form>
+      {% if jira.enabled %}<form method="post" action="/integrations/jira-pagerduty/sync"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="jira"><input type="hidden" name="org_id" value="{{ org }}"><button class="btn sm sec" type="submit">Sync now</button></form>{% endif %}
+      <form method="post" action="/integrations/jira-pagerduty/delete" data-confirm="Disable Jira Cloud and erase the stored API token?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="jira"><input type="hidden" name="org_id" value="{{ org }}"><button class="btn sm ghost" type="submit">Disconnect</button></form>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>PagerDuty (beta)</h2>
+    <p class="mut">Status: <strong>{{ 'Enabled' if pd.enabled else 'Disabled' }}</strong>{% if pd.last_test_ts %} · Last test ({{ pd.last_test_ts }}): {{ pd.last_test_msg }}{% endif %}</p>
+    <form method="post" action="/integrations/jira-pagerduty/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="kind" value="pagerduty">
+      <input type="hidden" name="org_id" value="{{ org }}">
+      <label>REST API Base URL (HTTPS)
+        <input type="url" name="base_url" value="{{ pd.base_url or 'https://api.pagerduty.com' }}" required>
+      </label>
+      <label>REST API Token (read-only sync) {% if pd.secret_set %}<span class="badge">Stored</span>{% endif %}
+        <input type="password" name="api_token" placeholder="{{ 'Leave blank to keep stored token' if pd.secret_set else 'PagerDuty v2 REST API token' }}" autocomplete="new-password">
+      </label>
+      <label>Events API v2 Routing Key (optional alert routing) {% if pd.routing_key_set %}<span class="badge">Stored</span>{% endif %}
+        <input type="password" name="routing_key" placeholder="{{ 'Leave blank to keep stored routing key' if pd.routing_key_set else '32-char integration routing key' }}" autocomplete="new-password">
+      </label>
+      <label>Poll Interval (minutes)
+        <select name="poll_minutes">
+          {% for pm in poll_minutes %}<option value="{{ pm }}" {% if pd.poll_minutes == pm %}selected{% endif %}>{{ pm }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" name="enabled" value="1" {% if pd.enabled %}checked{% endif %}> Enable PagerDuty connector</label>
+      <label class="chk"><input type="checkbox" name="alerts_on" value="1" {% if pd.alerts_on %}checked{% endif %}> Allow opt-in urgent alert routing via Events API v2</label>
+      <div class="row">
+        <button class="btn sm" type="submit">Save PagerDuty settings</button>
+      </div>
+    </form>
+    <div class="row">
+      <form method="post" action="/integrations/jira-pagerduty/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="pagerduty"><input type="hidden" name="org_id" value="{{ org }}"><button class="btn sm sec" type="submit">Test connection</button></form>
+      {% if pd.enabled %}<form method="post" action="/integrations/jira-pagerduty/sync"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="pagerduty"><input type="hidden" name="org_id" value="{{ org }}"><button class="btn sm sec" type="submit">Sync now</button></form>{% endif %}
+      <form method="post" action="/integrations/jira-pagerduty/delete" data-confirm="Disable PagerDuty and erase stored credentials?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="pagerduty"><input type="hidden" name="org_id" value="{{ org }}"><button class="btn sm ghost" type="submit">Disconnect</button></form>
+    </div>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Synced Issues &amp; Incidents</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr><th scope="col">Source</th><th scope="col">Key</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Project / Service</th><th scope="col">Synced</th></tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td>{{ it.kind }}</td>
+        <td>{% if it.url %}<a href="{{ it.url }}" target="_blank" rel="noopener">{{ it.external_key }}</a>{% else %}{{ it.external_key }}{% endif %}</td>
+        <td>{{ it.title }}</td>
+        <td>{{ it.status }}</td>
+        <td>{{ it.priority }}</td>
+        <td>{{ it.service_or_project }}</td>
+        <td>{{ it.synced_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="mut">No synced Jira issues or PagerDuty incidents yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Recent Connector Activity</h2>
+  {% if logs %}
+  <table>
+    <thead>
+      <tr><th scope="col">Time</th><th scope="col">Connector</th><th scope="col">Action</th><th scope="col">Result</th><th scope="col">Message</th></tr>
+    </thead>
+    <tbody>
+      {% for lg in logs %}
+      <tr>
+        <td>{{ lg.ts }}</td>
+        <td>{{ lg.kind }}</td>
+        <td>{{ lg.action }}</td>
+        <td>{{ 'OK' if lg.ok else 'Failed' }}</td>
+        <td>{{ lg.message }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="mut">No connector activity recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

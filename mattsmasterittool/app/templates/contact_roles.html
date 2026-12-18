@@ -10,7 +10,7 @@
 {% endif %}
 
 <div class="card">
-  <h3 style="margin-top:0">Shared roles</h3>
+  <h3 class="u-d462248a">Shared roles</h3>
   <table><tr><th>Name</th><th>Status</th>{% if is_platform %}<th></th>{% endif %}</tr>
   {% for r in global_roles %}
   <tr><td>{{r.name}}</td><td>{% if r.active %}active{% else %}inactive{% endif %}</td>
@@ -35,7 +35,7 @@
 
 {% if org %}
 <div class="card">
-  <h3 style="margin-top:0">Roles for this customer</h3>
+  <h3 class="u-d462248a">Roles for this customer</h3>
   <table><tr><th>Name</th><th>Status</th><th></th></tr>
   {% for r in tenant_roles %}
   <tr><td>{{r.name}}</td><td>{% if r.active %}active{% else %}inactive{% endif %}</td>

@@ -1,12 +1,12 @@
 {% extends "base.html" %}{% block title %}{{ cfg.title }}{% endblock %}{% block body %}
-<div class="card" style="max-width:760px;margin:48px auto" role="dialog" aria-labelledby="bn_title" aria-describedby="bn_text">
+<div class="card u-8854edc2" role="dialog" aria-labelledby="bn_title" aria-describedby="bn_text">
 <h1 id="bn_title">{{ cfg.title }}</h1>
 <p class="muted">Read this notice before you continue. You must acknowledge it to sign in.</p>
-{% if error %}<div class="msg" style="border-color:var(--r);background:#fee2e2;color:#7f1d1d" role="alert">{{ error }}</div>{% endif %}
-<pre id="bn_text" style="white-space:pre-wrap;font-family:inherit;max-height:55vh;overflow:auto;border:1px solid var(--bd,#d0d7de);border-radius:6px;padding:12px" tabindex="0">{{ text }}</pre>
+{% if error %}<div class="msg u-283b7d81" role="alert">{{ error }}</div>{% endif %}
+<pre class="u-ba25f03f" id="bn_text" tabindex="0">{{ text }}</pre>
 <form method="post" action="{{ '/banner/after/ack' if after else '/banner/ack' }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="hidden" name="next" value="{{ next }}">
 <p><label><input type="checkbox" name="agree" value="1" required> I have read and accept this notice.</label></p>
-<p><button class="btn" style="width:100%">Acknowledge and continue</button></p></form>
-{% if after %}<p style="text-align:center"><a href="/logout">Sign out</a></p>{% endif %}
+<p><button class="btn u-0466783d">Acknowledge and continue</button></p></form>
+{% if after %}<p class="u-91a87015"><a href="/logout">Sign out</a></p>{% endif %}
 </div>{% endblock %}

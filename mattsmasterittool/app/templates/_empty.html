@@ -1,7 +1,7 @@
 {# usage: {% with empty_title="…", empty_body="…", empty_actions=[("/path","Label"),…] %}{% include "_empty.html" %}{% endwith %} #}
-<tr><td colspan="{{empty_cols|default(8)}}" style="padding:18px 12px">
-<div class="card" style="margin:0;background:var(--th)">
-<p style="margin:0 0 6px"><b>{{empty_title|default('Nothing here yet')}}</b></p>
-<p class="muted" style="margin:0 0 10px">{{empty_body|default('')}}</p>
-{% if empty_actions %}<p class="row" style="margin:0">{% for href,label in empty_actions if can_open(u, href.split("?")[0]) %}<a class="btn sm sec" href="{{href}}">{{label}}</a> {% endfor %}</p>{% endif %}
+<tr><td class="u-25643175" colspan="{{empty_cols|default(8)}}">
+<div class="card u-5802139d">
+<p class="u-ad7f18b1"><b>{{empty_title|default('Nothing here yet')}}</b></p>
+<p class="muted u-759e41d8">{{empty_body|default('')}}</p>
+{% if empty_actions %}<p class="row u-11696618">{% for href,label in empty_actions if can_open(u, href.split("?")[0]) %}<a class="btn sm sec" href="{{href}}">{{label}}</a> {% endfor %}</p>{% endif %}
 </div></td></tr>

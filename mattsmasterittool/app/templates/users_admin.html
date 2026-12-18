@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1>Users &amp; access</h1>
 <p class="muted">{% if glob %}Everyone with an MMIT account. Role templates and customer scope are explained under <a href="/settings/access">Access &amp; roles</a>. Active Directory accounts: <a href="/sysadmin/ad">AD accounts</a>.{% else %}Accounts at your customers. You can create and manage customer-side accounts only.{% endif %}</p>
-<form method="get" class="row" style="gap:6px;flex-wrap:wrap" aria-label="Filter users">
+<form method="get" class="row u-ca6f5db4" aria-label="Filter users">
 <input name="qs" value="{{f.qs}}" placeholder="search name, username, email" aria-label="Search">
 <select name="tpl" aria-label="Role template"><option value="">any template</option>{% for t in tpls %}<option value="{{t.key}}" {{'selected' if f.tpl==t.key}}>{{t.name}}</option>{% endfor %}</select>
 <select name="org" aria-label="Customer"><option value="">any customer</option>{% for o in orgs %}<option value="{{o.id}}" {{'selected' if f.org==o.id|string}}>{{o.name}}</option>{% endfor %}</select>
@@ -14,10 +14,10 @@
 <td>{{r.tname or '—'}}</td><td>{% if r.scope=='all' %}all{% else %}{{r.orgs|map(attribute='name')|join(', ') or '—'}}{% endif %}</td><td>{{r.source}}{% if r.source!='local' %} <span class="pill">SSO</span>{% endif %}</td>
 <td>{{'active' if r.active else 'disabled'}}{% if r.locked %} <span class="pill">locked</span>{% endif %}</td><td>{{'on' if r.mfa else 'off'}}</td><td class="muted">{{r.last_login[:16] if r.last_login else 'never'}}</td></tr>
 {% else %}<tr><td colspan=9 class="muted">No users match.</td></tr>{% endfor %}</table>
-<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><select name="action" aria-label="Bulk action"><option value="assign">Assign role template</option><option value="disable">Disable</option><option value="enable">Enable</option></select>
+<div class="row u-4587808f"><select name="action" aria-label="Bulk action"><option value="assign">Assign role template</option><option value="disable">Disable</option><option value="enable">Enable</option></select>
 <select name="template" aria-label="Bulk template"><option value="">(template)</option>{% for t in tpls %}<option value="{{t.key}}">{{t.name}}</option>{% endfor %}</select>
 <select name="org_ids" multiple size="2" aria-label="Bulk customers">{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select><button class="btn sm sec">Apply to selected</button></div></form>
-<div class="card"><h3>Create user</h3><form method="post" action="/admin/users/new" class="row" style="gap:6px;flex-wrap:wrap"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<div class="card"><h3>Create user</h3><form method="post" action="/admin/users/new" class="row u-ca6f5db4"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <input name="username" placeholder="username" required aria-label="Username"><input name="name" placeholder="full name" aria-label="Full name"><input name="email" placeholder="email" aria-label="Email">
 <select name="template" aria-label="Role template">{% for t in tpls %}<option value="{{t.key}}">{{t.name}}</option>{% endfor %}</select>
 {% if glob %}<select name="scope" aria-label="Scope"><option value="">template default</option><option value="all">all customers</option><option value="assigned">assigned customers</option></select>{% endif %}

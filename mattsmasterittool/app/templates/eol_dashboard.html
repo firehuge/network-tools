@@ -2,12 +2,12 @@
 <h1>CMDB lifecycle / EOL</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Assets by lifecycle status from accepted vendor dates (and CMDB EOL when set). Nearing = a milestone within {{near_days}} days. Nothing here renews or emails — look up → preview → accept on each asset.</p>
-<div class="tiles" style="display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0">
-  <a class="tile green" href="/assets/lifecycle/eol?status=supported" style="text-decoration:none;color:inherit"><div class="n">{{cnt.supported}}</div><div class="l">Supported</div></a>
-  <a class="tile yellow" href="/assets/lifecycle/eol?status=nearing" style="text-decoration:none;color:inherit"><div class="n">{{cnt.nearing}}</div><div class="l">Nearing end of sale/support</div></a>
-  <a class="tile red" href="/assets/lifecycle/eol?status=past_eol" style="text-decoration:none;color:inherit"><div class="n">{{cnt.past_eol}}</div><div class="l">Past end of life / support</div></a>
-  <a class="tile grey" href="/assets/lifecycle/eol?status=unknown" style="text-decoration:none;color:inherit"><div class="n">{{cnt.unknown}}</div><div class="l">No lifecycle dates yet</div></a>
-  <a class="tile red" href="/assets/lifecycle/eol?status=hardware_eol" style="text-decoration:none;color:inherit"><div class="n">{{cnt.hardware_eol or 0}}</div><div class="l">Hardware EOL</div></a>
+<div class="tiles u-3d49d11a">
+  <a class="tile green u-7ed833a2" href="/assets/lifecycle/eol?status=supported"><div class="n">{{cnt.supported}}</div><div class="l">Supported</div></a>
+  <a class="tile yellow u-7ed833a2" href="/assets/lifecycle/eol?status=nearing"><div class="n">{{cnt.nearing}}</div><div class="l">Nearing end of sale/support</div></a>
+  <a class="tile red u-7ed833a2" href="/assets/lifecycle/eol?status=past_eol"><div class="n">{{cnt.past_eol}}</div><div class="l">Past end of life / support</div></a>
+  <a class="tile grey u-7ed833a2" href="/assets/lifecycle/eol?status=unknown"><div class="n">{{cnt.unknown}}</div><div class="l">No lifecycle dates yet</div></a>
+  <a class="tile red u-7ed833a2" href="/assets/lifecycle/eol?status=hardware_eol"><div class="n">{{cnt.hardware_eol or 0}}</div><div class="l">Hardware EOL</div></a>
 </div>
 <p class="row">
   <a class="btn sm" href="/assets/lifecycle/edge">Edge devices (BOD 26-02)</a> <a class="btn sm" href="/assets/lifecycle/property">Property register</a>
@@ -16,8 +16,8 @@
   <a class="btn sm sec" href="/assets">CMDB</a>
 </p>
 {% if not has_dated and filter_status != 'unknown' %}
-<div class="card" style="margin:1.5rem 0">
-  <h2 style="margin-top:0">No lifecycle dates in the CMDB yet</h2>
+<div class="card u-b89cfb06">
+  <h2 class="u-d462248a">No lifecycle dates in the CMDB yet</h2>
   <p>This dashboard fills after you <b>look up</b> vendor lifecycle for assets and <b>accept</b> dates into the CMDB (preview only until you accept — nothing auto-writes).</p>
   <ol>
     <li>Open the <a href="/assets">CMDB</a> and select assets (or open one asset).</li>

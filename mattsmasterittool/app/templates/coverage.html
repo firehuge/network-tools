@@ -10,12 +10,12 @@
 {% if plat %}<label>Org id <input name="org" value="{{f.org}}" size="4" inputmode="numeric"></label>{% endif %}
 <button class="btn sm">Show</button> <a href="/compliance/coverage.csv?{{request.url.query}}">CSV</a> · <a href="/compliance/coverage.xlsx?{{request.url.query}}">XLSX</a> · <a href="/compliance/coverage.json?{{request.url.query}}">JSON</a> · <a href="/compliance/coverage/worklist.csv?scope={{d.scope}}">Builders' worklist (CSV)</a></form>
 <div class="grid2">
-<div class="card"><div class="muted">Controls</div><div style="font-size:26px;font-weight:700">{{d.tiles.controls}}</div></div>
-<div class="card"><div class="muted">A / B / C / unclassified</div><div style="font-size:22px;font-weight:700">{{d.tiles.pct_a}}% / {{d.tiles.pct_b}}% / {{d.tiles.pct_c}}% / {{d.tiles.pct_unclassified}}%</div></div>
-<div class="card"><div class="muted">Automation realized (A that MMIT decides)</div><div style="font-size:26px;font-weight:700">{{d.tiles.realized}}%</div></div>
-<div class="card"><div class="muted">Automation gap (A not decided yet, the build worklist)</div><div style="font-size:26px;font-weight:700">{{d.tiles.gap}}</div></div>
-<div class="card"><div class="muted">Manual burden (B and C with no valid attestation or fresh evidence)</div><div style="font-size:26px;font-weight:700">{{ d.tiles.manual_burden if d.tiles.manual_burden is not none else 'n/a for the library scope' }}</div></div>
-{% if d.tiles.checklist_rows is not none %}<div class="card"><div class="muted">Checklist rows (controls times devices)</div><div style="font-size:26px;font-weight:700">{{d.tiles.checklist_rows}}</div></div>{% endif %}</div>
+<div class="card"><div class="muted">Controls</div><div class="u-f306ad3e">{{d.tiles.controls}}</div></div>
+<div class="card"><div class="muted">A / B / C / unclassified</div><div class="u-86ecc8df">{{d.tiles.pct_a}}% / {{d.tiles.pct_b}}% / {{d.tiles.pct_c}}% / {{d.tiles.pct_unclassified}}%</div></div>
+<div class="card"><div class="muted">Automation realized (A that MMIT decides)</div><div class="u-f306ad3e">{{d.tiles.realized}}%</div></div>
+<div class="card"><div class="muted">Automation gap (A not decided yet, the build worklist)</div><div class="u-f306ad3e">{{d.tiles.gap}}</div></div>
+<div class="card"><div class="muted">Manual burden (B and C with no valid attestation or fresh evidence)</div><div class="u-f306ad3e">{{ d.tiles.manual_burden if d.tiles.manual_burden is not none else 'n/a for the library scope' }}</div></div>
+{% if d.tiles.checklist_rows is not none %}<div class="card"><div class="muted">Checklist rows (controls times devices)</div><div class="u-f306ad3e">{{d.tiles.checklist_rows}}</div></div>{% endif %}</div>
 {% if chart %}<div class="card"><h3>Classes per framework</h3>{{chart|safe}}</div>{% endif %}
 <table><caption class="small">Same numbers as the chart. Reviewed % is the share of classified controls a platform admin marked reviewed.</caption>
 <tr><th scope="col">Framework</th><th scope="col">Version</th><th scope="col">Vendor</th><th scope="col">Controls</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">Unclassified</th><th scope="col">Decides</th><th scope="col">Partial</th><th scope="col">None</th><th scope="col">Reviewed %</th></tr>

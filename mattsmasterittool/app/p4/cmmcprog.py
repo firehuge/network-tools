@@ -92,8 +92,8 @@ def cmmc_new(u=Depends(user), system_id: int = Form(...), level: str = Form("L2 
 
 @router.post("/cmmc/catalog")
 async def cmmc_catalog(u=Depends(user), file: UploadFile = File(...)):
-    require(u, *WRITE); body = (await file.read(2_000_001)).decode("utf-8", "replace")
-    if len(body) > 2_000_000: raise HTTPException(413, "File too large")
+    from .. import security as sec
+    require(u, *WRITE); body = (await sec.read_upload_limited(file, max_bytes=2_000_000, allow_ext={".csv", ".json", ".txt"})).decode("utf-8", "replace")
     rows, errs = C.parse_catalog(body)
     if errs and not rows: raise HTTPException(400, "; ".join(errs[:5]))
     ex("DELETE FROM cmmc_catalog")

@@ -3,19 +3,19 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">One signed zip for an audit request: OSCAL and eMASS files for a system, checklists (CKLB) and attestations, device inventory and the end-of-support edge report, changes with their e-signatures, drift and config hashes (no config text), vulnerability due dates, network-device firmware compliance and upgrade plans (<code>network/network_patching_compliance.csv</code>, <code>network/network_upgrade_plans.csv</code>), and the audit log for the period. <code>manifest.json</code> lists every file's SHA-256 and is signed with this server's key (<a href="/approvals/pubkey.pem">public key</a>). Building and downloading are written to the audit log.</p>
 <div class="card" id="compliance-auditor-export">
-<h2 style="margin-top:0">Compliance auditor export (ZIP &amp; PDF)</h2>
+<h2 class="u-d462248a">Compliance auditor export (ZIP &amp; PDF)</h2>
 <p class="small muted">Download a deterministic, offline-first compliance bundle built from the single status rule: Executive Summary PDF, alphabetical CSV/JSON device, control, finding and exception tables, redacted evidence proofs, <code>SHA256SUMS</code>, and a signed <code>manifest.json</code>.</p>
-<div class="row" style="gap:0.5rem;flex-wrap:wrap;align-items:end">
-<form method="get" action="/compliance/export/zip" class="row" style="gap:0.5rem;align-items:end">
+<div class="row u-b817495c">
+<form method="get" action="/compliance/export/zip" class="row u-808ede1d">
 <label>Customer <select name="org_id"><option value="">All customers in scope</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
 <button class="btn" id="download-compliance-zip">Download Compliance ZIP</button>
 </form>
-<form method="get" action="/compliance/export/pdf" class="row" style="gap:0.5rem;align-items:end">
+<form method="get" action="/compliance/export/pdf" class="row u-808ede1d">
 <label>Customer <select name="org_id"><option value="">All customers in scope</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
 <button class="btn sec" id="download-compliance-pdf">Download Executive PDF</button>
 </form>
 </div></div>
-<form method="post" action="/evidence-package/build" class="card row" style="gap:0.5rem;flex-wrap:wrap">
+<form method="post" action="/evidence-package/build" class="card row u-6772ede6">
 <label>Customer <select name="org_id" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>
 <label>RMF system <select name="system_id"><option value="">None (no OSCAL/eMASS files)</option>{% for s in systems %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select></label>
 <label>From <input type="date" name="since"></label><label>To <input type="date" name="until"></label>
@@ -24,9 +24,9 @@
 <button class="btn">Build package</button></form>
 <table><tr><th>#</th><th>Built</th><th>By</th><th>Customer</th><th>Period</th><th>Files</th><th>Zip SHA-256</th><th></th></tr>
 {% for p in pk %}<tr><td>{{p.id}}</td><td>{{p.ts}}</td><td>{{p.requester}}</td><td>{{p.org_id}}</td><td>{{p.period_from or 'start'}} to {{p.period_to or 'build date'}}</td><td>{{p.files}}</td>
-<td><code style="font-size:0.75rem;word-break:break-all">{{p.sha256}}</code></td><td><a class="btn sm" href="/evidence-package/{{p.id}}/download">Download</a></td></tr>
+<td><code class="u-469d5f3f">{{p.sha256}}</code></td><td><a class="btn sm" href="/evidence-package/{{p.id}}/download">Download</a></td></tr>
 {% else %}<tr><td colspan="8" class="muted">No packages yet.</td></tr>{% endfor %}</table>
-<form method="post" action="/evidence-package/verify" enctype="multipart/form-data" class="card row" style="gap:0.5rem">
+<form method="post" action="/evidence-package/verify" enctype="multipart/form-data" class="card row u-ce2fca4d">
 <b>Check a package</b> <input type="file" name="file" accept=".zip" required> <button class="btn sm">Verify</button>
 <small class="muted">Checks the signature and every file's hash.</small></form>
 {% endblock %}

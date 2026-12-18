@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}
-<div class="card" style="max-width:420px;margin:80px auto"><h1>Reset your password</h1>
+<div class="card u-9edc351c"><h1>Reset your password</h1>
 {% if mode == 'forgot' %}<p class="muted">Enter your username or email. Accounts that sign in with SSO or a smart card reset their password with your identity provider.</p>
-<form method="post" action="/forgot"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label for="fg_user">Username or email</label><input id="fg_user" name="username" required autocomplete="username"><p><button class="btn" style="width:100%">Send reset link</button></p></form>
-{% elif mode == 'reset' %}<form method="post" action="/reset/{{ body }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>New password (12+ characters)</label><input type="password" name="password" required autocomplete="new-password"><label>Confirm</label><input type="password" name="confirm" required autocomplete="new-password"><p><button class="btn" style="width:100%">Save password</button></p></form>
+<form method="post" action="/forgot"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label for="fg_user">Username or email</label><input id="fg_user" name="username" required autocomplete="username"><p><button class="btn u-0466783d">Send reset link</button></p></form>
+{% elif mode == 'reset' %}<form method="post" action="/reset/{{ body }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>New password (12+ characters)</label><input type="password" name="password" required autocomplete="new-password"><label>Confirm</label><input type="password" name="confirm" required autocomplete="new-password"><p><button class="btn u-0466783d">Save password</button></p></form>
 {% else %}<div class="msg">{{ body }}</div>{% endif %}
 <p><a href="/login">Back to sign in</a></p></div>{% endblock %}

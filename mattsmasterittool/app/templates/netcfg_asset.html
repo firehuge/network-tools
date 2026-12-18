@@ -44,12 +44,12 @@
 </div>{% endif %}
 <p>Approved baseline: {% if b %}<b>#{{b.id}}</b> {{b.ts}} by {{b.baseline_by}}{% if b.change_id %} (change <a href="/changes/{{b.change_id}}">#{{b.change_id}}</a>){% endif %}{% else %}—{% endif %}</p>
 {% if och %}<p class="msg">🔁 Change <a href="/changes/{{och.id}}">#{{och.id}}</a> ({{och.status}}) lists this device — drift now is marked expected.</p>{% endif %}</div>
-<form method="post" action="/netcfg/{{a.id}}/upload" enctype="multipart/form-data" class="card"><b>Upload / paste config</b><br><input type="file" name="file"><br><textarea name="text" rows="3" style="width:100%" placeholder="or paste running config"></textarea><input name="note" placeholder="note"><button class="btn sm sec">Save version</button></form></div>
+<form method="post" action="/netcfg/{{a.id}}/upload" enctype="multipart/form-data" class="card"><b>Upload / paste config</b><br><input type="file" name="file"><br><textarea class="u-0466783d" name="text" rows="3" placeholder="or paste running config"></textarea><input name="note" placeholder="note"><button class="btn sm sec">Save version</button></form></div>
 {% if drift %}<h2>Drift</h2><table><tr><th>#</th><th>When</th><th>Lines</th><th>Status</th><th>Change</th><th></th></tr>{% for d in drift %}<tr><td>{{d.id}}</td><td>{{d.ts}}</td><td>+{{d.added}} / -{{d.removed}}</td>
 <td><span class="pill {{ 'red' if d.status == 'Open' and not d.expected else 'yellow' if d.status == 'Open' else 'green' }}">{{d.status}}{% if d.expected and d.status == 'Open' %} (expected){% endif %}</span> <small>{{d.who or ''}} {{d.note or ''}}</small></td>
 <td>{% if d.change_id %}<a href="/changes/{{d.change_id}}">#{{d.change_id}}</a>{% endif %}</td><td><a class="btn sm sec" href="/netcfg/{{a.id}}/diff?a={{d.baseline_id}}&b={{d.version_id}}">Diff</a>
-{% if d.status == 'Open' %}{% if not d.change_id %}<form method="post" action="/netcfg/drift/{{d.id}}/change" style="display:inline"><button class="btn sm">Open change</button></form>{% endif %}
-<form method="post" action="/netcfg/drift/{{d.id}}/ack" style="display:inline"><button class="btn sm sec">Acknowledge</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.status == 'Open' %}{% if not d.change_id %}<form class="u-cccfa456" method="post" action="/netcfg/drift/{{d.id}}/change"><button class="btn sm">Open change</button></form>{% endif %}
+<form class="u-cccfa456" method="post" action="/netcfg/drift/{{d.id}}/ack"><button class="btn sm sec">Acknowledge</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
 {% if copies %}<h2>Offsite copies</h2><table class="dense"><tr><th>#</th><th>Version</th><th>Destination</th><th>Status</th><th>Updated</th><th></th></tr>
 {% for c in copies %}<tr><td>{{c.id}}</td><td>#{{c.version_id}}</td><td>{{c.dest_label or c.dest_id}}</td>
 <td><span class="pill {{'green' if c.status=='verified' else 'yellow' if c.status in ('pending','leased') else 'red'}}">{{c.status}}</span>

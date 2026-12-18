@@ -14,6 +14,10 @@ cd "$(dirname "$0")/.."
 SIGN=0; [ "$#" -gt 0 ] && [ "$1" = "--sign" ] && SIGN=1
 VERSION=$(tr -d ' \n' < VERSION)
 grep -q "APP_VERSION = \"$VERSION\"" app/meta.py || { echo "VERSION and app/meta.py disagree" >&2; exit 1; }
+if [ "${MMIT_SKIP_DOC_VERSION_CHECK:-0}" != "1" ]; then
+  grep -Fq "$VERSION" README.md || { echo "README.md does not mention current VERSION ($VERSION): update README.md before release" >&2; exit 1; }
+  grep -Eq "^##[[:space:]]+\[?${VERSION//./\.}\]?([[:space:]]|$)" CHANGELOG.md || { echo "CHANGELOG.md is missing a ## $VERSION heading: cut CHANGELOG.md before release" >&2; exit 1; }
+fi
 [ -z "$(git status --porcelain)" ] || { echo "working tree is dirty: commit first" >&2; exit 1; }
 python3 tests/test_public_scrub.py >/dev/null || { echo "public scrub audit failed: fix before release" >&2; exit 1; }
 SHA=$(git rev-parse --short HEAD); DATE=$(git log -1 --format=%cs)

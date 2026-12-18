@@ -1,895 +1,899 @@
 {
- "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
- "/": {
-  "label": "Home",
-  "help": "Your starting page: see what needs you today and follow your Start here list to get going."
- },
- "/tickets": {
-  "label": "Tickets",
-  "help": "See and track requests for help; open a ticket to report a problem or ask for something."
- },
- "/catalog": {
-  "label": "Request something",
-  "help": "Pick what you need, like access or equipment, fill in the short form, and send your request."
- },
- "/services": {
-  "label": "Service list",
-  "help": "See the IT services offered, who owns each one, and which devices and tickets belong to it."
- },
- "/portal": {
-  "label": "Get help",
-  "help": "Ask for help, check on your requests, and find answers without calling anyone."
- },
- "/statuspage": {
-  "label": "Service status",
-  "help": "See which services are working, degraded, or down right now before you open a ticket."
- },
- "/problems": {
-  "label": "Problems",
-  "help": "Track the root cause behind repeat incidents, so the same problem stops coming back."
- },
- "/mir": {
-  "label": "Major incidents",
-  "help": "Follow serious outages from start to finish, with updates, owners, and a review afterward."
- },
- "/mir/settings": {
-  "label": "Major incident settings",
-  "help": "Choose who runs a major incident and who gets updates; set this up before an outage happens."
- },
- "/changes": {
-  "label": "Changes",
-  "help": "Plan and track changes to systems; open a change to get it reviewed before the work starts."
- },
- "/calendar": {
-  "label": "Change calendar",
-  "help": "See when changes are planned, so you can avoid clashes and pick a safe time."
- },
- "/change/cab": {
-  "label": "Approval meeting",
-  "help": "Review changes waiting for approval, most urgent first, and record each decision."
- },
- "/change/models": {
-  "label": "Standard changes",
-  "help": "Use pre-approved templates for routine, low-risk changes so they can be scheduled faster."
- },
- "/change/policy": {
-  "label": "Change rules",
-  "help": "Set who must approve each kind of change and when changes are frozen."
- },
- "/change/metrics": {
-  "label": "Change reports",
-  "help": "See how many changes succeeded, failed, or were emergencies, and where to improve."
- },
- "/kb": {
-  "label": "Knowledge base",
-  "help": "Search how-to articles and answers; add an article so others can solve the same problem."
- },
- "/oncall": {
-  "label": "On-call schedule",
-  "help": "See who is on call now and next; set up the rotation so urgent alerts reach someone."
- },
- "/contacts": {
-  "label": "Customer contacts",
-  "help": "Look up who to contact at each customer and what they are responsible for."
- },
- "/contacts/update": {
-  "label": "Update contacts",
-  "help": "Keep your organization's contact list current; saving here does not send any email."
- },
- "/vendors": {
-  "label": "Vendor cases",
-  "help": "Track support cases opened with outside vendors and who to call for each one."
- },
- "/cases/new": {
-  "label": "New vendor case",
-  "help": "Draft a support case for a vendor with the details they will ask for."
- },
- "/assets": {
-  "label": "Assets",
-  "help": "See every device MMIT tracks; add your first device or import a list to get started."
- },
- "/cmdb/sync": {
-  "label": "Sync sources",
-  "help": "Admins only: pull fresh details from connected devices into the asset list; open it from Sync sources on Assets."
- },
- "/assets/lifecycle/eol": {
-  "label": "End of life",
-  "help": "See which equipment is near or past the vendor's end-of-life date and plan replacements."
- },
- "/assets/lifecycle/edge": {
-  "label": "Unsupported edge devices",
-  "help": "Find firewalls, routers, and other edge devices the vendor no longer supports, and plan to replace them."
- },
- "/reminders": {
-  "label": "Renewals",
-  "help": "See contracts, licenses, and certificates coming up for renewal, soonest first."
- },
- "/software": {
-  "label": "Software",
-  "help": "See what software is installed on your servers, and find versions that are old or risky."
- },
- "/licenses": {
-  "label": "Licenses",
-  "help": "Compare the software you own with what is installed, so you stay licensed and avoid waste."
- },
- "/cloud": {
-  "label": "Cloud accounts and costs",
-  "help": "Connect cloud accounts to see their resources and costs in one place."
- },
- "/stockroom": {
-  "label": "Stockroom",
-  "help": "Track spare hardware and supplies: what is in stock, where it is, and what was handed out."
- },
- "/assets/lifecycle/property": {
-  "label": "Property register",
-  "help": "Keep property tags, custodians, and funding for each device ready for a property audit."
- },
- "/certs": {
-  "label": "Certificates",
-  "help": "See website and device certificates and which ones expire soon, so you can renew in time."
- },
- "/certauto": {
-  "label": "Certificate automation",
-  "help": "Create and renew certificates step by step; each action runs only when you click it."
- },
- "/certmon": {
-  "label": "Website certificates",
-  "help": "Watch certificates on your websites and devices and get warned before they expire."
- },
- "/dcim": {
-  "label": "Racks",
-  "help": "See your sites, rooms, and racks, and which device sits in each rack space."
- },
- "/dcim/library": {
-  "label": "Device models",
-  "help": "Keep device models with their size, power, and ports, so placing a device fills these in."
- },
- "/dcim/pdus": {
-  "label": "Rack power",
-  "help": "See how much power each rack uses and get warned before a circuit is overloaded."
- },
- "/monitoring": {
-  "label": "Devices",
-  "help": "See which devices are up, down, or not reporting; add a device to start watching it."
- },
- "/alerts": {
-  "label": "Alerts",
-  "help": "See what needs attention now, worst first; open an alert to fix it or snooze it."
- },
- "/alerts/routing": {
-  "label": "Alert routing",
-  "help": "Choose who gets which alerts, by email, chat, or on-call schedule."
- },
- "/monitoring/thresholds": {
-  "label": "Alert thresholds",
-  "help": "Set the levels, like disk or processor use, at which MMIT raises a warning."
- },
- "/monitoring/maintenance": {
-  "label": "Maintenance windows",
-  "help": "Pause alerts for chosen devices during planned work, so nobody is woken for expected downtime."
- },
- "/monitoring/traps": {
-  "label": "SNMP traps",
-  "help": "See messages devices send on their own, like a port going down, turned into alerts."
- },
- "/noc": {
-  "label": "Wall display",
-  "help": "A big-screen view of device status for a shared display; leave it open on a wall monitor."
- },
- "/health": {
-  "label": "Needs attention",
-  "help": "One list of devices and jobs that are failing or out of date; work from the top down."
- },
- "/netpatch": {
-  "label": "Network devices",
-  "help": "See which firewalls, switches, and routers run old firmware, and plan approved upgrades."
- },
- "/patching": {
-  "label": "Servers",
-  "help": "See which servers are missing updates; approve patches for the servers that need them."
- },
- "/netcfg": {
-  "label": "Device configs",
-  "help": "Keep saved copies of device settings and see what changed since the approved copy."
- },
- "/netcfg/exports": {
-  "label": "Config exports",
-  "help": "Admins only: copy saved device settings to outside storage on a schedule."
- },
- "/netcfg/destinations": {
-  "label": "Backup destinations",
-  "help": "Set up where outside copies of device settings are stored, and test each destination."
- },
- "/backups": {
-  "label": "Backup jobs",
-  "help": "Check that server and system backups ran and succeeded; open any failed job to see why."
- },
- "/topology": {
-  "label": "Map",
-  "help": "See a map of how your devices connect; click a device to open its details."
- },
- "/ports": {
-  "label": "Switch ports",
-  "help": "See which device is plugged into each switch port, and find free ports."
- },
- "/circuits": {
-  "label": "Circuits",
-  "help": "Keep a list of network lines from providers, with their sites, speeds, and contract dates."
- },
- "/ipsec": {
-  "label": "VPN tunnels",
-  "help": "See site-to-site VPN tunnels and whether they are up; build a new tunnel with matching settings."
- },
- "/flows": {
-  "label": "Traffic",
-  "help": "See who talks to whom on the network and how much bandwidth they use."
- },
- "/ipam": {
-  "label": "IP addresses",
-  "help": "Keep track of subnets and IP addresses: which are used, free, or reserved."
- },
- "/ipam/dhcp": {
-  "label": "DHCP leases",
-  "help": "See which devices were given which IP addresses automatically; import a lease file to start."
- },
- "/ipam/dns": {
-  "label": "DNS check",
-  "help": "Find IP addresses whose names are missing or do not match in DNS."
- },
- "/logs": {
-  "label": "Log search",
-  "help": "Search log messages from your devices and servers to find out what happened and when."
- },
- "/logs/retention": {
-  "label": "Log retention",
-  "help": "See how long logs are kept and whether storage is enough for the required period."
- },
- "/vault": {
-  "label": "Password vault",
-  "help": "Store device and scan logins once, encrypted, and reuse them across devices."
- },
- "/pam": {
-  "label": "Admin access control",
-  "help": "Control who can use admin accounts, for how long, and with whose approval."
- },
- "/pam/audit": {
-  "label": "Access history",
-  "help": "See who used admin access, when, and on which device."
- },
- "/jobs": {
-  "label": "Automation jobs",
-  "help": "Run saved setup tasks on many servers at once, and see the result of each run."
- },
- "/compliance/hub": {
-  "label": "Overview",
-  "help": "See how the whole organization is doing, then open a device type to see what needs fixing."
- },
- "/compliance": {
-  "label": "Device checks",
-  "help": "See the security checks for each device and whether each one passed, failed, or needs review."
- },
- "/compliance/workspace": {
-  "label": "Workspace",
-  "help": "See one tile per security framework, with pass, fail, and overdue counts that open each list."
- },
- "/compliance/coverage": {
-  "label": "Coverage",
-  "help": "See which required security controls are covered by checks and which still need work."
- },
- "/frameworks": {
-  "label": "Frameworks",
-  "help": "See results grouped by security framework, so you know where you stand on each one."
- },
- "/library": {
-  "label": "Control libraries",
-  "help": "Import official security standards and benchmarks, then assign them to your devices."
- },
- "/compliance/csf": {
-  "label": "NIST CSF",
-  "help": "See how your results map to the NIST Cybersecurity Framework, and set your current and target levels."
- },
- "/settings/profiles": {
-  "label": "Check profiles",
-  "help": "Choose which checks apply to which devices, and see where devices differ from the profile."
- },
- "/vulns": {
-  "label": "Known vulnerabilities",
-  "help": "See known security weaknesses found on your devices, most serious first."
- },
- "/posture/cve": {
-  "label": "Patch status report",
-  "help": "See which known vulnerabilities are still open and which devices need patches."
- },
- "/findings": {
-  "label": "Findings",
-  "help": "See every problem found by checks and scans; open one to fix it, assign it, or accept the risk."
- },
- "/vuln-due": {
-  "label": "Due dates",
-  "help": "See which vulnerabilities must be fixed by when, overdue first."
- },
- "/isso": {
-  "label": "Fix queue",
-  "help": "Work through fixes in order: assign an owner, track progress, and sign off when verified."
- },
- "/fim": {
-  "label": "File changes",
-  "help": "See important files that were added, changed, or deleted, and review each change."
- },
- "/scans": {
-  "label": "Scans",
-  "help": "Start a scan, see running and finished scans, and open the results."
- },
- "/scans/imports": {
-  "label": "Import scan results",
-  "help": "Upload scan or checklist files from other tools to bring their results into MMIT."
- },
- "/vulnscan": {
-  "label": "Server scans",
-  "help": "Scan servers by signing in to them, so MMIT can see missing patches and weak settings."
- },
- "/linux-scans": {
-  "label": "Linux scan profiles",
-  "help": "Choose which security checks run on each Linux server."
- },
- "/fwrules": {
-  "label": "Firewall rules",
-  "help": "Review firewall rules for risky or unused entries, and see which ones to clean up."
- },
- "/checklists/manual": {
-  "label": "Manual checks",
-  "help": "See checks that a person must do by hand, and open a device to record the result."
- },
- "/checklists/attestations": {
-  "label": "Check sign-offs",
-  "help": "See signed statements that manual checks were done, and who signed them."
- },
- "/compliance/cis-controls": {
-  "label": "CIS Controls",
-  "help": "See how well the CIS Controls safeguards are in place across your devices."
- },
- "/network-evidence": {
-  "label": "Network devices",
-  "help": "Save firewall, switch, and router settings as proof of how they are set up, and see failed checks."
- },
- "/linux-evidence": {
-  "label": "Linux servers",
-  "help": "Save Linux server settings as proof, and see which checks failed and why."
- },
- "/windows-evidence": {
-  "label": "Windows computers",
-  "help": "Save Windows computer settings as proof, and see which checks failed and why."
- },
- "/evidence/stale": {
-  "label": "Out of date",
-  "help": "See devices whose saved settings are too old to count as proof, and refresh them."
- },
- "/linux-remediation": {
-  "label": "Linux fixes",
-  "help": "See suggested fixes for failed Linux checks, one finding at a time."
- },
- "/evidence-package": {
-  "label": "Audit package",
-  "help": "Download one signed file with all the evidence an auditor asked for."
- },
- "/approvals": {
-  "label": "Approvals & e-signatures",
-  "help": "Review requests waiting for your decision and sign them; you cannot approve your own request."
- },
- "/ocr": {
-  "label": "Search evidence files",
-  "help": "Search the text inside uploaded documents and images to find the evidence you need."
- },
- "/capture": {
-  "label": "Evidence requests",
-  "help": "Track requests for evidence: what was asked for, who owns it, and what is still missing."
- },
- "/capture/plans": {
-  "label": "Request plans",
-  "help": "Plan which evidence to collect for each request and who will collect it."
- },
- "/approvals/verify": {
-  "label": "Verify a signature",
-  "help": "Check that a signed approval is genuine and has not been changed."
- },
- "/grc": {
-  "label": "Security plans",
-  "help": "Keep each system's security plan and its list of open weaknesses in one place."
- },
- "/compliance/poam": {
-  "label": "Action items",
-  "help": "Track open security weaknesses with an owner, a due date, and progress toward the fix."
- },
- "/poam": {
-  "label": "Old action tracker",
-  "help": "The earlier action item list, kept for older records; use Action items for new work."
- },
- "/compliance/capa": {
-  "label": "Corrective actions",
-  "help": "Track fixes that remove the cause of a problem, so it does not happen again."
- },
- "/compliance/dr": {
-  "label": "Disaster recovery",
-  "help": "Keep recovery plans and test results, so you know systems can come back after an outage."
- },
- "/audit": {
-  "label": "Audit log",
-  "help": "See who did what in MMIT and when, and check that the record has not been changed."
- },
- "/compliance/calendar": {
-  "label": "Audit calendar",
-  "help": "See upcoming audits, reviews, and deadlines on one calendar."
- },
- "/compliance/access-reviews": {
-  "label": "Access reviews",
-  "help": "Review who has access to systems and confirm or remove it on a schedule."
- },
- "/compliance/policies": {
-  "label": "Policies & training",
-  "help": "Keep security policies and track who has read them and completed training."
- },
- "/compliance/cdrl": {
-  "label": "Required deliverables",
-  "help": "Track deliverables your contracts require, with due dates and what has been sent."
- },
- "/reports/iso": {
-  "label": "Service management evidence",
-  "help": "Find the records that show how IT services meet international standards and service management practice."
- },
- "/reports/qbr": {
-  "label": "Quarterly report",
-  "help": "Build a quarterly summary of service, changes, and results for leadership."
- },
- "/cmmc": {
-  "label": "CMMC assessments",
-  "help": "Assess each requirement for systems that hold controlled information, and track the yearly sign-off."
- },
- "/sprs": {
-  "label": "SPRS score",
-  "help": "See the supplier risk score, which starts at 110 and drops for each requirement not met."
- },
- "/conmon": {
-  "label": "Monthly monitoring",
-  "help": "See the monthly security checks that are due, and record that each one was done."
- },
- "/dfars/incidents": {
-  "label": "Cyber incident clock",
-  "help": "Track the reporting deadline after a cyber incident and the steps still to do."
- },
- "/dfars/fedramp": {
-  "label": "Cloud vendor check",
-  "help": "Check whether cloud vendors that hold controlled information meet the required approval level."
- },
- "/sbom": {
-  "label": "Software & vendor risk",
-  "help": "Upload software parts lists to find risky parts and vendors in the software you use."
- },
- "/export-control": {
-  "label": "Export and clearances",
-  "help": "Flag export-controlled items and check that only approved people can access them."
- },
- "/proposals": {
-  "label": "Pipeline",
-  "help": "See all opportunities by stage and value, and what needs a decision next."
- },
- "/proposals/capture": {
-  "label": "Opportunities",
-  "help": "Track each opportunity you may bid on, its deadline, and its next bid decision."
- },
- "/proposals/feed": {
-  "label": "Opportunity feed",
-  "help": "See new contract notices pulled in automatically, and save the ones worth pursuing."
- },
- "/proposals/searches": {
-  "label": "Saved searches",
-  "help": "Save searches that fill the opportunity feed with notices that match your business."
- },
- "/proposals/vehicles": {
-  "label": "Contract vehicles",
-  "help": "Keep the list of contract vehicles you can bid through, and when each one ends."
- },
- "/proposals/forecasts/import": {
-  "label": "Import forecasts",
-  "help": "Upload a customer's forecast of upcoming work to add it to your opportunities."
- },
- "/intel/recompetes": {
-  "label": "Market intel",
-  "help": "See contracts coming up for recompete, so you can prepare early."
- },
- "/proposals/{id}/shred": {
-  "label": "Proposal workspace",
-  "help": "Break a solicitation into its requirements and assign each part to a writer."
- },
- "/content": {
-  "label": "Content library",
-  "help": "Reuse approved proposal text, resumes, and past performance in new proposals."
- },
- "/pricing/rates": {
-  "label": "Rates and pricing",
-  "help": "Build price proposals from labor rates and costs, and send them for approval."
- },
- "/teaming": {
-  "label": "Teaming",
-  "help": "Track partner companies you may bid with and the agreements with each one."
- },
- "/contracts": {
-  "label": "Contracts",
-  "help": "See your contracts with their money, deadlines, and deliverables; add a contract to start."
- },
- "/contracts/clauses": {
-  "label": "Clause library",
-  "help": "Look up contract clauses and see which contracts they apply to."
- },
- "/contracts/vehicles": {
-  "label": "Contract vehicles",
-  "help": "This link now opens Contract vehicles under Opportunities, where the one list of vehicles lives."
- },
- "/finance": {
-  "label": "Overview",
-  "help": "See budget, spending, and upcoming costs at a glance; open any number for the details."
- },
- "/finance/budget": {
-  "label": "Budget",
-  "help": "Compare planned, committed, and actual spending, and see where you are over."
- },
- "/finance/capital": {
-  "label": "Capital budget",
-  "help": "Plan and track spending on long-lasting purchases like equipment."
- },
- "/finance/tbm": {
-  "label": "Cost by service",
-  "help": "See what each IT service costs, grouped the way federal IT spending is reported."
- },
- "/finance/rules": {
-  "label": "Approval rules",
-  "help": "Set who must approve purchases and spending, and above what amount."
- },
- "/finance/sb-goals": {
-  "label": "Small-business goals",
-  "help": "Track spending with small businesses against the goals in your contracts."
- },
- "/finance/procurement": {
-  "label": "Purchase requests",
-  "help": "Ask to buy something and follow it through approval; start a new request here."
- },
- "/approvals/delegations": {
-  "label": "Approval delegations",
-  "help": "Let someone approve on your behalf while you are away, for a set time."
- },
- "/supply-chain": {
-  "label": "Supply-chain screening",
-  "help": "Check suppliers for banned or restricted parts, and decide on any waiver requests."
- },
- "/time": {
-  "label": "My timesheet",
-  "help": "Enter your hours for each day and job, then submit your timesheet for approval."
- },
- "/time/approve": {
-  "label": "Approvals",
-  "help": "Review submitted timesheets, oldest first, and approve them or send them back."
- },
- "/time/codes": {
-  "label": "Charge codes",
-  "help": "Keep the codes that say which contract or project hours are charged to."
- },
- "/time/reports": {
-  "label": "Time reports",
-  "help": "See hours by person, project, or charge code, and who has not submitted."
- },
- "/projects": {
-  "label": "Projects",
-  "help": "See your projects, their status, and upcoming milestones; open one to update it."
- },
- "/projects/templates": {
-  "label": "Templates",
-  "help": "Start new projects from a saved plan so every project begins the same way."
- },
- "/hr": {
-  "label": "HR requests",
-  "help": "Submit and track HR requests, like onboarding, time off, or equipment."
- },
- "/people": {
-  "label": "People directory",
-  "help": "Find staff, their roles, contact details, and managers."
- },
- "/people/org-chart": {
-  "label": "Org chart",
-  "help": "See who reports to whom across the organization."
- },
- "/fso/people": {
-  "label": "Clearances",
-  "help": "Track staff clearances and when each one is due for review."
- },
- "/admin/users": {
-  "label": "Users",
-  "help": "Add people, give them a role, and turn off accounts that are no longer needed."
- },
- "/settings/access": {
-  "label": "Roles and permissions",
-  "help": "See what each role can open, and change a person's role or customer access."
- },
- "/auditors": {
-  "label": "Auditor accounts",
-  "help": "Give an auditor a read-only sign-in that sees only chosen customers and ends on a set date."
- },
- "/sysadmin/ad": {
-  "label": "Directory accounts",
-  "help": "Manage company directory users and groups from MMIT."
- },
- "/apitokens": {
-  "label": "API keys",
-  "help": "Create keys that let scripts connect to MMIT, limited to what each one needs."
- },
- "/settings/security": {
-  "label": "Sign-in rules",
-  "help": "Protect sign-in from password guessing, and unlock accounts that were locked."
- },
- "/settings/password-policy": {
-  "label": "Passwords",
-  "help": "Set how long and how strong passwords must be, and when they must change."
- },
- "/settings/webauthn": {
-  "label": "Security keys",
-  "help": "Allow security keys and passkeys for sign-in, and reset keys for someone who lost one."
- },
- "/settings/sessions": {
-  "label": "Sessions",
-  "help": "Set how long people stay signed in and how many sessions each person may have."
- },
- "/settings/sso": {
-  "label": "Single sign-on",
-  "help": "Let people sign in with their company account or smart card."
- },
- "/admin/crypto": {
-  "label": "Encryption",
-  "help": "See which encryption MMIT uses, and back up the encryption keys (key escrow)."
- },
- "/orgs": {
-  "label": "Customers",
-  "help": "Add and manage customers, and choose which people can see each customer's data."
- },
- "/setup/customer": {
-  "label": "Customer set-up",
-  "help": "Add a customer and its first admin in three short steps."
- },
- "/setup/assign": {
-  "label": "Assign records",
-  "help": "Give records that have no customer to the right customer; preview before anything moves."
- },
- "/integrations/servicenow": {
-  "label": "External ticket sync",
-  "help": "Connect MMIT to your outside ticket system so tickets stay in sync between the two."
- },
- "/apidocs": {
-  "label": "API guide",
-  "help": "For developers: see what programs can read and change in MMIT, with examples."
- },
- "/ai/runs": {
-  "label": "Automated review runs",
-  "help": "See what the optional automated review did, when, and what it suggested."
- },
- "/settings": {
-  "label": "General settings",
-  "help": "Change general MMIT settings; most installs can keep the defaults."
- },
- "/settings/backup": {
-  "label": "Backup and restore",
-  "help": "Back up MMIT, restore from a backup, and set up a standby copy."
- },
- "/settings/time": {
-  "label": "Clock and time zone",
-  "help": "Set the time zone and keep the server clock accurate."
- },
- "/settings/lifecycle": {
-  "label": "Lifecycle rules",
-  "help": "Choose how MMIT finds end-of-life and end-of-support dates for equipment."
- },
- "/itsm/sla": {
-  "label": "Response-time targets",
-  "help": "Set how quickly tickets of each priority must be answered and fixed."
- },
- "/diagnostics": {
-  "label": "Diagnostics",
-  "help": "Download a bundle of logs and settings, with secrets removed, to share for troubleshooting."
- },
- "/setup/checklist": {
-  "label": "Set-up guide",
-  "help": "Follow the steps to finish setting up MMIT: add users, add devices, then run a first scan."
- },
- "/reports": {
-  "label": "Report library",
-  "help": "Find a report, filter it, and export it as a spreadsheet or PDF."
- },
- "/reports/schedules": {
-  "label": "Scheduled reports",
-  "help": "See reports that are sent automatically, and change how often they go out."
- },
- "/reports/schedules/new": {
-  "label": "New schedule",
-  "help": "Pick a report, choose how often to send it, and who receives it."
- },
- "/reports/customer": {
-  "label": "Customer report",
-  "help": "Build a report for one customer and date range, then download or print it."
- },
- "/about": {
-  "label": "About MMIT",
-  "help": "See the MMIT version, check for updates, and find license details."
- },
- "/legal": {
-  "label": "Legal notice",
-  "help": "Read the license and legal terms for MMIT."
- },
- "/settings/mfa": {
-  "label": "My sign-in security",
-  "help": "Add a second step to your own sign-in, like a code from your phone, to keep your account safe."
- },
- "/monitoring/add": {
-  "label": "Add device",
-  "help": "Add a device by picking its vendor, entering its address and login, then testing the connection."
- },
- "/monitoring/snmp": {
-  "label": "Add SNMP devices",
-  "help": "Add one or more devices that MMIT watches with SNMP, then test that they answer."
- },
- "/monitoring/agents": {
-  "label": "Server agents",
-  "help": "Install the small MMIT program on a server so it can report its status and updates."
- },
- "/tickets/new": {
-  "label": "New ticket",
-  "help": "Describe the problem or request, pick how urgent it is, and send it."
- },
- "/changes/new": {
-  "label": "New change",
-  "help": "Describe the planned change, when it will happen, and how to undo it if needed."
- },
- "/catalog/admin": {
-  "label": "Request form builder",
-  "help": "Set up the forms people fill in when they request something."
- },
- "/kb/new": {
-  "label": "New article",
-  "help": "Write a how-to article so others can solve the same problem."
- },
- "/hr/new": {
-  "label": "New HR request",
-  "help": "Choose the kind of HR request, fill in the details, and send it."
- },
- "/contacts/new": {
-  "label": "New contact",
-  "help": "Add a contact with their role and how to reach them."
- },
- "/contacts/roles": {
-  "label": "Contact roles",
-  "help": "Keep the list of contact roles, like technical contact or billing contact."
- },
- "/ipsec/new": {
-  "label": "New VPN tunnel",
-  "help": "Pick the two ends of a tunnel and get matching settings to copy to each device."
- },
- "/dcim/cables": {
-  "label": "Cables",
-  "help": "See which cable connects which ports, and trace a connection end to end."
- },
- "/dcim/power": {
-  "label": "Power circuits",
-  "help": "See the power circuits that feed racks and how much each one can carry."
- },
- "/dcim/reports": {
-  "label": "Rack capacity",
-  "help": "See how much rack space and power is used and how much is free."
- },
- "/settings/profiles/compare": {
-  "label": "Compare profiles",
-  "help": "See how two check profiles differ."
- },
- "/settings/profiles/deviations": {
-  "label": "Profile deviations",
-  "help": "See approved exceptions where a device is allowed to differ from its profile."
- },
- "/settings/profiles/drift": {
-  "label": "Profile drift",
-  "help": "See devices whose settings changed away from their profile."
- },
- "/compliance/cis-controls/mapping": {
-  "label": "CIS Controls mapping",
-  "help": "Admins: upload the file that links benchmark checks to CIS Controls."
- },
- "/compliance/csf/import": {
-  "label": "Import CSF crosswalk",
-  "help": "Import the NIST file that links NIST 800-53 controls to the Cybersecurity Framework."
- },
- "/compliance/csf/profile": {
-  "label": "CSF profile",
-  "help": "Set where you are today and where you want to be for each CSF area."
- },
- "/vuln-due/history": {
-  "label": "Due date history",
-  "help": "See how a vulnerability's due date was set and whether it changed."
- },
- "/export-control/people": {
-  "label": "U.S. person records",
-  "help": "Security officer only: keep the record of who is a US person or has an authorization."
- },
- "/settings/ai": {
-  "label": "Automated review settings",
-  "help": "Turn the optional automated review on or off and set its limits."
- },
- "/reports/schedules/allowlist": {
-  "label": "Allowed report recipients",
-  "help": "Choose which email addresses scheduled reports may be sent to."
- },
- "/portal/deliverables": {
-  "label": "Contract deliverables",
-  "help": "Customers: see the deliverables due on your contract and what has been sent."
- },
- "/portal/projects": {
-  "label": "Project status",
-  "help": "Customers: see the status of your projects."
- },
- "/me/password": {
-  "label": "My password",
-  "help": "Change your own password."
- },
- "/me/security-keys": {
-  "label": "My security keys",
-  "help": "Add or remove security keys and passkeys for your own sign-in."
- },
- "/me/sessions": {
-  "label": "My sessions",
-  "help": "See where you are signed in, and sign out other browsers."
- },
- "/me/timezone": {
-  "label": "My time zone",
-  "help": "Choose the time zone MMIT uses to show times to you."
- },
- "/certmon/expiring": {
-  "label": "Expiring soon",
-  "help": "See certificates (and later passwords and keys) that expire soon, filtered by customer, device, type and status."
- },
- "/netcfg/changes": {
-  "label": "Config changes",
-  "help": "See each device config change since the last backup, and whether an approved change ticket covered it."
- },
- "/compliance/findings": {
-  "label": "Findings",
-  "help": "One row per problem across all devices; filter by severity or owner and assign owners to fix them."
- },
- "/compliance/devices": {
-  "label": "Devices",
-  "help": "Compliance for each device, worst first; open a device to see every control and its proof."
- },
- "/compliance/controls": {
-  "label": "Controls",
-  "help": "Is each control met? Plain-English status and a ready answer for the auditor, by control or by device."
- },
- "/compliance/exceptions": {
-  "label": "Exceptions & POA&M",
-  "help": "Approved exceptions, deviations and action items in one list, with expiry and due dates."
- },
- "/compliance/scans": {
-  "label": "Scans & imports",
-  "help": "Run scans, import scan results and checklists, and manage standards and check profiles."
- },
- "/vulnerabilities": {
-  "label": "By vulnerability",
-  "help": "Each known vulnerability once, with how many devices have it and how urgent it is."
- },
- "/vulnerabilities/by-device": {
-  "label": "By device",
-  "help": "Each device's known vulnerabilities, worst first; set a status or schedule a patch."
- },
- "/compliance/export": {
-  "label": "Export auditor package",
-  "help": "Build a signed evidence package for an auditor and download earlier packages."
- },
- "/integrations/device-sources": {
-  "label": "Device sources",
-  "help": "Connect read-only to network controllers such as Cisco Catalyst Center and SD-WAN so their devices show up in the asset list."
- },
- "/compliance/audit-windows": {
-  "label": "Auditor assessments",
-  "help": "Open time-bounded read-only assessment windows for auditors and track the documents they request."
- }
+  "/": {
+    "label": "Home",
+    "help": "Your starting page: see what needs you today and follow your Start here list to get going."
+  },
+  "/about": {
+    "label": "About MMIT",
+    "help": "See the MMIT version, check for updates, and find license details."
+  },
+  "/admin/crypto": {
+    "label": "Encryption",
+    "help": "See which encryption MMIT uses, and back up the encryption keys (key escrow)."
+  },
+  "/admin/users": {
+    "label": "Users",
+    "help": "Add people, give them a role, and turn off accounts that are no longer needed."
+  },
+  "/ai/runs": {
+    "label": "Automated review runs",
+    "help": "See what the optional automated review did, when, and what it suggested."
+  },
+  "/alerts": {
+    "label": "Alerts",
+    "help": "See what needs attention now, worst first; open an alert to fix it or snooze it."
+  },
+  "/alerts/routing": {
+    "label": "Alert routing",
+    "help": "Choose who gets which alerts, by email, chat, or on-call schedule."
+  },
+  "/apidocs": {
+    "label": "API guide",
+    "help": "For developers: see what programs can read and change in MMIT, with examples."
+  },
+  "/apitokens": {
+    "label": "API keys",
+    "help": "Create keys that let scripts connect to MMIT, limited to what each one needs."
+  },
+  "/approvals": {
+    "label": "Approvals & e-signatures",
+    "help": "Review requests waiting for your decision and sign them; you cannot approve your own request."
+  },
+  "/approvals/delegations": {
+    "label": "Approval delegations",
+    "help": "Let someone approve on your behalf while you are away, for a set time."
+  },
+  "/approvals/verify": {
+    "label": "Verify a signature",
+    "help": "Check that a signed approval is genuine and has not been changed."
+  },
+  "/assets": {
+    "label": "Assets",
+    "help": "See every device MMIT tracks; add your first device or import a list to get started."
+  },
+  "/assets/lifecycle/edge": {
+    "label": "Unsupported edge devices",
+    "help": "Find firewalls, routers, and other edge devices the vendor no longer supports, and plan to replace them."
+  },
+  "/assets/lifecycle/eol": {
+    "label": "End of life",
+    "help": "See which equipment is near or past the vendor's end-of-life date and plan replacements."
+  },
+  "/assets/lifecycle/property": {
+    "label": "Property register",
+    "help": "Keep property tags, custodians, and funding for each device ready for a property audit."
+  },
+  "/audit": {
+    "label": "Audit log",
+    "help": "See who did what in MMIT and when, and check that the record has not been changed."
+  },
+  "/auditors": {
+    "label": "Auditor accounts",
+    "help": "Give an auditor a read-only sign-in that sees only chosen customers and ends on a set date."
+  },
+  "/backups": {
+    "label": "Backup jobs",
+    "help": "Check that server and system backups ran and succeeded; open any failed job to see why."
+  },
+  "/calendar": {
+    "label": "Change calendar",
+    "help": "See when changes are planned, so you can avoid clashes and pick a safe time."
+  },
+  "/capture": {
+    "label": "Evidence requests",
+    "help": "Track requests for evidence: what was asked for, who owns it, and what is still missing."
+  },
+  "/capture/plans": {
+    "label": "Request plans",
+    "help": "Plan which evidence to collect for each request and who will collect it."
+  },
+  "/cases/new": {
+    "label": "New vendor case",
+    "help": "Draft a support case for a vendor with the details they will ask for."
+  },
+  "/catalog": {
+    "label": "Request something",
+    "help": "Pick what you need, like access or equipment, fill in the short form, and send your request."
+  },
+  "/catalog/admin": {
+    "label": "Request form builder",
+    "help": "Set up the forms people fill in when they request something."
+  },
+  "/certauto": {
+    "label": "Certificate automation",
+    "help": "Create and renew certificates step by step; each action runs only when you click it."
+  },
+  "/certmon": {
+    "label": "Website certificates",
+    "help": "Watch certificates on your websites and devices and get warned before they expire."
+  },
+  "/certmon/expiring": {
+    "label": "Expiring soon",
+    "help": "See certificates (and later passwords and keys) that expire soon, filtered by customer, device, type and status."
+  },
+  "/certs": {
+    "label": "Certificates",
+    "help": "See website and device certificates and which ones expire soon, so you can renew in time."
+  },
+  "/change/cab": {
+    "label": "Approval meeting",
+    "help": "Review changes waiting for approval, most urgent first, and record each decision."
+  },
+  "/change/metrics": {
+    "label": "Change reports",
+    "help": "See how many changes succeeded, failed, or were emergencies, and where to improve."
+  },
+  "/change/models": {
+    "label": "Standard changes",
+    "help": "Use pre-approved templates for routine, low-risk changes so they can be scheduled faster."
+  },
+  "/change/policy": {
+    "label": "Change rules",
+    "help": "Set who must approve each kind of change and when changes are frozen."
+  },
+  "/changes": {
+    "label": "Changes",
+    "help": "Plan and track changes to systems; open a change to get it reviewed before the work starts."
+  },
+  "/changes/new": {
+    "label": "New change",
+    "help": "Describe the planned change, when it will happen, and how to undo it if needed."
+  },
+  "/checklists/attestations": {
+    "label": "Check sign-offs",
+    "help": "See signed statements that manual checks were done, and who signed them."
+  },
+  "/checklists/manual": {
+    "label": "Manual checks",
+    "help": "See checks that a person must do by hand, and open a device to record the result."
+  },
+  "/circuits": {
+    "label": "Circuits",
+    "help": "Keep a list of network lines from providers, with their sites, speeds, and contract dates."
+  },
+  "/cloud": {
+    "label": "Cloud accounts and costs",
+    "help": "Connect cloud accounts to see their resources and costs in one place."
+  },
+  "/cmdb/sync": {
+    "label": "Sync sources",
+    "help": "Admins only: pull fresh details from connected devices into the asset list; open it from Sync sources on Assets."
+  },
+  "/cmmc": {
+    "label": "CMMC assessments",
+    "help": "Assess each requirement for systems that hold controlled information, and track the yearly sign-off."
+  },
+  "/compliance": {
+    "label": "Device checks",
+    "help": "See the security checks for each device and whether each one passed, failed, or needs review."
+  },
+  "/compliance/access-reviews": {
+    "label": "Access reviews",
+    "help": "Review who has access to systems and confirm or remove it on a schedule."
+  },
+  "/compliance/audit-windows": {
+    "label": "Auditor assessments",
+    "help": "Open time-bounded read-only assessment windows for auditors and track the documents they request."
+  },
+  "/compliance/calendar": {
+    "label": "Audit calendar",
+    "help": "See upcoming audits, reviews, and deadlines on one calendar."
+  },
+  "/compliance/capa": {
+    "label": "Corrective actions",
+    "help": "Track fixes that remove the cause of a problem, so it does not happen again."
+  },
+  "/compliance/cdrl": {
+    "label": "Required deliverables",
+    "help": "Track deliverables your contracts require, with due dates and what has been sent."
+  },
+  "/compliance/cis-controls": {
+    "label": "CIS Controls",
+    "help": "See how well the CIS Controls safeguards are in place across your devices."
+  },
+  "/compliance/cis-controls/mapping": {
+    "label": "CIS Controls mapping",
+    "help": "Admins: upload the file that links benchmark checks to CIS Controls."
+  },
+  "/compliance/controls": {
+    "label": "Controls",
+    "help": "Is each control met? Plain-English status and a ready answer for the auditor, by control or by device."
+  },
+  "/compliance/coverage": {
+    "label": "Coverage",
+    "help": "See which required security controls are covered by checks and which still need work."
+  },
+  "/compliance/csf": {
+    "label": "NIST CSF",
+    "help": "See how your results map to the NIST Cybersecurity Framework, and set your current and target levels."
+  },
+  "/compliance/csf/import": {
+    "label": "Import CSF crosswalk",
+    "help": "Import the NIST file that links NIST 800-53 controls to the Cybersecurity Framework."
+  },
+  "/compliance/csf/profile": {
+    "label": "CSF profile",
+    "help": "Set where you are today and where you want to be for each CSF area."
+  },
+  "/compliance/devices": {
+    "label": "Devices",
+    "help": "Compliance for each device, worst first; open a device to see every control and its proof."
+  },
+  "/compliance/dr": {
+    "label": "Disaster recovery",
+    "help": "Keep recovery plans and test results, so you know systems can come back after an outage."
+  },
+  "/compliance/exceptions": {
+    "label": "Exceptions & POA&M",
+    "help": "Approved exceptions, deviations and action items in one list, with expiry and due dates."
+  },
+  "/compliance/export": {
+    "label": "Export auditor package",
+    "help": "Build a signed evidence package for an auditor and download earlier packages."
+  },
+  "/compliance/findings": {
+    "label": "Findings",
+    "help": "One row per problem across all devices; filter by severity or owner and assign owners to fix them."
+  },
+  "/compliance/hub": {
+    "label": "Overview",
+    "help": "See how the whole organization is doing, then open a device type to see what needs fixing."
+  },
+  "/compliance/poam": {
+    "label": "Action items",
+    "help": "Track open security weaknesses with an owner, a due date, and progress toward the fix."
+  },
+  "/compliance/policies": {
+    "label": "Policies & training",
+    "help": "Keep security policies and track who has read them and completed training."
+  },
+  "/compliance/scans": {
+    "label": "Scans & imports",
+    "help": "Run scans, import scan results and checklists, and manage standards and check profiles."
+  },
+  "/compliance/workspace": {
+    "label": "Workspace",
+    "help": "See one tile per security framework, with pass, fail, and overdue counts that open each list."
+  },
+  "/conmon": {
+    "label": "Monthly monitoring",
+    "help": "See the monthly security checks that are due, and record that each one was done."
+  },
+  "/contacts": {
+    "label": "Customer contacts",
+    "help": "Look up who to contact at each customer and what they are responsible for."
+  },
+  "/contacts/new": {
+    "label": "New contact",
+    "help": "Add a contact with their role and how to reach them."
+  },
+  "/contacts/roles": {
+    "label": "Contact roles",
+    "help": "Keep the list of contact roles, like technical contact or billing contact."
+  },
+  "/contacts/update": {
+    "label": "Update contacts",
+    "help": "Keep your organization's contact list current; saving here does not send any email."
+  },
+  "/content": {
+    "label": "Content library",
+    "help": "Reuse approved proposal text, resumes, and past performance in new proposals."
+  },
+  "/contracts": {
+    "label": "Contracts",
+    "help": "See your contracts with their money, deadlines, and deliverables; add a contract to start."
+  },
+  "/contracts/clauses": {
+    "label": "Clause library",
+    "help": "Look up contract clauses and see which contracts they apply to."
+  },
+  "/contracts/vehicles": {
+    "label": "Contract vehicles",
+    "help": "This link now opens Contract vehicles under Opportunities, where the one list of vehicles lives."
+  },
+  "/dcim": {
+    "label": "Racks",
+    "help": "See your sites, rooms, and racks, and which device sits in each rack space."
+  },
+  "/dcim/cables": {
+    "label": "Cables",
+    "help": "See which cable connects which ports, and trace a connection end to end."
+  },
+  "/dcim/library": {
+    "label": "Device models",
+    "help": "Keep device models with their size, power, and ports, so placing a device fills these in."
+  },
+  "/dcim/pdus": {
+    "label": "Rack power",
+    "help": "See how much power each rack uses and get warned before a circuit is overloaded."
+  },
+  "/dcim/power": {
+    "label": "Power circuits",
+    "help": "See the power circuits that feed racks and how much each one can carry."
+  },
+  "/dcim/reports": {
+    "label": "Rack capacity",
+    "help": "See how much rack space and power is used and how much is free."
+  },
+  "/dfars/fedramp": {
+    "label": "Cloud vendor check",
+    "help": "Check whether cloud vendors that hold controlled information meet the required approval level."
+  },
+  "/dfars/incidents": {
+    "label": "Cyber incident clock",
+    "help": "Track the reporting deadline after a cyber incident and the steps still to do."
+  },
+  "/diagnostics": {
+    "label": "Diagnostics",
+    "help": "Download a bundle of logs and settings, with secrets removed, to share for troubleshooting."
+  },
+  "/evidence-package": {
+    "label": "Audit package",
+    "help": "Download one signed file with all the evidence an auditor asked for."
+  },
+  "/evidence/stale": {
+    "label": "Out of date",
+    "help": "See devices whose saved settings are too old to count as proof, and refresh them."
+  },
+  "/export-control": {
+    "label": "Export and clearances",
+    "help": "Flag export-controlled items and check that only approved people can access them."
+  },
+  "/export-control/people": {
+    "label": "U.S. person records",
+    "help": "Security officer only: keep the record of who is a US person or has an authorization."
+  },
+  "/fim": {
+    "label": "File changes",
+    "help": "See important files that were added, changed, or deleted, and review each change."
+  },
+  "/finance": {
+    "label": "Overview",
+    "help": "See budget, spending, and upcoming costs at a glance; open any number for the details."
+  },
+  "/finance/budget": {
+    "label": "Budget",
+    "help": "Compare planned, committed, and actual spending, and see where you are over."
+  },
+  "/finance/capital": {
+    "label": "Capital budget",
+    "help": "Plan and track spending on long-lasting purchases like equipment."
+  },
+  "/finance/procurement": {
+    "label": "Purchase requests",
+    "help": "Ask to buy something and follow it through approval; start a new request here."
+  },
+  "/finance/rules": {
+    "label": "Approval rules",
+    "help": "Set who must approve purchases and spending, and above what amount."
+  },
+  "/finance/sb-goals": {
+    "label": "Small-business goals",
+    "help": "Track spending with small businesses against the goals in your contracts."
+  },
+  "/finance/tbm": {
+    "label": "Cost by service",
+    "help": "See what each IT service costs, grouped the way federal IT spending is reported."
+  },
+  "/findings": {
+    "label": "Findings",
+    "help": "See every problem found by checks and scans; open one to fix it, assign it, or accept the risk."
+  },
+  "/flows": {
+    "label": "Traffic",
+    "help": "See who talks to whom on the network and how much bandwidth they use."
+  },
+  "/frameworks": {
+    "label": "Frameworks",
+    "help": "See results grouped by security framework, so you know where you stand on each one."
+  },
+  "/fso/people": {
+    "label": "Clearances",
+    "help": "Track staff clearances and when each one is due for review."
+  },
+  "/fwrules": {
+    "label": "Firewall rules",
+    "help": "Review firewall rules for risky or unused entries, and see which ones to clean up."
+  },
+  "/grc": {
+    "label": "Security plans",
+    "help": "Keep each system's security plan and its list of open weaknesses in one place."
+  },
+  "/health": {
+    "label": "Needs attention",
+    "help": "One list of devices and jobs that are failing or out of date; work from the top down."
+  },
+  "/hr": {
+    "label": "HR requests",
+    "help": "Submit and track HR requests, like onboarding, time off, or equipment."
+  },
+  "/hr/new": {
+    "label": "New HR request",
+    "help": "Choose the kind of HR request, fill in the details, and send it."
+  },
+  "/integrations/device-sources": {
+    "label": "Device sources",
+    "help": "Connect read-only to network controllers such as Cisco Catalyst Center and SD-WAN so their devices show up in the asset list."
+  },
+  "/integrations/jira-pagerduty": {
+    "label": "Jira & pager duty",
+    "help": "Configure opt-in Jira Cloud and PagerDuty connectors for alert escalation and incident sync."
+  },
+  "/integrations/servicenow": {
+    "label": "External ticket sync",
+    "help": "Connect MMIT to your outside ticket system so tickets stay in sync between the two."
+  },
+  "/intel/recompetes": {
+    "label": "Market intel",
+    "help": "See contracts coming up for recompete, so you can prepare early."
+  },
+  "/ipam": {
+    "label": "IP addresses",
+    "help": "Keep track of subnets and IP addresses: which are used, free, or reserved."
+  },
+  "/ipam/dhcp": {
+    "label": "DHCP leases",
+    "help": "See which devices were given which IP addresses automatically; import a lease file to start."
+  },
+  "/ipam/dns": {
+    "label": "DNS check",
+    "help": "Find IP addresses whose names are missing or do not match in DNS."
+  },
+  "/ipsec": {
+    "label": "VPN tunnels",
+    "help": "See site-to-site VPN tunnels and whether they are up; build a new tunnel with matching settings."
+  },
+  "/ipsec/new": {
+    "label": "New VPN tunnel",
+    "help": "Pick the two ends of a tunnel and get matching settings to copy to each device."
+  },
+  "/isso": {
+    "label": "Fix queue",
+    "help": "Work through fixes in order: assign an owner, track progress, and sign off when verified."
+  },
+  "/itsm/sla": {
+    "label": "Response-time targets",
+    "help": "Set how quickly tickets of each priority must be answered and fixed."
+  },
+  "/jobs": {
+    "label": "Automation jobs",
+    "help": "Run saved setup tasks on many servers at once, and see the result of each run."
+  },
+  "/kb": {
+    "label": "Knowledge base",
+    "help": "Search how-to articles and answers; add an article so others can solve the same problem."
+  },
+  "/kb/new": {
+    "label": "New article",
+    "help": "Write a how-to article so others can solve the same problem."
+  },
+  "/legal": {
+    "label": "Legal notice",
+    "help": "Read the license and legal terms for MMIT."
+  },
+  "/library": {
+    "label": "Control libraries",
+    "help": "Import official security standards and benchmarks, then assign them to your devices."
+  },
+  "/licenses": {
+    "label": "Licenses",
+    "help": "Compare the software you own with what is installed, so you stay licensed and avoid waste."
+  },
+  "/linux-evidence": {
+    "label": "Linux servers",
+    "help": "Save Linux server settings as proof, and see which checks failed and why."
+  },
+  "/linux-remediation": {
+    "label": "Linux fixes",
+    "help": "See suggested fixes for failed Linux checks, one finding at a time."
+  },
+  "/linux-scans": {
+    "label": "Linux scan profiles",
+    "help": "Choose which security checks run on each Linux server."
+  },
+  "/logs": {
+    "label": "Log search",
+    "help": "Search log messages from your devices and servers to find out what happened and when."
+  },
+  "/logs/retention": {
+    "label": "Log retention",
+    "help": "See how long logs are kept and whether storage is enough for the required period."
+  },
+  "/me/password": {
+    "label": "My password",
+    "help": "Change your own password."
+  },
+  "/me/security-keys": {
+    "label": "My security keys",
+    "help": "Add or remove security keys and passkeys for your own sign-in."
+  },
+  "/me/sessions": {
+    "label": "My sessions",
+    "help": "See where you are signed in, and sign out other browsers."
+  },
+  "/me/timezone": {
+    "label": "My time zone",
+    "help": "Choose the time zone MMIT uses to show times to you."
+  },
+  "/mir": {
+    "label": "Major incidents",
+    "help": "Follow serious outages from start to finish, with updates, owners, and a review afterward."
+  },
+  "/mir/settings": {
+    "label": "Major incident settings",
+    "help": "Choose who runs a major incident and who gets updates; set this up before an outage happens."
+  },
+  "/monitoring": {
+    "label": "Devices",
+    "help": "See which devices are up, down, or not reporting; add a device to start watching it."
+  },
+  "/monitoring/add": {
+    "label": "Add device",
+    "help": "Add a device by picking its vendor, entering its address and login, then testing the connection."
+  },
+  "/monitoring/agents": {
+    "label": "Server agents",
+    "help": "Install the small MMIT program on a server so it can report its status and updates."
+  },
+  "/monitoring/maintenance": {
+    "label": "Maintenance windows",
+    "help": "Pause alerts for chosen devices during planned work, so nobody is woken for expected downtime."
+  },
+  "/monitoring/snmp": {
+    "label": "Add SNMP devices",
+    "help": "Add one or more devices that MMIT watches with SNMP, then test that they answer."
+  },
+  "/monitoring/thresholds": {
+    "label": "Alert thresholds",
+    "help": "Set the levels, like disk or processor use, at which MMIT raises a warning."
+  },
+  "/monitoring/traps": {
+    "label": "SNMP traps",
+    "help": "See messages devices send on their own, like a port going down, turned into alerts."
+  },
+  "/netcfg": {
+    "label": "Device configs",
+    "help": "Keep saved copies of device settings and see what changed since the approved copy."
+  },
+  "/netcfg/changes": {
+    "label": "Config changes",
+    "help": "See each device config change since the last backup, and whether an approved change ticket covered it."
+  },
+  "/netcfg/destinations": {
+    "label": "Backup destinations",
+    "help": "Set up where outside copies of device settings are stored, and test each destination."
+  },
+  "/netcfg/exports": {
+    "label": "Config exports",
+    "help": "Admins only: copy saved device settings to outside storage on a schedule."
+  },
+  "/netpatch": {
+    "label": "Network devices",
+    "help": "See which firewalls, switches, and routers run old firmware, and plan approved upgrades."
+  },
+  "/network-evidence": {
+    "label": "Network devices",
+    "help": "Save firewall, switch, and router settings as proof of how they are set up, and see failed checks."
+  },
+  "/noc": {
+    "label": "Wall display",
+    "help": "A big-screen view of device status for a shared display; leave it open on a wall monitor."
+  },
+  "/ocr": {
+    "label": "Search evidence files",
+    "help": "Search the text inside uploaded documents and images to find the evidence you need."
+  },
+  "/oncall": {
+    "label": "On-call schedule",
+    "help": "See who is on call now and next; set up the rotation so urgent alerts reach someone."
+  },
+  "/orgs": {
+    "label": "Customers",
+    "help": "Add and manage customers, and choose which people can see each customer's data."
+  },
+  "/pam": {
+    "label": "Admin access control",
+    "help": "Control who can use admin accounts, for how long, and with whose approval."
+  },
+  "/pam/audit": {
+    "label": "Access history",
+    "help": "See who used admin access, when, and on which device."
+  },
+  "/patching": {
+    "label": "Servers",
+    "help": "See which servers are missing updates; approve patches for the servers that need them."
+  },
+  "/people": {
+    "label": "People directory",
+    "help": "Find staff, their roles, contact details, and managers."
+  },
+  "/people/org-chart": {
+    "label": "Org chart",
+    "help": "See who reports to whom across the organization."
+  },
+  "/poam": {
+    "label": "Old action tracker",
+    "help": "The earlier action item list, kept for older records; use Action items for new work."
+  },
+  "/portal": {
+    "label": "Get help",
+    "help": "Ask for help, check on your requests, and find answers without calling anyone."
+  },
+  "/portal/deliverables": {
+    "label": "Contract deliverables",
+    "help": "Customers: see the deliverables due on your contract and what has been sent."
+  },
+  "/portal/projects": {
+    "label": "Project status",
+    "help": "Customers: see the status of your projects."
+  },
+  "/ports": {
+    "label": "Switch ports",
+    "help": "See which device is plugged into each switch port, and find free ports."
+  },
+  "/posture/cve": {
+    "label": "Patch status report",
+    "help": "See which known vulnerabilities are still open and which devices need patches."
+  },
+  "/pricing/rates": {
+    "label": "Rates and pricing",
+    "help": "Build price proposals from labor rates and costs, and send them for approval."
+  },
+  "/problems": {
+    "label": "Problems",
+    "help": "Track the root cause behind repeat incidents, so the same problem stops coming back."
+  },
+  "/projects": {
+    "label": "Projects",
+    "help": "See your projects, their status, and upcoming milestones; open one to update it."
+  },
+  "/projects/templates": {
+    "label": "Templates",
+    "help": "Start new projects from a saved plan so every project begins the same way."
+  },
+  "/proposals": {
+    "label": "Pipeline",
+    "help": "See all opportunities by stage and value, and what needs a decision next."
+  },
+  "/proposals/capture": {
+    "label": "Opportunities",
+    "help": "Track each opportunity you may bid on, its deadline, and its next bid decision."
+  },
+  "/proposals/feed": {
+    "label": "Opportunity feed",
+    "help": "See new contract notices pulled in automatically, and save the ones worth pursuing."
+  },
+  "/proposals/forecasts/import": {
+    "label": "Import forecasts",
+    "help": "Upload a customer's forecast of upcoming work to add it to your opportunities."
+  },
+  "/proposals/searches": {
+    "label": "Saved searches",
+    "help": "Save searches that fill the opportunity feed with notices that match your business."
+  },
+  "/proposals/vehicles": {
+    "label": "Contract vehicles",
+    "help": "Keep the list of contract vehicles you can bid through, and when each one ends."
+  },
+  "/proposals/{id}/shred": {
+    "label": "Proposal workspace",
+    "help": "Break a solicitation into its requirements and assign each part to a writer."
+  },
+  "/reminders": {
+    "label": "Renewals",
+    "help": "See contracts, licenses, and certificates coming up for renewal, soonest first."
+  },
+  "/reports": {
+    "label": "Report library",
+    "help": "Find a report, filter it, and export it as a spreadsheet or PDF."
+  },
+  "/reports/customer": {
+    "label": "Customer report",
+    "help": "Build a report for one customer and date range, then download or print it."
+  },
+  "/reports/iso": {
+    "label": "Service management evidence",
+    "help": "Find the records that show how IT services meet international standards and service management practice."
+  },
+  "/reports/qbr": {
+    "label": "Quarterly report",
+    "help": "Build a quarterly summary of service, changes, and results for leadership."
+  },
+  "/reports/schedules": {
+    "label": "Scheduled reports",
+    "help": "See reports that are sent automatically, and change how often they go out."
+  },
+  "/reports/schedules/allowlist": {
+    "label": "Allowed report recipients",
+    "help": "Choose which email addresses scheduled reports may be sent to."
+  },
+  "/reports/schedules/new": {
+    "label": "New schedule",
+    "help": "Pick a report, choose how often to send it, and who receives it."
+  },
+  "/sbom": {
+    "label": "Software & vendor risk",
+    "help": "Upload software parts lists to find risky parts and vendors in the software you use."
+  },
+  "/scans": {
+    "label": "Scans",
+    "help": "Start a scan, see running and finished scans, and open the results."
+  },
+  "/scans/imports": {
+    "label": "Import scan results",
+    "help": "Upload scan or checklist files from other tools to bring their results into MMIT."
+  },
+  "/services": {
+    "label": "Service list",
+    "help": "See the IT services offered, who owns each one, and which devices and tickets belong to it."
+  },
+  "/settings": {
+    "label": "General settings",
+    "help": "Change general MMIT settings; most installs can keep the defaults."
+  },
+  "/settings/access": {
+    "label": "Roles and permissions",
+    "help": "See what each role can open, and change a person's role or customer access."
+  },
+  "/settings/ai": {
+    "label": "Automated review settings",
+    "help": "Turn the optional automated review on or off and set its limits."
+  },
+  "/settings/backup": {
+    "label": "Backup and restore",
+    "help": "Back up MMIT, restore from a backup, and set up a standby copy."
+  },
+  "/settings/lifecycle": {
+    "label": "Lifecycle rules",
+    "help": "Choose how MMIT finds end-of-life and end-of-support dates for equipment."
+  },
+  "/settings/mfa": {
+    "label": "My sign-in security",
+    "help": "Add a second step to your own sign-in, like a code from your phone, to keep your account safe."
+  },
+  "/settings/password-policy": {
+    "label": "Passwords",
+    "help": "Set how long and how strong passwords must be, and when they must change."
+  },
+  "/settings/profiles": {
+    "label": "Check profiles",
+    "help": "Choose which checks apply to which devices, and see where devices differ from the profile."
+  },
+  "/settings/profiles/compare": {
+    "label": "Compare profiles",
+    "help": "See how two check profiles differ."
+  },
+  "/settings/profiles/deviations": {
+    "label": "Profile deviations",
+    "help": "See approved exceptions where a device is allowed to differ from its profile."
+  },
+  "/settings/profiles/drift": {
+    "label": "Profile drift",
+    "help": "See devices whose settings changed away from their profile."
+  },
+  "/settings/security": {
+    "label": "Sign-in rules",
+    "help": "Protect sign-in from password guessing, and unlock accounts that were locked."
+  },
+  "/settings/sessions": {
+    "label": "Sessions",
+    "help": "Set how long people stay signed in and how many sessions each person may have."
+  },
+  "/settings/sso": {
+    "label": "Single sign-on",
+    "help": "Let people sign in with their company account or smart card."
+  },
+  "/settings/time": {
+    "label": "Clock and time zone",
+    "help": "Set the time zone and keep the server clock accurate."
+  },
+  "/settings/webauthn": {
+    "label": "Security keys",
+    "help": "Allow security keys and passkeys for sign-in, and reset keys for someone who lost one."
+  },
+  "/setup/assign": {
+    "label": "Assign records",
+    "help": "Give records that have no customer to the right customer; preview before anything moves."
+  },
+  "/setup/checklist": {
+    "label": "Set-up guide",
+    "help": "Follow the steps to finish setting up MMIT: add users, add devices, then run a first scan."
+  },
+  "/setup/customer": {
+    "label": "Customer set-up",
+    "help": "Add a customer and its first admin in three short steps."
+  },
+  "/software": {
+    "label": "Software",
+    "help": "See what software is installed on your servers, and find versions that are old or risky."
+  },
+  "/sprs": {
+    "label": "SPRS score",
+    "help": "See the supplier risk score, which starts at 110 and drops for each requirement not met."
+  },
+  "/statuspage": {
+    "label": "Service status",
+    "help": "See which services are working, degraded, or down right now before you open a ticket."
+  },
+  "/stockroom": {
+    "label": "Stockroom",
+    "help": "Track spare hardware and supplies: what is in stock, where it is, and what was handed out."
+  },
+  "/supply-chain": {
+    "label": "Supply-chain screening",
+    "help": "Check suppliers for banned or restricted parts, and decide on any waiver requests."
+  },
+  "/sysadmin/ad": {
+    "label": "Directory accounts",
+    "help": "Manage company directory users and groups from MMIT."
+  },
+  "/teaming": {
+    "label": "Teaming",
+    "help": "Track partner companies you may bid with and the agreements with each one."
+  },
+  "/tickets": {
+    "label": "Tickets",
+    "help": "See and track requests for help; open a ticket to report a problem or ask for something."
+  },
+  "/tickets/new": {
+    "label": "New ticket",
+    "help": "Describe the problem or request, pick how urgent it is, and send it."
+  },
+  "/time": {
+    "label": "My timesheet",
+    "help": "Enter your hours for each day and job, then submit your timesheet for approval."
+  },
+  "/time/approve": {
+    "label": "Approvals",
+    "help": "Review submitted timesheets, oldest first, and approve them or send them back."
+  },
+  "/time/codes": {
+    "label": "Charge codes",
+    "help": "Keep the codes that say which contract or project hours are charged to."
+  },
+  "/time/reports": {
+    "label": "Time reports",
+    "help": "See hours by person, project, or charge code, and who has not submitted."
+  },
+  "/topology": {
+    "label": "Map",
+    "help": "See a map of how your devices connect; click a device to open its details."
+  },
+  "/vault": {
+    "label": "Password vault",
+    "help": "Store device and scan logins once, encrypted, and reuse them across devices."
+  },
+  "/vendors": {
+    "label": "Vendor cases",
+    "help": "Track support cases opened with outside vendors and who to call for each one."
+  },
+  "/vuln-due": {
+    "label": "Due dates",
+    "help": "See which vulnerabilities must be fixed by when, overdue first."
+  },
+  "/vuln-due/history": {
+    "label": "Due date history",
+    "help": "See how a vulnerability's due date was set and whether it changed."
+  },
+  "/vulnerabilities": {
+    "label": "By vulnerability",
+    "help": "Each known vulnerability once, with how many devices have it and how urgent it is."
+  },
+  "/vulnerabilities/by-device": {
+    "label": "By device",
+    "help": "Each device's known vulnerabilities, worst first; set a status or schedule a patch."
+  },
+  "/vulns": {
+    "label": "Known vulnerabilities",
+    "help": "See known security weaknesses found on your devices, most serious first."
+  },
+  "/vulnscan": {
+    "label": "Server scans",
+    "help": "Scan servers by signing in to them, so MMIT can see missing patches and weak settings."
+  },
+  "/windows-evidence": {
+    "label": "Windows computers",
+    "help": "Save Windows computer settings as proof, and see which checks failed and why."
+  },
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
 }

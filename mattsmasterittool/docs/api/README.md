@@ -95,6 +95,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/changes/{cid}` | `changes:read` | Get one change |
 | `PATCH /api/v1/changes/{cid}` | `changes:write` | Update change status or implementation result |
 | `POST /api/v1/changes/{cid}/evidence` | `changes:write` | Attach implementation evidence to a change |
+| `GET /api/v1/cloud/aws/findings` | `compliance:read` | List AWS cloud posture findings |
+| `GET /api/v1/cloud/aws/posture` | `compliance:read` | List AWS cloud posture scan runs |
 | `GET /api/v1/compliance` | `compliance:read` | Control status per device |
 | `GET /api/v1/compliance/audit-windows` | `compliance:read` | List auditor assessment windows |
 | `GET /api/v1/compliance/audit-windows/{wid}` | `compliance:read` | Get one auditor assessment window with in-scope frameworks, assets and action items |
@@ -120,10 +122,15 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/findings` | `findings:write` | Push scanner findings (bulk) |
 | `GET /api/v1/findings/{fid}` | `findings:read` | Get one finding |
 | `PATCH /api/v1/findings/{fid}` | `findings:write` | Mark a finding fixed or reopened |
+| `GET /api/v1/integrations/jira-pagerduty` | `alerts:read` | List Jira Cloud and PagerDuty connector status (no secrets) |
+| `GET /api/v1/integrations/jira-pagerduty/items` | `alerts:read` | List synced Jira Cloud issues and PagerDuty incidents |
 | `GET /api/v1/inventory` | `inventory:read` | Hardware inventory |
 | `GET /api/v1/ipam/subnets` | `ipam:read` | List subnets |
 | `GET /api/v1/kb` | `kb:read` | List knowledge base articles |
 | `GET /api/v1/licenses` | `licenses:read` | License use per product |
+| `GET /api/v1/netbox/devices` | `inventory:read` | List NetBox devices |
+| `GET /api/v1/netbox/prefixes` | `ipam:read` | List NetBox IPAM prefixes |
+| `GET /api/v1/netbox/sites` | `inventory:read` | List NetBox sites |
 | `GET /api/v1/openapi.json` | signed-in session or any valid token | This document |
 | `GET /api/v1/problems` | `problems:read` | List problems |
 | `GET /api/v1/reports` | `reports:read` | List customer report snapshots |
@@ -131,6 +138,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/reports/runs` | `reports:read` | List report run history |
 | `GET /api/v1/reports/schedules` | `reports:read` | List report schedules |
 | `GET /api/v1/reports/{rid}` | `reports:read` | Get one report snapshot |
+| `GET /api/v1/security/encryption-at-rest` | `compliance:read` | Get host database and storage encryption-at-rest posture |
 | `GET /api/v1/software` | `software:read` | Software inventory per device |
 | `GET /api/v1/systems` | `grc:read` | List RMF systems |
 | `GET /api/v1/systems/{sid}/poam` | `grc:read` | OSCAL POA&M for a system |
@@ -148,7 +156,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 
 | Scope | Fields |
 |---|---|
-| `alerts:read` | acked_by, acked_ts, asset_id, assigned_to, id, kind, message, org_id, repeat_count, resolved_ts, severity, snooze_until, ticket_id, ts |
+| `alerts:read` | acked_by, acked_ts, alerts_on, asset_id, assigned_to, assignee, base_url, conn_id, enabled, external_key, id, kind, last_sync_msg, last_sync_ts, last_test_msg, last_test_ok, last_test_ts, message, org_id, poll_minutes, priority, project_key, repeat_count, resolved_ts, routing_key_set, secret_set, service_or_project, severity, snooze_until, status, synced_at, ticket_id, title, ts, updated_remote, url |
 | `assets:read` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
 | `assets:write` | criticality, hostname, id, ip, last_changed, last_seen, mac, model, name, org_id, os_version, owner_group, serial, site, status, type, vendor |
 | `audit:read` | action, client_id, client_name, customer, denied_401, denied_403, err_4xx, err_5xx, hash, id, kind, last_ip, last_used, name, ok_2xx, org_id, prev_hash, rate_429, state, token_id, top_endpoints, total_requests, ts, who, window_days |
@@ -157,7 +165,7 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `certs:read` | alerting, aname, asset_id, cert_role, days, expires, fingerprint, host, id, issuer, key_size, key_type, kind, last_seen, name, not_after, not_before, org_id, port, sans, serial, sig_alg, status, subject, use, where |
 | `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, backout, change_key, change_type, close_code, description, end, id, impl_result, org_id, requester, risk, start, status, ticket_id, title |
 | `changes:write` | author, backout, change_id, change_key, change_type, close_code, description, end, id, impl_result, kind, org_id, requester, result, risk, source, start, status, summary, ticket_id, title, ts |
-| `compliance:read` | asset, asset_id, assets, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, base, classification_marking, client_note, closed_message, closed_ts, control_id, counts, coverage_pct, created_by, created_ts, data_class, description, due_date, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, export_marking, finding_id, finding_status, fips_active, fips_warning, framework, framework_keys, frameworks, fti_enabled, id, impact_level, key, licensed, mfa_enforced, mfa_enrolled_users, mfa_total_users, org_id, org_name, oscal_version, owner, owner_username, poam, ready, recommended_profile, ref_code, scope_asset_ids, severity, short_title, source, sprs_isolated, standard, starts_at, status, title, total_additional, total_controls, ts, updated_by, updated_ts, version, who, window_id |
+| `compliance:read` | account_id, asset, asset_id, assets, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, base, check_id, checked_at, cis_controls, classification_marking, client_note, closed_message, closed_ts, cloud_attested, cloud_note, control_id, counts, coverage_pct, created_by, created_ts, critical_failed, data_class, db_encrypted, db_format, description, detail, disk_encrypted, due_date, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, export_marking, failed, finding_id, finding_status, finished_at, fips_active, fips_warning, framework, framework_keys, frameworks, fti_enabled, high_failed, id, impact_level, key, licensed, mechanism, mfa_enforced, mfa_enrolled_users, mfa_total_users, nist_controls, org_id, org_name, oscal_version, owner, owner_username, passed, poam, ready, recommended_profile, ref_code, region, remediation, resource_id, run_id, scope_asset_ids, service, severity, short_title, source, sprs_isolated, standard, started_at, starts_at, status, target_id, title, total_additional, total_checks, total_controls, triggered_by, ts, updated_by, updated_ts, version, who, window_id |
 | `compliance:write` | auditor_note, client_note, control_id, created_by, created_ts, description, due_date, enabled, evidence_artifact_id, evidence_name, evidence_sha256, id, key, org_id, owner_username, ref_code, status, title, updated_by, updated_ts, window_id |
 | `configs:read` | added, alert_id, asset, asset_id, baseline, change_id, change_key, config_text, decided_by, decided_ts, id, note, org_id, prev_id, removed, sha, size, source, status, ts, version_id, who, window_from, window_to |
 | `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |
@@ -167,8 +175,8 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `findings:read` | asset, asset_id, cve, disposition, first_seen, id, last_seen, org_id, port, ref, severity, source, status, title |
 | `findings:write` | asset, asset_id, created, cve, disposition, first_seen, id, ids, last_seen, org_id, port, ref, reopened, severity, source, status, title, updated |
 | `grc:read` | baseline, emass_id, id, impact_a, impact_c, impact_i, kind, name, org_id |
-| `inventory:read` | asset_tag, assigned_to, criticality, hw_eol_date, id, is_virtual, lifecycle_state, model, name, org_id, os_eol_date, po_ref, serial, site, stock_location, support_end, type, vendor, warranty_end |
-| `ipam:read` | cidr, description, gateway, id, org_id, site, vlan_id, vlan_name, vrf |
+| `inventory:read` | asset_id, asset_tag, assigned_to, criticality, device_count, device_type, facility, hw_eol_date, id, is_virtual, lifecycle_state, manufacturer, model, name, org_id, os_eol_date, po_ref, present, primary_ip, region, remote_id, role, serial, site, site_name, slug, status, stock_location, support_end, type, updated, vendor, warranty_end |
+| `ipam:read` | cidr, description, gateway, id, org_id, prefix, present, remote_id, role, site, site_name, status, subnet_id, updated, vlan_id, vlan_name, vrf |
 | `kb:read` | created, id, kind, next_review, org_id, owner_group, tags, title, updated |
 | `licenses:read` | devices, installs, metric, named_users, product, prohibited, publisher |
 | `problems:read` | created, fix_change_id, id, kb_article_id, org_id, owner, priority, problem_key, resolved_ts, service_id, status, title, updated |

@@ -13,7 +13,7 @@
 <td>{% if p.work_phone %}<a href="tel:{{p.work_phone}}">{{p.work_phone}}</a>{% endif %}</td><td>{% if p.work_email %}<a href="mailto:{{p.work_email}}">{{p.work_email}}</a>{% endif %}</td><td>{{p.location or ''}}{% if p.timezone %} <small class="muted">{{p.timezone}}</small>{% endif %}</td>
 <td><span class="pill {{'green' if p.status=='Active' else 'yellow' if p.status in ('Onboarding','Offboarding','On Leave') else 'grey'}}">{{p.status}}</span></td></tr>
 {% else %}<tr><td colspan="8" class="muted">No people match. {% if edit_all %}Add someone below, or import your staff logins in one click.{% endif %}</td></tr>{% endfor %}</table>
-{% if edit_all %}<div class="row" style="margin-top:12px">{% if logins %}<form method="post" action="/people/import-logins"><button class="btn sec sm">Add staff logins to the directory</button></form>{% endif %}</div>
+{% if edit_all %}<div class="row u-56f43562">{% if logins %}<form method="post" action="/people/import-logins"><button class="btn sec sm">Add staff logins to the directory</button></form>{% endif %}</div>
 <details class="card" {% if not rows %}open{% endif %}><summary><b>Add a person</b></summary><form method="post" action="/people/new" class="grid2" id="person-new">
 <label>Display name *<input name="full_name" required maxlength="200"></label><label>Job title<input name="title"></label><label>Department<input name="department" list="dl-dept"></label>
 <label>Manager<select name="manager_id"><option value="">— none —</option>{% for m in allp %}<option value="{{m.id}}">{{m.full_name}}</option>{% endfor %}</select></label>
@@ -23,7 +23,7 @@
 <label>MMIT login (optional)<select name="username"><option value="">— none —</option>{% for x in logins %}<option>{{x.username}}</option>{% endfor %}</select></label><label>Badge / employee ID (optional)<input name="employee_ref"></label>
 <div><button class="btn">Add person</button></div></form></details>
 <datalist id="dl-dept">{% for d in depts %}<option>{{d}}</option>{% endfor %}</datalist><datalist id="dl-loc">{% for d in locs %}<option>{{d}}</option>{% endfor %}</datalist>{% endif %}
-{% if sugg %}<div class="card" id="suggestions" style="margin-top:12px"><h2 style="margin-top:0">Access suggestions <small class="muted">nothing changes until you apply it</small></h2><table><tr><th>Person</th><th>Suggestion</th><th>Raised</th><th></th></tr>
+{% if sugg %}<div class="card u-56f43562" id="suggestions"><h2 class="u-d462248a">Access suggestions <small class="muted">nothing changes until you apply it</small></h2><table><tr><th>Person</th><th>Suggestion</th><th>Raised</th><th></th></tr>
 {% for s in sugg %}<tr><td>{{s.full_name or s.username}}</td><td>{{s.detail}}</td><td><small>{{s.ts}}</small></td><td><form method="post" action="/people/suggestions/{{s.id}}" class="row"><button class="btn sm" name="action" value="apply">Apply</button><button class="btn sm sec" name="action" value="dismiss">Dismiss</button></form></td></tr>{% endfor %}</table></div>{% endif %}
 {% else %}
 <p class="legend">Teams feed ticket queues, monitoring owner teams, on-call groups and project pickers. A team's role is a suggestion for its members' logins, never granted automatically.</p>

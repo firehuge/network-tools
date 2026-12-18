@@ -4,7 +4,7 @@
 <p>MMIT reads the newest stored configuration backup (<code>show configuration | display set</code>) and checks it against public Junos hardening guidance. It never changes the device: review the suggested commands, replace the placeholders, and apply them yourself with <code>commit confirmed 5</code>.</p>
 {% if not jun %}<p class="muted">No configuration backup yet. Add a Config-backup connection (SSH) for this device under <a href="/netcfg/{{a.id}}">Config backup</a>.</p>
 {% else %}<p class="small">Backup #{{jun.version_id}} from {{jun.ts}}: {{jun.summary.Pass}} pass, {{jun.summary.Fail}} fail, {{jun.summary.Unknown}} unknown.</p>
-<table class="tbl"><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>{% for r in jun.results %}<tr><td>{{r.id}} {{r.title}}</td><td>{{r.status}}</td><td>{{r.detail}}</td></tr>{% endfor %}</tbody></table>
+<table class="tbl"><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead><tbody>{% for r in jun.results %}<tr><td>{{r.id}} {{r.title}}</td><td>{{r.status}}</td><td>{{r.detail}}</td></tr>{% endfor %}</tbody></table>
 {% if jun.summary.Fail %}<details><summary><b>Suggested commands (not applied)</b></summary><pre>{{jun.script}}</pre></details>{% endif %}{% endif %}</div>
 {% elif not fixes %}<div class="card"><p>Hardening push supports Palo Alto (standalone, Panorama-managed, Panorama) and FortiGate. This device is <b>{{vendor or 'not identified'}}</b>.</p></div>{% else %}
 <div class="card"><p>MMIT reads each value before changing it, applies the fixes you pick, commits only its own changes, and re-checks the matching compliance rules.

@@ -4,7 +4,7 @@
 <p><a class="btn sm sec" href="/remediation/package/ticket/{{oid}}.pdf">📄 Evidence PDF</a> <a class="btn sm sec" href="/remediation/package/ticket/{{oid}}.zip">🗜 Evidence package</a></p>{% endif %}
 {% if lf and kind == 'changes' %}<form method="post" action="/changes/{{oid}}/verify-scan" class="row"><button class="btn sm sec">🔎 Run verification scan now</button> <small class="muted">Runs automatically when this change is set to Completed.</small></form>{% endif %}
 {% if lf_done and kind == 'tickets' and t.status not in ['Resolved','Closed'] %}<div class="msg">✅ All linked findings are Fixed / accepted — this ticket can probably be resolved.
-<form method="post" action="/tickets/{{oid}}/update" style="display:inline"><input type="hidden" name="status" value="Resolved"><input type="hidden" name="group_name" value="{{t.group_name}}"><input type="hidden" name="assignee" value="{{t.assignee or ''}}"><button class="btn sm green">Resolve ticket</button></form></div>{% endif %}
+<form class="u-cccfa456" method="post" action="/tickets/{{oid}}/update"><input type="hidden" name="status" value="Resolved"><input type="hidden" name="group_name" value="{{t.group_name}}"><input type="hidden" name="assignee" value="{{t.assignee or ''}}"><button class="btn sm green">Resolve ticket</button></form></div>{% endif %}
 {% if lf_done and kind == 'changes' %}<div class="msg">✅ All linked findings are Fixed / accepted — remediation verified.</div>{% endif %}
 {% if lf %}<table><tr><th>Severity</th><th>Asset</th><th>Finding</th><th>Status</th><th>Verification / ISSO</th><th></th></tr>
 {% for f in lf %}<tr><td><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span></td><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a> <small>{{f.aip or ''}}</small></td>

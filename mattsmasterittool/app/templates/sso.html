@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1>Single sign-on, SCIM and CAC/PIV</h1>
 <p class="muted">All methods are optional. <b>Local username/password login always stays on</b>, so a local Admin can always sign in. SSO can't sign in as a local account, and SCIM only manages SCIM-created users and won't deactivate the last Admin.</p>
-{% if new_token %}<div class="msg" style="border-color:#c90">🔑 SCIM bearer token (shown once): <code id="scimtok">{{new_token}}</code></div>{% endif %}
+{% if new_token %}<div class="msg u-4d8c0133">🔑 SCIM bearer token (shown once): <code id="scimtok">{{new_token}}</code></div>{% endif %}
 <form method="post" action="/settings/sso">
 <div class="card"><h3>General</h3><label>Public base URL (used for redirect/ACS URLs)</label><input name="base_url" value="{{c.base_url}}" placeholder="{{base}}">
 <label><input type="checkbox" name="auto_create" {{'checked' if c.auto_create!='off'}}> Auto-create accounts on first SSO login</label></div>

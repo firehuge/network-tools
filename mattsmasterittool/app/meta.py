@@ -4,8 +4,8 @@ import os, time, uuid
 from pathlib import Path
 
 APP_NAME = "Matt's Master IT Tool (MMIT)"
-APP_VERSION = "0.44.0-beta.1"
-RELEASE_CHANNEL = "Public Beta"
+APP_VERSION = "0.45.0-beta.1"
+RELEASE_CHANNEL = "Private build"   # the public export rewrites this line to "Public Beta" (scripts/set_release_channel.py)
 LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/mattsmasterittool"
 SCHEMA_VERSION = "2026.11.10-release"
 STARTED_AT = time.time()
@@ -118,9 +118,9 @@ def supported_devices() -> dict:
             "certs": "Yes" if k in certauto.VENDOR_KIND else "",
         })
     rows.sort(key=lambda r: r["label"].lower())
-    from .p4 import meraki as _mk, cisco_dnac as _dn, juniper_mist as _jm
+    from .p4 import meraki as _mk, cisco_dnac as _dn, juniper_mist as _jm, netbox as _nb
     # cloud-managed / controller API sources (read-only), not agentless / netcfg connectors
-    rows.extend(_mk.SUPPORTED_ROWS + _dn.SUPPORTED_ROWS + _jm.SUPPORTED_ROWS)
+    rows.extend(_mk.SUPPORTED_ROWS + _dn.SUPPORTED_ROWS + _jm.SUPPORTED_ROWS + _nb.SUPPORTED_ROWS)
     rows.sort(key=lambda r: r["label"].lower())
     from .p4 import vulnscan
     return {"devices": rows, "agent_rows": agent_rows(), "agents": sorted(ag.PLATFORMS.values(), key=str.lower), "vuln_os": vulnscan.SCAN_OS,

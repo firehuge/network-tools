@@ -3,7 +3,7 @@
 <h1>{{c.ctrl_id}}: {{c.title}}</h1><p class="small">Asset {{a.name}}</p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% for r in rows %}<div class="card"><h3>Checklist file #{{r.src_id}}</h3><p class="small">OCR: {{r.state}}{% if r.reason %} ({{r.reason}}){% endif %}{% if r.engine %} · {{r.engine}} {{r.engine_version or ''}}{% endif %}{% if r.mean_conf is not none %} · confidence {{r.mean_conf|round|int}}%{% endif %} · source SHA-256 <code>{{r.source_sha256}}</code>{% if r.text_sha256 %} · text SHA-256 <code>{{r.text_sha256}}</code>{% endif %}</p>
-{% if texts[r.id] %}<pre style="white-space:pre-wrap;max-height:40vh;overflow:auto" tabindex="0">{{texts[r.id][:6000]}}</pre>{% endif %}</div>
+{% if texts[r.id] %}<pre class="u-8f7a4f9b" tabindex="0">{{texts[r.id][:6000]}}</pre>{% endif %}</div>
 {% else %}<p class="muted">No files on this control have been read by OCR.</p>{% endfor %}
 <h2>Does the evidence support this check?</h2><p class="small">A suggestion only. Set the status on the checklist yourself.</p>
 <table class="tbl"><tr><th scope="col">Check</th><th scope="col">Result</th></tr>{% for k in sup.checks %}<tr><td>{{k.label}}{% if k.required %} <small>(required)</small>{% endif %}</td><td>{{ 'found' if k.found else 'not found' }}<br><small>{{k.detail}}</small></td></tr>{% endfor %}</table>

@@ -8,9 +8,9 @@
 {% for i in items %}<div class="card"><h3><a href="/evidence/{{i.id}}">#{{i.id}} {{i.op[11:]}}</a></h3>
 <p class="small">SHA-256 <code>{{i.sha256}}</code> · {{i.size}} bytes · uploaded {{i.ts}}</p>
 {% if i.ocr %}<p class="small">OCR: {{i.ocr.state}}{% if i.ocr.reason %} ({{i.ocr.reason}}){% endif %}{% if i.ocr.engine %} · {{i.ocr.engine}} {{i.ocr.engine_version or ''}}{% endif %}{% if i.ocr.mean_conf is not none %} · confidence {{i.ocr.mean_conf|round|int}}%{% endif %}{% if i.ocr.text_sha256 %} · text SHA-256 <code>{{i.ocr.text_sha256[:16]}}</code>{% endif %}</p>{% else %}<p class="small">Not read by OCR (not an image, PDF or text file, or OCR was off when it was uploaded).</p>{% endif %}
-<div class="row" style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start">
-{% if i.ocr and i.ocr.previewable %}<div style="flex:1 1 20rem"><img src="/ocr/item/{{i.id}}/preview" alt="Uploaded evidence image" style="max-width:100%;border:1px solid var(--border,#888)"></div>{% endif %}
-{% if i.ocr and i.ocr.text %}<pre style="flex:1 1 20rem;white-space:pre-wrap;max-height:40vh;overflow:auto" tabindex="0">{{i.ocr.text[:6000]}}{% if i.ocr.text|length > 6000 %}
+<div class="row u-f86c6e5a">
+{% if i.ocr and i.ocr.previewable %}<div class="u-90e209bc"><img class="u-0b332f61" src="/ocr/item/{{i.id}}/preview" alt="Uploaded evidence image"></div>{% endif %}
+{% if i.ocr and i.ocr.text %}<pre class="u-b45297ef" tabindex="0">{{i.ocr.text[:6000]}}{% if i.ocr.text|length > 6000 %}
 [shortened here; <a href="/evidence/{{i.ocr.derived_id or i.id}}">open the full text</a>]{% endif %}</pre>{% endif %}</div></div>
 {% else %}<p class="muted">No uploaded files on this control yet.</p>{% endfor %}
 {% if can_write %}<form method="post" action="/ocr/result/{{r.id}}/upload" enctype="multipart/form-data" class="row"><label>Add a screenshot, scan or document <input type="file" name="file" accept=".png,.jpg,.jpeg,.gif,.bmp,.tif,.tiff,.webp,.pdf,.txt,.log,.csv,.json,.md,.cfg,.conf,.ini,.yaml,.yml,.xml" required></label> <button class="btn sm">Upload</button></form>{% endif %}

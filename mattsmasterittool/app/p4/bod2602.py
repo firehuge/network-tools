@@ -188,7 +188,8 @@ def save_plan(aid: int, status: str = Form(""), plan_date: str = Form(""), note:
 async def import_list(file: UploadFile = File(...), replace: str = Form(""), u=Depends(user)):
     """Import CISA's EOS Edge Device List (CSV: vendor, product/model, version, end-of-support date). Public data, all customers."""
     require(u, "ISSO")
-    raw = (await file.read())[:5_000_000].decode("utf-8-sig", "replace")
+    from .. import security as sec
+    raw = (await sec.read_upload_limited(file, max_bytes=5_000_000, allow_ext={".csv", ".txt"})).decode("utf-8-sig", "replace")
     rd = csv.DictReader(io.StringIO(raw))
     def pick(r, *names):
         for k, v in r.items():

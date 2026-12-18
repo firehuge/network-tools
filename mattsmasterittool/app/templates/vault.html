@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}<h1>Credential Vault</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Reusable scan &amp; automation credentials. Secrets are encrypted at rest (Fernet, key in the data directory) and are <b>never displayed again</b>, logged or put on a command line. Scans pass them via environment/temporary 0600 files.</p>
-<div class="row" style="justify-content:space-between;align-items:center"><span></span><form method="post" action="/vault/test-all" class="inl" data-noconfirm><button class="btn" id="testall">🩺 Test All</button></form></div>
+<div class="row u-2d7d2729"><span></span><form method="post" action="/vault/test-all" class="inl" data-noconfirm><button class="btn" id="testall">🩺 Test All</button></form></div>
 {% if results is defined and results %}<div class="card" id="health-results"><h3>Credential &amp; connector health <small class="muted">{{summary}}</small></h3><p class="muted small">Checks decryption, required fields, rotation and (for device connectors) TCP reachability. Secrets are never shown, returned or logged.</p>
 <table class="health-table keep"><tr><th>Status</th><th>Name</th><th>Kind</th><th>Type</th><th>Detail</th></tr>{% for r in results|sort(attribute='name') %}<tr><td class="st"><span class="pill {{ {'Pass':'green','Warn':'yellow','Fail':'red'}[r.status] }}">{{r.status}}</span></td><td>{{r.name}}</td><td>{{r.kind}}</td><td>{{r.type}}</td><td>{{r.detail}}</td></tr>{% endfor %}</table></div>{% elif results is defined %}<div class="msg">Nothing to test yet.</div>{% endif %}
 <table><tr><th>Name</th><th>Type</th><th>Username</th><th>Port</th><th>sudo</th><th>Note</th><th>Created</th><th>Last used</th><th></th></tr>
@@ -9,7 +9,7 @@
 <form method="post" action="/vault" class="card" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}"><h3>Add / replace credential</h3>
 <div class="grid2"><div>Name <input name="name" required placeholder="linux-scan-svc"><br>Type <select name="kind">{% for k,l in kinds.items() %}<option value="{{k}}">{{l}}</option>{% endfor %}</select><br>
 Username <input name="username"><br>Port <input name="port" size="6" placeholder="22 / 5986"><br><label><input type="checkbox" name="sudo" value="1" checked> use sudo for OpenSCAP</label><br>Note <input name="note"></div>
-<div>Password / private key (PEM) / API token<br><textarea name="secret" rows="8" style="width:100%;font-family:monospace" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+<div>Password / private key (PEM) / API token<br><textarea class="u-c1508717" name="secret" rows="8" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
 <p class="muted small">For type <b>SNMP v3</b>, leave this blank and fill the fields below. Community strings are not accepted. Passphrases are never shown again.</p>
 <label>SNMPv3 security level</label>
 <select name="snmp_sec_level"><option value="authPriv" selected>authPriv (default)</option><option value="authNoPriv">authNoPriv (acknowledge below)</option></select>

@@ -27,8 +27,8 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
 <label>VDOM <input name="vdom" value="{{fx.exec.vdom or 'root'}}" maxlength="31"></label>
 <label>Image source <select name="source"><option value="fortiguard" {{'selected' if fx.exec.source != 'upload'}}>FortiGuard (device downloads the image)</option><option value="upload" {{'selected' if fx.exec.source == 'upload'}}>Upload a firmware file</option></select></label>
-<label style="font-weight:400"><input type="checkbox" name="insecure_tls" value="1"> Lab only: allow a self-signed certificate (turns TLS verification off)</label>
-<label style="font-weight:400"><input type="checkbox" name="ack_multihop" value="1"> I acknowledge a direct multi-train jump when FortiGuard offers no intermediate images</label>
+<label class="u-7e3a9447"><input type="checkbox" name="insecure_tls" value="1"> Lab only: allow a self-signed certificate (turns TLS verification off)</label>
+<label class="u-7e3a9447"><input type="checkbox" name="ack_multihop" value="1"> I acknowledge a direct multi-train jump when FortiGuard offers no intermediate images</label>
 <p class="muted">Reads system status, firmware inventory, HA peers / sync, resource usage and fetches a config backup only to hash it. Nothing is changed on the device.</p>
 <button class="btn sm sec">Run pre-flight (read-only)</button></form>
 {% if p.status in ('approved', 'in_progress') and fx.exec.status == 'preflight_ok' %}

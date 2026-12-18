@@ -3,7 +3,7 @@
 <h1>{{ t.title }}</h1>
 {% if msg %}<p class="flash" role="status">{{ msg }}</p>{% endif %}
 <p>Asset <b>{{ asset }}</b> · control <b>{{ t.ctrl_id }}</b> · assignee <b>{{ t.assignee }}</b> · due <b>{{ t.due }}</b> · state <b>{{ t.state }}</b>{% if t.renew_of %} · renewal of #{{ t.renew_of }}{% endif %}</p>
-{% if t.instructions %}<h2>Instructions</h2><p style="white-space:pre-wrap">{{ t.instructions }}</p>{% endif %}
+{% if t.instructions %}<h2>Instructions</h2><p class="u-a548ea71">{{ t.instructions }}</p>{% endif %}
 {% if items %}<h2>Submitted files</h2><table class="tbl"><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">SHA-256</th><th scope="col">Source</th></tr>
 {% for i in items %}<tr><td><a href="/evidence/{{ i.id }}">{{ i.op }}</a></td><td>{{ i.size }}</td><td><code>{{ i.sha256 }}</code></td><td>{{ i.derivation or i.collector }}</td></tr>{% endfor %}</table>
 {% if t.state == 'submitted' and admin %}<p><a href="/linux-evidence?asset_id={{ t.asset_id }}">Review and sign off</a> (you cannot sign evidence you supplied).</p>{% endif %}{% endif %}

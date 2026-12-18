@@ -1,10 +1,10 @@
-{% extends "base.html" %}{% block body %}{% macro bar(v) %}{% if v is none %}<span class="muted mb-na">—</span>{% else %}<span class="mb" title="{{'%.0f'|format(v)}}%"><span class="mb-f {{'r' if v>=90 else 'y' if v>=75 else 'g'}}" style="width:{{ [[v,0]|max,100]|min }}%"></span></span><span class="mb-v">{{'%.0f'|format(v)}}%</span>{% endif %}{% endmacro %}
-<div class="sect" style="margin-top:0"><h1>Monitoring</h1><div class="row"><a class="btn sm" href="/noc">🖥 Wall display</a><a class="btn sm sec" href="/alerts">🔔 Alerts inbox</a><a class="btn sm sec" href="/monitoring/maintenance">Maintenance windows</a><a class="btn sm sec" href="/monitoring/thresholds">Threshold rules</a></div></div>
+{% extends "base.html" %}{% block body %}{% macro bar(v) %}{% if v is none %}<span class="muted mb-na">—</span>{% else %}<span class="mb" title="{{'%.0f'|format(v)}}%"><span class="mb-f {{'r' if v>=90 else 'y' if v>=75 else 'g'}}" data-w="{{ [[v,0]|max,100]|min }}%"></span></span><span class="mb-v">{{'%.0f'|format(v)}}%</span>{% endif %}{% endmacro %}
+<div class="sect u-d462248a"><h1>Monitoring</h1><div class="row"><a class="btn sm" href="/noc">🖥 Wall display</a><a class="btn sm sec" href="/alerts">🔔 Alerts inbox</a><a class="btn sm sec" href="/monitoring/maintenance">Maintenance windows</a><a class="btn sm sec" href="/monitoring/thresholds">Threshold rules</a></div></div>
 <div class="row card"><a class="btn" href="/monitoring/agents">➕ Add Agent (servers & PCs)</a><a class="btn" href="/monitoring/add">🛡️ Add Device — agentless (firewalls & appliances: API / service account / SNMP)</a>{% if u.is_platform_admin %}<a class="btn" href="/cmdb/sync">Sync All to CMDB</a>{% endif %}<a class="btn sec" href="/monitoring/snmp">📶 SNMP discovery (IP / range)</a><a class="btn sec" href="/monitoring/library">📚 SNMP &amp; API vendor library (52)</a></div>
 {% if request.query_params.get('msg') %}<div class="card flash" role="status">{{request.query_params.get('msg')}}</div>{% endif %}
 {% set sv_page = '/monitoring' %}{% include "_saved_views.html" %}
 {% if snmp_needs_v3 %}
-<div class="card" style="border-color:var(--y);background:color-mix(in srgb,var(--y) 16%,var(--card,#fff))">
+<div class="card u-6a2e1267">
 <b>SNMP needs v3 setup ({{snmp_needs_v3|length}})</b> — retired v2c communities are not polled.
 <ul>{% for a in snmp_needs_v3 %}<li><a href="/assets/{{a.id}}">{{a.name}}</a> {{a.ip or ''}}</li>{% endfor %}</ul>
 </div>

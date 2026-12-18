@@ -5,7 +5,7 @@
 {% if not multi %}<option value="">— select —</option>{% endif %}
 {% if f.source == 'app_roles' %}{% for r in (roles or {}).values()|sum(start=[])|unique %}<option {% if r == val %}selected{% endif %}>{{r}}</option>{% endfor %}{% else %}{{ opts(f, val) }}{% endif %}</select>
 {% elif t == 'textarea' %}<textarea name="{{name}}" rows="3" placeholder="{{ph}}">{{val or ''}}</textarea>
-{% elif t == 'checkbox' %}<input type="checkbox" name="{{name}}" value="yes" {% if val %}checked{% endif %} style="width:auto">
+{% elif t == 'checkbox' %}<input class="u-30e741d9" type="checkbox" name="{{name}}" value="yes" {% if val %}checked{% endif %}>
 {% elif t == 'date' %}<input type="date" name="{{name}}" value="{{val or ''}}">
 {% elif t == 'number' %}<input type="number" name="{{name}}" value="{{val or ''}}" {% if f.min is defined %}min="{{f.min}}"{% endif %} {% if f.max is defined %}max="{{f.max}}"{% endif %}>
 {% else %}<input name="{{name}}" value="{{val or ''}}" placeholder="{{ph}}" data-kind="{{t}}">{% endif %}{% endmacro %}

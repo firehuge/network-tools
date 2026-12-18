@@ -6,11 +6,11 @@
 <form method="post" action="/cmdb/sync/run" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <h2>Sync All to CMDB</h2>
 <b>Sources</b>
-{% for k, l in sources|dictsort(by='value') %}<label style="font-weight:400"><input type="checkbox" name="src" value="{{k}}" checked> {{l}}</label>{% endfor %}
-<label style="font-weight:400"><input type="checkbox" name="overwrite" value="1"> Refresh OS / model / serial even if manually edited</label>
+{% for k, l in sources|dictsort(by='value') %}<label class="u-7e3a9447"><input type="checkbox" name="src" value="{{k}}" checked> {{l}}</label>{% endfor %}
+<label class="u-7e3a9447"><input type="checkbox" name="overwrite" value="1"> Refresh OS / model / serial even if manually edited</label>
 <b>Scope</b>
-<label style="font-weight:400"><input type="radio" name="scope" value="all" checked> All assets</label>
-<label style="font-weight:400"><input type="radio" name="scope" value="filter"> Only matching:</label>
+<label class="u-7e3a9447"><input type="radio" name="scope" value="all" checked> All assets</label>
+<label class="u-7e3a9447"><input type="radio" name="scope" value="filter"> Only matching:</label>
 <div class="row">{% if orgs %}<label>Customer <select name="org_id"><option value="">Any</option>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>{% endif %}
 <label>Asset type <select name="type"><option value="">Any</option>{% for t in types %}<option>{{t}}</option>{% endfor %}</select></label>
 <label>Site <select name="site"><option value="">Any</option>{% for s in sites %}<option>{{s}}</option>{% endfor %}</select></label></div>
@@ -19,10 +19,10 @@
 <h2>Schedule</h2>
 <label><input type="checkbox" name="enabled" value="1" {{'checked' if sc.enabled}}> Enable scheduled Master CMDB Sync</label>
 <p class="muted">Off by default. Never runs when MMIT starts; a missed time is skipped, not run late.</p>
-<label style="font-weight:400"><input type="radio" name="mode" value="interval" {{'checked' if sc.mode=='interval'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if sc.hours==h}}>{{h}}</option>{% endfor %}</select> hours</label>
-<label style="font-weight:400"><input type="radio" name="mode" value="time" {{'checked' if sc.mode=='time'}}> At <input name="time" value="{{sc.time}}" pattern="[0-2][0-9]:[0-5][0-9]" style="width:6em"> local time on <select name="day">{% for d in days %}<option {{'selected' if sc.day==d}}>{{d}}</option>{% endfor %}</select></label>
+<label class="u-7e3a9447"><input type="radio" name="mode" value="interval" {{'checked' if sc.mode=='interval'}}> Every <select name="hours">{% for h in intervals %}<option value="{{h}}" {{'selected' if sc.hours==h}}>{{h}}</option>{% endfor %}</select> hours</label>
+<label class="u-7e3a9447"><input type="radio" name="mode" value="time" {{'checked' if sc.mode=='time'}}> At <input class="u-30c49d9f" name="time" value="{{sc.time}}" pattern="[0-2][0-9]:[0-5][0-9]"> local time on <select name="day">{% for d in days %}<option {{'selected' if sc.day==d}}>{{d}}</option>{% endfor %}</select></label>
 <b>Sources for the schedule</b>
-{% for k, l in sources|dictsort(by='value') %}<label style="font-weight:400"><input type="checkbox" name="ssrc" value="{{k}}" {{'checked' if k in sc.sources}}> {{l}}</label>{% endfor %}
+{% for k, l in sources|dictsort(by='value') %}<label class="u-7e3a9447"><input type="checkbox" name="ssrc" value="{{k}}" {{'checked' if k in sc.sources}}> {{l}}</label>{% endfor %}
 <p>Last run: <b>{{ sc.last or 'Never' }}</b> · Next scheduled run: <b id="next-run">{{ next_run }}</b></p>
 <button class="btn">Save schedule</button></form></div>
 {% if cur %}<div class="card" id="run" data-run="{{cur.run.id}}" data-status="{{cur.run.status}}">

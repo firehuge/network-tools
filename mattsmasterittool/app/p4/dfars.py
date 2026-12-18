@@ -119,8 +119,8 @@ def fedramp_page(request: Request, msg: str = "", u=Depends(user)):
 async def fedramp_import(u=Depends(user), file: UploadFile = File(...)):
     require(u, *WRITE)
     if not u.get("is_platform_admin"): raise HTTPException(403, "The FedRAMP Marketplace list is shared; a global administrator imports it")
-    body = (await file.read(5_000_001)).decode("utf-8", "replace")
-    if len(body) > 5_000_000: raise HTTPException(413)
+    from .. import security as sec
+    body = (await sec.read_upload_limited(file, max_bytes=5_000_000, allow_ext={".json", ".csv", ".txt"})).decode("utf-8", "replace")
     try: data = json.loads(body) if body.lstrip()[:1] in "[{" else list(csv.DictReader(io.StringIO(body)))
     except Exception as e: raise HTTPException(400, f"Unreadable: {e}")
     if isinstance(data, dict): data = data.get("data") or data.get("products") or []

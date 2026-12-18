@@ -581,9 +581,10 @@ async def execute_route(request: Request, pid: int, u=Depends(user)):
     if p.get("vendor") != VENDOR: return go(f"/netpatch/plans/{pid}", "Live FortiOS execution is only available for FortiGate plans")
     upload = None
     img = f.get("firmware")
-    if img is not None and hasattr(img, "read"):
-        data = await img.read()
-        if data: upload = (img.filename or "firmware.out", base64.b64encode(data).decode())
+    if img is not None and hasattr(img, "read") and getattr(img, "filename", ""):
+        from .. import security as sec
+        data = await sec.read_upload_limited(img, max_bytes=256 * 1024 * 1024, allow_ext={".out", ".img", ".bin"})
+        if data: upload = (sec.safe_filename(img.filename, "firmware.out"), base64.b64encode(data).decode())
     ok, code, msg = execute(u, p, a, f.get("confirm") or "", upload)
     return go(_page(pid), msg if ok else f"Execute refused: {msg}")
 

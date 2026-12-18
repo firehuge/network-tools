@@ -16,8 +16,8 @@
 <td class="muted"><small>{{r.last_seen or r.last_scan or ''}}</small></td>
 <td><a class="btn sm" href="{{r.renew}}">Renew in Cert Automation</a></td></tr>
 {% else %}<tr><td colspan="9" class="muted">No monitored certificates yet. Open an asset and click &lsquo;Check certificates now&rsquo;, or install agent 2.1.0+ (Linux) / 2.2.0+ (Windows).</td></tr>{% endfor %}</table>
-<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Alert thresholds &amp; schedule</h2>
-<form method="post" action="/certmon/settings" class="row" style="flex-wrap:wrap;gap:.5rem">
+<div class="card u-1b0f4999"><h2 class="u-d462248a">Alert thresholds &amp; schedule</h2>
+<form method="post" action="/certmon/settings" class="row u-77aceffa">
 <label>Expiring Soon (warning) at <input name="warn" value="{{th[0]}}" size="3" inputmode="numeric"> days</label>
 <label>High at <input name="high" value="{{th[1]}}" size="3" inputmode="numeric"> days</label>
 <label>Critical at <input name="crit" value="{{th[2]}}" size="3" inputmode="numeric"> days</label>

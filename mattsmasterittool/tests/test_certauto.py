@@ -106,4 +106,64 @@ assert rb["verified_gone"] and not P.readback(a, "simulated", "mmit-unit-ec384")
 try: a.remove("acr-something"); raise SystemExit("guard")
 except AdapterError: pass
 print("PASS mocked push + read-back (fingerprint match) + rollback verified gone; mmit-* name guard; no overwrite")
+# 9. ACR 1.0.2 Kubernetes TLS Secret adapter (mocked k8s API: preflight, create+readback+rollback, update+metadata preservation+rollback, type guard)
+import json as _json, httpx as _httpx
+from app.certauto.acr.adapters import get as _get_adapter
+assert any(x["kind"] == "kubernetes" and x["status"] == "live-verified" for x in ca.supported_adapters())
+_store = {}
+def _k8s_handler(req: _httpx.Request) -> _httpx.Response:
+    assert req.headers.get("authorization") == "Bearer test-sa-tok"
+    p = req.url.path
+    if p == "/version" and req.method == "GET":
+        return _httpx.Response(200, json={"gitVersion": "v1.37.3+k3s1"})
+    if p == "/api/v1/namespaces/prod/secrets" and req.method == "POST":
+        obj = _json.loads(req.content)
+        _store[obj["metadata"]["name"]] = obj
+        return _httpx.Response(201, json=obj)
+    if p.startswith("/api/v1/namespaces/prod/secrets/"):
+        name = p.rsplit("/", 1)[-1]
+        if req.method == "GET":
+            return _httpx.Response(200, json=_store[name]) if name in _store else _httpx.Response(404, json={"message": "not found"})
+        if req.method == "PUT":
+            obj = _json.loads(req.content)
+            _store[name] = obj
+            return _httpx.Response(200, json=obj)
+        if req.method == "DELETE":
+            _store.pop(name, None)
+            return _httpx.Response(200, json={"status": "Success"})
+    return _httpx.Response(404)
+
+k8s_cls = _get_adapter("kubernetes")
+ka = k8s_cls(host="k8s.example.test", port=6443, creds={"token": "test-sa-tok"},
+             settings={"namespace": "prod", "secret": "app-tls", "_transport": _httpx.MockTransport(_k8s_handler)},
+             verify_tls=True)
+assert ka.preflight()["version"] == "v1.37.3+k3s1"
+ka.install(b); assert ka.installed_ok(b)
+prev_create = ka.bind("mmit-k8s-1", {"secret": "app-tls"})
+assert prev_create == f"secret-created:{b.sha256}" and "app-tls" in _store
+assert ka.bound_ok(b, {"secret": "app-tls"}) is True
+ka.rollback(prev_create, {"secret": "app-tls"})
+assert "app-tls" not in _store
+# Update path preserves labels, ownerReferences, and custom annotations; rollback restores prior data
+_store["app-tls"] = {
+    "apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+    "metadata": {"name": "app-tls", "labels": {"env": "prod"}, "annotations": {"custom/keep": "yes"}, "ownerReferences": [{"name": "ing"}]},
+    "data": {"tls.crt": "b2xk", "tls.key": "b2xk"},
+}
+prev_upd = ka.bind("mmit-k8s-2", {"secret": "app-tls"})
+assert prev_upd == "secret-data"
+assert _store["app-tls"]["metadata"]["labels"] == {"env": "prod"}
+assert _store["app-tls"]["metadata"]["annotations"]["custom/keep"] == "yes"
+assert _store["app-tls"]["metadata"]["ownerReferences"] == [{"name": "ing"}]
+assert ka.bound_ok(b, {"secret": "app-tls"}) is True
+ka.rollback(prev_upd, {"secret": "app-tls"})
+assert _store["app-tls"]["data"]["tls.crt"] == "b2xk"
+# Non-TLS Secret type refused
+_store["bad-sec"] = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": {"name": "bad-sec"}, "data": {}}
+try:
+    ka.bind("mmit-k8s-3", {"secret": "bad-sec"}); raise SystemExit("Opaque secret should be refused")
+except AdapterError as e:
+    assert "kubernetes.io/tls" in str(e)
+print("PASS ACR 1.0.2 Kubernetes TLS Secret adapter: preflight, create/update/rollback, metadata preserved, type guard")
+
 print("ALL CERTAUTO UNIT PASS")

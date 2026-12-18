@@ -5,7 +5,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="msg">🛡️ <b>Firewalls and hardened appliances (Palo Alto, FortiGate, F5, Gigamon, ExtraHop…) never get agents.</b> Use <a href="/monitoring/add">Add Device (agentless)</a> instead.</div>
 {% if n_unused and can_enroll %}<div class="msg" id="unused-banner"><b>{{n_unused}} unused active enrollment token{{'s' if n_unused != 1}}</b> (no agent has used {{'them' if n_unused != 1 else 'it'}} yet).
-<form method="post" action="/monitoring/agents/enrollments/revoke-unused" style="display:inline" data-confirm="Revoke every active enrollment token that no agent has used?"><button class="btn sm sec" id="revoke-unused">Revoke unused tokens</button></form></div>{% endif %}
+<form class="u-cccfa456" method="post" action="/monitoring/agents/enrollments/revoke-unused" data-confirm="Revoke every active enrollment token that no agent has used?"><button class="btn sm sec" id="revoke-unused">Revoke unused tokens</button></form></div>{% endif %}
 <style nonce="{{ csp_nonce() }}">
 .wz [hidden],#live[hidden]{display:none!important}
 .wz{counter-reset:wz}.wz>section{position:relative;padding:0 0 var(--s4) 44px;border-left:2px solid var(--line);margin-left:14px}.wz>section:last-child{border-left-color:transparent}
@@ -21,7 +21,7 @@
 .live .spin{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ywarn);margin-right:8px;animation:pz 1.2s infinite}@keyframes pz{50%{opacity:.25}}
 .fp{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
 </style>
-<div class="grid2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start">
+<div class="grid2 u-066e15c5">
 <form class="card wz" id="wizard" method="post" action="/monitoring/agents/new" autocomplete="off">
 <section id="st-platform"><h2>Select the platform</h2>
 <div class="pcards" role="radiogroup" aria-label="Platform">
@@ -29,30 +29,30 @@
 {% for k in order %}<label class="pcard" data-plat="{{k}}"><input type="radio" name="platform" value="{{k}}" {{'checked' if k == 'ubuntu'}}><b>{{labels[k]}}</b><small class="muted">{{sub[k]}}</small></label>{% endfor %}
 </div></section>
 <section id="st-server"><h2>Server address</h2>
-<p class="muted" style="margin:0 0 6px">The address agents use to reach MMIT: <code id="base-saved">{{base}}</code>{% if 'Admin' in u.group_list or u.is_platform_admin %} · <a href="#server-url">change for everyone</a>{% endif %}</p>
+<p class="muted u-ad7f18b1">The address agents use to reach MMIT: <code id="base-saved">{{base}}</code>{% if 'Admin' in u.group_list or u.is_platform_admin %} · <a href="#server-url">change for everyone</a>{% endif %}</p>
 <label>Use a different address for this command (optional)<input name="base_override" id="base_override" placeholder="https://mmit.example.com" inputmode="url"></label>
 <div class="err" id="base-err" hidden>Use an http:// or https:// URL: host, optional :port and path, no spaces or quotes.</div></section>
 <section id="st-token"><h2>Enrollment token</h2>
 <div class="tabs" role="tablist"><a href="#" class="on" data-tab="new" role="tab">Generate a new token</a><a href="#" data-tab="existing" role="tab">Use an existing token</a></div>
-<div data-pane="new"><p class="muted" style="margin:0">One-time token, valid 24 h for 1 machine unless you change it. Stored only as a hash; shown once.</p>
+<div data-pane="new"><p class="muted u-11696618">One-time token, valid 24 h for 1 machine unless you change it. Stored only as a hash; shown once.</p>
 <details id="tok-adv"><summary>Token options</summary><div class="grid2"><label>Valid for (hours)<input type="number" name="hours" value="24" min="1" max="720"></label><label>How many machines may use it<input type="number" name="max_uses" value="1" min="1" max="500"></label></div>
 <label>Label<input name="name" placeholder="e.g. Web servers batch"></label><div class="grid2"><label>Owner group<select name="owner_group"><option></option>{% for g in groups %}<option>{{g}}</option>{% endfor %}</select></label><label>Site<input name="site"></label></div>
 <label><input type="checkbox" name="any_platform" value="1" id="any_platform"> Accept any platform with this token (otherwise an agent on a different OS family is refused)</label></details></div>
 <div data-pane="existing" hidden><label>Paste a token you kept from an earlier deployment<input id="existing_token" placeholder="enr_…" spellcheck="false"></label>
 <button type="button" class="btn sm sec" id="check-token">Use this token</button> <span id="tok-status" class="muted"></span></div></section>
 <section id="st-tls"><h2>TLS trust</h2>
-<p class="msg" style="margin:0 0 6px" id="http-warn" {{'hidden' if base.startswith('https://')}}>The Server URL is <b>http://</b>: agent traffic is not encrypted. Set an https:// Server URL (or override) to choose TLS options.</p>
+<p class="msg u-ad7f18b1" id="http-warn" {{'hidden' if base.startswith('https://')}}>The Server URL is <b>http://</b>: agent traffic is not encrypted. Set an https:// Server URL (or override) to choose TLS options.</p>
 <label class="tlsopt"><input type="radio" name="tls" value="system" {{'checked' if tls_def == 'system'}}> <b>Verify with the system CA store</b> <small class="muted">— default for a public or company-CA certificate</small></label>
 <label class="tlsopt {{'dis' if not ca}}"><input type="radio" name="tls" value="pin" {{'checked' if tls_def == 'pin'}} {{'disabled' if not ca}}> <b>Trust MMIT's certificate (pinned)</b> <small class="muted">— recommended for self-signed / private certificates{% if private %}; this Server URL looks private{% endif %}</small>
-{% if ca %}<div class="muted" style="margin:4px 0 0 22px">Pinned certificate SHA-256: <span class="fp" id="ca-fp">{{ca.sha256_colon}}</span><br><small>{{ca.subject}} · expires {{ca.not_after}}{{' · self-signed' if ca.self_signed}} · source: {{ca.source}} · <a href="/agent/download/ca.pem">ca.pem</a></small></div>{% else %}<div class="muted" style="margin:4px 0 0 22px"><small>No certificate found for agents to pin.{% if 'Admin' in u.group_list or u.is_platform_admin %} Paste one below.{% endif %}</small></div>{% endif %}</label>
+{% if ca %}<div class="muted u-70eddccf">Pinned certificate SHA-256: <span class="fp" id="ca-fp">{{ca.sha256_colon}}</span><br><small>{{ca.subject}} · expires {{ca.not_after}}{{' · self-signed' if ca.self_signed}} · source: {{ca.source}} · <a href="/agent/download/ca.pem">ca.pem</a></small></div>{% else %}<div class="muted u-70eddccf"><small>No certificate found for agents to pin.{% if 'Admin' in u.group_list or u.is_platform_admin %} Paste one below.{% endif %}</small></div>{% endif %}</label>
 <label class="tlsopt"><input type="radio" name="tls" value="skip" {{'checked' if tls_def == 'skip'}}> <b>Skip TLS verification (<code>-k</code>)</b> <small class="muted">— lab only: anyone on the path can intercept the agent</small></label>
 {% if u.is_platform_admin or 'Admin' in u.group_list %}<details><summary>Paste the certificate agents should pin (private CA or a proxy in front of MMIT)</summary>
 <p class="muted">Use the <a href="#agent-ca">Certificate agents pin</a> card: it replaces the server certificate. Agents trust certificates signed by it; host names are not checked because the pin already proves the server.</p></details>{% endif %}</section>
 <section id="st-cmd"><h2>Run the command on the host</h2>
-<div class="preview" id="preview"><p class="muted" style="margin:0 0 6px" id="preview-hint">Preview: the token is created only when you click <b>Generate install command</b>.</p><div id="cmds"><noscript><p>JavaScript is off: click Generate to open the command page.</p></noscript></div></div>
+<div class="preview" id="preview"><p class="muted u-ad7f18b1" id="preview-hint">Preview: the token is created only when you click <b>Generate install command</b>.</p><div id="cmds"><noscript><p>JavaScript is off: click Generate to open the command page.</p></noscript></div></div>
 <p><button class="btn" id="gen" type="submit">Generate install command</button> <button class="btn sec" id="again" type="button" hidden>Generate another</button> <span class="err" id="gen-err" hidden></span></p>
 <div class="live" id="live" hidden aria-live="polite"><span class="spin"></span><b id="live-title">Waiting for agent…</b><div id="live-list" class="muted"></div></div>
-<p class="muted" style="margin:6px 0 0">Downloads for air-gapped hosts: <a href="/monitoring/agents/bundle/linux" id="bundle-linux">Linux bundle (.tar.gz)</a> · <a href="/monitoring/agents/bundle/macos">macOS bundle (.tar.gz)</a> · <a href="/monitoring/agents/bundle/windows">Windows bundle (.zip)</a> (installer + agent + ca.pem + SHA256SUMS; no token inside).</p>
+<p class="muted u-84f4c591">Downloads for air-gapped hosts: <a href="/monitoring/agents/bundle/linux" id="bundle-linux">Linux bundle (.tar.gz)</a> · <a href="/monitoring/agents/bundle/macos">macOS bundle (.tar.gz)</a> · <a href="/monitoring/agents/bundle/windows">Windows bundle (.zip)</a> (installer + agent + ca.pem + SHA256SUMS; no token inside).</p>
 </section>
 <script nonce="{{ csp_nonce() }}" type="application/json" id="agent-tpl">{{ cmd_tpl|tojson }}</script>
 </form>
@@ -62,10 +62,10 @@
 <p class="muted">Scripts: <a href="/agent/download/linux">install-linux.sh</a> · <a href="/agent/download/macos">install-macos.sh</a> · <a href="/agent/download/windows">install-windows.ps1</a> · <a href="/agent/download/windows-agent">mmit-agent.ps1</a> · <a href="/agent/download/py">mmit_agent.py</a></p></div>
 {% if u.is_platform_admin or 'Admin' in u.group_list %}<div class="card" id="agent-ca"><h2>Certificate agents pin</h2>
 {% if ca %}<p class="muted">SHA-256 <span class="fp">{{ca.sha256_colon}}</span><br>{{ca.subject}} · {{ca.source}}</p>{% else %}<p class="muted">None found yet.</p>{% endif %}
-<form method="post" action="/settings/agent-ca"><textarea name="pem" rows="4" placeholder="-----BEGIN CERTIFICATE-----" style="width:100%"></textarea><button class="btn sm">Save certificate</button> <button class="btn sm sec" name="clear" value="1">Clear</button></form></div>{% endif %}
+<form method="post" action="/settings/agent-ca"><textarea class="u-0466783d" name="pem" rows="4" placeholder="-----BEGIN CERTIFICATE-----"></textarea><button class="btn sm">Save certificate</button> <button class="btn sm sec" name="clear" value="1">Clear</button></form></div>{% endif %}
 </div></div>
 <h2>Agents</h2>
-<div class="card"><p style="margin-top:0"><b>Agent updates are click-only.</b> Latest agent: <b>{{version}}</b> (Linux, macOS and Windows). {{n_outdated}} outdated, {{n_ready}} ready for a 1-click remote update. MMIT never updates agents on its own: an admin click queues an <code>agent_update</code> job that the agent pulls on its next outbound HTTPS 443 check-in, verifies by SHA-256, backs up (<code>.bak-&lt;old version&gt;</code>) and swaps in atomically. Agents older than 2.4.0: re-run the installer once to enable 1-click remote updates.</p>
+<div class="card"><p class="u-d462248a"><b>Agent updates are click-only.</b> Latest agent: <b>{{version}}</b> (Linux, macOS and Windows). {{n_outdated}} outdated, {{n_ready}} ready for a 1-click remote update. MMIT never updates agents on its own: an admin click queues an <code>agent_update</code> job that the agent pulls on its next outbound HTTPS 443 check-in, verifies by SHA-256, backs up (<code>.bak-&lt;old version&gt;</code>) and swaps in atomically. Agents older than 2.4.0: re-run the installer once to enable 1-click remote updates.</p>
 {% if can_update %}<form method="post" action="/monitoring/agents/update-all" data-confirm="Queue an agent update for every outdated agent that supports remote updates?"><button class="btn sm" {{'disabled' if not n_ready}}>⬆ Update all outdated ({{n_ready}})</button></form>{% endif %}</div>
 <table><tr><th>Host</th><th>Asset</th><th>Platform / OS</th><th>Version</th><th>Last seen</th><th>From IP</th><th>Key</th><th></th></tr>
 {% for g in rows %}<tr><td><b>{{g.hostname}}</b></td><td>{% if g.asset_id %}<a href="/assets/{{g.asset_id}}">{{g.aname}}</a>{% endif %}</td><td>{{g.platform}} <small class="muted">{{g.os or ''}}</small></td><td>{{g.version or ''}}{% if g.upd_state == 'current' %} <span class="pill green" title="Latest agent">current</span>{% elif g.upd_state in ('ready','reinstall','pending') %}<br><span class="pill yellow" title="{{g.upd_hint}}">{{g.upd_label}}</span>

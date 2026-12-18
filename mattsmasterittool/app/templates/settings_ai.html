@@ -21,8 +21,8 @@
 {% if orgs %}<fieldset><legend class="small">Customers that opted in</legend>{% for o in orgs %}<label><input type="checkbox" name="org_ai" value="{{o.id}}" {{'checked' if o.ai_enabled}}> {{o.name}}</label> {% endfor %}</fieldset>{% endif %}
 <button class="btn">Save</button></form>
 <p class="row">{% if eg %}Effective policy: {{ 'allowed' if eg.ok else 'refused' }} - {{eg.reason}}{% if eg.ok %}{{ ' (licensed text allowed)' if eg.licensed_ok else ' (licensed text omitted)' }}{% endif %}{% else %}No endpoint set.{% endif %}</p>
-<p class="row"><form method="post" action="/settings/ai/test-egress" style="display:inline"><button class="btn sec sm">Test egress (no model call)</button></form>
-<form method="post" action="/settings/ai/test-connection" style="display:inline"><button class="btn sec sm">Test connection (fixed prompt, no customer data)</button></form></p>
+<p class="row"><form class="u-cccfa456" method="post" action="/settings/ai/test-egress"><button class="btn sec sm">Test egress (no model call)</button></form>
+<form class="u-cccfa456" method="post" action="/settings/ai/test-connection"><button class="btn sec sm">Test connection (fixed prompt, no customer data)</button></form></p>
 <table class="tbl"><caption class="small">Golden sets: AI stays blocked for a family until its synthetic cases pass with this model and template</caption><tr><th scope="col">Family</th><th scope="col">Cases</th><th scope="col">State</th><th scope="col">Last run</th><th scope="col">Run</th></tr>
 {% for g in gold %}<tr><th scope="row">{{g.family}}</th><td>{{g.cases}}</td><td>{{ {'passed':'Passed','failed':'Failed','stale':'Stale (model or template changed)','never run':'Never run'}[g.state] }}</td>
 <td>{% if g.last %}{{g.last.ts}}: {{g.last.agree}}/{{g.last.cases}} agree, {{g.last.citation_fail}} citation failures ({{g.last.model}}, {{g.last.template_version}}){% endif %}</td>

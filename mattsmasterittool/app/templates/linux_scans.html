@@ -28,7 +28,7 @@
 <small class="muted"><br>The bundle is validated and checked against the SHA-256 when given; the datastream it replaces is kept (last two) so a bad release can be rolled back by hand.</small></form>
 <form method="post" action="/linux-scans/content/check" class="row"><button class="btn sm sec">Check the drop folder now</button></form>
 <form method="post" action="/linux-scans/content/settings" class="card"><label><input type="checkbox" name="online" {% if ssg_online %}checked{% endif %}> Also refresh online from the ComplianceAsCode GitHub release (this server will connect to api.github.com; off by default)</label>
-<label>every <input name="days" type="number" min="1" max="90" value="{{ssg_days}}" style="width:5em"> days</label> <button class="btn sm">Save</button>
+<label>every <input class="u-2a82b273" name="days" type="number" min="1" max="90" value="{{ssg_days}}"> days</label> <button class="btn sm">Save</button>
 {% if ssg_online %}<button class="btn sm sec" formaction="/linux-scans/content/online">Refresh online now</button>{% endif %}</form>{% endif %}
 <table class="tbl"><tr><th>When</th><th>Action</th><th>Source</th><th>By</th><th>Files</th><th>SSG</th><th>Detail</th></tr>
 {% for l in ssg_log %}<tr><td>{{l.ts}}</td><td>{{l.action}}</td><td>{{l.source}}</td><td>{{l.who}}</td><td><small>{{l.files}}</small></td><td>{{l.version}}</td><td><small>{{l.detail}}{% if l.sha256 %} sha256 {{l.sha256[:16]}}…{% endif %}</small></td></tr>

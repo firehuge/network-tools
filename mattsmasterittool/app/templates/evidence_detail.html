@@ -13,11 +13,11 @@
 {% if derived %}<tr><th scope="row">Derived</th><td>{% for d in derived %}<a href="/evidence/{{d.id}}">#{{d.id}} {{d.op}}</a> {% endfor %}</td></tr>{% endif %}
 </table>
 <p class="row"><a class="btn sec sm" href="/evidence/{{it.id}}/download">Download</a>
-<form method="post" action="/evidence/{{it.id}}/verify" style="display:inline"><button class="btn sm">Verify hash and custody chain</button></form>
-{% if can_hold %}<form method="post" action="/evidence/{{it.id}}/hold" style="display:inline">{% if not it.legal_hold %}<label>Reason <input name="reason" maxlength="300" required></label> {% endif %}<button class="btn sec sm">{{ 'Release legal hold' if it.legal_hold else 'Place legal hold' }}</button></form>{% endif %}</p>
+<form class="u-cccfa456" method="post" action="/evidence/{{it.id}}/verify"><button class="btn sm">Verify hash and custody chain</button></form>
+{% if can_hold %}<form class="u-cccfa456" method="post" action="/evidence/{{it.id}}/hold">{% if not it.legal_hold %}<label>Reason <input name="reason" maxlength="300" required></label> {% endif %}<button class="btn sec sm">{{ 'Release legal hold' if it.legal_hold else 'Place legal hold' }}</button></form>{% endif %}</p>
 {% include "ocr_panel.html" %}
 <h3>Content</h3>
-{% if (it.mime or 'text/plain').startswith('text/') %}<pre style="white-space:pre-wrap;max-height:60vh;overflow:auto" tabindex="0">{{parts[0]}}{% if parts[1] %}<mark id="quote">{{parts[1]}}</mark>{% endif %}{{parts[2]}}</pre>
+{% if (it.mime or 'text/plain').startswith('text/') %}<pre class="u-ab91575e" tabindex="0">{{parts[0]}}{% if parts[1] %}<mark id="quote">{{parts[1]}}</mark>{% endif %}{{parts[2]}}</pre>
 {% else %}<p class="muted">Binary file ({{it.mime}}): download it, or read the extracted text above.</p>{% endif %}
 <table class="tbl"><caption class="small">Custody timeline (append-only; each event hashes the previous one)</caption><tr><th scope="col">When (UTC)</th><th scope="col">Who</th><th scope="col">Event</th><th scope="col">Hash</th></tr>
 {% for e in evs %}<tr><td>{{e.ts}}</td><td>{{e.who}}</td><td>{{e.kind}}</td><td><code title="{{e.hash}}">{{e.hash[:12]}}</code></td></tr>{% endfor %}</table>

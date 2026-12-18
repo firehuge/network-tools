@@ -14,8 +14,8 @@ from .acr import levels, cryptopolicy, fips_guidance
 from .acr import certs as acrcerts
 from .acr import adapters
 
-VENDORED_ACR_VERSION = "1.0.1"
-VENDORED_ACR_COMMIT = "9ce1ab44eb6a0a293a99e876a3633ece5fce125f"
+VENDORED_ACR_VERSION = "1.0.2"
+VENDORED_ACR_COMMIT = "e494b7618e4cf9e1cb06ef88f3aa21f2e5dfcaab"
 
 # MMIT config-backup vendor key -> vendored adapter kind
 VENDOR_KIND = {"cisco": "cisco-iosxe", "f5": "f5", "fortinet": "fortigate", "ftd": "ftd", "mikrotik": "mikrotik",

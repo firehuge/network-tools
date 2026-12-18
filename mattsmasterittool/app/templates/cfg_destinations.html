@@ -27,8 +27,8 @@
 <td>{{ 'present' if d.has_keys else 'missing' }}</td>
 <td>{% if d.last_test %}<span class="pill {{'green' if d.last_test_ok else 'red'}}">{{'ok' if d.last_test_ok else 'failed'}}</span> {{d.last_test}}{% else %}—{% endif %}</td>
 <td>
-<form method="post" action="/netcfg/destinations/{{d.id}}/test" style="display:inline"><button class="btn sm">Test connection</button></form>
-<form method="post" action="/netcfg/destinations/{{d.id}}/disable" style="display:inline"><input type="hidden" name="enabled" value="{{'0' if d.enabled else '1'}}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
+<form class="u-cccfa456" method="post" action="/netcfg/destinations/{{d.id}}/test"><button class="btn sm">Test connection</button></form>
+<form class="u-cccfa456" method="post" action="/netcfg/destinations/{{d.id}}/disable"><input type="hidden" name="enabled" value="{{'0' if d.enabled else '1'}}"><button class="btn sm sec">{{'Disable' if d.enabled else 'Enable'}}</button></form>
 </td></tr>{% else %}<tr><td colspan="8" class="muted">No destinations yet.</td></tr>{% endfor %}</table>
 <p class="muted small">Test puts a uniquely named object under <code>…/_connection-test/</code>, reads it back, checks the hash, then deletes only that test object.</p>
 {% endblock %}

@@ -16,7 +16,7 @@
 <div class="kpi"><span class="kl">Needs review</span><span class="kn">{{org.review}}</span></div>
 <div class="kpi {{'warn' if org.crit}}"><span class="kl">Critical vulnerabilities</span><span class="kn">{{org.crit}}</span></div>
 <div class="kpi {{'warn' if org.stale}}"><span class="kl">Stale evidence</span><span class="kn">{{org.stale}}</span></div></div>
-<div class="card" id="ru-top"><h2 style="margin-top:0">Top 5 to fix</h2>
+<div class="card" id="ru-top"><h2 class="u-d462248a">Top 5 to fix</h2>
 {% if top %}<ol>{% for d in top %}<li><a href="/compliance/{{d.id}}">{{d.name}}</a> <span class="muted">({{d.group}})</span>: {{d.why}}{% if links.checks %} · <a href="/compliance/{{d.id}}">{{ 'Fix checks' if can_edit else 'View checks' }}</a>{% endif %}</li>{% endfor %}</ol>
 {% else %}<p>Nothing to fix right now. No failing checks, critical vulnerabilities or stale evidence.</p>{% endif %}</div>
 {% if typ %}

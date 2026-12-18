@@ -44,7 +44,7 @@
 <div class="row"><form method="post" action="/integrations/servicenow/cmdb/preview"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm sec">Preview (dry run)</button></form>
 {% if preview %}<form method="post" action="/integrations/servicenow/cmdb/push"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><input type="hidden" name="org_id" value="{{org}}"><button class="btn sm green" {{'disabled' if not (preview.summary['create'] or preview.summary['update'])}}>Push {{preview.summary['create'] + preview.summary['update']}} change(s)</button></form>{% endif %}</div>
 {% if preview %}<p class="small">Create {{preview.summary['create']}} · Update {{preview.summary['update']}} · Unchanged {{preview.summary['unchanged']}}</p>
-<div class="mon-wrap" style="max-height:320px;overflow:auto"><table class="dense"><thead><tr><th scope="col">Asset</th><th scope="col">Action</th><th scope="col">Fields</th></tr></thead><tbody>
+<div class="mon-wrap u-5f8400ad"><table class="dense"><thead><tr><th scope="col">Asset</th><th scope="col">Action</th><th scope="col">Fields</th></tr></thead><tbody>
 {% for p in preview.rows %}<tr><td><a href="/assets/{{p.asset_id}}">{{p.name}}</a></td><td><span class="pill {{'green' if p.action=='create' else 'yellow' if p.action=='update' else 'grey'}}">{{p.action}}</span></td><td class="small">{{p.changes|join('; ')}}</td></tr>{% else %}<tr><td colspan="3" class="muted">No assets for this customer.</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </div>{% endif %}
 </div></div>

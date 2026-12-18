@@ -8,7 +8,7 @@
 <form method="post" action="/assets/{{a.id}}/lifecycle/preview/{{prev.id}}/accept">
 <table><tr><th></th><th>Scope</th><th>Field</th><th>Proposed date</th><th>Vendor term</th><th>Current</th><th>Source</th></tr>
 {% for r in payload.rows %}
-<tr {% if r.would_overwrite %}style="background:#fef3c7"{% endif %}>
+<tr {% if r.would_overwrite %}class="hl-warn"{% endif %}>
 <td>{% if r.date and prev.status=='pending' and can_write %}<input type="checkbox" name="sel" value="{{r.scope}}:{{r.field}}" {% if not r.would_overwrite %}checked{% endif %}>{% endif %}</td>
 <td>{{r.scope}}</td><td>{{labels.get(r.field,r.field)}}</td>
 <td><b>{{r.date or '—'}}</b>{% if r.error %}<br><small class="muted">{{r.error}}</small>{% endif %}{% if r.guidance %}<br><small class="muted">{{r.guidance}}</small>{% endif %}</td>

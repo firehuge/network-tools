@@ -15,7 +15,7 @@
 {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
 
 {% if orgs %}
-<form method="get" action="/compliance/overlays" class="card row" style="margin-bottom:14px;align-items:center;gap:10px">
+<form method="get" action="/compliance/overlays" class="card row u-40e85786">
   <label class="mut" for="org-sel">Organization:</label>
   <select id="org-sel" name="org" onchange="this.form.submit()">
     {% for o in orgs %}
@@ -25,22 +25,22 @@
 </form>
 {% endif %}
 
-<div class="g" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px">
+<div class="g u-40cdba3c">
   {% for ov in overlays %}
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+    <div class="u-1fadc7d7">
       <div>
-        <h3 style="margin:0">{{ ov.title }}</h3>
-        <div class="mut" style="font-size:12px">{{ ov.version }} · OSCAL {{ ov.oscal_version }} · {{ ov.total_controls }} controls</div>
+        <h3 class="u-11696618">{{ ov.title }}</h3>
+        <div class="mut u-6cb285c6">{{ ov.version }} · OSCAL {{ ov.oscal_version }} · {{ ov.total_controls }} controls</div>
       </div>
       <span class="badge {% if ov.enabled %}ok{% else %}mut{% endif %}">{% if ov.enabled %}Enabled{% else %}Disabled{% endif %}</span>
     </div>
-    <div style="margin:12px 0;font-size:24px;font-weight:700">{{ ov.coverage_pct }}% <span class="mut" style="font-size:13px;font-weight:400">satisfied ({{ ov.counts.satisfied }}/{{ ov.total }})</span></div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="u-e8ffab55">{{ ov.coverage_pct }}% <span class="mut u-57a3141d">satisfied ({{ ov.counts.satisfied }}/{{ ov.total }})</span></div>
+    <div class="u-06307df0">
       <a class="btn" href="/compliance/overlays/{{ ov.key }}{% if org_id %}?org={{ org_id }}{% endif %}">Inspect overlay</a>
       <a class="btn" href="/compliance/overlays/{{ ov.key }}?org={{ org_id or '' }}&format=oscal">OSCAL 1.2.3 JSON</a>
       {% if can_edit and org_id %}
-      <form method="post" action="/compliance/overlays/{{ ov.key }}/toggle" style="margin:0">
+      <form class="u-11696618" method="post" action="/compliance/overlays/{{ ov.key }}/toggle">
         <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
         <input type="hidden" name="org_id" value="{{ org_id }}">
         <input type="hidden" name="enabled" value="{{ '0' if ov.enabled else '1' }}">

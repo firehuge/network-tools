@@ -6,6 +6,7 @@ from .f5 import BigIP
 from .fortigate import FortiGate
 from .ftd import FTD
 from .iis import IIS
+from .kubernetes import KubernetesSecret
 from .mikrotik import RouterOS
 from .panos import PanOS
 from .pfsense import PfSense
@@ -13,7 +14,26 @@ from .simulated import Simulated
 from .sshfiles import Apache, Nginx, SshFiles, UniFi
 from .vyos import VyOS
 
-REGISTRY = {c.cap.kind: c for c in (PanOS, FortiGate, BigIP, IosXE, FTD, PfSense, VyOS, RouterOS, SshFiles, Nginx, Apache, UniFi, IIS, Simulated)}
+REGISTRY = {
+    c.cap.kind: c
+    for c in (
+        PanOS,
+        FortiGate,
+        BigIP,
+        IosXE,
+        FTD,
+        PfSense,
+        VyOS,
+        RouterOS,
+        KubernetesSecret,
+        SshFiles,
+        Nginx,
+        Apache,
+        UniFi,
+        IIS,
+        Simulated,
+    )
+}
 
 
 def kinds_for_ui(*exclude: str) -> dict:

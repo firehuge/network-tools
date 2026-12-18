@@ -103,19 +103,46 @@ ALLOWED_UPLOAD_EXT = {
     ".ckl", ".cklb", ".nessus", ".tar", ".gz", ".tgz", ".mmitbk", ".pem", ".crt", ".cer",
     ".key", ".csr", ".cfg", ".conf", ".config", ".leases", ".spdx", ".cdx",
 }
+EVIDENCE_UPLOAD_EXT = {
+    ".pdf", ".png", ".jpg", ".jpeg", ".txt", ".csv", ".json", ".xml", ".zip",
+    ".docx", ".xlsx", ".log", ".md",
+}
+
+def safe_filename(name: str | None, default: str = "upload") -> str:
+    """Strip directory traversal, null bytes, and control characters from an uploaded filename."""
+    s = (name or "").replace("\\", "/").split("/")[-1]
+    s = re.sub(r"[\x00-\x1f\x7f]+", "", s).strip().lstrip(".")
+    s = re.sub(r"[^A-Za-z0-9._ -]", "_", s)[:180].strip()
+    return s or default
 
 async def read_upload_limited(upload, *, max_bytes: int | None = None, allow_ext: set[str] | None = None) -> bytes:
-    """Read UploadFile with size cap and optional extension allow-list. Does not change stored secrets."""
+    """Read UploadFile with bounded chunked size cap and optional extension allow-list. Does not change stored secrets."""
     cap = max_bytes if max_bytes is not None else MAX_UPLOAD_BYTES
-    name = (getattr(upload, "filename", None) or "")
-    if allow_ext is not None and name:
+    raw_name = (getattr(upload, "filename", None) or "")
+    name = safe_filename(raw_name, "") if raw_name else ""
+    if allow_ext is not None and raw_name:
         ext = Path(name).suffix.lower()
         if ext not in allow_ext:
             raise HTTPException(400, f"File type '{ext or '(none)'}' not allowed")
-    raw = await upload.read()
-    if len(raw) > cap:
-        raise HTTPException(413, f"Upload exceeds {cap} bytes")
-    return raw
+    chunks = []
+    total = 0
+    chunk_size = min(1024 * 1024, cap + 1)
+    try:
+        while True:
+            part = await upload.read(chunk_size)
+            if not part:
+                break
+            total += len(part)
+            if total > cap:
+                raise HTTPException(413, f"Upload exceeds {cap} bytes")
+            chunks.append(part)
+        return b"".join(chunks)
+    except TypeError:
+        # Test stubs whose async read() takes no size argument
+        raw = await upload.read()
+        if len(raw) > cap:
+            raise HTTPException(413, f"Upload exceeds {cap} bytes")
+        return raw
 
 # ---- Safe path under a root (path traversal) ----
 def safe_under(root: str | Path, name: str) -> Path:
@@ -146,12 +173,12 @@ PERMISSIONS_POLICY = ("accelerometer=(), autoplay=(), camera=(), display-capture
 
 def build_csp(nonce: str) -> str:
     """Strict, offline-first policy: everything from this origin only. Inline <script>/<style> blocks need the per-request nonce;
-    inline event-handler attributes and javascript: URLs are blocked (script-src-attr 'none'); only style="" attributes stay allowed."""
+    inline event-handler attributes, javascript: URLs (script-src-attr 'none'), and inline style attributes (style-src-attr 'none') are all blocked."""
     return "; ".join([
         "default-src 'self'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'",
         "img-src 'self' data:", "connect-src 'self'",
         f"script-src 'self' 'nonce-{nonce}'", "script-src-attr 'none'",
-        f"style-src 'self' 'nonce-{nonce}'", "style-src-attr 'unsafe-inline'",
+        f"style-src 'self' 'nonce-{nonce}'", "style-src-attr 'none'",
     ])
 
 def _is_https(request: Request) -> bool:

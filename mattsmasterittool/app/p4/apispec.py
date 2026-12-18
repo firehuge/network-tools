@@ -11,11 +11,15 @@ from . import tenancy as ten
 from . import apiq
 from . import apiread as R
 from . import repcatalog as RC
+from . import atrest as AR
+from . import awsposture as AWP
 from . import inbound_webhooks
 from . import apiwrite
 from . import catfulfill
 from . import crosswalks
 from . import auditview
+from . import jirapd
+from . import netbox as NB
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -118,10 +122,18 @@ PUBLIC = {
                                                desc="Returns all available OSCAL 1.2.3 overlays with live NIST 800-53 coverage."),
     ("GET", "/api/v1/compliance/overlays/{key}"): _I("getComplianceOverlay", "Evaluate one FedRAMP/DoD overlay or export its OSCAL 1.2.3 profile", "compliance:read", "Compliance", crosswalks.COLS_OVERLAY,
                                                      desc="Pass format=oscal to retrieve an OSCAL 1.2.3 profile JSON document."),
+    ("GET", "/api/v1/cloud/aws/posture"): _L("listAwsPostureRuns", "List AWS cloud posture scan runs", "compliance:read", "Compliance", AWP.COLS_POSTURE_RUNS,
+                                             desc="Read-only AWS posture scan run summaries for the token's allowed organizations."),
+    ("GET", "/api/v1/cloud/aws/findings"): _L("listAwsPostureFindings", "List AWS cloud posture findings", "compliance:read", "Compliance", AWP.COLS_POSTURE_FINDINGS,
+                                              desc="Read-only AWS posture findings across IAM, S3, EC2, Security Groups, CloudTrail, and KMS with NIST 800-53 and CIS AWS control IDs (no licensed text)."),
+    ("GET", "/api/v1/security/encryption-at-rest"): _I("getEncryptionAtRest", "Get host database and storage encryption-at-rest posture", "compliance:read", "Compliance", AR.COLS_ATREST,
+                                                      desc="Read-only encryption-at-rest posture for the SQLite database and host storage layer. Returns posture metadata only; never exposes host paths or secrets."),
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
                                           desc="Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
+    ("GET", "/api/v1/integrations/jira-pagerduty"): _P("listJiraPagerDutyConnections", "List Jira Cloud and PagerDuty connector status (no secrets)", "alerts:read", "Integrations", jirapd.COLS_CONN),
+    ("GET", "/api/v1/integrations/jira-pagerduty/items"): _P("listJiraPagerDutyItems", "List synced Jira Cloud issues and PagerDuty incidents", "alerts:read", "Integrations", jirapd.COLS_ITEM),
     ("GET", "/api/v1/configs"): _L("listConfigs", "List configuration backups", "configs:read", "Configurations", R.COLS_CONFIGS, desc="Metadata only. who needs pii:read."),
     ("GET", "/api/v1/configs/changes"): _L("listConfigChanges", "List config change checks", "configs:read", "Configurations", R.COLS_CFGCHANGES, extra=("status",),
                                            desc="Scheduled config change checks, one row per changed backup. status is Authorized (an approved change ticket covered it), Unapproved (raises one CONFIG_UNAPPROVED_CHANGE alert) or Acknowledged. Metadata only: no configuration text. decided_by and note need pii:read."),
@@ -129,6 +141,9 @@ PUBLIC = {
                                          desc="config_text is present only when the token also has config_text:read, and passwords, keys and communities are always replaced by markers."),
     ("GET", "/api/v1/inventory"): _L("listInventory", "Hardware inventory", "inventory:read", "Inventory", R.COLS_INVENTORY, desc="assigned_to needs pii:read."),
     ("GET", "/api/v1/ipam/subnets"): _L("listSubnets", "List subnets", "ipam:read", "IPAM", R.COLS_SUBNETS),
+    ("GET", "/api/v1/netbox/sites"): _P("listNetboxSites", "List NetBox sites", "inventory:read", "Inventory", NB.COLS_SITES, desc="Sites synced from the read-only NetBox CMDB/IPAM connector for this customer."),
+    ("GET", "/api/v1/netbox/devices"): _P("listNetboxDevices", "List NetBox devices", "inventory:read", "Inventory", NB.COLS_DEVICES, desc="Devices synced from NetBox and linked to MMIT assets for this customer."),
+    ("GET", "/api/v1/netbox/prefixes"): _P("listNetboxPrefixes", "List NetBox IPAM prefixes", "ipam:read", "IPAM", NB.COLS_PREFIXES, desc="IPAM prefixes synced from NetBox and linked to MMIT subnets for this customer."),
     ("GET", "/api/v1/kb"): _L("listKb", "List knowledge base articles", "kb:read", "Knowledge", R.COLS_KB, desc="Published self-service articles only; internal runbooks are never returned."),
     ("GET", "/api/v1/problems"): _L("listProblems", "List problems", "problems:read", "Service desk", R.COLS_PROBLEMS, desc="owner needs pii:read."),
     ("GET", "/api/v1/reports"): _L("listReports", "List customer report snapshots", "reports:read", "Reports", R.COLS_REPORTS, desc="who needs pii:read."),
@@ -166,6 +181,8 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/compliance/crosswalks"): {"items": {**{c[0]: True for c in crosswalks.COLS_CROSSWALK}, "counts": True}, **_ENV},
     ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
     ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
+    ("GET", "/api/v1/integrations/jira-pagerduty"): {"items": {c[0]: True for c in jirapd.COLS_CONN}, **_ENV},
+    ("GET", "/api/v1/integrations/jira-pagerduty/items"): {"items": {c[0]: True for c in jirapd.COLS_ITEM}, **_ENV},
     ("GET", "/api/v1/compliance/overlays/{key}"): True,
     ("GET", "/api/v1/systems/{sid}/poam"): True,   # one OSCAL document built from a fixed schema (grc.oscal_poam), not table rows
     ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},

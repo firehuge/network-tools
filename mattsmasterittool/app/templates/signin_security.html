@@ -1,4 +1,19 @@
-{% extends "base.html" %}{% block title %}Sign-in security{% endblock %}{% block body %}
+{% extends "base.html" %}{% block title %}Sign-in security
+<div class="card" id="encryption-at-rest"><h3>Encryption at rest</h3>
+<p>Status: <span class="pill {{ 'green' if atrest.status == 'encrypted' else 'yellow' if atrest.status == 'attested' else 'red' if atrest.status == 'unencrypted' else 'grey' }}">{{ atrest.status }}</span>
+ · Database layer: <b>{{ 'Encrypted' if atrest.db_encrypted else atrest.db_format }}</b>
+ · Host storage: <b>{{ atrest.mechanism }}</b>{% if atrest.fstype %} ({{ atrest.fstype }} on <code>{{ atrest.mount_point }}</code>){% endif %}</p>
+<p class="muted">Checks whether the SQLite database file or its underlying Linux volume uses dm-crypt/LUKS, eCryptfs, fscrypt, or ZFS encryption. Cloud block volumes encrypted by the provider (such as EBS with KMS) cannot be proven from inside the guest; record an operator attestation below if applicable.</p>
+<form method="post" action="/settings/security/at-rest">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<p><label><input type="checkbox" name="cloud_attested" value="1" {{ 'checked' if atrest.cloud_attested }}> Cloud volume encryption attested by platform administrator</label></p>
+<p><label for="atrest_note">Attestation note (provider, volume or KMS key reference)</label>
+<input id="atrest_note" name="cloud_note" value="{{ atrest.cloud_note }}" maxlength="200" placeholder="e.g. Encrypted cloud block storage (KMS managed)"></p>
+{% if atrest.attested_by %}<p class="muted small">Last attested by {{ atrest.attested_by }} at {{ atrest.attested_ts }}.</p>{% endif %}
+<p><button class="btn">Save attestation</button></p>
+</form>
+</div>
+{% endblock %}{% block body %}
 {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
 <h1>Sign-in security</h1>
 {% if gov %}<div class="msg">Governed by a compliance profile: {% for k, p in gov.items() %}{{k}} ({{p}}){% if not loop.last %}, {% endif %}{% endfor %}. A change here shows as drift on <a href="/settings/profiles/drift">Compliance profiles</a> unless a deviation is approved.</div>{% endif %}
@@ -19,7 +34,7 @@
 <label for="sec_admin_ip_allowlist">Administrator networks (optional)</label>
 <textarea id="sec_admin_ip_allowlist" name="sec_admin_ip_allowlist" rows="2" placeholder="10.0.0.0/8, 203.0.113.7">{{ cfg.sec_admin_ip_allowlist }}</textarea>
 <p class="muted">Blank means administrators may sign in from anywhere. When set, administrator accounts can only sign in, and keep a session, from these addresses or ranges (comma or space separated). Other users are not affected. Your address now: <code>{{ my_ip }}</code>. It is refused if it would lock you out. To remove a bad list from the server: <code>sqlite3 itops.db "delete from settings where k='sec_admin_ip_allowlist'"</code>.</p>
-{% for k, label, lo, hi in int_fields %}<label for="{{ k }}">{{ label }}</label><input id="{{ k }}" name="{{ k }}" type="number" min="{{ lo }}" max="{{ hi }}" value="{{ cfg[k] }}" required style="max-width:8em">{% endfor %}
+{% for k, label, lo, hi in int_fields %}<label for="{{ k }}">{{ label }}</label><input class="u-fab57185" id="{{ k }}" name="{{ k }}" type="number" min="{{ lo }}" max="{{ hi }}" value="{{ cfg[k] }}" required>{% endfor %}
 <label><input type="checkbox" name="sec_require_mfa_admins" {{ 'checked' if cfg.sec_require_mfa_admins == 'on' }}> Require multi-factor sign-in (TOTP) for local administrator accounts</label>
 <p class="muted">Administrators without an authenticator app are sent to set one up at their next page. Accounts that sign in through SSO or directory login are expected to be protected by that provider.</p>
 <p><button class="btn">Save</button></p></div></form>
@@ -33,13 +48,13 @@
 <p class="muted">Shows a notice before anyone can sign in (local login, multi-factor step, SSO and CAC, and the customer portal's sign-in). The visitor must tick the box and continue. Each acknowledgement is recorded in the audit log; after a successful sign-in it is recorded again with the user, the time and the source address. Changing the text asks everyone again. This is separate from the login banner on network devices.</p>
 <form method="post" action="/settings/security/banner">
 <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
-<fieldset style="border:0;padding:0"><legend><b>Banner</b></legend>
-{% for k, l in bn_modes.items() %}<label style="display:block"><input type="radio" name="signin_banner_mode" value="{{ k }}" {{ 'checked' if bn.mode == k }}> {{ l }}</label>{% endfor %}</fieldset>
+<fieldset class="u-188532ae"><legend><b>Banner</b></legend>
+{% for k, l in bn_modes.items() %}<label class="u-2a1b75c9"><input type="radio" name="signin_banner_mode" value="{{ k }}" {{ 'checked' if bn.mode == k }}> {{ l }}</label>{% endfor %}</fieldset>
 <label for="bn_custom">Custom text (used when "Custom text" is selected; plain text, up to 8000 characters)</label>
-<textarea id="bn_custom" name="signin_banner_custom" rows="6" style="width:100%">{{ bn.custom or bn_neutral }}</textarea>
+<textarea class="u-0466783d" id="bn_custom" name="signin_banner_custom" rows="6">{{ bn.custom or bn_neutral }}</textarea>
 <p><label><input type="checkbox" name="signin_banner_after_login" value="1" {{ 'checked' if bn.after }}> Also show the banner again after sign-in (once per session)</label></p>
 <p><button class="btn">Save banner</button></p>
 </form>
-<details><summary>Standard federal text (DoD and DoW variants)</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ bn_presets.dod }}</pre><p class="muted">The DoW variant is identical except that the title says "DoW".</p></details>
+<details><summary>Standard federal text (DoD and DoW variants)</summary><pre class="u-9425471b">{{ bn_presets.dod }}</pre><p class="muted">The DoW variant is identical except that the title says "DoW".</p></details>
 </div>
 {% endblock %}

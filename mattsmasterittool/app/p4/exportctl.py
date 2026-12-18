@@ -156,8 +156,8 @@ def person_save(u=Depends(user), username: str = Form(...), us_person: str = For
 @router.post("/export-control/csl/import")
 async def csl_import(u=Depends(user), file: UploadFile = File(...)):
     if not u.get("is_platform_admin"): raise HTTPException(403, "The screening list is shared; a global administrator imports it")
-    body = (await file.read(30_000_001)).decode("utf-8", "replace")
-    if len(body) > 30_000_000: raise HTTPException(413)
+    from .. import security as sec
+    body = (await sec.read_upload_limited(file, max_bytes=30_000_000, allow_ext={".json", ".csv", ".txt"})).decode("utf-8", "replace")
     try: data = json.loads(body) if body.lstrip()[:1] in "[{" else list(csv.DictReader(io.StringIO(body)))
     except Exception as e: raise HTTPException(400, f"Unreadable: {e}")
     if isinstance(data, dict): data = data.get("results") or data.get("entries") or []

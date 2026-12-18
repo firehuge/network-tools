@@ -7,8 +7,8 @@
 <div class="card"><b>Impact</b><br>Method: {{ 'SSG (OpenSCAP) fix' if fx.origin == 'ssg' else 'MMIT curated fix' }} · disruption <b>{{fx.disruption}}</b> · complexity {{fx.complexity}} · reboot <b>{{fx.reboot}}</b> · strategy {{fx.strategy}} ·
 <span class="pill {{ {'ok':'green','confirm':'yellow','excluded':'red','blocked':'grey'}[fx.gate] }}">{{ {'ok':'low risk','confirm':'confirmation required','excluded':'crypto/FIPS: admin only, off by default','blocked':'blocked: no automated fix'}[fx.gate] }}</span>
 {% if fx.notes %}<ul>{% for n in fx.notes %}<li>{{n}}</li>{% endfor %}</ul>{% endif %}<small>Only this rule is in the fix. Nothing here is applied by MMIT.</small></div>
-{% if fx.ansible %}<div class="card"><b>Ansible tasks</b> (preview with <code>ansible-playbook --check --diff</code>)<pre style="max-height:22em;overflow:auto">{{fx.ansible}}</pre></div>{% endif %}
-{% if fx.bash %}<div class="card"><b>bash</b><pre style="max-height:22em;overflow:auto">{{fx.bash}}</pre></div>{% endif %}
+{% if fx.ansible %}<div class="card"><b>Ansible tasks</b> (preview with <code>ansible-playbook --check --diff</code>)<pre class="u-a12916e6">{{fx.ansible}}</pre></div>{% endif %}
+{% if fx.bash %}<div class="card"><b>bash</b><pre class="u-a12916e6">{{fx.bash}}</pre></div>{% endif %}
 {% if fx.gate != 'blocked' %}<form method="post" action="/linux-remediation/export" class="card"><input type="hidden" name="fid" value="{{f.id}}"><b>Export only this rule</b>
 {% if fx.gate != 'ok' %}<label><input type="checkbox" name="confirm" value="disruptive"> I have read the risk notes</label> {% endif %}{% if fx.gate == 'excluded' and is_admin %}<label><input type="checkbox" name="confirm" value="crypto"> include crypto/FIPS change</label> {% endif %}
 <select name="kind">{% if fx.ansible %}<option value="ansible">Ansible playbook</option>{% endif %}{% if fx.bash %}<option value="bash">bash script</option>{% endif %}</select> <button class="btn sec">Download</button></form>{% endif %}
