@@ -23,3 +23,5 @@ fe3864a30b4c32c938e241341f51f9755347ac16:mattsmasterittool/tests/test_netpatch_l
 2813bcff9cb6fcc40c149bffc23d13432cc9bb91:mattsmasterittool/tests/test_b38_netbox.py:generic-api-key:31
 # 2026-12-18: 1 verified gitleaks false positive: synthetic encryption key in the 0.44 upgrade-test fixture keyring (test data only, 192.0.2.x fixtures)
 65be1384310da04bc9e0f526fdf5f5d590ea299d:mattsmasterittool/tests/fixtures/upgrade/v044-keyring.json:generic-api-key:6
+# 2026-12-18: 1 verified gitleaks false positive: synthetic SQLCipher rotation passphrase ("b90-...-passphrase") in test_b90_encrypted_db_live.py (test data only)
+7cee89d4938e7ad972848444f08b79388c70f87b:mattsmasterittool/tests/test_b90_encrypted_db_live.py:generic-api-key:27
