@@ -2,3 +2,19 @@
 c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/app/templates/api_docs.html:curl-auth-user:5
 c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/docs/FEATURES.md:generic-api-key:352
 c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/tests/e2e_harden.py:generic-api-key:34
+# 2026-12-17: 12 more fingerprints (13 findings) from the full-history scan (gitleaks 8.30.1), each checked by hand: synthetic test
+# fixtures (idempotency-key strings, mock Meraki SSID auth mode, redaction-test dummy secrets and a dummy OpenSSH 'none' key
+# header, synthetic test passwords, a synthetic verify key) and doc prose/placeholders (vendor list in juniper-live-plan,
+# CLIENT_ID:CLIENT_SECRET placeholder in the curl examples). No real secrets.
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/meraki_mock.py:generic-api-key:30
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_api_followup.py:generic-api-key:133
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_api_followup.py:generic-api-key:134
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_api_followup.py:generic-api-key:135
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_b74_control_artifacts.py:generic-api-key:45
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_b74_control_artifacts.py:generic-api-key:46
+4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_b74_control_artifacts.py:private-key:55
+50c2f5dfd743a56c9ccf40e20363fc080556db9f:mattsmasterittool/docs/juniper-live-plan.md:generic-api-key:11
+bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/docs/api/examples/curl-examples.sh:curl-auth-user:24
+bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_pwpolicy.py:generic-api-key:69
+bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_servicenow.py:generic-api-key:224
+fe3864a30b4c32c938e241341f51f9755347ac16:mattsmasterittool/tests/test_netpatch_live_verify.py:generic-api-key:18
