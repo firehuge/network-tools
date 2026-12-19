@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>Containers &amp; Kubernetes</h1>
+    <p class="muted">Read-only container runtime and Kubernetes workload inventory from Node DaemonSet and Pod Sidecar agents. Outbound HTTPS (TCP 443) only; monitor-only by default.</p>
+  </div>
+</div>
+
+<div class="kpi-row">
+  <div class="card kpi">
+    <div class="kpi-label">Total Workloads</div>
+    <div class="kpi-val">{{ stats.total }}</div>
+    <div class="muted">{{ stats.running }} running</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Deployment Modes</div>
+    <div class="kpi-val">{{ stats.node_count }} / {{ stats.sidecar_count }}</div>
+    <div class="muted">Node DaemonSet / Sidecar</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Privileged / Root</div>
+    <div class="kpi-val">{{ stats.privileged }} / {{ stats.run_as_root }}</div>
+    <div class="muted">Privileged / Root UID</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Open Findings</div>
+    <div class="kpi-val">{{ stats.open_findings }}</div>
+    <div class="muted">Security context &amp; TLS checks</div>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="/containers" class="filter-bar">
+    <label>Cluster
+      <select name="cluster">
+        <option value="">All clusters</option>
+        {% for c in clusters %}
+        <option value="{{ c }}" {% if filters.cluster == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Namespace
+      <select name="namespace">
+        <option value="">All namespaces</option>
+        {% for ns in namespaces %}
+        <option value="{{ ns }}" {% if filters.namespace == ns %}selected{% endif %}>{{ ns }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Mode
+      <select name="mode">
+        <option value="">All modes</option>
+        <option value="node" {% if filters.mode == 'node' %}selected{% endif %}>Node / DaemonSet</option>
+        <option value="sidecar" {% if filters.mode == 'sidecar' %}selected{% endif %}>Sidecar</option>
+      </select>
+    </label>
+    <label>Runtime
+      <select name="runtime">
+        <option value="">All runtimes</option>
+        {% for rt in ['k8s', 'docker', 'podman', 'containerd', 'ecs'] %}
+        <option value="{{ rt }}" {% if filters.runtime == rt %}selected{% endif %}>{{ rt }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Posture
+      <select name="risk">
+        <option value="">All workloads</option>
+        <option value="privileged" {% if filters.risk == 'privileged' %}selected{% endif %}>Privileged only</option>
+        <option value="root" {% if filters.risk == 'root' %}selected{% endif %}>Running as root</option>
+        <option value="findings" {% if filters.risk == 'findings' %}selected{% endif %}>With open findings</option>
+      </select>
+    </label>
+    <button type="submit" class="btn">Filter</button>
+    <a href="/containers" class="btn btn-secondary">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Container Workloads ({{ workloads|length }})</h2>
+  {% if workloads %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Workload</th>
+          <th>Cluster / Namespace</th>
+          <th>Mode &amp; Runtime</th>
+          <th>Image &amp; Digest</th>
+          <th>State</th>
+          <th>Security Context</th>
+          <th>Ports</th>
+          <th>Findings</th>
+          <th>Last Seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for w in workloads %}
+        <tr>
+          <td>
+            <a href="/containers/{{ w.id }}"><strong>{{ w.container_name }}</strong></a>
+            {% if w.pod_name %}<div class="muted">{{ w.pod_name }}</div>{% endif %}
+          </td>
+          <td>
+            <div>{{ w.cluster_name or 'local' }}</div>
+            <div class="muted">{{ w.namespace }}</div>
+          </td>
+          <td>
+            <span class="badge">{{ w.mode }}</span>
+            <span class="badge">{{ w.runtime }}</span>
+          </td>
+          <td>
+            <div>{{ w.image or 'unknown' }}</div>
+            {% if w.image_digest %}<div class="muted">{{ w.image_digest[:19] }}</div>{% endif %}
+          </td>
+          <td>
+            <span class="badge">{{ w.state }}</span>
+            {% if w.restart_count %}<div class="muted">Restarts: {{ w.restart_count }}</div>{% endif %}
+          </td>
+          <td>
+            {% if w.privileged %}<span class="badge badge-danger">Privileged</span>{% endif %}
+            {% if w.run_as_root %}<span class="badge badge-warn">Root</span>{% endif %}
+            {% if not w.privileged and not w.run_as_root %}<span class="badge badge-ok">Hardened</span>{% endif %}
+          </td>
+          <td>
+            {% if w.exposed_ports %}
+              {% for p in w.exposed_ports[:4] %}{{ p.port }}/{{ p.proto }}{% if not loop.last %}, {% endif %}{% endfor %}
+            {% else %}
+              <span class="muted">None</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if w.findings_count > 0 %}
+              <a href="/containers/{{ w.id }}" class="badge badge-warn">{{ w.findings_count }} open</a>
+            {% else %}
+              <span class="badge badge-ok">0</span>
+            {% endif %}
+          </td>
+          <td>{{ w.last_seen }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No container workloads have checked in yet. Deploy the read-only Node DaemonSet or Sidecar container agent using an enrolled agent token.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Deployment Modes (Monitor-Only, Outbound TCP 443)</h2>
+  <div class="grid-2">
+    <div>
+      <h3>Node / Host DaemonSet Mode</h3>
+      <p class="muted">Set <code>MMIT_AGENT_MODE=node</code>. Mounts container runtime socket read-only (<code>:ro</code>) or uses a least-privilege read-only Kubernetes ClusterRole (<code>get</code>/<code>list</code> only, zero <code>secrets</code> or <code>exec</code>). Manifests: <code>install/container/k8s-daemonset.yaml</code> and <code>install/container/docker-compose.node.yml</code>.</p>
+    </div>
+    <div>
+      <h3>Pod / Task Sidecar Mode</h3>
+      <p class="muted">Set <code>MMIT_AGENT_MODE=sidecar</code> for Fargate, ECS, or restricted Kubernetes clusters. Requires zero host mounts and zero Kubernetes API privileges; inspects shared loopback ports, local TLS certificate expiry, health probes, and non-secret environment key names. Manifest: <code>install/container/k8s-sidecar-example.yaml</code>.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

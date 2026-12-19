@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Application path tracing</h1>
+    <p class="muted">Trace how traffic travels from a source address through DNS, perimeter firewalls, load balancers, and target servers using cached configuration snapshots. Highlights single points of failure before changes are approved.</p>
+  </div>
+  <div class="actions">
+    <a class="btn sm sec" href="/service-map">Service dependency map</a>
+    <a class="btn sm sec" href="/fwrules">Firewall rules</a>
+  </div>
+</div>
+
+{% if msg %}<div class="banner info">{{msg}}</div>{% endif %}
+
+<div class="card">
+  <h2>Run an offline path trace</h2>
+  <form method="post" action="/pathtrace/run" class="pt-form">
+    <div class="pt-grid">
+      <div>
+        <label for="pt_src">Source IP or CIDR</label>
+        <input id="pt_src" name="source_cidr" type="text" required placeholder="e.g. 198.51.100.10/32" value="{{ active.source_cidr if active else '' }}">
+      </div>
+      <div>
+        <label for="pt_fqdn">Target hostname (FQDN)</label>
+        <input id="pt_fqdn" name="dest_fqdn" type="text" placeholder="e.g. app.example.com" value="{{ active.dest_fqdn if active else '' }}">
+      </div>
+      <div>
+        <label for="pt_ip">Target IP (optional if hostname resolves)</label>
+        <input id="pt_ip" name="dest_ip" type="text" placeholder="e.g. 203.0.113.20" value="{{ active.dest_ip if active else '' }}">
+      </div>
+      <div>
+        <label for="pt_port">Destination port</label>
+        <input id="pt_port" name="dest_port" type="number" min="1" max="65535" required value="{{ active.dest_port if active else 443 }}">
+      </div>
+      <div>
+        <label for="pt_proto">Protocol</label>
+        <select id="pt_proto" name="protocol">
+          <option value="tcp"{% if not active or active.protocol == 'tcp' %} selected{% endif %}>TCP</option>
+          <option value="udp"{% if active and active.protocol == 'udp' %} selected{% endif %}>UDP</option>
+          <option value="icmp"{% if active and active.protocol == 'icmp' %} selected{% endif %}>ICMP</option>
+        </select>
+      </div>
+      <div>
+        <label for="pt_name">Label (optional)</label>
+        <input id="pt_name" name="name" type="text" placeholder="e.g. Public portal HTTPS flow" value="">
+      </div>
+    </div>
+    <div class="pt-actions">
+      <label class="pt-check"><input type="checkbox" name="save_trace" value="1" checked> Save trace for audit &amp; change impact</label>
+      <button class="btn" type="submit">Run path trace</button>
+    </div>
+  </form>
+</div>
+
+{% if active %}
+<div class="card">
+  <div class="hd">
+    <div>
+      <h2>Trace result: {{active.name}}</h2>
+      <p class="muted">{{active.source_cidr}} &rarr; {{active.dest_fqdn or active.dest_ip}}:{{active.dest_port}}/{{active.protocol|upper}}</p>
+    </div>
+    {% if active.id %}
+    <div class="actions">
+      {% if can_write %}
+      <form method="post" action="/pathtrace/{{active.id}}/link-service" class="pt-inline-form">
+        <button class="btn sm" type="submit">Link to service dependency map</button>
+      </form>
+      {% endif %}
+      <a class="btn sm sec" href="/pathtrace/{{active.id}}/export.csv">Download CSV hop table</a>
+      <a class="btn sm sec" href="/pathtrace/{{active.id}}/diagram.svg" target="_blank" rel="noopener">Download SVG diagram</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="tiles pt-tiles">
+    <div class="tile {{ 'green' if active.status == 'allow' else 'red' if active.status == 'deny' else 'yellow' if active.status == 'partial' else 'grey' }}">
+      <div class="n">{{active.status|upper}}</div>
+      <div class="l">Overall verdict</div>
+    </div>
+    <div class="tile {{ 'red' if active.spof_count > 0 else 'green' }}">
+      <div class="n">{{active.spof_count}}</div>
+      <div class="l">Single points of failure</div>
+    </div>
+    <div class="tile {{ 'green' if active.has_ha else 'grey' }}">
+      <div class="n">{{ 'Yes' if active.has_ha else 'No' }}</div>
+      <div class="l">High availability detected</div>
+    </div>
+    <div class="tile">
+      <div class="n">{{active.hops|length}}</div>
+      <div class="l">Hops evaluated</div>
+    </div>
+  </div>
+
+  {% if active.spof_count > 0 %}
+  <div class="banner warn pt-spof-warn">
+    <strong>Single point of failure detected:</strong> {{active.spof_count}} hop(s) on this path have no active failover or backup pool member. Maintenance on those devices carries high outage risk.
+  </div>
+  {% elif active.has_ha %}
+  <div class="banner info pt-ha-info">
+    <strong>Redundancy verified:</strong> High-availability peers or multi-member load balancer pools protect this path.
+  </div>
+  {% endif %}
+
+  {% if svg_markup %}
+  <div class="pt-svg-wrap" role="region" aria-label="Boundary data-flow diagram">
+    {{ svg_markup|safe }}
+  </div>
+  {% endif %}
+
+  {% if active.hops %}
+  <div class="table-wrap">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th scope="col">Hop</th>
+          <th scope="col">Stage</th>
+          <th scope="col">Device</th>
+          <th scope="col">Traffic tuple</th>
+          <th scope="col">Verdict</th>
+          <th scope="col">Redundancy</th>
+          <th scope="col">Matched rule &amp; evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in active.hops %}
+        <tr>
+          <td>{{h.hop_order}}</td>
+          <td>{{h.stage_label}}</td>
+          <td>{% if h.asset_id %}<a href="/assets/{{h.asset_id}}">{{h.device_name}}</a>{% else %}{{h.device_name}}{% endif %}</td>
+          <td>
+            <code>{{h.input_tuple}}</code>
+            {% if h.translated_tuple %}<div class="muted">&rarr; <code>{{h.translated_tuple}}</code></div>{% endif %}
+          </td>
+          <td>
+            <span class="pt-badge pt-verdict-{{h.verdict}}">{{h.verdict|replace('_',' ')|title}}</span>
+          </td>
+          <td>
+            <span class="pt-badge pt-red-{{ 'spof' if h.redundancy in ('spof','pool_single') else 'ha' if h.redundancy in ('ha_active_standby','ha_active_active','pool_multi') else 'unknown' }}">{{h.redundancy_label}}</span>
+          </td>
+          <td>
+            <details class="pt-details">
+              <summary>{{h.matched_rule or 'View details'}}</summary>
+              <pre class="pt-evidence">{{h.evidence|tojson(indent=2)}}</pre>
+            </details>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No hops were matched for this trace.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Saved path traces</h2>
+  {% if traces %}
+  <div class="table-wrap">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Flow</th>
+          <th scope="col">Verdict</th>
+          <th scope="col">Single points of failure</th>
+          <th scope="col">High availability</th>
+          <th scope="col">Created</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in traces %}
+        <tr>
+          <td><a href="/pathtrace?trace_id={{t.id}}">{{t.name}}</a></td>
+          <td><code>{{t.source_cidr}} &rarr; {{t.dest_fqdn or t.dest_ip}}:{{t.dest_port}}/{{t.protocol|upper}}</code></td>
+          <td><span class="pt-badge pt-verdict-{{t.status}}">{{t.status|upper}}</span></td>
+          <td>{{t.spof_count}}</td>
+          <td>{{ 'Yes' if t.has_ha else 'No' }}</td>
+          <td>{{t.created_at}}</td>
+          <td>
+            <a class="btn sm sec" href="/pathtrace?trace_id={{t.id}}">Open</a>
+            <a class="btn sm sec" href="/pathtrace/{{t.id}}/export.csv">CSV</a>
+            <a class="btn sm sec" href="/pathtrace/{{t.id}}/diagram.svg" target="_blank" rel="noopener">SVG</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No saved path traces yet. Run a trace above to inspect end-to-end reachability and redundancy.</p>
+  {% endif %}
+</div>
+{% endblock %}

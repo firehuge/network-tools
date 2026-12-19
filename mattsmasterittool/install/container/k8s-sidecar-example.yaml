@@ -1,0 +1,93 @@
+# MMIT Container & Kubernetes Agent — Pod / Task Sidecar Mode
+# For managed/serverless K8s (Fargate, EKS Auto, GKE Autopilot) or restricted namespaces where DaemonSets are not allowed.
+# Zero host mounts, zero Kubernetes API privileges (automountServiceAccountToken: false), outbound HTTPS (TCP 443) only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-web-app
+  namespace: default
+  labels:
+    app: sample-web-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sample-web-app
+  template:
+    metadata:
+      labels:
+        app: sample-web-app
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web-app
+          image: registry.example.com/apps/web-app:1.0.0
+          ports:
+            - containerPort: 8443
+              protocol: TCP
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+        - name: mmit-sidecar-agent
+          image: ghcr.io/firehuge/mmit-container-agent:0.50.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: MMIT_URL
+              value: "https://mmit.example.com"
+            - name: MMIT_AGENT_MODE
+              value: "sidecar"
+            - name: MMIT_RUNTIME
+              value: "k8s"
+            - name: MMIT_CLUSTER_NAME
+              value: "managed-serverless-cluster"
+            - name: MMIT_APP_CONTAINER_NAME
+              value: "web-app"
+            - name: MMIT_TLS_PROBES
+              value: "127.0.0.1:8443"
+            - name: MMIT_HEALTH_PROBES
+              value: "https://127.0.0.1:8443/healthz"
+            - name: MMIT_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MMIT_POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: MMIT_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: MMIT_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mmit-agent-token
+                  key: token
+          resources:
+            requests:
+              cpu: "15m"
+              memory: "24Mi"
+            limits:
+              cpu: "50m"
+              memory: "64Mi"

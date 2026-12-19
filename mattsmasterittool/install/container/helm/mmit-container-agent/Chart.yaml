@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mmit-container-agent
+description: Read-only, monitor-only MMIT Container & Kubernetes telemetry agent (Node DaemonSet or Sidecar)
+type: application
+version: 0.50.0
+appVersion: "0.50.0"

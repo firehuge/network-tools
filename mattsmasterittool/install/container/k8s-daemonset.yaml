@@ -1,0 +1,115 @@
+# MMIT Container & Kubernetes Agent — Node DaemonSet Mode
+# Least-privilege read-only ClusterRole: get/list ONLY on pods, nodes, deployments, services, namespaces.
+# ZERO access to secrets, pods/exec, create, patch, update, delete, or wildcard (*) verbs/resources.
+# Outbound HTTPS (TCP 443) only to MMIT_URL.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mmit-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mmit-container-agent
+  namespace: mmit-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mmit-container-agent-readonly
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "nodes", "services", "namespaces"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets", "statefulsets", "replicasets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mmit-container-agent-readonly
+subjects:
+  - kind: ServiceAccount
+    name: mmit-container-agent
+    namespace: mmit-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mmit-container-agent-readonly
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: mmit-container-agent
+  namespace: mmit-system
+  labels:
+    app.kubernetes.io/name: mmit-container-agent
+    app.kubernetes.io/component: node-agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mmit-container-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mmit-container-agent
+    spec:
+      serviceAccountName: mmit-container-agent
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mmit-agent
+          image: ghcr.io/firehuge/mmit-container-agent:0.50.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: MMIT_URL
+              value: "https://mmit.example.com"
+            - name: MMIT_AGENT_MODE
+              value: "node"
+            - name: MMIT_RUNTIME
+              value: "k8s"
+            - name: MMIT_CLUSTER_NAME
+              value: "prod-k8s-cluster"
+            - name: MMIT_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: MMIT_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mmit-agent-token
+                  key: token
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

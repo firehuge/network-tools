@@ -1,0 +1,35 @@
+# Deployment mode: "node" (DaemonSet with read-only ClusterRole) or "sidecar" (ConfigMap snippet, zero RBAC)
+mode: node
+runtime: k8s
+clusterName: "prod-k8s-cluster"
+mmitUrl: "https://mmit.example.com"
+existingTokenSecret: "mmit-agent-token"
+existingTokenKey: "token"
+intervalSeconds: 300
+
+image:
+  repository: ghcr.io/firehuge/mmit-container-agent
+  tag: "0.50.0"
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  name: mmit-container-agent
+
+securityContext:
+  privileged: false
+  runAsNonRoot: true
+  runAsUser: 65532
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi

@@ -102,6 +102,17 @@ Services <select name="services" multiple size="4">{% for x in apps %}<option va
 {% if blast %}
 <div class="card">
   <h2>Dependency blast-radius preview</h2>
+  {% if blast.spof_banner %}
+  <div class="banner {{ 'warn pt-spof-warn' if blast.spof_level == 'high' else 'info pt-ha-info' }}">
+    <strong>{{blast.spof_banner}}</strong>
+    {% if blast.spof_level == 'high' %}
+    — At least one targeted device is a single point of failure on a traced application path. Schedule a maintenance window and notify service owners.
+    {% else %}
+    — High-availability failover or multi-member load balancer pools were verified on traced application paths.
+    {% endif %}
+    <a href="/pathtrace">Review path traces</a>
+  </div>
+  {% endif %}
   <div class="tiles svcmap-tiles">
     <div class="tile {{ 'red' if blast.impact_tier in ('Critical', 'High') else 'yellow' if blast.impact_tier == 'Medium' else 'green' if blast.impact_tier == 'Low' else 'grey' }}"><div class="n">{{blast.impact_tier}}</div><div class="l">Impact tier</div></div>
     <div class="tile"><div class="n">{{blast.total_downstream_count}}</div><div class="l">Downstream impacted</div></div>

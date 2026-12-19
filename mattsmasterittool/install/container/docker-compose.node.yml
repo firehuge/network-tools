@@ -1,0 +1,29 @@
+# MMIT Container Agent — Node / Host Mode (Docker or Podman)
+# Read-only runtime socket mount, non-root UID 65532, read-only rootfs, all capabilities dropped.
+# Outbound HTTPS (TCP 443) only; zero inbound ports.
+services:
+  mmit-container-agent:
+    build:
+      context: ../..
+      dockerfile: install/container/Dockerfile.agent
+    image: mmit-container-agent:0.50
+    container_name: mmit-container-agent
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      MMIT_URL: "https://mmit.example.com"
+      MMIT_AGENT_TOKEN: "${MMIT_AGENT_TOKEN}"
+      MMIT_AGENT_MODE: "node"
+      MMIT_RUNTIME: "docker"
+      MMIT_CLUSTER_NAME: "prod-docker-node"
+      MMIT_INTERVAL_SECONDS: "300"
+    volumes:
+      # Read-only container runtime socket (never write/exec)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m

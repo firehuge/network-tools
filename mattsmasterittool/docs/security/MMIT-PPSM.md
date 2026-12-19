@@ -1,6 +1,6 @@
 # MMIT Ports, Protocols, and Services Matrix (PPSM)
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.49.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.50.0-beta.1`+)  
 **Deployment model:** Offline-first self-hosted web application and API. No telemetry, no phone-home, no required external cloud dependency.
 
 ## 1. Inbound Services (Listening on MMIT Host)
@@ -10,7 +10,7 @@
 | MMIT Web UI & REST API (`/api/v1/*`) | TCP 8000 (app) behind TCP 443 (TLS 1.3 reverse proxy) | `127.0.0.1:8000` (behind reverse proxy) | TLS 1.3 at proxy; session cookie (`HttpOnly`, `SameSite=Lax`, `Secure`) + MFA or scoped Bearer API key (`mmit_...`) | Primary operator UI, Customer Portal, Auditor View, and REST API |
 | Native SNMP Trap Receiver (optional, off by default) | UDP 1162 (configurable) | Disabled unless enabled | SNMPv3 authPriv preferred (SNMPv2c optional for legacy gear) | Receives traps for alert ingestion (`app/p4/snmptrap.py`) |
 | Native Syslog Listener (optional, off by default) | UDP/TCP 5514 (configurable) | Disabled unless enabled | Network-segmented lab/LAN listener | Receives device syslog events |
-| MMIT Outbound-Only Agents (B-91 Host Firewall, B-92 Telemetry Suite, B-94 Service Restarter) | HTTPS TCP 443 (or custom proxy port 8443) | Via reverse proxy | Per-agent token + HMAC-SHA256 signed desired-state / restart jobs | Endpoints initiate outbound HTTPS only (zero inbound ports on endpoints); B-93 Exposure Cross-Check is read-only internal correlation (zero network ports) |
+| MMIT Outbound-Only Agents (B-91 Host Firewall, B-92 Telemetry Suite, B-94 Service Restarter, B-96 Container & Kubernetes DaemonSet/Sidecar) | HTTPS TCP 443 (or custom proxy port 8443) | Via reverse proxy | Per-agent token (`X-Agent-Token`) + HMAC-SHA256 signed desired-state / restart jobs | Endpoints and container nodes/pods initiate outbound HTTPS only (zero inbound ports); B-93 Exposure Cross-Check and B-95 Application Path Tracing are read-only offline correlation (zero network ports) |
 | Inbound Event Webhooks | HTTPS 443 (`POST /api/v1/events/inbound`) | Via reverse proxy | Mandatory HMAC-SHA256 signature + timestamp anti-replay | Ingests signed alerts from external monitoring tools |
 
 ## 2. Outbound Connections (Initiated by MMIT Only When Configured)

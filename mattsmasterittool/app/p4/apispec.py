@@ -27,6 +27,8 @@ from . import junos_netconf as JN
 from . import lifecycle as LC
 from . import servicedep as SD
 from . import exposure as EXP
+from . import pathtrace as PT
+from . import container_agent as CA
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -43,6 +45,12 @@ PUBLIC = {
                                        "Retired, wiped, disposed and deleted devices stay in the list with status retired, so a CMDB can retire them too. "
                                        "changed_since returns only devices changed on or after that date or date-time; page with limit and after_id."),
     ("GET", "/api/v1/assets/{aid}"): _I("getAsset", "Get one asset", "assets:read", "Assets", apiq.COLS_ASSETS),
+    ("GET", "/api/v1/containers"): _P("listContainers", "List container and Kubernetes workloads", "assets:read", "Containers", CA.COLS_CONTAINER,
+                                      desc="Read-only inventory of container and Kubernetes workloads collected by Node DaemonSet and Sidecar agents. Filter by cluster_name, namespace, mode, runtime, privileged, or state."),
+    ("GET", "/api/v1/containers/{cid}"): _I("getContainer", "Get one container workload", "assets:read", "Containers", CA.COLS_CONTAINER_DETAIL,
+                                            desc="Returns one container workload including exposed ports, security context flags, compliance findings, local TLS certificate metadata, health probes, and non-secret environment key names."),
+    ("POST", "/api/v1/containers/checkin"): dict(id="checkinContainers", kind="public", auth=False, summary="Container and Kubernetes agent telemetry check-in (X-Agent-Token)", scope=None, tag="Containers", cols=CA.COLS_CHECKIN_RESULT,
+                                                 desc="Agent-authenticated (X-Agent-Token) telemetry check-in for Node DaemonSet and Pod/Task Sidecar modes. Bounded payload size; secret-like environment keys are scrubbed server-side."),
     ("POST", "/api/v1/assets"): dict(id="createAsset", kind="create", summary="Create an asset", scope="assets:write", tag="Assets", model="AssetIn", cols=apiq.COLS_ASSETS,
                                       desc="Creates an asset for the token's customer (or a customer below it). An asset with the same name in that customer is a 409. Requires Idempotency-Key."),
     ("PATCH", "/api/v1/assets/{aid}"): dict(id="updateAsset", kind="update", summary="Update an asset (allow-listed fields)", scope="assets:write", tag="Assets", model="AssetPatchIn", cols=apiq.COLS_ASSETS,
@@ -193,6 +201,14 @@ PUBLIC = {
     ("GET", "/api/v1/firewall/exposure-audit"): _P("listExposureAudit", "List perimeter vs. host exposure findings", "compliance:read", "Firewall", EXP.COLS_EXPOSURE,
                                                    desc="Read-only, tenant-scoped cross-check of PAN-OS, FortiGate and Junos perimeter allow rules against server listening ports and host firewall rules. "
                                                         "Filter with finding_type, severity, vendor and asset_id."),
+    ("GET", "/api/v1/pathtrace"): _P("listPathTraces", "List saved application path traces", "assets:read", "Path Tracing", PT.COLS_TRACES,
+                                     desc="Lists tenant-scoped saved end-to-end application path traces with verdict, SPOF count, and HA status."),
+    ("GET", "/api/v1/pathtrace/{tid}"): dict(id="getPathTrace", kind="object", summary="Get one saved path trace with all hops", scope="assets:read", tag="Path Tracing",
+                                             desc="Returns one tenant-scoped path trace including ordered DNS, firewall, load balancer, host, and listener hops."),
+    ("POST", "/api/v1/pathtrace/run"): dict(id="runPathTrace", kind="create", summary="Run an offline application path trace simulation", scope="assets:read", tag="Path Tracing", model="PathTraceRunIn", cols=PT.COLS_TRACES,
+                                            desc="Read-only offline simulation over cached DNS, firewall, load balancer, and host snapshots (uses documentation IPs such as 198.51.100.10/32 -> 203.0.113.20). Set save=true to store the trace."),
+    ("POST", "/api/v1/pathtrace/{tid}/link-service"): dict(id="linkPathTraceToServiceMap", kind="create", summary="Link traced hops into the service dependency map", scope="assets:write", tag="Path Tracing", model="PathTraceLinkIn", cols=PT.COLS_LINK,
+                                                           desc="Creates or updates service dependency edges between consecutive asset hops with SPOF/HA redundancy metadata."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
     ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
@@ -210,6 +226,7 @@ _EXTRA_TREES = {
     ("PATCH", "/api/v1/catalog/{cid}/visibility"): {"id": True, "org_id": True, "enabled": True},
     ("GET", "/api/v1/catalog/{cid}/asset-schema"): True,
     ("GET", "/api/v1/catalog/fulfillments"): {"items": {c[0]: True for c in catfulfill.COLS_FULFILLMENT}, "count": True, "next_after_id": True},
+    ("POST", "/api/v1/containers/checkin"): {c[0]: True for c in CA.COLS_CHECKIN_RESULT},
     ("GET", "/api/v1/catalog/fulfillments/{fid}"): {**{c[0]: True for c in catfulfill.COLS_FULFILLMENT}, "preview": True, "output": True},
     ("POST", "/api/v1/catalog/fulfillments/{fid}/execute"): {**{c[0]: True for c in catfulfill.COLS_FULFILLMENT}, "preview": True, "output": True},
     ("GET", "/api/v1/audit"): {"items": {k: True for k in ("action", "hash", "id", "org_id", "prev_hash", "token_id", "ts", "who")}, "count": True, "next_after_id": True},
@@ -237,6 +254,9 @@ _EXTRA_TREES = {
         "max_criticality": True, "impact_tier": True, "max_depth": True, "max_depth_reached": True,
         "cycles_detected": True, "summary": True,
     },
+    ("GET", "/api/v1/pathtrace/{tid}"): {**{c[0]: True for c in PT.COLS_TRACES}, "summary": True, "hops": {"hop_order": True, "stage": True, "stage_label": True, "asset_id": True, "device_name": True, "input_tuple": True, "translated_tuple": True, "verdict": True, "matched_rule": True, "redundancy": True, "redundancy_label": True, "evidence": True}},
+    ("POST", "/api/v1/pathtrace/run"): {**{c[0]: True for c in PT.COLS_TRACES}, "summary": True, "hops": {"hop_order": True, "stage": True, "stage_label": True, "asset_id": True, "device_name": True, "input_tuple": True, "translated_tuple": True, "verdict": True, "matched_rule": True, "redundancy": True, "redundancy_label": True, "evidence": True}},
+    ("POST", "/api/v1/pathtrace/{tid}/link-service"): {"trace_id": True, "created_edges": True, "updated_edges": True, "edges": {"id": True, "source_id": True, "target_id": True, "redundancy": True, "action": True}},
     ("GET", "/api/v1/changes/{cid}/blast-radius"): {
         "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
         "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
@@ -318,7 +338,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -376,7 +396,7 @@ def _op(method, path, m, op):
         _MODS = {"TicketIn": apiq.TicketIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},
@@ -426,6 +446,9 @@ def _op(method, path, m, op):
     codes = ["400", "401", "403", "429"] if auth else ["429"] if k == "oauth" else []
     if "{" in path or k == "object" and "{sid}" in path: codes.append("404")
     if k == "create": codes += ["409", "422"]
+    if k == "public" and method == "POST":
+        ps.append({"name": "Idempotency-Key", "in": "header", "required": True, "schema": {"type": "string", "minLength": 8, "maxLength": 128}, "description": "Optional client-supplied idempotency key; check-ins are naturally idempotent upserts."})
+        codes += ["401", "422"]
     if k == "update": codes += ["409", "412", "422", "428"]
     for c in sorted(set(codes)): out["responses"][c] = _resp(c)
     return out

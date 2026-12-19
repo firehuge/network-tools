@@ -59,6 +59,7 @@ CSRF_EXEMPT_EXACT = {
     "/api/oncall/trigger",      # X-Page-Token
     "/api/snmp/ingest",         # X-Agent-Token
     "/api/topology/neighbors",  # X-Topo-Token
+    "/api/v1/containers/checkin",  # X-Agent-Token (container/K8s DaemonSet & Sidecar agent)
     "/health", "/status",       # unauthenticated probes (read-only)
     "/oauth/token",             # OAuth2 client credentials: machine clients, no session/cookies; authenticated by client secret
 }

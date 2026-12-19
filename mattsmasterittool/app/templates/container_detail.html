@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>{{ w.container_name }}</h1>
+    <p class="muted">Cluster: {{ w.cluster_name or 'local' }} &middot; Namespace: {{ w.namespace }} &middot; Mode: {{ w.mode }} &middot; Runtime: {{ w.runtime }}</p>
+  </div>
+  <div>
+    <a href="/containers" class="btn btn-secondary">Back to Containers</a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Workload Metadata</h2>
+  <dl class="kv-grid">
+    <dt>Pod / Task</dt><dd>{{ w.pod_name or '—' }}</dd>
+    <dt>Image</dt><dd>{{ w.image or '—' }}</dd>
+    <dt>Image Digest</dt><dd>{{ w.image_digest or 'Not pinned' }}</dd>
+    <dt>State</dt><dd>{{ w.state }} (Restarts: {{ w.restart_count }})</dd>
+    <dt>Pod / Container IP</dt><dd>{{ w.pod_ip or '—' }}</dd>
+    <dt>Network Mode</dt><dd>{{ w.network_mode or 'default' }}</dd>
+    <dt>Last Seen</dt><dd>{{ w.last_seen }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Security Context</h2>
+  <dl class="kv-grid">
+    <dt>Privileged</dt><dd>{{ 'Yes' if w.security_flags.privileged else 'No' }}</dd>
+    <dt>Run As Non-Root</dt><dd>{{ w.security_flags.runAsNonRoot if w.security_flags.runAsNonRoot is not none else 'Unspecified' }}</dd>
+    <dt>Run As User (UID)</dt><dd>{{ w.security_flags.runAsUser if w.security_flags.runAsUser is not none else 'Unspecified' }}</dd>
+    <dt>Read-Only Root Filesystem</dt><dd>{{ w.security_flags.readOnlyRootFilesystem if w.security_flags.readOnlyRootFilesystem is not none else 'Unspecified' }}</dd>
+    <dt>Allow Privilege Escalation</dt><dd>{{ w.security_flags.allowPrivilegeEscalation if w.security_flags.allowPrivilegeEscalation is not none else 'Unspecified' }}</dd>
+    <dt>Host Network / PID / IPC</dt><dd>{{ w.security_flags.hostNetwork }} / {{ w.security_flags.hostPID }} / {{ w.security_flags.hostIPC }}</dd>
+    <dt>Dropped Capabilities</dt><dd>{{ w.security_flags.droppedCaps|join(', ') if w.security_flags.droppedCaps else 'None' }}</dd>
+    <dt>Added Capabilities</dt><dd>{{ w.security_flags.addedCaps|join(', ') if w.security_flags.addedCaps else 'None' }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Open Security Findings ({{ w.findings|length }})</h2>
+  {% if w.findings %}
+  <table class="data-table">
+    <thead>
+      <tr><th>Severity</th><th>Rule</th><th>Finding</th><th>Remediation</th></tr>
+    </thead>
+    <tbody>
+      {% for f in w.findings %}
+      <tr>
+        <td><span class="badge">{{ f.severity }}</span></td>
+        <td><code>{{ f.rule_id }}</code></td>
+        <td>{{ f.title }}</td>
+        <td>{{ f.remediation }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No open findings for this workload.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Ports, Health Probes &amp; Local TLS Certificates</h2>
+  <h3>Exposed / Listening Ports</h3>
+  {% if w.exposed_ports %}
+  <ul>
+    {% for p in w.exposed_ports %}
+    <li>{{ p.port }}/{{ p.proto }}{% if p.host_port %} (host {{ p.host_port }}){% endif %}{% if p.bind %} on {{ p.bind }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No exposed ports reported.</p>
+  {% endif %}
+
+  <h3>Local TLS Certificates</h3>
+  {% if w.tls_certs %}
+  <table class="data-table">
+    <thead><tr><th>Endpoint</th><th>Subject</th><th>Expires</th><th>Days Left</th></tr></thead>
+    <tbody>
+      {% for c in w.tls_certs %}
+      <tr><td>{{ c.endpoint }}</td><td>{{ c.subject }}</td><td>{{ c.not_after }}</td><td>{{ c.days_left }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No local TLS endpoints probed.</p>
+  {% endif %}
+
+  <h3>Environment Keys (Values Never Collected)</h3>
+  <p class="muted">Secret-like keys scrubbed: {{ w.scrubbed_env_count }}. Non-secret keys observed: {{ w.env_keys|join(', ') if w.env_keys else 'None' }}.</p>
+</div>
+{% endblock %}

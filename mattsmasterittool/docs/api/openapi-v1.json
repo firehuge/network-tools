@@ -11405,6 +11405,696 @@
         ]
       }
     },
+    "/api/v1/containers": {
+      "get": {
+        "description": "Read-only inventory of container and Kubernetes workloads collected by Node DaemonSet and Sidecar agents. Filter by cluster_name, namespace, mode, runtime, privileged, or state.",
+        "operationId": "listContainers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cluster_name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "namespace",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "privileged",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container workload ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_tenant_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Host asset ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_host_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cluster or host group name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cluster_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Agent deployment mode (node or sidecar) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_mode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container runtime (docker, podman, containerd, k8s, ecs) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_runtime",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Kubernetes namespace or runtime group (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Pod or task name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_pod_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_container_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container image reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_image",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Immutable image SHA-256 digest (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_image_digest",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container runtime state (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container restart count (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_restart_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Pod or container IP address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_pod_ip",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Container network mode (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_network_mode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether the container runs privileged (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_privileged",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether the container may run as root (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_run_as_root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Open security findings count (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_findings_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last agent check-in timestamp (UTC) (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_last_seen",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "cluster_name": {
+                            "description": "Cluster or host group name",
+                            "type": "string"
+                          },
+                          "container_name": {
+                            "description": "Container name",
+                            "type": "string"
+                          },
+                          "findings_count": {
+                            "description": "Open security findings count",
+                            "type": "integer"
+                          },
+                          "host_asset_id": {
+                            "description": "Host asset ID",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "Container workload ID",
+                            "type": "integer"
+                          },
+                          "image": {
+                            "description": "Container image reference",
+                            "type": "string"
+                          },
+                          "image_digest": {
+                            "description": "Immutable image SHA-256 digest",
+                            "type": "string"
+                          },
+                          "last_seen": {
+                            "description": "Last agent check-in timestamp (UTC)",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "description": "Agent deployment mode (node or sidecar)",
+                            "type": "string"
+                          },
+                          "namespace": {
+                            "description": "Kubernetes namespace or runtime group",
+                            "type": "string"
+                          },
+                          "network_mode": {
+                            "description": "Container network mode",
+                            "type": "string"
+                          },
+                          "pod_ip": {
+                            "description": "Pod or container IP address",
+                            "type": "string"
+                          },
+                          "pod_name": {
+                            "description": "Pod or task name",
+                            "type": "string"
+                          },
+                          "privileged": {
+                            "description": "Whether the container runs privileged",
+                            "type": "boolean"
+                          },
+                          "restart_count": {
+                            "description": "Container restart count",
+                            "type": "integer"
+                          },
+                          "run_as_root": {
+                            "description": "Whether the container may run as root",
+                            "type": "boolean"
+                          },
+                          "runtime": {
+                            "description": "Container runtime (docker, podman, containerd, k8s, ecs)",
+                            "type": "string"
+                          },
+                          "state": {
+                            "description": "Container runtime state",
+                            "type": "string"
+                          },
+                          "tenant_id": {
+                            "description": "Customer organization ID",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List container and Kubernetes workloads",
+        "tags": [
+          "Containers"
+        ]
+      }
+    },
+    "/api/v1/containers/checkin": {
+      "post": {
+        "description": "Agent-authenticated (X-Agent-Token) telemetry check-in for Node DaemonSet and Pod/Task Sidecar modes. Bounded payload size; secret-like environment keys are scrubbed server-side.",
+        "operationId": "checkinContainers",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Agent-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Optional client-supplied idempotency key; check-ins are naturally idempotent upserts.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        },
+        "security": [],
+        "summary": "Container and Kubernetes agent telemetry check-in (X-Agent-Token)",
+        "tags": [
+          "Containers"
+        ]
+      }
+    },
+    "/api/v1/containers/{cid}": {
+      "get": {
+        "description": "Returns one container workload including exposed ports, security context flags, compliance findings, local TLS certificate metadata, health probes, and non-secret environment key names.",
+        "operationId": "getContainer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cluster_name": {
+                      "description": "Cluster or host group name",
+                      "type": "string"
+                    },
+                    "container_name": {
+                      "description": "Container name",
+                      "type": "string"
+                    },
+                    "env_keys": {
+                      "description": "Non-secret environment variable names (values never collected)",
+                      "type": "string"
+                    },
+                    "exposed_ports": {
+                      "description": "Listening or exposed ports",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Open security context and posture findings",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Open security findings count",
+                      "type": "integer"
+                    },
+                    "health_probes": {
+                      "description": "Sidecar local HTTP/TCP health probe results",
+                      "type": "string"
+                    },
+                    "host_asset_id": {
+                      "description": "Host asset ID",
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "Container workload ID",
+                      "type": "integer"
+                    },
+                    "image": {
+                      "description": "Container image reference",
+                      "type": "string"
+                    },
+                    "image_digest": {
+                      "description": "Immutable image SHA-256 digest",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last agent check-in timestamp (UTC)",
+                      "type": "string"
+                    },
+                    "mode": {
+                      "description": "Agent deployment mode (node or sidecar)",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "description": "Kubernetes namespace or runtime group",
+                      "type": "string"
+                    },
+                    "network_mode": {
+                      "description": "Container network mode",
+                      "type": "string"
+                    },
+                    "pod_ip": {
+                      "description": "Pod or container IP address",
+                      "type": "string"
+                    },
+                    "pod_name": {
+                      "description": "Pod or task name",
+                      "type": "string"
+                    },
+                    "privileged": {
+                      "description": "Whether the container runs privileged",
+                      "type": "boolean"
+                    },
+                    "restart_count": {
+                      "description": "Container restart count",
+                      "type": "integer"
+                    },
+                    "run_as_root": {
+                      "description": "Whether the container may run as root",
+                      "type": "boolean"
+                    },
+                    "runtime": {
+                      "description": "Container runtime (docker, podman, containerd, k8s, ecs)",
+                      "type": "string"
+                    },
+                    "sbom_summary": {
+                      "description": "Host/image package and SBOM summary metadata",
+                      "type": "string"
+                    },
+                    "scrubbed_env_count": {
+                      "description": "Count of secret-like environment keys scrubbed",
+                      "type": "integer"
+                    },
+                    "security_flags": {
+                      "description": "Security context flags (non-root, read-only rootfs, capabilities)",
+                      "type": "string"
+                    },
+                    "state": {
+                      "description": "Container runtime state",
+                      "type": "string"
+                    },
+                    "tenant_id": {
+                      "description": "Customer organization ID",
+                      "type": "integer"
+                    },
+                    "tls_certs": {
+                      "description": "Local TLS certificate metadata (expiry and SANs, no private keys)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one container workload",
+        "tags": [
+          "Containers"
+        ]
+      }
+    },
     "/api/v1/dependencies": {
       "get": {
         "description": "Tenant-scoped dependency edges between devices (assets) and business services.",
@@ -18790,6 +19480,768 @@
         ]
       }
     },
+    "/api/v1/pathtrace": {
+      "get": {
+        "description": "Lists tenant-scoped saved end-to-end application path traces with verdict, SPOF count, and HA status.",
+        "operationId": "listPathTraces",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Path trace ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Trace name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source IP or CIDR (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_cidr",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target hostname (FQDN) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_dest_fqdn",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Resolved or target IP address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_dest_ip",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Destination port (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_dest_port",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Protocol (tcp, udp, icmp) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_protocol",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Overall path verdict (allow, deny, partial, unknown) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of single-point-of-failure hops (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_spof_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether high-availability or multi-member hops are present (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_has_ha",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created by (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "created_at": {
+                            "description": "Created timestamp",
+                            "type": "string"
+                          },
+                          "created_by": {
+                            "description": "Created by",
+                            "type": "string"
+                          },
+                          "dest_fqdn": {
+                            "description": "Target hostname (FQDN)",
+                            "type": "string"
+                          },
+                          "dest_ip": {
+                            "description": "Resolved or target IP address",
+                            "type": "string"
+                          },
+                          "dest_port": {
+                            "description": "Destination port",
+                            "type": "integer"
+                          },
+                          "has_ha": {
+                            "description": "Whether high-availability or multi-member hops are present",
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "description": "Path trace ID",
+                            "type": "integer"
+                          },
+                          "name": {
+                            "description": "Trace name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "protocol": {
+                            "description": "Protocol (tcp, udp, icmp)",
+                            "type": "string"
+                          },
+                          "source_cidr": {
+                            "description": "Source IP or CIDR",
+                            "type": "string"
+                          },
+                          "spof_count": {
+                            "description": "Number of single-point-of-failure hops",
+                            "type": "integer"
+                          },
+                          "status": {
+                            "description": "Overall path verdict (allow, deny, partial, unknown)",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List saved application path traces",
+        "tags": [
+          "Path Tracing"
+        ]
+      }
+    },
+    "/api/v1/pathtrace/run": {
+      "post": {
+        "description": "Read-only offline simulation over cached DNS, firewall, load balancer, and host snapshots (uses documentation IPs such as 198.51.100.10/32 -> 203.0.113.20). Set save=true to store the trace.",
+        "operationId": "runPathTrace",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "dest_fqdn": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": "",
+                    "description": "Target hostname (FQDN) resolved against cached DNS records"
+                  },
+                  "dest_ip": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": "",
+                    "description": "Explicit target IPv4/IPv6 address (e.g. 203.0.113.20)"
+                  },
+                  "dest_port": {
+                    "default": 443,
+                    "description": "Destination TCP/UDP port",
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": "",
+                    "description": "Optional human-readable label for the trace"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Customer ID (defaults to token customer)"
+                  },
+                  "protocol": {
+                    "default": "tcp",
+                    "description": "Network protocol: tcp, udp, or icmp",
+                    "type": "string"
+                  },
+                  "save": {
+                    "default": false,
+                    "description": "When true, saves the trace snapshot in MMIT",
+                    "type": "boolean"
+                  },
+                  "source_cidr": {
+                    "description": "Source IP address or CIDR (e.g. 198.51.100.10/32)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source_cidr"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "Created timestamp",
+                      "type": "string"
+                    },
+                    "created_by": {
+                      "description": "Created by",
+                      "type": "string"
+                    },
+                    "dest_fqdn": {
+                      "description": "Target hostname (FQDN)",
+                      "type": "string"
+                    },
+                    "dest_ip": {
+                      "description": "Resolved or target IP address",
+                      "type": "string"
+                    },
+                    "dest_port": {
+                      "description": "Destination port",
+                      "type": "integer"
+                    },
+                    "has_ha": {
+                      "description": "Whether high-availability or multi-member hops are present",
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "description": "Path trace ID",
+                      "type": "integer"
+                    },
+                    "name": {
+                      "description": "Trace name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Customer",
+                      "type": "integer"
+                    },
+                    "protocol": {
+                      "description": "Protocol (tcp, udp, icmp)",
+                      "type": "string"
+                    },
+                    "source_cidr": {
+                      "description": "Source IP or CIDR",
+                      "type": "string"
+                    },
+                    "spof_count": {
+                      "description": "Number of single-point-of-failure hops",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Overall path verdict (allow, deny, partial, unknown)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run an offline application path trace simulation",
+        "tags": [
+          "Path Tracing"
+        ]
+      }
+    },
+    "/api/v1/pathtrace/{tid}": {
+      "get": {
+        "description": "Returns one tenant-scoped path trace including ordered DNS, firewall, load balancer, host, and listener hops.",
+        "operationId": "getPathTrace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one saved path trace with all hops",
+        "tags": [
+          "Path Tracing"
+        ]
+      }
+    },
+    "/api/v1/pathtrace/{tid}/link-service": {
+      "post": {
+        "description": "Creates or updates service dependency edges between consecutive asset hops with SPOF/HA redundancy metadata.",
+        "operationId": "linkPathTraceToServiceMap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "confirm": {
+                    "default": true,
+                    "description": "Confirm linking traced asset hops into the service dependency map",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_edges": {
+                      "description": "Created dependency edges",
+                      "type": "integer"
+                    },
+                    "trace_id": {
+                      "description": "Path trace ID",
+                      "type": "integer"
+                    },
+                    "updated_edges": {
+                      "description": "Updated dependency edges",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Link traced hops into the service dependency map",
+        "tags": [
+          "Path Tracing"
+        ]
+      }
+    },
     "/api/v1/problems": {
       "get": {
         "description": "owner needs pii:read.",
@@ -23535,6 +24987,9 @@
       "name": "Configurations"
     },
     {
+      "name": "Containers"
+    },
+    {
       "name": "Dependencies"
     },
     {
@@ -23569,6 +25024,9 @@
     },
     {
       "name": "Knowledge"
+    },
+    {
+      "name": "Path Tracing"
     },
     {
       "name": "Reports"

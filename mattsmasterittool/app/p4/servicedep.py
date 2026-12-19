@@ -489,7 +489,18 @@ def compute_blast_radius(seeds, org_id=None, allowed_orgs=None, max_depth: int =
         )
 
     svg = _build_svg_layout(seed_nodes, upstream, downstream, relevant_edges)
+    spof_info = {"level": "none", "banner": "", "spof_hops": [], "ha_hops": []}
+    try:
+        from . import pathtrace as _pt
+        seed_asset_ids = [sid for st, sid in clean_seeds if st == "asset"]
+        if seed_asset_ids:
+            spof_info = _pt.spof_assessment_for_assets(seed_asset_ids, org_id=org_id, allowed_orgs=allowed_orgs)
+    except Exception:
+        pass
     return {
+        "spof_risk": spof_info,
+        "spof_level": spof_info["level"],
+        "spof_banner": spof_info["banner"],
         "seeds": seed_nodes,
         "upstream": upstream,
         "downstream": downstream,

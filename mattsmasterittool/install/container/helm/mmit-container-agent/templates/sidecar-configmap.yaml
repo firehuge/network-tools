@@ -1,0 +1,13 @@
+{{- if eq .Values.mode "sidecar" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-sidecar-config
+  namespace: {{ .Release.Namespace }}
+data:
+  MMIT_URL: {{ .Values.mmitUrl | quote }}
+  MMIT_AGENT_MODE: "sidecar"
+  MMIT_RUNTIME: {{ .Values.runtime | quote }}
+  MMIT_CLUSTER_NAME: {{ .Values.clusterName | quote }}
+  MMIT_INTERVAL_SECONDS: {{ .Values.intervalSeconds | quote }}
+{{- end }}

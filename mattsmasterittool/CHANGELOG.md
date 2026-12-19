@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.50.0-beta.1 - 2026-12-19 (Public Beta)
+
+- **End-to-End Application Path Tracing & SPOF Change Impact (B-95):** offline hop solver (`app/p4/pathtrace.py`) tracing DNS -> perimeter router/firewall (DNAT + first-match policy across PAN-OS, FortiGate, Junos, pfSense, and Cisco) -> F5 BIG-IP VIP/pool/members -> target host (`host_fw_rules`/`host_fw_hosts` + `agent_nics`/`agent_routes`/`agent_listeners` with graceful fallback), scoring HA vs. SPOF hops. Includes `/pathtrace` UI, formula-safe CSV hop export, offline SVG boundary diagram, "Link to Service Map" wiring into `app/p4/servicedep.py` and change blast-radius (`High Outage Risk (Single-Threaded Hop)` vs. `Reduced Redundancy (HA Available)`), and `/api/v1/pathtrace*` endpoints (simulated / automated tests).
+- **Container & Kubernetes Agent — Node DaemonSet & Sidecar (B-96):** monitor-only stdlib Python agent (`agent/mmit_container_agent.py`) supporting `node` mode (read-only Docker/Podman socket or in-cluster Kubernetes API) and `sidecar` mode (`/proc/net` listeners + loopback-only TLS/health probes, outbound TCP 443 only), server ingestion (`POST /api/v1/containers/checkin` with server-side secret/env/PEM scrubbing and automatic security-context & TLS findings), `/containers` and `/containers/{cid}` UI, tenant-scoped `GET /api/v1/containers` & `GET /api/v1/containers/{cid}` (`ETag`/`304`), plus least-privilege read-only `Dockerfile.agent`, `docker-compose.node.yml`, `k8s-daemonset.yaml`, `k8s-sidecar-example.yaml`, and Helm chart under `install/container/` (simulated / automated tests + live `--mode sidecar --dry-run`).
+- **Firewall & Network Port Requirements:** updated [docs/FIREWALL-PORTS.md](docs/FIREWALL-PORTS.md) and [docs/security/MMIT-PPSM.md](docs/security/MMIT-PPSM.md) for B-95 (offline read-only hop correlation requiring zero new network ports) and B-96 (outbound-only HTTPS TCP 443 from container nodes/pods to `POST /api/v1/containers/checkin`, zero inbound ports).
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
+
 ## 0.49.0-beta.1 - 2026-12-19 (Public Beta)
 
 - **Host-Based Firewall Controller (B-91):** approval-gated desired-state host firewall management for Linux (`nftables` atomic `nft -f -` transaction with top-of-chain loopback + `ct state established,related accept` baseline, `ufw`, `firewalld`) and Windows (Windows Defender Firewall with HMAC-SHA256 signed desired-state verification and outbound `-RemotePort`), `monitor_only` vs. `managed` host modes, `/host-firewall` UI, and `/api/v1/host-firewall*` endpoints (simulated / automated tests).
