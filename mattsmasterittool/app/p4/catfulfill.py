@@ -641,6 +641,12 @@ def create_fulfillment_record(
             actor, now(),
         ),
     )
+    if (item.get("handler_key") or "") == "hostfw.rule" or (item.get("item_key") or "") == "hostfw_rule":
+        try:
+            from . import hostfw as _hfw
+            _hfw.record_submission(item, full_input, ticket_id=ticket_id, change_id=change_id, org_id=org_id, actor=actor)
+        except Exception:
+            pass
     return ten.q_raw("SELECT * FROM catalog_fulfillments WHERE id=?", (fid,))[0]
 
 
@@ -1085,6 +1091,10 @@ def api_catalog_order(request: Request, cid: int, body: CatalogOrderIn):
             if not arows or arows[0]["org_id"] not in allowed:
                 raise ApiError(404, "asset_not_found", f"Asset #{a} not found")
 
+        from . import hostfw as _hfw
+        _herr = _hfw.validate_submission(item, body.fields or {})
+        if _herr:
+            raise ApiError(422, "validation_failed", _herr)
         details = fm.to_text(fields, body.fields) if body.fields else body.title
         created = dt.datetime.now().replace(microsecond=0)
         due = created + dt.timedelta(hours=SLA_HOURS.get(item["priority"], 24))

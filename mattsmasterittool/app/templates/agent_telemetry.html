@@ -1,0 +1,98 @@
+{% extends "base.html" %}{% block body %}
+<h1>Agent telemetry</h1>
+<p class="muted">Host-level listening ports, network interfaces and routes, local admin and SSH key hygiene (metadata and fingerprints only), local TLS certificates, package inventory snapshots, and linked file integrity status.</p>
+
+<div class="grid">
+  <div class="card"><div class="muted">Hosts reporting</div><b>{{stats.hosts}}</b></div>
+  <div class="card"><div class="muted">Listening ports</div><b>{{stats.listeners}}</b></div>
+  <div class="card"><div class="muted">NICs / Routes</div><b>{{stats.nics}} / {{stats.routes}}</b></div>
+  <div class="card"><div class="muted">Hygiene findings (High+)</div><b>{{stats.hygiene}} ({{stats.high_hygiene}})</b></div>
+  <div class="card"><div class="muted">Local certs (&le;30d)</div><b>{{stats.certs}} ({{stats.expiring}})</b></div>
+  <div class="card"><div class="muted">SBOM packages / Open FIM</div><b>{{stats.sbom_pkgs}} / {{stats.fim_open}}</b></div>
+</div>
+
+<form method="get" action="/agent-telemetry" class="card">
+  <label for="asset_id"><b>Filter by host:</b></label>
+  <select id="asset_id" name="asset_id">
+    <option value="0">All hosts</option>
+    {% for a in assets %}<option value="{{a.id}}" {{'selected' if a.id==asset_id}}>{{a.name}}{% if a.ip %} ({{a.ip}}){% endif %}</option>{% endfor %}
+  </select>
+  <input type="hidden" name="tab" value="{{active_tab}}">
+  <button type="submit">Filter</button>
+</form>
+
+<nav class="hubtabs" aria-label="Telemetry sections">
+  <a href="/agent-telemetry?asset_id={{asset_id}}&amp;tab=listeners" class="{{'fw-b' if active_tab=='listeners'}}">Listening ports ({{listeners|length}})</a>
+  <a href="/agent-telemetry?asset_id={{asset_id}}&amp;tab=network" class="{{'fw-b' if active_tab=='network'}}">NICs &amp; routes ({{nics|length}}/{{routes|length}})</a>
+  <a href="/agent-telemetry?asset_id={{asset_id}}&amp;tab=hygiene" class="{{'fw-b' if active_tab=='hygiene'}}">Admin &amp; SSH hygiene ({{hygiene|length}})</a>
+  <a href="/agent-telemetry?asset_id={{asset_id}}&amp;tab=certs_sbom" class="{{'fw-b' if active_tab=='certs_sbom'}}">Local certs &amp; SBOM ({{certs|length}}/{{sboms|length}})</a>
+  <a href="/agent-telemetry?asset_id={{asset_id}}&amp;tab=fim" class="{{'fw-b' if active_tab=='fim'}}">File integrity ({{fim_rows|length}})</a>
+</nav>
+
+{% if active_tab == 'listeners' %}
+<h2>Listening ports &amp; process mapping</h2>
+<table class="stack">
+  <tr><th>Host</th><th>Proto</th><th>Bind address</th><th>Port</th><th>PID</th><th>Process</th><th>Service unit</th><th>Collected</th></tr>
+  {% for r in listeners %}
+  <tr><td>{{r.asset_name}}</td><td>{{r.proto}}</td><td><code>{{r.bind_addr}}</code></td><td><b>{{r.port}}</b></td><td>{{r.pid}}</td><td>{{r.process_name}}</td><td>{{r.unit_name}}</td><td class="muted">{{r.collected_ts}}</td></tr>
+  {% else %}<tr><td colspan="8" class="muted">No listening port telemetry reported yet.</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if active_tab == 'network' %}
+<h2>Network interfaces</h2>
+<table class="stack">
+  <tr><th>Host</th><th>Interface</th><th>State</th><th>MAC</th><th>IP / CIDRs</th><th>MTU</th><th>Speed</th><th>Collected</th></tr>
+  {% for n in nics %}
+  <tr><td>{{n.asset_name}}</td><td><code>{{n.iface}}</code></td><td>{{n.state}}</td><td><code>{{n.mac}}</code></td><td>{% for c in n.cidrs %}<code>{{c}}</code> {% endfor %}</td><td>{{n.mtu}}</td><td>{{n.speed}}</td><td class="muted">{{n.collected_ts}}</td></tr>
+  {% else %}<tr><td colspan="8" class="muted">No interface telemetry reported yet.</td></tr>{% endfor %}
+</table>
+
+<h2>Route tables</h2>
+<table class="stack">
+  <tr><th>Host</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Metric</th><th>Proto</th><th>Scope</th></tr>
+  {% for rt in routes %}
+  <tr><td>{{rt.asset_name}}</td><td><code>{{rt.destination}}</code></td><td><code>{{rt.gateway}}</code></td><td><code>{{rt.iface}}</code></td><td>{{rt.metric}}</td><td>{{rt.proto}}</td><td>{{rt.scope}}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No route table telemetry reported yet.</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if active_tab == 'hygiene' %}
+<h2>Local admin, sudoers &amp; SSH authorized_keys hygiene</h2>
+<table class="stack">
+  <tr><th>Host</th><th>Kind</th><th>Principal</th><th>Severity</th><th>Detail</th><th>Fingerprint</th><th>Collected</th></tr>
+  {% for h in hygiene %}
+  <tr><td>{{h.asset_name}}</td><td><code>{{h.kind}}</code></td><td>{{h.principal}}</td><td><b>{{h.severity}}</b></td><td>{{h.detail}}</td><td><code>{{h.fingerprint}}</code></td><td class="muted">{{h.collected_ts}}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No hygiene telemetry reported yet.</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if active_tab == 'certs_sbom' %}
+<h2>Local TLS certificates</h2>
+<table class="stack">
+  <tr><th>Host</th><th>Path</th><th>Subject</th><th>Issuer</th><th>Expires</th><th>Days left</th><th>SANs</th></tr>
+  {% for c in certs %}
+  <tr><td>{{c.asset_name}}</td><td><code>{{c.path}}</code></td><td>{{c.subject}}</td><td>{{c.issuer}}</td><td>{{c.not_after}}</td><td><b>{{c.days_left if c.days_left is not none else '-'}}</b></td><td>{% for s in c.sans %}<code>{{s}}</code> {% endfor %}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No local certificate telemetry reported yet.</td></tr>{% endfor %}
+</table>
+
+<h2>Package &amp; SBOM snapshots</h2>
+<table class="stack">
+  <tr><th>Host</th><th>Package manager</th><th>Total packages</th><th>Sample packages</th><th>Collected</th></tr>
+  {% for s in sboms %}
+  <tr><td>{{s.asset_name}}</td><td>{{s.pkg_manager}}</td><td><b>{{s.pkg_count}}</b></td><td>{% for p in s.top_packages[:8] %}<code>{{p.name}}{% if p.version %}@{{p.version}}{% endif %}</code> {% endfor %}</td><td class="muted">{{s.collected_ts}}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No package inventory snapshots reported yet.</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if active_tab == 'fim' %}
+<h2>Linked file integrity monitoring</h2>
+<p class="muted">Enriched from <a href="/fim">File integrity monitoring</a> for matching hosts.</p>
+<table class="stack">
+  <tr><th>Host</th><th>OS</th><th>Watched files</th><th>Open changes</th><th>Last report</th><th>Link</th></tr>
+  {% for f in fim_rows %}
+  <tr><td>{{f.name}}</td><td>{{f.os}}</td><td>{{f.files}}</td><td><b>{{f.open_events}}</b></td><td class="muted">{{f.last_seen or 'never'}}</td><td><a href="/fim?host_id={{f.fim_host_id}}&amp;status=all">View FIM</a></td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No linked FIM hosts found for the selected assets.</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

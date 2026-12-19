@@ -150,14 +150,298 @@ function RunJob($job) {
       } catch { return @{ status = "Failed"; output = (($log + "error: $($_.Exception.Message)") -join $NL) } } }
     "agent_update" { return SelfUpdate $job $PSCommandPath }
     default { return @{ status = "Failed"; output = "unknown job type $($job.type)" } } } }
+
+# ---- Host firewall controller (opt-in: MMIT_HOSTFW=1). Monitor-only hosts only report a read-only inventory.
+# Managed hosts apply rules ONLY inside Windows Defender Firewall group 'MMIT-Managed' (never other rules).
+# ---- Signed desired-state verification (same canonical input as agent/hostfw_controller.py + agent/hostfw_guard.py):
+# HMAC-SHA256 keyed with SHA-256(agent key) over json.dumps(bundle without "signature", sort_keys=True, separators=(",", ":")),
+# compared in constant time. The bundle is re-canonicalized from the raw response text so PowerShell's JSON parser cannot
+# change array shapes, number formats or date-looking strings.
+function Read-MmitJsonValue([string]$s, [ref]$i) {
+  while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+  if ($i.Value -ge $s.Length) { throw "unexpected end of JSON" }
+  $c = $s[$i.Value]
+  if ($c -eq '{') {
+    $i.Value++; $o = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+    if ($i.Value -lt $s.Length -and $s[$i.Value] -eq '}') { $i.Value++; return ,@{ t = "o"; v = $o } }
+    while ($true) {
+      while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+      if ($i.Value -ge $s.Length -or $s[$i.Value] -ne '"') { throw "expected object key" }
+      $k = [string](Read-MmitJsonValue $s $i).v
+      while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+      if ($i.Value -ge $s.Length -or $s[$i.Value] -ne ':') { throw "expected ':'" }
+      $i.Value++
+      $o[$k] = Read-MmitJsonValue $s $i
+      while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+      if ($i.Value -ge $s.Length) { throw "unterminated object" }
+      if ($s[$i.Value] -eq ',') { $i.Value++; continue }
+      if ($s[$i.Value] -eq '}') { $i.Value++; break }
+      throw "expected ',' or '}'"
+    }
+    return ,@{ t = "o"; v = $o }
+  }
+  if ($c -eq '[') {
+    $i.Value++; $a = New-Object System.Collections.ArrayList
+    while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+    if ($i.Value -lt $s.Length -and $s[$i.Value] -eq ']') { $i.Value++; return ,@{ t = "a"; v = $a } }
+    while ($true) {
+      [void]$a.Add((Read-MmitJsonValue $s $i))
+      while ($i.Value -lt $s.Length -and " `t`r`n".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+      if ($i.Value -ge $s.Length) { throw "unterminated array" }
+      if ($s[$i.Value] -eq ',') { $i.Value++; continue }
+      if ($s[$i.Value] -eq ']') { $i.Value++; break }
+      throw "expected ',' or ']'"
+    }
+    return ,@{ t = "a"; v = $a }
+  }
+  if ($c -eq '"') {
+    $i.Value++; $sb = New-Object System.Text.StringBuilder
+    while ($true) {
+      if ($i.Value -ge $s.Length) { throw "unterminated string" }
+      $ch = $s[$i.Value]; $i.Value++
+      if ($ch -eq '"') { break }
+      if ($ch -eq '\') {
+        if ($i.Value -ge $s.Length) { throw "bad escape" }
+        $e = $s[$i.Value]; $i.Value++
+        switch -CaseSensitive ([string]$e) {
+          '"' { [void]$sb.Append('"') } '\' { [void]$sb.Append('\') } '/' { [void]$sb.Append('/') }
+          'b' { [void]$sb.Append([char]8) } 'f' { [void]$sb.Append([char]12) } 'n' { [void]$sb.Append([char]10) }
+          'r' { [void]$sb.Append([char]13) } 't' { [void]$sb.Append([char]9) }
+          'u' { if ($i.Value + 4 -gt $s.Length) { throw "bad \u escape" }
+                [void]$sb.Append([char][Convert]::ToInt32($s.Substring($i.Value, 4), 16)); $i.Value += 4 }
+          default { throw "bad escape" }
+        }
+      } else { [void]$sb.Append($ch) }
+    }
+    return ,@{ t = "s"; v = $sb.ToString() }
+  }
+  foreach ($lit in @(@("true", "b", $true), @("false", "b", $false), @("null", "z", $null))) {
+    if ([string]::CompareOrdinal($s, $i.Value, $lit[0], 0, $lit[0].Length) -eq 0) { $i.Value += $lit[0].Length; return ,@{ t = $lit[1]; v = $lit[2] } }
+  }
+  $start = $i.Value
+  while ($i.Value -lt $s.Length -and "0123456789+-.eE".IndexOf($s[$i.Value]) -ge 0) { $i.Value++ }
+  if ($i.Value -eq $start) { throw "unexpected character in JSON" }
+  return ,@{ t = "n"; v = $s.Substring($start, $i.Value - $start) }
+}
+function ConvertTo-MmitJsonString([string]$v) {
+  $sb = New-Object System.Text.StringBuilder; [void]$sb.Append('"')
+  foreach ($ch in $v.ToCharArray()) {
+    $n = [int]$ch
+    if ($ch -eq '"') { [void]$sb.Append('\"') } elseif ($ch -eq '\') { [void]$sb.Append('\\') }
+    elseif ($n -eq 8) { [void]$sb.Append('\b') } elseif ($n -eq 12) { [void]$sb.Append('\f') }
+    elseif ($n -eq 10) { [void]$sb.Append('\n') } elseif ($n -eq 13) { [void]$sb.Append('\r') } elseif ($n -eq 9) { [void]$sb.Append('\t') }
+    elseif ($n -lt 32 -or $n -ge 127) { [void]$sb.Append('\u' + $n.ToString('x4')) }
+    else { [void]$sb.Append($ch) }
+  }
+  [void]$sb.Append('"'); return $sb.ToString()
+}
+function ConvertTo-MmitCanonical($node, [bool]$Top) {
+  switch ($node.t) {
+    "o" {
+      $keys = New-Object 'System.Collections.Generic.List[string]'
+      foreach ($k in $node.v.Keys) { if (-not ($Top -and $k -ceq "signature")) { $keys.Add($k) } }
+      $arr = $keys.ToArray(); [Array]::Sort($arr, [StringComparer]::Ordinal)
+      $parts = foreach ($k in $arr) { (ConvertTo-MmitJsonString $k) + ":" + (ConvertTo-MmitCanonical $node.v[$k] $false) }
+      return "{" + (@($parts) -join ",") + "}"
+    }
+    "a" { $parts = foreach ($x in $node.v) { ConvertTo-MmitCanonical $x $false }; return "[" + (@($parts) -join ",") + "]" }
+    "s" { return ConvertTo-MmitJsonString ([string]$node.v) }
+    "n" { return [string]$node.v }
+    "b" { if ($node.v) { return "true" } else { return "false" } }
+    default { return "null" }
+  }
+}
+function Get-MmitHostFwCanonical([string]$RawJson) {
+  $i = [ref]0; $root = Read-MmitJsonValue $RawJson $i
+  if ($root.t -ne "o") { throw "desired state must be a JSON object" }
+  while ($i.Value -lt $RawJson.Length -and " `t`r`n".IndexOf($RawJson[$i.Value]) -ge 0) { $i.Value++ }
+  if ($i.Value -ne $RawJson.Length) { throw "trailing data after JSON" }
+  $sig = $null; if ($root.v.ContainsKey("signature") -and $root.v["signature"].t -eq "s") { $sig = [string]$root.v["signature"].v }
+  return @{ canonical = (ConvertTo-MmitCanonical $root $true); signature = $sig }
+}
+function Test-MmitHostFwSignature([string]$RawJson, [string]$AgentKey) {
+  # Returns $true only when the bundle carries a valid HMAC-SHA256 signature for this agent key.
+  try {
+    if (-not $RawJson -or -not $AgentKey) { return $false }
+    $c = Get-MmitHostFwCanonical $RawJson
+    $sig = "$($c.signature)".Trim().ToLowerInvariant()
+    if ($sig -notmatch '^[0-9a-f]{64}$') { return $false }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $skey = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($AgentKey.Trim()))
+    $h = New-Object Security.Cryptography.HMACSHA256(, $skey)
+    $want = ([BitConverter]::ToString($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($c.canonical))) -replace '-', '').ToLowerInvariant()
+    $diff = 0; for ($j = 0; $j -lt 64; $j++) { $diff = $diff -bor ([int]$want[$j] -bxor [int]$sig[$j]) }
+    return ($diff -eq 0)
+  } catch { return $false }
+}
+function Get-MmitHostFwInventory {
+  $profiles = @(); try { $profiles = @(Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultInboundAction,DefaultOutboundAction) } catch {}
+  $managed = @(); try { $managed = @(Get-NetFirewallRule -Group 'MMIT-Managed' -ErrorAction SilentlyContinue | Select-Object DisplayName,Direction,Action,Enabled) } catch {}
+  @{ backend = "windows_defender"; os_family = "windows"; profiles = $profiles; managed = @{ namespace = "group MMIT-Managed"; rules = $managed } }
+}
+function Test-MmitHostFwRule($r, [int[]]$ServerPorts) {
+  $protected = @(22, 5985, 5986, 3389, 443) + $ServerPorts
+  if ("$($r.action)".ToLower() -ne "deny") { return $true }
+  $remote = "$($r.remote_cidr)"
+  if ($remote -match '^127\.' -or $remote -eq '::1/128' -or $remote -eq '::1') { Write-Output "lockout guard: deny matches loopback"; return $false }
+  if ("$($r.protocol)".ToLower() -eq "tcp") {
+    foreach ($part in "$($r.port)".Split(',')) {
+      $lo = 0; $hi = 0
+      if ($part -match '^(\d+)-(\d+)$') { $lo = [int]$Matches[1]; $hi = [int]$Matches[2] } elseif ($part -match '^\d+$') { $lo = [int]$part; $hi = $lo } else { return $false }
+      foreach ($pp in $protected) { if ($pp -ge $lo -and $pp -le $hi) { Write-Output "lockout guard: deny matches protected TCP $pp"; return $false } }
+    }
+  }
+  return $true
+}
+function Get-MmitHostFwCommands($rules) {
+  $cmds = @("Get-NetFirewallRule -Group 'MMIT-Managed' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")
+  foreach ($r in $rules) {
+    $dir = $(if ("$($r.direction)" -eq "outbound") { "Outbound" } else { "Inbound" })
+    $act = $(if ("$($r.action)" -eq "deny") { "Block" } else { "Allow" })
+    $remote = $(if ("$($r.remote_cidr)" -eq "any") { "Any" } else { "$($r.remote_cidr)" })
+    $pf = $(if ($dir -eq "Outbound") { "-RemotePort" } else { "-LocalPort" })
+    $cmds += "New-NetFirewallRule -Group 'MMIT-Managed' -DisplayName 'MMIT-$($r.id)' -Direction $dir -Action $act -Protocol $("$($r.protocol)".ToUpper()) $pf $($r.port) -RemoteAddress $remote -Profile Any"
+  }
+  $cmds
+}
+function Invoke-MmitHostFw($key) {
+  if ($env:MMIT_HOSTFW -notin @("1", "true", "yes", "on")) { return }
+  try {
+    $resp = Invoke-WebRequest -UseBasicParsing -Uri ($Server.TrimEnd('/') + "/api/agent/hostfw/desired") -Headers @{ "X-Agent-Token" = $key } -TimeoutSec 20
+    $raw = [string]$resp.Content
+    $d = $raw | ConvertFrom-Json
+    $inv = Get-MmitHostFwInventory
+    $report = @{ mode = $d.mode; backend = "windows_defender"; inventory = $inv; os_family = "windows"; rule_ids = @() }
+    if ($d.mode -eq "managed" -and $d.enforce) {
+      if (-not (Test-MmitHostFwSignature $raw $key)) {
+        $report.status = "failed"; $report.output = "desired-state signature is missing or invalid; refusing to apply"
+        [void](Post "/api/agent/hostfw/report" $report $key); return
+      }
+      $ports = @(); try { $u = [Uri]$Server; if (-not $u.IsDefaultPort) { $ports = @($u.Port) } } catch {}
+      $ok = $true; foreach ($r in @($d.rules)) { if ($r -and -not (Test-MmitHostFwRule $r $ports)) { $ok = $false } }
+      if (-not $ok) { $report.status = "failed"; $report.output = "refused by agent-side lockout guard" }
+      else {
+        $before = @(Get-NetFirewallRule -Group 'MMIT-Managed' -ErrorAction SilentlyContinue)
+        $log = @()
+        try {
+          Get-NetFirewallRule -Group 'MMIT-Managed' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          foreach ($r in @($d.rules)) { if (-not $r) { continue }
+            $dir = $(if ("$($r.direction)" -eq "outbound") { "Outbound" } else { "Inbound" })
+            $act = $(if ("$($r.action)" -eq "deny") { "Block" } else { "Allow" })
+            $remote = $(if ("$($r.remote_cidr)" -eq "any") { "Any" } else { "$($r.remote_cidr)" })
+            $portsArg = "$($r.port)".Split(',')
+            if ($dir -eq "Outbound") {
+              # Outbound: the rule port is the destination port (-RemotePort); -LocalPort would match the ephemeral source port.
+              New-NetFirewallRule -Group 'MMIT-Managed' -DisplayName "MMIT-$($r.id)" -Direction $dir -Action $act -Protocol "$($r.protocol)".ToUpper() -RemotePort $portsArg -RemoteAddress $remote -Profile Any | Out-Null
+            } else {
+              New-NetFirewallRule -Group 'MMIT-Managed' -DisplayName "MMIT-$($r.id)" -Direction $dir -Action $act -Protocol "$($r.protocol)".ToUpper() -LocalPort $portsArg -RemoteAddress $remote -Profile Any | Out-Null
+            }
+            $log += "added MMIT-$($r.id) in group MMIT-Managed" }
+          $healthy = $true; try { Invoke-WebRequest -UseBasicParsing -Uri ($Server.TrimEnd('/') + "/health") -TimeoutSec 15 | Out-Null } catch { $healthy = $false }
+          if ($healthy) { $report.status = "applied" } else {
+            Get-NetFirewallRule -Group 'MMIT-Managed' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+            $report.status = "rolled_back"; $log += "commit-confirm: health check failed, MMIT-Managed rules removed" }
+        } catch {
+          Get-NetFirewallRule -Group 'MMIT-Managed' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          $report.status = "failed"; $log += "apply failed: $($_.Exception.Message)" }
+        $report.output = ($log -join [Environment]::NewLine); $report.ruleset_hash = $d.ruleset_hash
+        $report.rule_ids = @(@($d.rules) | Where-Object { $_ } | ForEach-Object { $_.id })
+      }
+    } else { $report.status = "monitor_only"; $report.output = "monitor_only: read-only inventory reported" }
+    [void](Post "/api/agent/hostfw/report" $report $key)
+  } catch { Write-Output "host firewall sync failed: $($_.Exception.Message)" }
+}
+function Get-MmitTelemetry {
+  $listeners = @()
+  try {
+    $procs = @{}; Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $procs[$_.Id] = $_.ProcessName }
+    foreach ($c in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -First 300)) {
+      $listeners += @{ proto = "tcp"; bind_addr = "$($c.LocalAddress)"; port = [int]$c.LocalPort; pid = [int]$c.OwningProcess; process_name = "$($procs[[int]$c.OwningProcess])"; unit_name = ""; state = "LISTEN" }
+    }
+    foreach ($u in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Select-Object -First 150)) {
+      $listeners += @{ proto = "udp"; bind_addr = "$($u.LocalAddress)"; port = [int]$u.LocalPort; pid = [int]$u.OwningProcess; process_name = "$($procs[[int]$u.OwningProcess])"; unit_name = ""; state = "UNCONN" }
+    }
+  } catch {}
+  $nics = @()
+  try {
+    foreach ($n in @(Get-NetAdapter -ErrorAction SilentlyContinue)) {
+      $cidrs = @(Get-NetIPAddress -InterfaceIndex $n.ifIndex -ErrorAction SilentlyContinue | ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" })
+      $nics += @{ iface = "$($n.Name)"; mac = "$($n.MacAddress)"; state = "$($n.Status)"; cidrs = $cidrs; mtu = 0; speed = "$($n.LinkSpeed)" }
+    }
+  } catch {}
+  $routes = @()
+  try {
+    foreach ($rt in @(Get-NetRoute -ErrorAction SilentlyContinue | Select-Object -First 200)) {
+      $routes += @{ destination = "$($rt.DestinationPrefix)"; gateway = "$($rt.NextHop)"; iface = "$($rt.InterfaceAlias)"; metric = [int]$rt.RouteMetric; proto = ""; scope = "" }
+    }
+  } catch {}
+  $hygiene = @()
+  try {
+    foreach ($m in @(Get-LocalGroupMember -Group "Administrators" -ErrorAction SilentlyContinue)) {
+      $hygiene += @{ kind = "admin_member"; principal = "$($m.Name)"; detail = "member of local Administrators ($($m.ObjectClass))"; severity = "Info"; fingerprint = "" }
+    }
+  } catch {}
+  foreach ($ak in @("C:\ProgramData\ssh\administrators_authorized_keys")) {
+    if (Test-Path $ak) {
+      $lines = @(Get-Content $ak -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") -and $_ -notmatch "PRIVATE KEY" })
+      if ($lines.Count -gt 0) { $hygiene += @{ kind = "ssh_authorized_keys"; principal = "Administrators"; detail = "$($lines.Count) key(s) in $ak"; severity = "Info"; fingerprint = "" } }
+    }
+  }
+  $lcerts = @()
+  try {
+    foreach ($x in @(Get-ChildItem Cert:\LocalMachine\My -ErrorAction SilentlyContinue | Select-Object -First 50)) {
+      $lcerts += @{ path = "Cert:\LocalMachine\My\$($x.Thumbprint)"; subject = "$($x.Subject)"; issuer = "$($x.Issuer)"; not_after = $x.NotAfter.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"); sans = @($x.DnsNameList.Unicode); sha256 = "$($x.Thumbprint)".ToLower() }
+    }
+  } catch {}
+  $pkgs = @()
+  try {
+    foreach ($rk in @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*")) {
+      foreach ($p in @(Get-ItemProperty $rk -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })) {
+        $pkgs += @{ name = "$($p.DisplayName)"; version = "$($p.DisplayVersion)" }
+      }
+    }
+  } catch {}
+  return @{ listeners = $listeners; nics = $nics; routes = $routes; hygiene = $hygiene; local_certs = $lcerts; sbom = @{ pkg_manager = "windows-registry"; pkg_count = $pkgs.Count; top_packages = @($pkgs | Select-Object -First 50) } }
+}
+
+function Invoke-MmitServiceRestarts([string]$AgentKey) {
+  $deny = @("windefend","eventlog","rpcss","lsm","dcomlaunch","netlogon","mpssvc","sshd")
+  try {
+    $pending = Invoke-RestMethod -Method Get -Uri ($Server.TrimEnd('/') + "/api/agent/service-restart/pending") -Headers @{ "X-Agent-Token" = $AgentKey } -TimeoutSec 20
+  } catch { return }
+  foreach ($j in @($pending.jobs)) {
+    if (-not $j) { continue }
+    $svc = "$($j.service_name)".Trim()
+    $pre = "unknown"; $post = "unknown"; $rc = 0; $out = ""
+    if ($svc -notmatch '^[A-Za-z0-9][A-Za-z0-9@._-]{0,127}$' -or $svc.Contains("..") -or ($deny -contains $svc.ToLower())) {
+      $rc = 126; $out = "Refused invalid or denylisted service name"
+    } else {
+      try { $pre = "$((Get-Service -Name $svc -ErrorAction Stop).Status)" } catch { $pre = "not-found" }
+      try {
+        Restart-Service -Name $svc -Force -ErrorAction Stop
+        $rc = 0; $out = "Restart-Service succeeded"
+      } catch {
+        $rc = 1; $out = "$($_.Exception.Message)"
+      }
+      try { $post = "$((Get-Service -Name $svc -ErrorAction Stop).Status)" } catch { $post = "unknown" }
+    }
+    try { [void](Post "/api/agent/service-restart/report" @{ job_id = [int]$j.job_id; pre_state = $pre; post_state = $post; exit_code = $rc; output = $out } $AgentKey) } catch {}
+  }
+}
+
+
 $sendInv = (-not (Test-Path $InvStamp)) -or ((Get-Item $InvStamp).LastWriteTime -lt (Get-Date).AddMinutes(-60))
 $b = Ident; $b.services = $svcs; $b.certs = $certs; $b.cpu = $cpu; $b.mem = $mem; $b.disk = $disk; $b.uptime = "{0}d {1}h {2}m" -f $up.Days, $up.Hours, $up.Minutes
 if ($sendInv) { try { $b.inventory = Inventory; Set-Content -Path $InvStamp -Value (Get-Date -Format o) } catch { Write-Output "inventory failed: $($_.Exception.Message)" } }
+if ($sendInv) { try { $b.telemetry = Get-MmitTelemetry } catch {} }
 $r = Post "/api/agent/ingest" $b $key
+if ($r.service_restart_pending) { Invoke-MmitServiceRestarts $key }
 if ($r.send_inventory -and -not $sendInv) { Remove-Item $InvStamp -ErrorAction SilentlyContinue }
 foreach ($job in @($r.jobs | Select-Object -First 5)) { if (-not $job) { continue }
   try { $res = RunJob $job } catch { $res = @{ status = "Failed"; output = "$($_.Exception.Message)" } }
   $res.job_id = $job.id; [void](Post "/api/agent/job-result" $res $key) }
 if ($r.watch_services) { Set-Content -Path $WatchFile -Value (@($r.watch_services) -join [Environment]::NewLine) }
+Invoke-MmitHostFw $key
 if ($r.new_agent_key) { SaveKey $r.new_agent_key; Write-Output "Agent key rotated" }
 Write-Output "status: $($r.status)"

@@ -899,5 +899,13 @@
     "label": "Windows computers",
     "help": "Save Windows computer settings as proof, and see which checks failed and why."
   },
-  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
+  "/agent-telemetry": {
+    "label": "Agent telemetry",
+    "help": "See listening ports, network interfaces, routes, local accounts, certificates and installed software reported by each server's agent."
+  },
+  "/service-restarter": {
+    "label": "Service restarter",
+    "help": "Ask for a stuck service to be restarted on a server, approve the request, and see the result the agent reported."
+  }
 }

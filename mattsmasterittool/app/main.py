@@ -888,6 +888,18 @@ async def agent_ingest(request: Request, x_agent_token: str = Header(...)):
         try: patching.record_inventory(aid, data["inventory"], data.get("platform"))
         except Exception: __import__("logging").getLogger("mmit").exception("agent inventory")
     extra.update(patching.agent_reply(aid))
+    if isinstance(data.get("telemetry"), dict):
+        try:
+            from .p4 import agent_telemetry
+            extra["telemetry_recorded"] = agent_telemetry.record_telemetry(aid, data["telemetry"], "windows" if data.get("platform") == "windows" else "linux")
+        except Exception:
+            __import__("logging").getLogger("mmit").exception("agent telemetry")
+    try:
+        pending_restarts = (q("SELECT COUNT(*) n FROM service_restart_jobs WHERE asset_id=? AND status='approved'", (aid,), one=True) or {}).get("n", 0)
+        if pending_restarts:
+            extra["service_restart_pending"] = int(pending_restarts)
+    except Exception:
+        pass
     return dict({"status": st}, **extra, **agents.rotate_reply(g))
 
 @app.post("/api/snmp/ingest")

@@ -1,0 +1,614 @@
+"""Agent Telemetry Suite: listening ports & process-to-service mapping, host NICs & route tables,
+local admin / sudoers / SSH authorized_keys hygiene (metadata/fingerprints only), local TLS certificates,
+package/SBOM snapshot summaries, and File Integrity Monitoring (FIM) enrichment."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from .. import agents
+from ..db import conn, ex, now, q
+from ..main import audit, render, require, user
+from . import tenancy as ten
+
+router = APIRouter()
+
+VIEW_ROLES = ("Network", "Server", "ISSO", "Admin", "Auditor")
+
+PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", re.I)
+WEAK_SSH_KEY_TYPES = frozenset({"ssh-dss", "ssh-rsa-sha1", "ecdsa-sha2-nistp192"})
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS agent_listeners(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL,
+  proto TEXT NOT NULL DEFAULT 'tcp',
+  bind_addr TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 0,
+  pid INTEGER DEFAULT 0,
+  process_name TEXT DEFAULT '',
+  unit_name TEXT DEFAULT '',
+  state TEXT DEFAULT 'LISTEN',
+  collected_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ag_list_asset ON agent_listeners(asset_id);
+CREATE INDEX IF NOT EXISTS ix_ag_list_org ON agent_listeners(org_id);
+
+CREATE TABLE IF NOT EXISTS agent_nics(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL,
+  iface TEXT NOT NULL,
+  mac TEXT DEFAULT '',
+  state TEXT DEFAULT '',
+  cidrs_json TEXT DEFAULT '[]',
+  mtu INTEGER DEFAULT 0,
+  speed TEXT DEFAULT '',
+  collected_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ag_nics_asset ON agent_nics(asset_id);
+CREATE INDEX IF NOT EXISTS ix_ag_nics_org ON agent_nics(org_id);
+
+CREATE TABLE IF NOT EXISTS agent_routes(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL,
+  destination TEXT NOT NULL,
+  gateway TEXT DEFAULT '',
+  iface TEXT DEFAULT '',
+  metric INTEGER DEFAULT 0,
+  proto TEXT DEFAULT '',
+  scope TEXT DEFAULT '',
+  collected_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ag_routes_asset ON agent_routes(asset_id);
+CREATE INDEX IF NOT EXISTS ix_ag_routes_org ON agent_routes(org_id);
+
+CREATE TABLE IF NOT EXISTS agent_hygiene(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  principal TEXT DEFAULT '',
+  detail TEXT DEFAULT '',
+  severity TEXT DEFAULT 'Info',
+  fingerprint TEXT DEFAULT '',
+  collected_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ag_hyg_asset ON agent_hygiene(asset_id);
+CREATE INDEX IF NOT EXISTS ix_ag_hyg_org ON agent_hygiene(org_id);
+
+CREATE TABLE IF NOT EXISTS agent_local_certs(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  subject TEXT DEFAULT '',
+  issuer TEXT DEFAULT '',
+  not_after TEXT DEFAULT '',
+  days_left INTEGER,
+  sans_json TEXT DEFAULT '[]',
+  sha256 TEXT DEFAULT '',
+  collected_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ag_lcert_asset ON agent_local_certs(asset_id);
+CREATE INDEX IF NOT EXISTS ix_ag_lcert_org ON agent_local_certs(org_id);
+
+CREATE TABLE IF NOT EXISTS agent_sbom_snapshots(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL UNIQUE,
+  pkg_manager TEXT DEFAULT '',
+  pkg_count INTEGER DEFAULT 0,
+  top_packages_json TEXT DEFAULT '[]',
+  collected_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ag_sbom_org ON agent_sbom_snapshots(org_id);
+"""
+
+
+def _allowed_orgs(u):
+    if not u:
+        return set()
+    if u.get("platform_admin") or u.get("is_platform_admin"):
+        return None
+    try:
+        sc = ten.scope_for_user(u["username"])
+        if sc is None:
+            return None
+        if isinstance(sc, dict):
+            return {int(x) for x in (sc.get("allowed") or ())}
+        return {int(x) for x in sc} if sc else set()
+    except Exception:
+        return set()
+
+
+def _can_view(u) -> bool:
+    if not u:
+        return False
+    if u.get("platform_admin") or u.get("is_platform_admin"):
+        return True
+    groups = {g.strip() for g in (u.get("groups") or "").split(",") if g.strip()}
+    role = (u.get("role") or "").strip().lower()
+    if role in ("customer",) or "Customer" in groups:
+        return False
+    return bool(groups & set(VIEW_ROLES)) or role == "admin"
+
+
+def _scrub_text(val: Any, limit: int = 240) -> str:
+    s = str(val or "").strip()
+    if PRIVATE_KEY_RE.search(s):
+        return "[redacted-private-key-refused]"
+    return s[:limit]
+
+
+def _days_left(not_after: str) -> int | None:
+    if not not_after:
+        return None
+    s = not_after.strip()
+    for fmt in (
+        "%Y-%m-%dT%H:%M:%SZ",
+        "%Y-%m-%dT%H:%M:%S%z",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d",
+        "%b %d %H:%M:%S %Y %Z",
+        "%b  %d %H:%M:%S %Y %Z",
+    ):
+        try:
+            parsed = dt.datetime.strptime(s, fmt)
+            if parsed.tzinfo is not None:
+                parsed = parsed.astimezone(dt.timezone.utc).replace(tzinfo=None)
+            delta = parsed - dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+            return int(delta.days)
+        except ValueError:
+            continue
+    return None
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def record_telemetry(asset_id: int, payload: dict[str, Any], platform: str = "linux") -> dict[str, int]:
+    """Store normalized host telemetry snapshot for an asset. Partial payloads only replace the sections included."""
+    if not isinstance(payload, dict):
+        raise ValueError("telemetry payload must be a JSON object")
+    asset = q("SELECT id, name, org_id FROM assets WHERE id=?", (int(asset_id),), one=True)
+    if not asset:
+        raise ValueError("unknown asset_id")
+    org_id = asset.get("org_id")
+    ts = now()
+    counts: dict[str, int] = {}
+
+    with conn() as c:
+        if isinstance(payload.get("listeners"), list):
+            c.execute("DELETE FROM agent_listeners WHERE asset_id=?", (int(asset_id),))
+            n = 0
+            for item in payload["listeners"][:1000]:
+                if not isinstance(item, dict):
+                    continue
+                port = _safe_int(item.get("port"), 0)
+                if port < 1 or port > 65535:
+                    continue
+                proto = _scrub_text(item.get("proto") or "tcp", 16).lower()
+                if proto not in ("tcp", "tcp6", "udp", "udp6"):
+                    proto = "tcp"
+                c.execute(
+                    "INSERT INTO agent_listeners(org_id,asset_id,proto,bind_addr,port,pid,process_name,unit_name,state,collected_ts) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        org_id,
+                        int(asset_id),
+                        proto,
+                        _scrub_text(item.get("bind_addr") or item.get("addr") or "", 128),
+                        port,
+                        max(0, _safe_int(item.get("pid"), 0)),
+                        _scrub_text(item.get("process_name") or item.get("process") or "", 128),
+                        _scrub_text(item.get("unit_name") or item.get("service") or "", 128),
+                        _scrub_text(item.get("state") or "LISTEN", 32),
+                        ts,
+                    ),
+                )
+                n += 1
+            counts["listeners"] = n
+
+        if isinstance(payload.get("nics"), list):
+            c.execute("DELETE FROM agent_nics WHERE asset_id=?", (int(asset_id),))
+            n = 0
+            for item in payload["nics"][:256]:
+                if not isinstance(item, dict):
+                    continue
+                iface = _scrub_text(item.get("iface") or item.get("name") or "", 64)
+                if not iface:
+                    continue
+                cidrs = item.get("cidrs") if isinstance(item.get("cidrs"), list) else []
+                clean_cidrs = [_scrub_text(x, 64) for x in cidrs[:32] if x]
+                c.execute(
+                    "INSERT INTO agent_nics(org_id,asset_id,iface,mac,state,cidrs_json,mtu,speed,collected_ts) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        org_id,
+                        int(asset_id),
+                        iface,
+                        _scrub_text(item.get("mac") or "", 32),
+                        _scrub_text(item.get("state") or "", 32),
+                        json.dumps(clean_cidrs),
+                        max(0, _safe_int(item.get("mtu"), 0)),
+                        _scrub_text(item.get("speed") or "", 32),
+                        ts,
+                    ),
+                )
+                n += 1
+            counts["nics"] = n
+
+        if isinstance(payload.get("routes"), list):
+            c.execute("DELETE FROM agent_routes WHERE asset_id=?", (int(asset_id),))
+            n = 0
+            for item in payload["routes"][:512]:
+                if not isinstance(item, dict):
+                    continue
+                dst = _scrub_text(item.get("destination") or item.get("dst") or "", 64)
+                if not dst:
+                    continue
+                c.execute(
+                    "INSERT INTO agent_routes(org_id,asset_id,destination,gateway,iface,metric,proto,scope,collected_ts) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        org_id,
+                        int(asset_id),
+                        dst,
+                        _scrub_text(item.get("gateway") or item.get("gw") or "", 64),
+                        _scrub_text(item.get("iface") or item.get("dev") or "", 64),
+                        max(0, _safe_int(item.get("metric"), 0)),
+                        _scrub_text(item.get("proto") or "", 32),
+                        _scrub_text(item.get("scope") or "", 32),
+                        ts,
+                    ),
+                )
+                n += 1
+            counts["routes"] = n
+
+        if isinstance(payload.get("hygiene"), list):
+            c.execute("DELETE FROM agent_hygiene WHERE asset_id=?", (int(asset_id),))
+            n = 0
+            for item in payload["hygiene"][:512]:
+                if not isinstance(item, dict):
+                    continue
+                kind = _scrub_text(item.get("kind") or "", 32)
+                if kind not in ("admin_member", "sudoers_finding", "ssh_authorized_keys"):
+                    continue
+                detail = _scrub_text(item.get("detail") or "", 300)
+                fp = _scrub_text(item.get("fingerprint") or "", 128)
+                sev = _scrub_text(item.get("severity") or "Info", 16)
+                if sev not in ("Critical", "High", "Medium", "Low", "Info"):
+                    sev = "Info"
+                if kind == "ssh_authorized_keys":
+                    low = detail.lower()
+                    if any(w in low for w in WEAK_SSH_KEY_TYPES):
+                        sev = "High"
+                c.execute(
+                    "INSERT INTO agent_hygiene(org_id,asset_id,kind,principal,detail,severity,fingerprint,collected_ts) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (
+                        org_id,
+                        int(asset_id),
+                        kind,
+                        _scrub_text(item.get("principal") or item.get("user") or "", 128),
+                        detail,
+                        sev,
+                        fp,
+                        ts,
+                    ),
+                )
+                n += 1
+            counts["hygiene"] = n
+
+        if isinstance(payload.get("local_certs"), list):
+            c.execute("DELETE FROM agent_local_certs WHERE asset_id=?", (int(asset_id),))
+            n = 0
+            for item in payload["local_certs"][:256]:
+                if not isinstance(item, dict):
+                    continue
+                path = _scrub_text(item.get("path") or item.get("target") or "", 260)
+                if not path or path.lower().endswith(".key"):
+                    continue
+                na = _scrub_text(item.get("not_after") or "", 64)
+                dl = item.get("days_left")
+                days_left = _safe_int(dl, 0) if dl is not None else _days_left(na)
+                sans = item.get("sans") if isinstance(item.get("sans"), list) else []
+                clean_sans = [_scrub_text(x, 128) for x in sans[:32] if x]
+                c.execute(
+                    "INSERT INTO agent_local_certs(org_id,asset_id,path,subject,issuer,not_after,days_left,sans_json,sha256,collected_ts) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        org_id,
+                        int(asset_id),
+                        path,
+                        _scrub_text(item.get("subject") or "", 240),
+                        _scrub_text(item.get("issuer") or "", 240),
+                        na,
+                        days_left,
+                        json.dumps(clean_sans),
+                        _scrub_text(item.get("sha256") or "", 96),
+                        ts,
+                    ),
+                )
+                n += 1
+            counts["local_certs"] = n
+
+        if isinstance(payload.get("sbom"), dict):
+            sb = payload["sbom"]
+            top = sb.get("top_packages") if isinstance(sb.get("top_packages"), list) else sb.get("packages") if isinstance(sb.get("packages"), list) else []
+            clean_top = []
+            for p in top[:100]:
+                if isinstance(p, dict):
+                    clean_top.append({
+                        "name": _scrub_text(p.get("name") or "", 128),
+                        "version": _scrub_text(p.get("version") or "", 64),
+                    })
+                elif isinstance(p, str):
+                    clean_top.append({"name": _scrub_text(p, 128), "version": ""})
+            pkg_count = max(len(clean_top), _safe_int(sb.get("pkg_count"), len(clean_top)))
+            c.execute(
+                "INSERT INTO agent_sbom_snapshots(org_id,asset_id,pkg_manager,pkg_count,top_packages_json,collected_ts) "
+                "VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(asset_id) DO UPDATE SET org_id=excluded.org_id, pkg_manager=excluded.pkg_manager, "
+                "pkg_count=excluded.pkg_count, top_packages_json=excluded.top_packages_json, collected_ts=excluded.collected_ts",
+                (
+                    org_id,
+                    int(asset_id),
+                    _scrub_text(sb.get("pkg_manager") or platform, 32),
+                    pkg_count,
+                    json.dumps(clean_top),
+                    ts,
+                ),
+            )
+            counts["sbom_packages"] = pkg_count
+
+    return counts
+
+
+def get_host_listeners(asset_id: int) -> list[dict[str, Any]]:
+    """Normalized listener query helper for dependency mapping and exposure cross-checks."""
+    return list(
+        q(
+            "SELECT proto, bind_addr, port, pid, process_name, unit_name, state, collected_ts "
+            "FROM agent_listeners WHERE asset_id=? ORDER BY port, proto",
+            (int(asset_id),),
+        )
+    )
+
+
+def get_host_network(asset_id: int) -> dict[str, Any]:
+    """Normalized NIC & route table helper for end-to-end path tracing."""
+    nics = []
+    for r in q("SELECT iface, mac, state, cidrs_json, mtu, speed, collected_ts FROM agent_nics WHERE asset_id=? ORDER BY iface", (int(asset_id),)):
+        row = dict(r)
+        try:
+            row["cidrs"] = json.loads(row.get("cidrs_json") or "[]")
+        except ValueError:
+            row["cidrs"] = []
+        nics.append(row)
+    routes = list(
+        q(
+            "SELECT destination, gateway, iface, metric, proto, scope, collected_ts "
+            "FROM agent_routes WHERE asset_id=? ORDER BY metric, destination",
+            (int(asset_id),),
+        )
+    )
+    return {"nics": nics, "routes": routes}
+
+
+def _fim_status_map(asset_names: list[str]) -> dict[str, dict[str, Any]]:
+    """Enrich telemetry assets with linked File Integrity Monitoring status when fim tables exist."""
+    if not asset_names:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        hosts = q("SELECT id, name, os, last_seen FROM fim_hosts")
+    except Exception:
+        return {}
+    by_lower = {(h.get("name") or "").lower(): h for h in hosts}
+    for name in asset_names:
+        h = by_lower.get((name or "").lower()) or by_lower.get((name or "").split(".")[0].lower())
+        if not h:
+            continue
+        files_n = (q("SELECT COUNT(*) n FROM fim_baseline WHERE host_id=?", (h["id"],), one=True) or {}).get("n", 0)
+        open_n = (q("SELECT COUNT(*) n FROM fim_events WHERE host_id=? AND status='open'", (h["id"],), one=True) or {}).get("n", 0)
+        out[name] = {
+            "fim_host_id": h["id"],
+            "name": h["name"],
+            "os": h.get("os") or "",
+            "last_seen": h.get("last_seen") or "",
+            "files": files_n,
+            "open_events": open_n,
+        }
+    return out
+
+
+def _scoped_assets(allowed_orgs) -> list[dict[str, Any]]:
+    rows = q("SELECT id, name, ip, site, org_id FROM assets WHERE COALESCE(demo,0)=0 ORDER BY name")
+    if allowed_orgs is None:
+        return list(rows)
+    return [r for r in rows if r.get("org_id") is not None and int(r["org_id"]) in allowed_orgs]
+
+
+def _scope_rows(rows: list[dict[str, Any]], asset_map: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        aid = int(r["asset_id"])
+        if aid not in asset_map:
+            continue
+        d = dict(r)
+        d["asset_name"] = asset_map[aid]["name"]
+        out.append(d)
+    return out
+
+
+@router.post("/api/agent/telemetry")
+async def api_agent_telemetry(request: Request, x_agent_token: str = Header(...)):
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(400, "JSON object required")
+    g, aid = agents.auth(x_agent_token, request.client.host if request.client else None, data.get("version"))
+    if not aid:
+        raise HTTPException(401, "bad or revoked agent key")
+    payload = data.get("telemetry") if isinstance(data.get("telemetry"), dict) else data
+    counts = record_telemetry(aid, payload, platform=str(data.get("platform") or "linux"))
+    return JSONResponse({"ok": True, "asset_id": aid, "recorded": counts})
+
+
+@router.get("/api/agent-telemetry/summary")
+def api_telemetry_summary(u=Depends(user)):
+    if not _can_view(u):
+        raise HTTPException(403, "forbidden")
+    allowed = _allowed_orgs(u)
+    assets = _scoped_assets(allowed)
+    amap = {int(a["id"]): a for a in assets}
+    listeners = _scope_rows(q("SELECT * FROM agent_listeners"), amap)
+    nics = _scope_rows(q("SELECT * FROM agent_nics"), amap)
+    routes = _scope_rows(q("SELECT * FROM agent_routes"), amap)
+    hygiene = _scope_rows(q("SELECT * FROM agent_hygiene"), amap)
+    certs = _scope_rows(q("SELECT * FROM agent_local_certs"), amap)
+    sboms = _scope_rows(q("SELECT * FROM agent_sbom_snapshots"), amap)
+    reporting_ids = {int(r["asset_id"]) for r in (listeners + nics + routes + hygiene + certs + sboms)}
+    expiring = [c for c in certs if c.get("days_left") is not None and int(c["days_left"]) <= 30]
+    fim_map = _fim_status_map([a["name"] for a in assets])
+    return JSONResponse({
+        "hosts_reporting": len(reporting_ids),
+        "listeners": len(listeners),
+        "nics": len(nics),
+        "routes": len(routes),
+        "hygiene_findings": len(hygiene),
+        "local_certs": len(certs),
+        "certs_expiring_30d": len(expiring),
+        "sbom_snapshots": len(sboms),
+        "sbom_total_packages": sum(int(s.get("pkg_count") or 0) for s in sboms),
+        "fim_linked_hosts": len(fim_map),
+        "fim_open_events": sum(int(v.get("open_events") or 0) for v in fim_map.values()),
+    })
+
+
+@router.get("/api/agent-telemetry/asset/{aid}")
+def api_telemetry_asset(aid: int, u=Depends(user)):
+    if not _can_view(u):
+        raise HTTPException(403, "forbidden")
+    allowed = _allowed_orgs(u)
+    asset = q("SELECT id, name, ip, site, org_id FROM assets WHERE id=? AND COALESCE(demo,0)=0", (int(aid),), one=True)
+    if not asset:
+        raise HTTPException(404, "asset not found")
+    if allowed is not None and (asset.get("org_id") is None or int(asset["org_id"]) not in allowed):
+        raise HTTPException(404, "asset not found")
+    net = get_host_network(aid)
+    hygiene = list(q("SELECT kind, principal, detail, severity, fingerprint, collected_ts FROM agent_hygiene WHERE asset_id=? ORDER BY id", (aid,)))
+    certs = []
+    for c in q("SELECT path, subject, issuer, not_after, days_left, sans_json, sha256, collected_ts FROM agent_local_certs WHERE asset_id=? ORDER BY days_left", (aid,)):
+        d = dict(c)
+        try:
+            d["sans"] = json.loads(d.get("sans_json") or "[]")
+        except ValueError:
+            d["sans"] = []
+        certs.append(d)
+    sbom_row = q("SELECT pkg_manager, pkg_count, top_packages_json, collected_ts FROM agent_sbom_snapshots WHERE asset_id=?", (aid,), one=True)
+    sbom = None
+    if sbom_row:
+        sbom = dict(sbom_row)
+        try:
+            sbom["top_packages"] = json.loads(sbom.get("top_packages_json") or "[]")
+        except ValueError:
+            sbom["top_packages"] = []
+    fim = _fim_status_map([asset["name"]]).get(asset["name"])
+    return JSONResponse({
+        "asset": {"id": asset["id"], "name": asset["name"], "ip": asset.get("ip") or "", "site": asset.get("site") or ""},
+        "listeners": get_host_listeners(aid),
+        "nics": net["nics"],
+        "routes": net["routes"],
+        "hygiene": hygiene,
+        "local_certs": certs,
+        "sbom": sbom,
+        "fim": fim,
+    })
+
+
+@router.get("/agent-telemetry", response_class=HTMLResponse)
+def page_agent_telemetry(request: Request, asset_id: int = 0, tab: str = "listeners", u=Depends(user)):
+    if not _can_view(u):
+        raise HTTPException(403, "forbidden")
+    allowed = _allowed_orgs(u)
+    assets = _scoped_assets(allowed)
+    amap = {int(a["id"]): a for a in assets}
+    if asset_id and int(asset_id) not in amap:
+        asset_id = 0
+
+    def _filt(sql: str):
+        if asset_id:
+            return _scope_rows(q(sql + " WHERE asset_id=?", (int(asset_id),)), amap)
+        return _scope_rows(q(sql), amap)
+
+    listeners = _filt("SELECT * FROM agent_listeners")
+    nics = _filt("SELECT * FROM agent_nics")
+    for n in nics:
+        try:
+            n["cidrs"] = json.loads(n.get("cidrs_json") or "[]")
+        except ValueError:
+            n["cidrs"] = []
+    routes = _filt("SELECT * FROM agent_routes")
+    hygiene = _filt("SELECT * FROM agent_hygiene")
+    certs = _filt("SELECT * FROM agent_local_certs")
+    for c in certs:
+        try:
+            c["sans"] = json.loads(c.get("sans_json") or "[]")
+        except ValueError:
+            c["sans"] = []
+    sboms = _filt("SELECT * FROM agent_sbom_snapshots")
+    for s in sboms:
+        try:
+            s["top_packages"] = json.loads(s.get("top_packages_json") or "[]")
+        except ValueError:
+            s["top_packages"] = []
+
+    target_assets = [amap[int(asset_id)]] if asset_id else assets
+    fim_map = _fim_status_map([a["name"] for a in target_assets])
+    reporting_ids = {int(r["asset_id"]) for r in (listeners + nics + routes + hygiene + certs + sboms)}
+    expiring_n = sum(1 for c in certs if c.get("days_left") is not None and int(c["days_left"]) <= 30)
+    high_hyg_n = sum(1 for h in hygiene if h.get("severity") in ("Critical", "High"))
+
+    valid_tabs = ("listeners", "network", "hygiene", "certs_sbom", "fim")
+    active_tab = tab if tab in valid_tabs else "listeners"
+
+    return render(
+        request,
+        "agent_telemetry.html",
+        u,
+        assets=assets,
+        asset_id=asset_id,
+        active_tab=active_tab,
+        listeners=listeners,
+        nics=nics,
+        routes=routes,
+        hygiene=hygiene,
+        certs=certs,
+        sboms=sboms,
+        fim_rows=list(fim_map.values()),
+        stats={
+            "hosts": len(reporting_ids),
+            "listeners": len(listeners),
+            "nics": len(nics),
+            "routes": len(routes),
+            "hygiene": len(hygiene),
+            "high_hygiene": high_hyg_n,
+            "certs": len(certs),
+            "expiring": expiring_n,
+            "sbom_pkgs": sum(int(s.get("pkg_count") or 0) for s in sboms),
+            "fim_open": sum(int(v.get("open_events") or 0) for v in fim_map.values()),
+        },
+    )

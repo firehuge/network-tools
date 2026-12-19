@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% import "_fields.html" as fx %}{% block body %}
 <p><a class="btn sec" href="/catalog">← Back to Request something</a></p>
-{% if errors %}<div class="card u-1e6c764b"><b>Please fix {{errors|length}} problem(s) below — nothing was submitted.</b></div>{% endif %}
+{% if errors %}<div class="card u-1e6c764b"><b>Please fix {{errors|length}} problem(s) below — nothing was submitted.</b>{% if errors.get('hostfw') %}<div class="err">⚠ {{errors.hostfw}}</div>{% endif %}</div>{% endif %}
 {% set i = item %}
 <div class="card gc-full" id="item{{i.id}}"><div class="u-13313b1a"><div class="u-e7fec3d0">{{i.icon}}</div>{% if i.fulfillment_mode == 'auto_after_approval' %}<span class="pill green" title="Generates a preview/plan and runs automatically once the linked change is Approved (falls back to Manual if unsupported)">⚡ Auto-fulfilled (after approval)</span>{% else %}<span class="pill grey" title="Opens a ticket{{ ' and change' if i.needs_change else '' }} for IT staff">📝 Manual ({{ 'ticket + change' if i.needs_change else 'ticket' }})</span>{% endif %}</div><h1 class="u-557d84c0">{{i.icon}} {{i.name}}</h1>
 <p class="muted">{{i.description}} · goes to <b>{{i.group_name}}</b> · SLA {{i.priority}}{% if i.needs_change %} · creates a change{% endif %}</p>

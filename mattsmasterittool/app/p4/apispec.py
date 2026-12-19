@@ -26,6 +26,7 @@ from . import webauthn as WA
 from . import junos_netconf as JN
 from . import lifecycle as LC
 from . import servicedep as SD
+from . import exposure as EXP
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -189,6 +190,9 @@ PUBLIC = {
     ("GET", "/api/v1/changes/{cid}/blast-radius"): dict(id="getChangeBlastRadius", kind="object", summary="Compute dependency blast radius for a change request", scope="changes:read", tag="Changes",
                                                         extra=("max_depth",),
                                                         desc="Cycle-safe recursive blast-radius traversal across all assets and services linked to a change request."),
+    ("GET", "/api/v1/firewall/exposure-audit"): _P("listExposureAudit", "List perimeter vs. host exposure findings", "compliance:read", "Firewall", EXP.COLS_EXPOSURE,
+                                                   desc="Read-only, tenant-scoped cross-check of PAN-OS, FortiGate and Junos perimeter allow rules against server listening ports and host firewall rules. "
+                                                        "Filter with finding_type, severity, vendor and asset_id."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
     ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
@@ -253,6 +257,14 @@ def _tree(key, m):
     if m["kind"] in ("create", "item", "update"): return cols
     raise KeyError(f"no field allow-list for {key}")
 
+PUBLIC.update({
+    ("GET", "/api/v1/host-firewall/rules"): _P("listHostFirewallRules", "List host firewall rules", "compliance:read", "Host firewall", __import__("app.p4.hostfw", fromlist=["COLS_RULES"]).COLS_RULES,
+                                              desc="Agent-managed host firewall rules requested through the Service Catalog, with approval and apply status. Scoped to the token's customers."),
+    ("GET", "/api/v1/host-firewall/syncs"): _P("listHostFirewallSyncs", "List host firewall agent sync reports", "compliance:read", "Host firewall", __import__("app.p4.hostfw", fromlist=["COLS_SYNCS"]).COLS_SYNCS,
+                                              desc="Reports sent by host agents: mode, detected backend, ruleset hashes, drift and command output."),
+    ("GET", "/api/v1/host-firewall/inventory"): _P("listHostFirewallInventory", "List read-only host firewall inventory", "compliance:read", "Host firewall", __import__("app.p4.hostfw", fromlist=["COLS_INVENTORY"]).COLS_INVENTORY,
+                                                  desc="Per-server host firewall mode (monitor_only or managed) and the latest read-only inventory reported by the agent."),
+})
 ALLOW = {k: _tree(k, m) for k, m in PUBLIC.items()}
 
 def field_tree(method: str, path: str):
@@ -278,10 +290,10 @@ GUARD = "version guard: answers 404 unsupported_version (or not_found) with the 
 _UI = lambda *p: {(m, x): UI for m, x in p}
 _MC = lambda *p: {(m, x): MACHINE for m, x in p}
 INTERNAL = {}
-INTERNAL.update(_MC(("POST", "/api/agent/enroll"), ("POST", "/api/agent/ingest"), ("POST", "/api/agent/job-result"), ("GET", "/api/agent/script/{plat}"), ("GET", "/api/agent/script/{plat}/manifest"),
+INTERNAL.update(_MC(("POST", "/api/agent/enroll"), ("POST", "/api/agent/ingest"), ("POST", "/api/agent/job-result"), ("GET", "/api/agent/hostfw/desired"), ("POST", "/api/agent/hostfw/report"), ("POST", "/api/agent/telemetry"), ("GET", "/api/agent/service-restart/pending"), ("POST", "/api/agent/service-restart/report"), ("GET", "/api/agent/script/{plat}"), ("GET", "/api/agent/script/{plat}/manifest"),
                     ("POST", "/api/snmp/ingest"), ("POST", "/api/backups/report"), ("POST", "/api/fim/report"), ("GET", "/api/fim/agent"), ("POST", "/api/oncall/trigger"), ("POST", "/api/topology/neighbors"), ("POST", "/api/meraki/webhook/{token}")))   # Meraki webhook receiver: URL token + sharedSecret, not the integrator API
 INTERNAL.update(_UI(("GET", "/api/{name}"), ("GET", "/api/dcim/models"), ("GET", "/api/vulnscan/findings"), ("GET", "/api/flows/series"), ("GET", "/api/flows/top"), ("GET", "/api/fwrules/retrievals/{rid}"),
-                    ("GET", "/api/sbom/summary"), ("GET", "/api/fim/events"), ("GET", "/api/assets/{aid}/interfaces"), ("GET", "/api/assets/{aid}/metrics"), ("GET", "/api/monitoring/thresholds"),
+                    ("GET", "/api/sbom/summary"), ("GET", "/api/fim/events"), ("GET", "/api/agent-telemetry/summary"), ("GET", "/api/agent-telemetry/asset/{aid}"), ("GET", "/api/service-restarter/jobs"), ("GET", "/api/assets/{aid}/interfaces"), ("GET", "/api/assets/{aid}/metrics"), ("GET", "/api/monitoring/thresholds"),
                     ("POST", "/api/monitoring/thresholds"), ("GET", "/api/monitoring/maintenance"), ("POST", "/api/monitoring/maintenance"), ("GET", "/api/views/list"), ("GET", "/api/alerts/routes"),
                     ("GET", "/api/licenses/position"), ("POST", "/api/ui/workspace"), ("GET", "/api/ui/pins"), ("POST", "/api/ui/pins"), ("GET", "/api/search/quick"), ("GET", "/api/activity/drawer"),
                     ("POST", "/api/activity/seen"), ("GET", "/api/audit/verify"), ("POST", "/api/audit/verify")))

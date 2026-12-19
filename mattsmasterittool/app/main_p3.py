@@ -955,6 +955,10 @@ async def store_order(request: Request, cid: int, u=Depends(user)):
         raise HTTPException(403, "This catalog item is currently hidden for your organization")
     form = await request.form(); fields = fm.load(item); data, errors = fm.parse(fields, form); title = (form.get("title") or "").strip()
     if not title: errors["title"] = "Short title is required"
+    if not errors:
+        from .p4 import hostfw as _hfw
+        _herr = _hfw.validate_submission(item, data)
+        if _herr: errors["hostfw"] = _herr
     if errors:
         items = _cf.list_catalog_items(active_org, include_disabled=False)
         for i in items: i["form"] = fm.load(i)

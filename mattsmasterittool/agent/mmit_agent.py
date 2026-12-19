@@ -384,9 +384,56 @@ def pinned_context(ca_file):
     ctx = ssl.create_default_context(cafile=ca_file); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_REQUIRED
     return ctx
 
+_SR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._-]{0,127}$")
+_SR_DENY = frozenset({"sshd", "ssh", "sshd.service", "ssh.service", "systemd-journald", "systemd-journald.service", "dbus", "dbus.service", "init", "systemd", "mmit-agent", "mmit-agent.service"})
+
+def poll_service_restarts(server, key, ctx):
+    h = {"X-Agent-Token": key}
+    try:
+        req = urllib.request.Request(server.rstrip("/") + "/api/agent/service-restart/pending", headers=h, method="GET")
+        r = urllib.request.urlopen(req, timeout=15, context=ctx)
+        data = json.loads(r.read().decode() or "{}")
+    except Exception:
+        return
+    for j in (data.get("jobs") or [])[:5]:
+        svc = str(j.get("service_name") or "").strip()
+        jid = j.get("job_id")
+        pre = post_st = "unknown"
+        rc = 0
+        out = ""
+        if not _SR_NAME_RE.match(svc) or ".." in svc or svc.lower() in _SR_DENY:
+            rc = 126
+            out = "Refused invalid or denylisted service name"
+        else:
+            p0 = subprocess.run(["systemctl", "is-active", "--", svc], capture_output=True, text=True, timeout=10, check=False)
+            pre = (p0.stdout or p0.stderr or "").strip()[:64]
+            p1 = subprocess.run(["systemctl", "restart", "--", svc], capture_output=True, text=True, timeout=60, check=False)
+            rc = int(p1.returncode)
+            out = ((p1.stdout or "") + (p1.stderr or "")).strip()[:1500]
+            p2 = subprocess.run(["systemctl", "is-active", "--", svc], capture_output=True, text=True, timeout=10, check=False)
+            post_st = (p2.stdout or p2.stderr or "").strip()[:64]
+        try:
+            post(server, "/api/agent/service-restart/report", {"job_id": jid, "pre_state": pre, "post_state": post_st, "exit_code": rc, "output": out}, ctx, key)
+        except Exception:
+            pass
+
 def save_key(path, key):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.write(fd, key.encode()); os.close(fd)
+
+
+def hostfw_sync(server, key, ctx):
+    """Opt-in host firewall controller (MMIT_HOSTFW=1). Default hosts stay untouched; the server decides
+    monitor_only (read-only inventory) vs managed (apply signed rules inside mmit_managed)."""
+    if os.environ.get("MMIT_HOSTFW", "").strip().lower() not in ("1", "true", "yes", "on"):
+        return
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import hostfw_controller
+        r = hostfw_controller.sync(server, key, ctx)
+        print(time.strftime("%H:%M:%S"), "host firewall ->", {k: r.get(k) for k in ("status", "mode", "drift")})
+    except Exception as e:
+        print("host firewall sync failed:", type(e).__name__, e)
 
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--server", required=True); p.add_argument("--token"); p.add_argument("--enroll"); p.add_argument("--key-file", default="/etc/mmit-agent/agent.key")
@@ -422,6 +469,7 @@ def main():
                 except OSError: pass
             if r.get("new_agent_key"): key = r["new_agent_key"]; save_key(a.key_file, key); print("Agent key rotated")
             if r.get("send_inventory"): want_inv = True
+            if r.get("service_restart_pending"): poll_service_restarts(a.server, key, ctx)
             restart = False
             for job in (r.get("jobs") or [])[:5]:
                 try:
@@ -434,6 +482,7 @@ def main():
                 post(a.server, "/api/agent/job-result", dict(res, job_id=job.get("id")), ctx, key)
             for jid, res in patch_results(key_dir):
                 post(a.server, "/api/agent/job-result", dict(res, job_id=jid), ctx, key)
+            hostfw_sync(a.server, key, ctx)
             if restart:
                 print("Agent script replaced; exiting so the service manager starts the new version"); sys.stdout.flush(); sys.exit(0)
         except Exception as e: print("send failed:", e)

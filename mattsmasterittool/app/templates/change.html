@@ -25,7 +25,7 @@
 {% endif %}{% endfor %}{% else %}{{v}}
 {% endif %}{% endmacro %}
 {% if fulfillment.preview %}<details class="u-96ad6099"><summary>Planned commands / diff</summary><pre>{{ ff_dump(fulfillment.preview) | trim }}</pre></details>{% endif %}
-{% if fulfillment.output %}<details class="u-96ad6099" open><summary>Automation / device output</summary><pre>{{ ff_dump(fulfillment.output) | trim }}</pre></details>{% endif %}
+{% if fulfillment.output %}<details class="u-96ad6099" open><summary>Automation / agent output</summary><pre>{{ ff_dump(fulfillment.output) | trim }}</pre></details>{% endif %}
 </div>{% endif %}
 {% if staff and (c.status in prb_failed_change or (c.close_code and c.close_code not in ('Successful','Successful with issues'))) %}{% set prbs = prb_for('change', c.id) %}<div class="card row u-3877ff12" id="chg-problem">{% for p in prbs %}<a class="pill yellow" href="/problems/{{p.id}}">🔎 {{prb_key(p)}} · {{p.status}}</a>{% else %}<span class="muted small">This change failed.</span><form method="post" action="/problems/from/change/{{c.id}}"><button class="btn sm sec">🔎 Create Problem / RCA</button></form>{% endfor %}</div>{% endif %}
 {% set ro = c.status in ('Completed','Failed - Backed Out') %}<div class="rec-grid"><fieldset class="u-ae125572" {{'disabled' if ro}} title="{{ 'Closed changes are read-only; add a work note' if ro }}">

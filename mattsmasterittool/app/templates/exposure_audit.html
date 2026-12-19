@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block body %}{% import "_ui.html" as ui with context %}{{ ui.page_header("Exposure cross-check", page_help("/fwrules")) }}
+<p><a href="/fwrules">Back to Firewall rules</a></p>
+<p class="legend">This page compares what the perimeter firewalls (Palo Alto, FortiGate, Junos) allow with what each server actually listens on and what its own host firewall permits. It is read-only and never changes a device.</p>
+<div class="kpis" aria-label="Exposure summary">
+<a class="kpi" href="/firewall/exposure-audit?finding_type=stale_perimeter_allow"><span class="kl">Stale perimeter allows</span><span class="kn">{{summary.by_type.stale_perimeter_allow}}</span></a>
+<a class="kpi" href="/firewall/exposure-audit?finding_type=broad_perimeter_exposure"><span class="kl">Broad perimeter exposures</span><span class="kn">{{summary.by_type.broad_perimeter_exposure}}</span></a>
+<a class="kpi" href="/firewall/exposure-audit?finding_type=east_west_exposure"><span class="kl">East-west exposures</span><span class="kn">{{summary.by_type.east_west_exposure}}</span></a>
+<a class="kpi" href="/firewall/exposure-audit?finding_type=verified_exposure"><span class="kl">Verified aligned</span><span class="kn">{{summary.by_type.verified_exposure}}</span></a>
+</div>
+<p class="legend">Perimeter firewalls checked: {{devices|length}} · servers checked: {{hosts}} · listening ports known: {{listeners}} · listening-port sources: {{listener_sources|join(', ') if listener_sources else 'none yet'}}{% if not host_fw_available %} · host firewall rules are not collected yet, so host firewall columns show "No host firewall data"{% endif %} · checked {{generated_at}}</p>
+{% if devices %}<details><summary>Perimeter firewalls used</summary><ul>{% for d in devices %}<li>{{d.name}} — {{VENDORS.get(d.vendor, d.vendor)}}, {{d.rules}} rules from {{d.origin}} ({{d.ts}})</li>{% endfor %}</ul></details>{% endif %}
+<form method="get" action="/firewall/exposure-audit" class="card"><div class="row">
+<label>Finding <select name="finding_type"><option value="">All findings</option>{% for k, v in TYPES.items() %}<option value="{{k}}" {{'selected' if f.finding_type==k}}>{{v}}</option>{% endfor %}</select></label>
+<label>Severity <select name="severity"><option value="">All severities</option>{% for s in SEVERITIES %}<option value="{{s}}" {{'selected' if f.severity==s}}>{{s|capitalize}}</option>{% endfor %}</select></label>
+<label>Vendor <select name="vendor"><option value="">All vendors</option>{% for k, v in VENDORS.items() %}<option value="{{k}}" {{'selected' if f.vendor==k}}>{{v}}</option>{% endfor %}</select></label>
+<label>Server or firewall number <input name="asset_id" inputmode="numeric" value="{{f.asset_id or ''}}"></label>
+<button class="btn">Filter</button> <a href="/firewall/exposure-audit">Clear</a>
+<a class="btn" href="/firewall/exposure-audit.csv?finding_type={{f.finding_type}}&amp;severity={{f.severity}}&amp;vendor={{f.vendor}}&amp;asset_id={{f.asset_id or ''}}">Download CSV</a>
+</div></form>
+<p class="legend">Showing {{shown}} of {{summary.total}} findings.</p>
+<table>
+<tr><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Vendor</th><th scope="col">Rule</th><th scope="col">Server</th><th scope="col">Port</th><th scope="col">Listening</th><th scope="col">Host firewall</th><th scope="col">What this means and what to do</th></tr>
+{% for r in rows %}<tr>
+<td><span class="pill {{'red' if r.severity in ('critical','high') else 'yellow' if r.severity in ('medium','low') else 'grey'}}">{{r.severity|capitalize}}</span></td>
+<td>{{r.finding_label}}</td>
+<td>{{r.vendor_label}}{% if r.firewall %}<br><small>{{r.firewall}}</small>{% endif %}</td>
+<td>{% if r.rule %}{{r.rule}}<br><small>from {{r.source}}</small>{% if r.analysis_id %}<br><a href="/fwrules/{{r.analysis_id}}">view analysis</a>{% endif %}{% else %}<span class="muted">no perimeter rule</span>{% endif %}</td>
+<td><a href="/assets/{{r.asset_id}}">{{r.host}}</a>{% if r.host_ip %} <span class="muted">({{r.host_ip}})</span>{% endif %}</td>
+<td>{{r.port_label}}</td>
+<td>{{r.listener}}</td>
+<td>{{r.host_fw}}</td>
+<td>{{r.explanation}}<br><small><b>Suggested action:</b> {{r.remediation}}</small></td>
+</tr>{% else %}<tr><td colspan="9" class="muted">No findings match. If nothing has been checked yet, retrieve a firewall config under Firewall rules and make sure servers have listening-port data (agent telemetry or a port scan).</td></tr>{% endfor %}
+</table>
+<h2>How findings are decided</h2>
+<ul>
+<li><b>Stale perimeter allow:</b> a firewall rule lets traffic reach a server port, but nothing on the server listens there, or the server's own firewall blocks it.</li>
+<li><b>Broad perimeter exposure:</b> a firewall rule lets any source reach a port that is listening. Remote administration and database ports are rated highest.</li>
+<li><b>East-west exposure:</b> a server listens on a network address, no perimeter rule explains it, and the host firewall does not restrict it, so other internal systems may reach it.</li>
+<li><b>Verified aligned:</b> a firewall rule from a limited source reaches a listening port. This is informational.</li>
+</ul>
+{% endblock %}

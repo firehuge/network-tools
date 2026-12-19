@@ -51,6 +51,9 @@ CSRF_EXEMPT_EXACT = {
     "/api/agent/enroll",        # one-time enrollment token in the JSON body
     "/api/agent/ingest",        # X-Agent-Token
     "/api/agent/job-result",    # X-Agent-Token
+    "/api/agent/hostfw/report", # X-Agent-Token
+    "/api/agent/telemetry",     # X-Agent-Token
+    "/api/agent/service-restart/report", # X-Agent-Token
     "/api/backups/report",      # X-Backup-Token
     "/api/fim/report",          # X-FIM-Token
     "/api/oncall/trigger",      # X-Page-Token

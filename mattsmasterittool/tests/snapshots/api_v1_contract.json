@@ -1,8 +1,8 @@
 {
   "api_major_version": "1",
   "contract": "MMIT API v1",
-  "path_count": 79,
-  "route_count": 90,
+  "path_count": 80,
+  "route_count": 91,
   "routes": {
     "DELETE /api/v1/dependencies/{dep_id}": {
       "auth_required": true,
@@ -5862,6 +5862,186 @@
       },
       "scopes": [
         "findings:read"
+      ],
+      "security_schemes": [
+        "bearer",
+        "oauth2"
+      ]
+    },
+    "GET /api/v1/firewall/exposure-audit": {
+      "auth_required": true,
+      "operation_id": "listExposureAudit",
+      "pagination": [
+        "limit",
+        "page"
+      ],
+      "parameters": {
+        "query:f_asset_id": {
+          "required": false
+        },
+        "query:f_explanation": {
+          "required": false
+        },
+        "query:f_finding_label": {
+          "required": false
+        },
+        "query:f_finding_type": {
+          "required": false
+        },
+        "query:f_firewall": {
+          "required": false
+        },
+        "query:f_firewall_asset_id": {
+          "required": false
+        },
+        "query:f_host": {
+          "required": false
+        },
+        "query:f_host_fw": {
+          "required": false
+        },
+        "query:f_host_ip": {
+          "required": false
+        },
+        "query:f_id": {
+          "required": false
+        },
+        "query:f_listener": {
+          "required": false
+        },
+        "query:f_org_id": {
+          "required": false
+        },
+        "query:f_port": {
+          "required": false
+        },
+        "query:f_port_label": {
+          "required": false
+        },
+        "query:f_protocol": {
+          "required": false
+        },
+        "query:f_remediation": {
+          "required": false
+        },
+        "query:f_rule": {
+          "required": false
+        },
+        "query:f_severity": {
+          "required": false
+        },
+        "query:f_source": {
+          "required": false
+        },
+        "query:f_vendor": {
+          "required": false
+        },
+        "query:limit": {
+          "required": false
+        },
+        "query:page": {
+          "required": false
+        },
+        "query:q": {
+          "required": false
+        },
+        "query:sort": {
+          "required": false
+        }
+      },
+      "responses": {
+        "200": {
+          "count": "integer",
+          "items": "array",
+          "items[]": "object",
+          "items[].asset_id": "integer",
+          "items[].explanation": "string",
+          "items[].finding_label": "string",
+          "items[].finding_type": "string",
+          "items[].firewall": "string",
+          "items[].firewall_asset_id": "integer",
+          "items[].host": "string",
+          "items[].host_fw": "string",
+          "items[].host_ip": "string",
+          "items[].id": "integer",
+          "items[].listener": "string",
+          "items[].org_id": "integer",
+          "items[].port": "integer",
+          "items[].port_label": "string",
+          "items[].protocol": "string",
+          "items[].remediation": "string",
+          "items[].rule": "string",
+          "items[].severity": "string",
+          "items[].source": "string",
+          "items[].vendor": "string",
+          "next_after_id": "integer,null",
+          "next_page": "integer,null",
+          "total": "integer"
+        },
+        "304": {},
+        "400": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "401": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "403": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        },
+        "429": {
+          "detail": "any",
+          "error": "object",
+          "error.code": "string",
+          "error.details": "array",
+          "error.details[]": "object",
+          "error.details[].loc": "array",
+          "error.details[].loc[]": "any",
+          "error.details[].msg": "string",
+          "error.details[].type": "string",
+          "error.message": "string",
+          "error.request_id": "string",
+          "error.status": "integer",
+          "request_id": "string"
+        }
+      },
+      "scopes": [
+        "compliance:read"
       ],
       "security_schemes": [
         "bearer",

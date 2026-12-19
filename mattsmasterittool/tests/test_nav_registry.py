@@ -100,10 +100,15 @@ def test_acronyms_help_and_details():
     assert not set(det) & menu and all(not R.is_live(p) for p in det.values())
     assert det["/catalog/admin"].roles == R.PAGE_BY_HREF["/catalog"].roles and det["/cmdb/sync"].roles == "platform"
     ok(f"{len(det)} detail rows: known to the guard, never in menus, link visibility follows the parent row")
-    for k in ("knowledge", "on_call", "cloud", "automation"):
+    for k in ("knowledge", "on_call", "cloud"):
         h = R.HUB_BY_KEY[k]; assert len(R.tabs(k, live=False)) == 1 and k not in nav.HUBS, k
         assert nav.hub_tabs(ADMIN, R.tabs(k, live=False)[0][0].href) == [], k
-    ok("Knowledge, On-call, Cloud and Automation are plain menu entries (one page, no tab bar)")
+    ok("Knowledge, On-call and Cloud are plain menu entries (one page, no tab bar)")
+    # Automation gained Agent telemetry and Service restarter, so it is now a small hub with a tab bar.
+    auto = [p.href for p, _x in R.tabs("automation", live=False)]
+    assert auto == ["/jobs", "/agent-telemetry", "/service-restarter"], auto
+    assert [t["h"] for t in nav.hub_tabs(ADMIN, "/jobs")] == auto
+    ok("Automation is a hub with Automation jobs, Agent telemetry and Service restarter tabs")
 
 if __name__ == "__main__":
     for k, f in list(globals().items()):

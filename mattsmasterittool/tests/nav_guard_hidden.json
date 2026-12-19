@@ -6,6 +6,12 @@
   "reason": "JSON or machine endpoint, no page"
  },
  {
+  "path": "/demo/stats",
+  "match": "exact",
+  "kind": "api",
+  "reason": "Unlisted token-gated demo visitor stats page (hosted demo only), intentionally not in navigation"
+ },
+ {
   "path": "/ha/health",
   "match": "exact",
   "kind": "api",
@@ -310,5 +316,11 @@
   "match": "exact",
   "kind": "redirect",
   "reason": "legacy URL that redirects to its page"
+ },
+ {
+  "path": "/firewall/exposure-audit.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "download (CSV, XLSX, PEM, script), no page"
  }
 ]

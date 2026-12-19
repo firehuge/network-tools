@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.49.0-beta.1 - 2026-12-19 (Public Beta)
+
+- **Host-Based Firewall Controller (B-91):** approval-gated desired-state host firewall management for Linux (`nftables` atomic `nft -f -` transaction with top-of-chain loopback + `ct state established,related accept` baseline, `ufw`, `firewalld`) and Windows (Windows Defender Firewall with HMAC-SHA256 signed desired-state verification and outbound `-RemotePort`), `monitor_only` vs. `managed` host modes, `/host-firewall` UI, and `/api/v1/host-firewall*` endpoints (simulated / automated tests).
+- **Agent Telemetry Suite (B-92):** tenant-scoped outbound-only agent ingestion (`/api/agent/telemetry`, `/agent-telemetry`) for listening sockets (`agent_listeners`), NICs (`agent_nics`), routing tables (`agent_routes`), host hygiene (`agent_hygiene` with private-key scrubbing and weak SSH key escalation), local certificates (`agent_local_certs`), and SBOM snapshots (`agent_sbom_snapshots`), plus `agent/mmit-agent.sh` (Linux collector) and Windows PowerShell / Python agent telemetry support.
+- **Perimeter vs. Host Exposure Cross-Check (B-93):** correlates enabled PAN-OS, FortiGate, and Junos perimeter allow rules against host listening ports (`agent_listeners` / `host_listening_ports` / `asset_ports`) and B-91 host firewall policy (`managed` vs. `monitor_only`), classifying `stale_perimeter_allow`, `broad_perimeter_exposure`, `east_west_exposure`, and `verified_exposure`, with `/firewall/exposure-audit`, formula-safe CSV export (`/firewall/exposure-audit.csv`), and read-only `GET /api/v1/firewall/exposure-audit` (simulated / automated tests).
+- **Approval-Gated Service Restarter (B-94):** per-host service restart allowlist, strict service-name validation and critical-service denylist (`sshd`, `systemd-journald`, `mmit-agent`, `WinDefend`, etc.), two-person approval workflow (self-approval blocked with HTTP 403), HMAC-SHA256 signed job dispatch (`/api/agent/service-restart/pending`, `/report`), full audit trail, and `/service-restarter` UI (simulated / automated tests).
+- **Firewall & Network Port Requirements:** updated [docs/FIREWALL-PORTS.md](docs/FIREWALL-PORTS.md) and [docs/security/MMIT-PPSM.md](docs/security/MMIT-PPSM.md) for B-91, B-92, B-93, and B-94 (B-91/B-92/B-94 ride over the existing outbound agent HTTPS channel on TCP 443/8443 with zero new inbound agent ports; B-93 is read-only correlation with zero new ports).
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
+
 ## 0.48.1-beta.1 - 2026-12-19 (Public Beta)
 
 - **Mobile & PWA polish:** installable web app manifest (`/static/manifest.webmanifest`) with self-hosted 180/192/512 PNG icons and Apple touch icon, `viewport-fit=cover` and `theme-color` metadata; phone-width layout adds a top-bar search button that opens quick jump, a dimmed backdrop and Escape-to-close for the slide-out navigation, swipeable hub tabs, touch-scrollable wide tables, and prevents horizontal page overflow.

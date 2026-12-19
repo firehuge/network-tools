@@ -1,0 +1,82 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Approval-gated service restarter</h1>
+<p class="muted">Restart allowlisted host services without arbitrary shell execution. Requests require two-person approval before the agent pulls a signed restart job and reports pre/post service state.</p>
+
+{% if can_request %}
+<form method="post" action="/service-restarter/request" class="card">
+  <h2>Request a service restart</h2>
+  <label for="req_asset">Host</label>
+  <select id="req_asset" name="asset_id" required>
+    {% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}
+  </select>
+  <label for="req_svc">Allowlisted service</label>
+  <input id="req_svc" name="service_name" placeholder="nginx.service" required>
+  <label for="req_reason">Reason</label>
+  <input id="req_reason" name="reason" placeholder="Worker pool stalled after config reload" required>
+  <label for="req_ticket">Ticket / change ref</label>
+  <input id="req_ticket" name="ticket_ref" placeholder="INC-1042">
+  <button type="submit">Submit for approval</button>
+</form>
+{% endif %}
+
+<h2>Restart jobs</h2>
+<table class="stack">
+  <tr><th>ID</th><th>Host</th><th>Service</th><th>Reason / Ticket</th><th>Status</th><th>Requested by</th><th>Approved / Rejected</th><th>Pre &rarr; Post (Exit)</th><th>Action</th></tr>
+  {% for j in jobs %}
+  <tr>
+    <td>#{{j.id}}</td>
+    <td>{{j.asset_name}}</td>
+    <td><code>{{j.service_name}}</code> <span class="muted">({{j.platform}})</span></td>
+    <td>{{j.reason}}{% if j.ticket_ref %} <span class="muted">[{{j.ticket_ref}}]</span>{% endif %}</td>
+    <td><b>{{j.status}}</b></td>
+    <td>{{j.requested_by}}<br><span class="muted">{{j.requested_ts}}</span></td>
+    <td>{% if j.approved_by %}{{j.approved_by}} ({{j.approved_ts}}){% elif j.rejected_by %}Rejected by {{j.rejected_by}}{% else %}<span class="muted">Waiting</span>{% endif %}</td>
+    <td>{% if j.completed_ts %}<code>{{j.pre_state or '?'}}</code> &rarr; <code>{{j.post_state or '?'}}</code> ({{j.exit_code}}){% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>
+      {% if j.status == 'pending' and can_approve %}
+        {% if j.can_self_approve %}
+        <form method="post" action="/service-restarter/jobs/{{j.id}}/approve"><input name="decision_note" placeholder="Approval note"><button type="submit">Approve</button></form>
+        {% else %}
+        <span class="muted">Awaiting second approver</span>
+        {% endif %}
+        <form method="post" action="/service-restarter/jobs/{{j.id}}/reject"><input name="decision_note" placeholder="Rejection note"><button type="submit">Reject</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="9" class="muted">No service restart jobs yet.</td></tr>{% endfor %}
+</table>
+
+<h2>Per-host service allowlist</h2>
+<p class="muted">Protected services denylisted by default: {% for d in denylist_sample %}<code>{{d}}</code> {% endfor %}.</p>
+<table class="stack">
+  <tr><th>Host</th><th>Service</th><th>Platform</th><th>Notes</th><th>Added by</th><th></th></tr>
+  {% for al in allowlist %}
+  <tr>
+    <td>{{al.asset_name}}</td>
+    <td><code>{{al.service_name}}</code></td>
+    <td>{{al.platform}}</td>
+    <td>{{al.notes}}</td>
+    <td>{{al.added_by}} <span class="muted">{{al.added_ts}}</span></td>
+    <td>{% if can_approve %}<form method="post" action="/service-restarter/allowlist/{{al.id}}/delete"><button type="submit">Remove</button></form>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="muted">No services allowlisted yet.</td></tr>{% endfor %}
+</table>
+
+{% if can_approve %}
+<form method="post" action="/service-restarter/allowlist" class="card">
+  <h3>Add allowlisted service</h3>
+  <label for="al_asset">Host</label>
+  <select id="al_asset" name="asset_id" required>
+    {% for a in assets %}<option value="{{a.id}}">{{a.name}}</option>{% endfor %}
+  </select>
+  <label for="al_svc">Service name</label>
+  <input id="al_svc" name="service_name" placeholder="nginx.service" required>
+  <label for="al_plat">Platform</label>
+  <select id="al_plat" name="platform"><option value="linux">Linux (systemd)</option><option value="windows">Windows</option></select>
+  <label for="al_notes">Notes</label>
+  <input id="al_notes" name="notes" placeholder="Web reverse proxy">
+  <button type="submit">Add to allowlist</button>
+</form>
+{% endif %}
+{% endblock %}

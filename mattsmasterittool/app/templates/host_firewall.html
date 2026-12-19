@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}
+<h1>Host firewall</h1>
+<p class="legend">Every server starts in <b>Monitor-Only</b>: the MMIT agent reports a read-only inventory of the host firewall and never changes it. Switch a server to <b>Managed</b> to let approved rules be applied, only inside the dedicated MMIT namespace (Linux <code>table inet mmit_managed</code>, Windows group <code>MMIT-Managed</code>, macOS pf anchor <code>mmit_managed</code>).</p>
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<p>{% if catalog_id %}<a class="btn" href="/catalog?open={{catalog_id}}">Request a host firewall rule</a>{% else %}<a class="btn" href="/catalog">Request something</a>{% endif %}</p>
+<table>
+<tr><th>Server</th><th>Mode</th><th>Backend</th><th>Drift</th><th>Last report</th><th>Managed rules</th><th>Read-only inventory</th>{% if can_toggle %}<th>Change mode</th>{% endif %}</tr>
+{% for h in hosts %}<tr id="host-{{h.asset_id}}">
+<td><a href="/assets/{{h.asset_id}}">{{h.name}}</a>{% if h.ip %} <span class="muted">({{h.ip}})</span>{% endif %}{% if not h.has_agent %} <span class="pill grey">no agent</span>{% endif %}</td>
+<td>{% if h.mode == 'managed' %}<span class="pill green">Managed</span>{% else %}<span class="pill grey">Monitor-Only</span>{% endif %}</td>
+<td>{{h.backend or 'not reported yet'}}</td>
+<td>{% if h.drift %}<span class="pill red">Drift</span>{% elif h.mode == 'managed' and h.last_sync %}<span class="pill green">In sync</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td>{{h.last_sync or '—'}}{% if h.last_status %} · {{h.last_status}}{% endif %}</td>
+<td>{% if h.rules %}<ul>{% for r in h.rules %}<li>#{{r.id}} {{r.action}} {{r.direction}} {{r.protocol}}/{{r.port}} {{r.remote_cidr}} · <span class="pill {{'green' if r.status=='applied' else 'yellow' if r.status in ('approved','pending_approval') else 'grey'}}">{{r.status}}</span>{% if r.expires_at %} · expires {{r.expires_at}}{% endif %}{% if r.change_id %} · <a href="/changes/{{r.change_id}}">change #{{r.change_id}}</a>{% endif %}</li>{% endfor %}</ul>{% else %}<span class="muted">none</span>{% endif %}</td>
+<td>{% if h.inventory %}<details><summary>{{h.inventory.backend or 'inventory'}} · {{(h.inventory.tables or [])|length}} tables</summary>
+{% if h.inventory.default_policies %}<div class="small">Default policies: {% for k, v in h.inventory.default_policies.items() %}{{k}}={{v}} {% endfor %}</div>{% endif %}
+{% if h.inventory.profiles %}<div class="small">Profiles: {% for p in h.inventory.profiles %}{{p}} {% endfor %}</div>{% endif %}
+<pre>{{(h.inventory.rules or [])|join('\n')}}</pre></details>{% else %}<span class="muted">no inventory reported</span>{% endif %}</td>
+{% if can_toggle %}<td><form method="post" action="/host-firewall/{{h.asset_id}}/mode"><input type="hidden" name="csrf_token" value="{{csrf}}">
+{% if h.mode == 'managed' %}<button class="btn small" name="mode" value="monitor_only">Switch to Monitor-Only</button>{% else %}<button class="btn small" name="mode" value="managed">Switch to Managed</button>{% endif %}</form></td>{% endif %}
+</tr>{% else %}<tr><td colspan="8" class="muted">No servers with an MMIT agent or host firewall rules yet.</td></tr>{% endfor %}
+</table>
+<h2>Recent agent reports</h2>
+<table><tr><th>#</th><th>Server</th><th>When</th><th>Mode</th><th>Backend</th><th>Result</th><th>Drift</th></tr>
+{% for s in syncs %}<tr><td>{{s.id}}</td><td><a href="/assets/{{s.asset_id}}">{{s.asset_id}}</a></td><td>{{s.ts}}</td><td>{{s.mode}}</td><td>{{s.backend}}</td><td>{{s.status}}</td><td>{% if s.drift %}<span class="pill red">Drift</span>{% else %}<span class="pill green">No</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No reports yet.</td></tr>{% endfor %}</table>
+{% endblock %}

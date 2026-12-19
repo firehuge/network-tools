@@ -1,6 +1,6 @@
 # MMIT Firewall & Network Port Requirements
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.48.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.49.0-beta.1`+)  
 **Audience:** Network engineers, firewall administrators, and ISSOs deploying MMIT into segmented or air-gapped networks.
 
 All ports below use **industry-standard defaults**. Only open the rules needed for the features, agents, and integrations you actually enable — MMIT is offline-first and makes **zero** external connections unless an administrator explicitly configures an integration or clicks **Check for updates**.
@@ -14,11 +14,15 @@ All ports below use **industry-standard defaults**. Only open the rules needed f
 | Feature / Source | Direction | Protocol | Default Port | Notes |
 |---|---|---|---|---|
 | **Web UI, Customer Portal, REST API (`/api/v1/*`) & Inbound Webhooks** | Clients / External callers -> MMIT Reverse Proxy | **TCP** | **443** | Terminates TLS 1.3 at Nginx/Caddy and proxies to `127.0.0.1:8000` (never expose port `8000` directly). |
-| **MMIT Agents** (Linux, macOS, Windows) | Managed endpoints -> MMIT Server | **TCP** | **443** | **Outbound-only** from endpoints (`agent/mmit_agent.py`, `agent/mmit-agent.ps1`) for enrollment, telemetry check-ins, and signed agent self-updates. Zero inbound ports needed on endpoints. |
+| **MMIT Agents** (Linux, macOS, Windows) | Managed endpoints -> MMIT Server | **TCP** | **443** *(or custom proxy port **8443**)* | **Outbound-only** from endpoints (`agent/mmit_agent.py`, `agent/mmit-agent.sh`, `agent/mmit-agent.ps1`) for enrollment, telemetry suite check-ins (B-92: `/api/agent/telemetry`), host firewall desired-state polling & drift reporting (B-91), approval-gated service restart job polling & reporting (B-94: `/api/agent/service-restart/*`), and signed agent self-updates. **Zero inbound ports needed on endpoints.** |
 | **SNMP Trap Receiver** *(optional, `ITOPS_TRAPS=1`)* | Network devices / servers -> MMIT Server | **UDP** | **162** | Standard SNMP trap port. When running unprivileged, MMIT falls back to **UDP 1162** (redirect `162 -> 1162` at host firewall or grant `cap_net_bind_service`). SNMPv3 `authPriv` recommended. |
 | **Syslog Receiver** *(optional, `ITOPS_SYSLOG_PORT`)* | Network devices / servers -> MMIT Server | **UDP / TCP** | **5514** *(or **514** via redirect)* | Defaults to `5514` for non-root operation; redirect standard **UDP/TCP 514 -> 5514** if devices cannot target `5514`. |
 | **NetFlow v5 / v9 / IPFIX** *(optional, `ITOPS_NETFLOW_PORT`)* | Routers / Firewalls -> MMIT Server | **UDP** | **2055** | Set `ITOPS_NETFLOW_PORT=0` to disable. |
 | **sFlow** *(optional, `ITOPS_SFLOW_PORT`)* | Switches / Routers -> MMIT Server | **UDP** | **6343** | Set `ITOPS_SFLOW_PORT=0` to disable. |
+
+> **0.49 Feature Port Summary (B-91 / B-92 / B-93 / B-94):**
+> - **B-91 (Host-Based Firewall Controller), B-92 (Agent Telemetry Suite), and B-94 (Approval-Gated Service Restarter)** all ride over the existing **outbound-only** agent HTTPS channel (**TCP 443**, or custom reverse-proxy port **8443**) from managed endpoints to the MMIT server — **no new inbound ports** are opened on managed hosts or on the MMIT server.
+> - **B-93 (Perimeter vs. Host Exposure Cross-Check)** is a read-only correlation engine operating entirely over already-ingested perimeter firewall analyses and host telemetry inside MMIT — **no new network ports** are required.
 
 ---
 

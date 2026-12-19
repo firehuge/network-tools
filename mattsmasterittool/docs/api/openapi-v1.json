@@ -13760,6 +13760,1278 @@
         ]
       }
     },
+    "/api/v1/firewall/exposure-audit": {
+      "get": {
+        "description": "Read-only, tenant-scoped cross-check of PAN-OS, FortiGate and Junos perimeter allow rules against server listening ports and host firewall rules. Filter with finding_type, severity, vendor and asset_id.",
+        "operationId": "listExposureAudit",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Row number in this audit (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Finding type: stale_perimeter_allow, broad_perimeter_exposure, east_west_exposure, verified_exposure (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Plain-English finding name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Severity: critical, high, medium, low, info (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Perimeter firewall vendor: panos, fortigate, junos (empty for east-west findings) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Perimeter firewall name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_firewall",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Perimeter firewall asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_firewall_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Perimeter rule name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Sources the perimeter rule allows (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_host",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_host_ip",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Protocol (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_protocol",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Port (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_port",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Port with service name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_port_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether the server listens on this port and how that is known (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_listener",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Host firewall state for this port (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_host_fw",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Plain-English explanation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_explanation",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Suggested action (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_remediation",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Server asset",
+                            "type": "integer"
+                          },
+                          "explanation": {
+                            "description": "Plain-English explanation",
+                            "type": "string"
+                          },
+                          "finding_label": {
+                            "description": "Plain-English finding name",
+                            "type": "string"
+                          },
+                          "finding_type": {
+                            "description": "Finding type: stale_perimeter_allow, broad_perimeter_exposure, east_west_exposure, verified_exposure",
+                            "type": "string"
+                          },
+                          "firewall": {
+                            "description": "Perimeter firewall name",
+                            "type": "string"
+                          },
+                          "firewall_asset_id": {
+                            "description": "Perimeter firewall asset",
+                            "type": "integer"
+                          },
+                          "host": {
+                            "description": "Server name",
+                            "type": "string"
+                          },
+                          "host_fw": {
+                            "description": "Host firewall state for this port",
+                            "type": "string"
+                          },
+                          "host_ip": {
+                            "description": "Server address",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Row number in this audit",
+                            "type": "integer"
+                          },
+                          "listener": {
+                            "description": "Whether the server listens on this port and how that is known",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "port": {
+                            "description": "Port",
+                            "type": "integer"
+                          },
+                          "port_label": {
+                            "description": "Port with service name",
+                            "type": "string"
+                          },
+                          "protocol": {
+                            "description": "Protocol",
+                            "type": "string"
+                          },
+                          "remediation": {
+                            "description": "Suggested action",
+                            "type": "string"
+                          },
+                          "rule": {
+                            "description": "Perimeter rule name",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Severity: critical, high, medium, low, info",
+                            "type": "string"
+                          },
+                          "source": {
+                            "description": "Sources the perimeter rule allows",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Perimeter firewall vendor: panos, fortigate, junos (empty for east-west findings)",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List perimeter vs. host exposure findings",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/host-firewall/inventory": {
+      "get": {
+        "description": "Per-server host firewall mode (monitor_only or managed) and the latest read-only inventory reported by the agent.",
+        "operationId": "listHostFirewallInventory",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server (asset) number (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on monitor_only or managed (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_mode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Detected host firewall backend (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_backend",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Inventory reported at (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_inventory_ts",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on 1 when drifted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_drift",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Read-only host firewall inventory (JSON text) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_inventory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Server (asset) number",
+                            "type": "integer"
+                          },
+                          "backend": {
+                            "description": "Detected host firewall backend",
+                            "type": "string"
+                          },
+                          "drift": {
+                            "description": "1 when drifted",
+                            "type": "integer"
+                          },
+                          "inventory": {
+                            "description": "Read-only host firewall inventory (JSON text)",
+                            "type": "string"
+                          },
+                          "inventory_ts": {
+                            "description": "Inventory reported at",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "description": "monitor_only or managed",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List read-only host firewall inventory",
+        "tags": [
+          "Host firewall"
+        ]
+      }
+    },
+    "/api/v1/host-firewall/rules": {
+      "get": {
+        "description": "Agent-managed host firewall rules requested through the Service Catalog, with approval and apply status. Scoped to the token's customers.",
+        "operationId": "listHostFirewallRules",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Rule number (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server (asset) number (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on inbound or outbound (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_direction",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on allow or deny (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_action",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on tcp or udp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_protocol",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Port or port range (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_port",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Remote IP or CIDR (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_remote_cidr",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Business justification (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_description",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on pending_approval, approved, applied, revoked, expired or failed (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked change (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_change_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked ticket (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_ticket_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Expiration date (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expires_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Requester (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_requested_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Approver (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_approved_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Applied at (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_applied_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Ruleset hash when applied (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ruleset_hash",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "action": {
+                            "description": "allow or deny",
+                            "type": "string"
+                          },
+                          "applied_at": {
+                            "description": "Applied at",
+                            "type": "string"
+                          },
+                          "approved_by": {
+                            "description": "Approver",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Server (asset) number",
+                            "type": "integer"
+                          },
+                          "change_id": {
+                            "description": "Linked change",
+                            "type": "integer"
+                          },
+                          "description": {
+                            "description": "Business justification",
+                            "type": "string"
+                          },
+                          "direction": {
+                            "description": "inbound or outbound",
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "description": "Expiration date",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Rule number",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "port": {
+                            "description": "Port or port range",
+                            "type": "string"
+                          },
+                          "protocol": {
+                            "description": "tcp or udp",
+                            "type": "string"
+                          },
+                          "remote_cidr": {
+                            "description": "Remote IP or CIDR",
+                            "type": "string"
+                          },
+                          "requested_by": {
+                            "description": "Requester",
+                            "type": "string"
+                          },
+                          "ruleset_hash": {
+                            "description": "Ruleset hash when applied",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "pending_approval, approved, applied, revoked, expired or failed",
+                            "type": "string"
+                          },
+                          "ticket_id": {
+                            "description": "Linked ticket",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List host firewall rules",
+        "tags": [
+          "Host firewall"
+        ]
+      }
+    },
+    "/api/v1/host-firewall/syncs": {
+      "get": {
+        "description": "Reports sent by host agents: mode, detected backend, ruleset hashes, drift and command output.",
+        "operationId": "listHostFirewallSyncs",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Sync number (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server (asset) number (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Reported at (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ts",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on monitor_only or managed (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_mode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Detected host firewall backend (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_backend",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Reported managed ruleset hash (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ruleset_hash",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Expected managed ruleset hash (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expected_hash",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on 1 when the host differs from the desired ruleset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_drift",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Agent result (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Applied command output (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_output",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Server (asset) number",
+                            "type": "integer"
+                          },
+                          "backend": {
+                            "description": "Detected host firewall backend",
+                            "type": "string"
+                          },
+                          "drift": {
+                            "description": "1 when the host differs from the desired ruleset",
+                            "type": "integer"
+                          },
+                          "expected_hash": {
+                            "description": "Expected managed ruleset hash",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Sync number",
+                            "type": "integer"
+                          },
+                          "mode": {
+                            "description": "monitor_only or managed",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "output": {
+                            "description": "Applied command output",
+                            "type": "string"
+                          },
+                          "ruleset_hash": {
+                            "description": "Reported managed ruleset hash",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Agent result",
+                            "type": "string"
+                          },
+                          "ts": {
+                            "description": "Reported at",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List host firewall agent sync reports",
+        "tags": [
+          "Host firewall"
+        ]
+      }
+    },
     "/api/v1/integrations/jira-pagerduty": {
       "get": {
         "operationId": "listJiraPagerDutyConnections",
@@ -22278,7 +23550,13 @@
       "name": "Findings"
     },
     {
+      "name": "Firewall"
+    },
+    {
       "name": "GRC"
+    },
+    {
+      "name": "Host firewall"
     },
     {
       "name": "IPAM"
