@@ -70,6 +70,9 @@ else
   python3 scripts/set_release_channel.py "$D" "$CHANNEL" >/dev/null
 fi
 
+# Hosted public demo mode stays private: never ship its module, its test, or the full demo seeder (both staging modes).
+rm -rf "$D/app/demo_mode.py" "$D/tests/test_demo_mode.py" "$D/scripts/seed_full_demo.py"
+
 # Drop any MODULES name whose app/p4/<name>.py is missing from the staged copy (held-back modules such as iosxe), for both staging modes.
 python3 scripts/strip_held_modules.py "$D"
 

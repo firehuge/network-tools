@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.48.1-beta.1 - 2026-12-19 (Public Beta)
+
+- **Mobile & PWA polish:** installable web app manifest (`/static/manifest.webmanifest`) with self-hosted 180/192/512 PNG icons and Apple touch icon, `viewport-fit=cover` and `theme-color` metadata; phone-width layout adds a top-bar search button that opens quick jump, a dimmed backdrop and Escape-to-close for the slide-out navigation, swipeable hub tabs, touch-scrollable wide tables, and prevents horizontal page overflow.
+- **Fixed:** `/integrations/jira-pagerduty` rendered a blank page (template used the wrong base block).
+- **Fixed:** Timesheet "Code (optional)" and other form dropdowns showed raw option data instead of clean labels.
+- **Fixed:** `/sysadmin/ad` returned HTTP 500 when the configured LDAPS directory was unreachable; it now shows "Directory unreachable" with the connection error.
+- **Fixed:** `install/server/install.sh` aborted on a fresh install under `set -euo pipefail` when `/etc/nginx/mmit-tls.conf` did not exist yet.
+- **Release staging:** the hosted public demo mode (its module, its test, and the full demo seeder) is held back from public releases and flagged by the public-tree check.
+- **FIPS:** tested on Rocky 9 FIPS; Rocky 10 untested.
+
 ## 0.48.0-beta.1 - 2026-12-18 (Public Beta)
 
 - **Service Dependency Map & Change Blast-Radius (B-34):** tenant-scoped asset/service dependency tracking, cycle-safe multi-hop blast-radius calculation, an offline SVG dependency map (`/service-map`), a blast-radius preview on Change Requests, and `/api/v1/dependencies*` plus `/api/v1/changes/{cid}/blast-radius` (simulated / automated tests).

@@ -146,4 +146,20 @@ tpl = (ROOT / "app/templates/jira_pagerduty.html").read_text()
 assert "style=" not in tpl.lower()
 assert '<th scope="col">' in tpl
 print("PASS 6: template is CSP-clean (no inline style=) and WCAG-friendly (th scope=col)")
+
+# 7. Regression: the page body renders (template must extend base.html's "body" block, not "content")
+import re as _re
+assert '{% block body %}' in tpl and '{% block content %}' not in tpl
+_PW = "JiraAdmin!2026#Strong"
+with db.conn() as c:
+    c.execute("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,?)",
+              ("jp_admin", db.hashpw(_PW), "jp admin", "jp@example.test", "Admin", 1))
+web = TestClient(m.app)
+_tok = _re.search(r'name="csrf_token"[^>]*value="([^"]+)"', web.get("/login").text)
+_r = web.post("/login", data={"username": "jp_admin", "password": _PW, **({"csrf_token": _tok.group(1)} if _tok else {})}, follow_redirects=False)
+assert _r.status_code == 303, _r.status_code
+page = web.get("/integrations/jira-pagerduty")
+assert page.status_code == 200, page.status_code
+assert "Jira Cloud" in page.text and "PagerDuty" in page.text, "connector page body is blank"
+print("PASS 7: GET /integrations/jira-pagerduty renders 200 with the Jira Cloud and PagerDuty sections")
 print("ALL B-38 JIRA & PAGERDUTY TESTS PASS")

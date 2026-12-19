@@ -227,6 +227,8 @@ def ad_home(request: Request, did: int = 0, msg: str = "", u=Depends(user)):
     if d:
         try: c = connect(d); users_ = list_users(d, c); groups_ = list_groups(d, c)
         except HTTPException as e: err = e.detail
+        except Exception as e:   # unreachable host, TLS failure, timeout: show the problem instead of a 500
+            err = f"Directory unreachable: could not connect to {d.get('url') or 'the directory'} ({type(e).__name__}). Check the host, port, and certificate settings."
     grants = q("SELECT p.*, o.name oname FROM rbac_perms p LEFT JOIN orgs o ON o.id=p.org_id WHERE perm=? ORDER BY p.username, o.name", (PERM,)) if u.get("is_platform_admin") else []
     aud = q("SELECT * FROM ad_audit WHERE dir_id=? ORDER BY id DESC LIMIT 50", (d["id"],)) if d else []
     orgs = q("SELECT id, name FROM orgs ORDER BY name") if u.get("is_platform_admin") else []

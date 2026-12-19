@@ -139,6 +139,15 @@ def test_timekeep():
     assert r.status_code in (302, 303) and q("SELECT 1 FROM ts_entries WHERE username='tk_emp' AND day=? AND note='grid'", (td.isoformat(),), one=True)
     assert CL["tk_fin"].get("/time/codes").status_code == 200 and CL["tk_adm"].get("/time/approve").status_code == 200
     ok("pages: customer-side 403 everywhere; employee can't approve or set codes; reports render, CSV / XLSX export; certify + approve via forms; weekly grid entry")
+    # Regression: select options given as {"value", "label"} dicts render as clean <option>s, never as a Python dict string
+    for _url in ("/time", "/time/reports"):
+        _t = CL["tk_fin"].get(_url).text if _url.endswith("reports") else CL["tk_emp"].get(_url).text
+        assert "{'value':" not in _t and "{&#39;value&#39;:" not in _t, _url
+    _t = CL["tk_emp"].get("/time").text
+    assert '<option value="" selected>(same)</option>' in _t or '<option value="">(same)</option>' in _t, 'Code (optional) dropdown should offer a plain (same) choice'
+    assert f'<option value="{direct}"' in _t and "TK-DIRECT (Direct)" in _t, "charge code options should carry the id as value and the code as label"
+    assert "TK-DIRECT ({&#39;" not in _t
+    ok("dropdowns: /time renders (same) and charge-code labels cleanly, no raw dict strings on /time or /time/reports")
     print("ALL TIMEKEEP UNIT PASS")
 
 if __name__ == "__main__": test_timekeep()

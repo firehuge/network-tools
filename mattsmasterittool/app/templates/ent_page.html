@@ -24,7 +24,7 @@
 {% if f.title %}<strong>{{ f.title }}</strong>{% endif %}
 {% for fd in f.fields %}
 {% if fd.type == 'hidden' %}<input type="hidden" name="{{ fd.name }}" value="{{ fd.value or '' }}">
-{% elif fd.type == 'select' %}<label>{{ fd.label }} <select name="{{ fd.name }}">{% for o in fd.options %}<option value="{{ o }}"{% if o == fd.value %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+{% elif fd.type == 'select' %}<label>{{ fd.label }} <select name="{{ fd.name }}">{% for o in fd.options %}{% if o is mapping %}<option value="{{ o.value }}"{% if o.value|string == (fd.value if fd.value is not none else '')|string %} selected{% endif %}>{{ o.label }}</option>{% else %}<option value="{{ o }}"{% if o == fd.value %} selected{% endif %}>{{ o }}</option>{% endif %}{% endfor %}</select></label>
 {% elif fd.type == 'textarea' %}<label>{{ fd.label }} <textarea name="{{ fd.name }}" rows="{{ fd.rows or 3 }}" cols="60"{% if fd.required %} required{% endif %}>{{ fd.value or '' }}</textarea></label>
 {% elif fd.type == 'checkbox' %}<label><input type="checkbox" name="{{ fd.name }}" value="1"{% if fd.value %} checked{% endif %}> {{ fd.label }}</label>
 {% else %}<label>{{ fd.label }} <input type="{{ fd.type or 'text' }}" name="{{ fd.name }}" value="{{ fd.value if fd.value is not none else '' }}"{% if fd.size %} size="{{ fd.size }}"{% endif %}{% if fd.required %} required{% endif %}{% if fd.type == 'password' %} autocomplete="current-password"{% endif %}{% if fd.type == 'number' %} step="any"{% endif %}></label>

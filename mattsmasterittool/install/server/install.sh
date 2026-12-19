@@ -171,7 +171,7 @@ if [ "$SHARED" = 1 ]; then
 mkdir -p /etc/ssl/mmit
 # TLS profile (B-20): explicit choice > the profile already in use (an upgrade never changes it) > default
 TLSD="$HERE/../tls"
-[ -n "$TLS_PROFILE" ] || TLS_PROFILE="$(sed -n 's/^# mmit-tls-profile: //p' /etc/nginx/mmit-tls.conf 2>/dev/null | head -1)"
+if [ -z "$TLS_PROFILE" ] && [ -f /etc/nginx/mmit-tls.conf ]; then TLS_PROFILE="$(sed -n 's/^# mmit-tls-profile: //p' /etc/nginx/mmit-tls.conf | head -1 || true)"; fi
 TLS_PROFILE="${TLS_PROFILE:-default}"; [ -f "$TLSD/$TLS_PROFILE.conf" ] || { echo "TLS profile $TLS_PROFILE not found in $TLSD"; exit 1; }
 if [ "$TLS_PROFILE" != default ]; then
   NGV="$(nginx -v 2>&1 | sed -n 's#.*nginx/\([0-9.]*\).*#\1#p')"
