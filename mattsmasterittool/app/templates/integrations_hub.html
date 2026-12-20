@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Integrations Hub</h1>
+<p class="muted">Unified health, configuration status, ownership, and one-click connection testing across all 12 MMIT connectors. All integrations remain off by default until explicitly enabled.</p>
+
+{% if msg %}<div class="msg" role="status">{{ msg }}</div>{% endif %}
+{% if err %}<div class="err" role="alert">{{ err }}</div>{% endif %}
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Total Connectors</div>
+    <div class="kpi-value">{{ summary.total }}</div>
+    <div class="muted">{{ summary.org_name }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Healthy</div>
+    <div class="kpi-value">{{ summary.healthy }}</div>
+    <div class="muted">{{ summary.enabled }} enabled</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Degraded</div>
+    <div class="kpi-value">{{ summary.degraded }}</div>
+    <div class="muted">Configured / untested or disabled</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Error</div>
+    <div class="kpi-value">{{ summary.error }}</div>
+    <div class="muted">Failed latest check or sync</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Unconfigured</div>
+    <div class="kpi-value">{{ summary.unconfigured }}</div>
+    <div class="muted">Off by default</div>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="/integrations/hub" class="row">
+    <input type="hidden" name="org_id" value="{{ org_id }}">
+    <label for="ihub-state">Health state</label>
+    <select id="ihub-state" name="state">
+      <option value="">All states</option>
+      {% for st in valid_states %}
+      <option value="{{ st }}" {{ 'selected' if filter_state == st }}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <label for="ihub-q">Search</label>
+    <input id="ihub-q" name="q" value="{{ filter_q }}" placeholder="Connector, category, owner...">
+    <button type="submit" class="btn sm">Filter</button>
+    <a class="btn sm sec" href="/integrations/hub?org_id={{ org_id }}">Reset</a>
+    <a class="btn sm sec" href="/integrations/hub/export.csv?org_id={{ org_id }}&amp;state={{ filter_state }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn sm sec" href="/integrations/hub/export.json?org_id={{ org_id }}&amp;state={{ filter_state }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Connectors (Alphabetical)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Connector</th>
+        <th scope="col">Category</th>
+        <th scope="col">Scope</th>
+        <th scope="col">Owner</th>
+        <th scope="col">Status</th>
+        <th scope="col">Health</th>
+        <th scope="col">Last Success</th>
+        <th scope="col">Last Error</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in connectors %}
+      <tr>
+        <td><strong>{{ c.connector_name }}</strong></td>
+        <td>{{ c.category }}</td>
+        <td>{{ c.scope_label }}</td>
+        <td>{{ c.owner }}</td>
+        <td>{{ 'Enabled' if c.enabled else 'Off' }}</td>
+        <td><span class="badge">{{ c.health_state }}</span></td>
+        <td>{{ c.last_success_at or '—' }}</td>
+        <td>{{ c.last_error or '—' }}</td>
+        <td>
+          <a class="btn sm sec" href="{{ c.config_url }}">Configure</a>
+          {% if can_write %}
+          <form method="post" action="/integrations/hub/test/{{ c.connector_key }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="org_id" value="{{ org_id }}">
+            <button type="submit" class="btn sm">Test</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="muted">No connectors match the current filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Recent Health Checks</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Timestamp</th>
+        <th scope="col">Connector</th>
+        <th scope="col">State</th>
+        <th scope="col">HTTP</th>
+        <th scope="col">Message</th>
+        <th scope="col">Tested By</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for chk in checks %}
+      <tr>
+        <td>{{ chk.tested_at }}</td>
+        <td>{{ chk.connector_name }}</td>
+        <td><span class="badge">{{ chk.health_state }}</span></td>
+        <td>{{ chk.http_status or '—' }}</td>
+        <td>{{ chk.message or '—' }}</td>
+        <td>{{ chk.tested_by }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No health checks recorded yet for this organization.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

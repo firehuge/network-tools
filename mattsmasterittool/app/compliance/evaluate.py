@@ -237,6 +237,21 @@ def evaluate_vendor_config(vendor: str, cfg: str, *, asset_id: Optional[int] = N
     elif vendor == "paloalto":
         from . import block_parser
         out = block_parser.eval_pan_block_rules(norm, out)
+    elif vendor in ("juniper", "junos"):
+        from . import block_parser
+        out = block_parser.eval_junos_block_rules(norm, out)
+    elif vendor == "pfsense":
+        from . import block_parser
+        out = block_parser.eval_pfsense_block_rules(norm, out)
+    elif vendor == "ftd":
+        from . import block_parser
+        out = block_parser.eval_ftd_block_rules(norm, out)
+    elif vendor == "mikrotik":
+        from . import block_parser
+        out = block_parser.eval_mikrotik_block_rules(norm, out)
+    elif vendor == "vyos":
+        from . import block_parser
+        out = block_parser.eval_vyos_block_rules(norm, out)
     if ctx:
         out = _apply_profile_overrides(vendor, norm, out, ctx)
     return out

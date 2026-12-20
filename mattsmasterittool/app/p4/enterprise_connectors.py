@@ -786,6 +786,29 @@ def run_ansible_playbook(
             (q_status, int(bool(check_mode)), summary, finished, int(queue_job_id)),
         )
 
+    try:
+        from . import auto_evidence
+        auto_evidence.emit_operational_evidence(
+            org_id=int(org_id),
+            event_type="ansible_run",
+            source_id=f"ansible-run:{int(run_id)}",
+            title=f"Ansible Playbook Run #{int(run_id)}: {playbook.strip()} ({status})",
+            summary=f"Playbook={playbook.strip()} targets={len(valid_targets)} check_mode={bool(check_mode)} rc={rc} status={status}",
+            actor=str(actor or "system"),
+            controls=("CM-3", "SI-2"),
+            payload={
+                "run_id": int(run_id),
+                "queue_job_id": int(queue_job_id) if queue_job_id is not None else None,
+                "playbook": playbook.strip(),
+                "status": status,
+                "rc": rc,
+                "target_count": len(valid_targets),
+                "check_mode": bool(check_mode),
+                "extra_vars_masked": masked_vars,
+            },
+        )
+    except Exception:
+        pass
     return {
         "id": run_id,
         "org_id": int(org_id),
@@ -1167,7 +1190,7 @@ def _authorize_web(u: dict, org_id: int | None) -> int:
             raise HTTPException(403, "Cross-tenant access denied")
         return int(org_id)
     if allowed:
-        return int(allowed[0])
+        return int(sorted(allowed)[0])
     if u.get("is_platform_admin"):
         row = q("SELECT id FROM orgs ORDER BY id LIMIT 1", one=True)
         return int(row["id"]) if row else 1

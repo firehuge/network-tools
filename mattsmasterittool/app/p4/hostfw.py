@@ -463,6 +463,31 @@ async def agent_report(request: Request, x_agent_token: str = Header(""), author
             ex("UPDATE host_fw_rules SET status='failed', applied_output=?, updated_ts=? WHERE id=?", (output, now(), r["id"]))
             _note_change(r["change_id"], "Host firewall rule #%s NOT applied on server #%s: %s (commit-confirm rollback).\n%s" % (
                 r["id"], aid, status, output))
+    if mode == "managed" and status in ("applied", "rolled_back", "failed"):
+        try:
+            from . import auto_evidence
+            auto_evidence.emit_operational_evidence(
+                org_id=int(org_id or 1),
+                event_type="host_fw_push",
+                source_id=f"hostfw-sync:{sid}",
+                title=f"Host Firewall Push on Asset #{aid} ({status})",
+                summary=f"Backend={backend or 'unknown'} status={status} applied_rules={len(applied)} drift={bool(drift)}",
+                actor=f"agent:{aid}",
+                controls=("CM-3",),
+                payload={
+                    "sync_id": int(sid),
+                    "asset_id": int(aid),
+                    "mode": mode,
+                    "backend": backend,
+                    "status": status,
+                    "drift": bool(drift),
+                    "ruleset_hash": reported or "",
+                    "expected_hash": expected or "",
+                    "applied_rule_ids": applied,
+                },
+            )
+        except Exception:
+            pass
     return {"status": "ok", "sync_id": sid, "mode": mode, "drift": bool(drift), "applied_rules": applied}
 
 

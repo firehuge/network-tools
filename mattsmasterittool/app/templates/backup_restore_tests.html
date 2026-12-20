@@ -48,6 +48,59 @@
 </div>
 {% endif %}
 
+
+<div class="card">
+  <h2>Scheduled Restore Verification</h2>
+  <p class="muted">Off by default. When enabled, the background scheduler automatically verifies the selected backup in an isolated scratch directory on the configured cadence and records CP-9 evidence in the Evidence Vault.</p>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Status</th>
+        <th scope="col">Cadence</th>
+        <th scope="col">Backup Selector</th>
+        <th scope="col">Failure Alerts</th>
+        <th scope="col">Next Run (UTC)</th>
+        <th scope="col">Last Run (UTC)</th>
+        <th scope="col">Last Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="badge {{ 'ok' if schedule.enabled else 'muted' }}">{{ "ENABLED" if schedule.enabled else "DISABLED" }}</span></td>
+        <td>{{ schedule.cadence | title }}</td>
+        <td><code>{{ schedule.backup_selector }}</code></td>
+        <td>{{ "Enabled" if schedule.alert_on_failure else "Disabled" }}</td>
+        <td>{{ schedule.next_run_at or "-" }}</td>
+        <td>{{ schedule.last_run_at or "-" }}</td>
+        <td>
+          {% if schedule.last_status %}
+          <span class="badge {{ 'ok' if schedule.last_status == 'pass' else 'bad' }}">{{ schedule.last_status | upper }}</span>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  {% if can_write %}
+  <form method="post" action="/backups/restore-tests/schedule">
+    <label for="sched_cadence">Schedule Cadence</label>
+    <select id="sched_cadence" name="cadence">
+      <option value="disabled"{% if schedule.cadence == "disabled" %} selected{% endif %}>Disabled</option>
+      <option value="monthly"{% if schedule.cadence == "monthly" %} selected{% endif %}>Monthly</option>
+      <option value="weekly"{% if schedule.cadence == "weekly" %} selected{% endif %}>Weekly</option>
+    </select>
+    <label for="sched_selector">Backup Selector (<code>latest</code> or filename/glob pattern)</label>
+    <input id="sched_selector" type="text" name="backup_selector" value="{{ schedule.backup_selector }}" maxlength="120" autocomplete="off">
+    <label for="sched_alert">
+      <input id="sched_alert" type="checkbox" name="alert_on_failure" value="1"{% if schedule.alert_on_failure %} checked{% endif %}>
+      Emit alert on scheduled restore failure
+    </label>
+    <button type="submit" class="btn primary">Save Schedule</button>
+  </form>
+  {% endif %}
+</div>
+
 <div class="card">
   <h2>Available Local Backups</h2>
   <table>

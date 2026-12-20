@@ -1,0 +1,122 @@
+{% extends "base.html" %}{% block body %}
+<h1>Automated Compliance Evidence Pipeline</h1>
+<p class="muted">Deterministic SHA-256 operational evidence automatically sealed into the Evidence Vault when governed workflows complete (approved changes, host firewall pushes, service restarts, Ansible playbook runs, and backup restore verification). Sensitive values are redacted before hashing.</p>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Total Sealed Events</div>
+    <div class="kpi-value">{{ summary.total_events }}</div>
+    <div class="muted">{{ summary.org_name }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">NIST CM-3</div>
+    <div class="kpi-value">{{ summary.by_control.get("CM-3", 0) }}</div>
+    <div class="muted">Configuration change control</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">NIST SI-2</div>
+    <div class="kpi-value">{{ summary.by_control.get("SI-2", 0) }}</div>
+    <div class="muted">Flaw remediation &amp; automation</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">NIST CP-9</div>
+    <div class="kpi-value">{{ summary.by_control.get("CP-9", 0) }}</div>
+    <div class="muted">Backup restore verification</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Coverage by Operational Workflow</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Workflow</th>
+        <th scope="col">Event Type</th>
+        <th scope="col">Sealed Evidence Count</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for et in event_types %}
+      <tr>
+        <td>{{ event_type_labels.get(et, et) }}</td>
+        <td><code>{{ et }}</code></td>
+        <td>{{ summary.by_event_type.get(et, 0) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Sealed Evidence Ledger</h2>
+  <div class="row">
+    <form method="get" action="/compliance/auto-evidence">
+      <label for="filter_event_type">Workflow</label>
+      <select id="filter_event_type" name="event_type">
+        <option value=""{% if not filter_event_type %} selected{% endif %}>All</option>
+        <option value="ansible_run"{% if filter_event_type == "ansible_run" %} selected{% endif %}>Ansible Playbook Run</option>
+        <option value="change_completed"{% if filter_event_type == "change_completed" %} selected{% endif %}>Approved Change Completed</option>
+        <option value="backup_restore_verify"{% if filter_event_type == "backup_restore_verify" %} selected{% endif %}>Backup Restore Verification</option>
+        <option value="host_fw_push"{% if filter_event_type == "host_fw_push" %} selected{% endif %}>Host Firewall Push</option>
+        <option value="service_restart"{% if filter_event_type == "service_restart" %} selected{% endif %}>Service Restart</option>
+      </select>
+      <label for="filter_control">Control</label>
+      <select id="filter_control" name="control">
+        <option value=""{% if not filter_control %} selected{% endif %}>All</option>
+        <option value="CM-3"{% if filter_control == "CM-3" %} selected{% endif %}>CM-3</option>
+        <option value="CP-9"{% if filter_control == "CP-9" %} selected{% endif %}>CP-9</option>
+        <option value="SI-2"{% if filter_control == "SI-2" %} selected{% endif %}>SI-2</option>
+      </select>
+      <label for="filter_q">Search</label>
+      <input id="filter_q" type="text" name="q" value="{{ filter_q }}" placeholder="Title, source, actor, digest...">
+      <button type="submit" class="btn">Filter</button>
+    </form>
+    <a class="btn" href="/compliance/auto-evidence/export.csv?event_type={{ filter_event_type }}&amp;control={{ filter_control }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn" href="/compliance/auto-evidence/export.json?event_type={{ filter_event_type }}&amp;control={{ filter_control }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Workflow</th>
+        <th scope="col">Source</th>
+        <th scope="col">Controls</th>
+        <th scope="col">Title</th>
+        <th scope="col">Summary</th>
+        <th scope="col">SHA-256</th>
+        <th scope="col">Evidence Vault</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Sealed At</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ev in events %}
+      <tr>
+        <td>#{{ ev.id }}</td>
+        <td>{{ ev.event_label }}</td>
+        <td><code>{{ ev.source_id }}</code></td>
+        <td>
+          {% for cid in ev.controls_list %}
+          <span class="badge ok">{{ cid }}</span>
+          {% endfor %}
+        </td>
+        <td>{{ ev.title }}</td>
+        <td>{{ ev.summary }}</td>
+        <td><code>{{ ev.sha256[:16] }}</code></td>
+        <td>
+          {% if ev.evidence_artifact_id %}
+          <a href="/evidence/vault?q={{ ev.sha256[:16] }}">Artifact #{{ ev.evidence_artifact_id }}</a>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td>{{ ev.actor }}</td>
+        <td>{{ ev.created_at }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="muted">No automated compliance evidence events recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

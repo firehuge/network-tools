@@ -1,0 +1,110 @@
+{% extends "base.html" %}{% block body %}
+<h1>FedRAMP / NIST CA-7 Continuous Monitoring Readiness</h1>
+<p class="muted">Monthly continuous monitoring (ConMon) readiness rollup for <strong>{{ summary.org_name }}</strong> as of <code>{{ summary.as_of }}</code> (stale evidence threshold: {{ summary.stale_days }} days). Rolls up overdue POA&amp;Ms, expiring or stale evidence artifacts, scheduled backup restore verification health, and open High/Critical findings.</p>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Monthly ConMon Readiness</div>
+    <div class="kpi-value">{{ readiness.readiness_score }} / 100</div>
+    <div>
+      {% if readiness.readiness_status == "ready" %}
+      <span class="badge ok">Ready</span>
+      {% elif readiness.readiness_status == "attention_required" %}
+      <span class="badge warn">Attention Required</span>
+      {% else %}
+      <span class="badge bad">Not Ready</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Overdue POA&amp;Ms (CA-5)</div>
+    <div class="kpi-value">{{ summary.pillars.poam.overdue_total }}</div>
+    <div class="muted">{{ summary.pillars.poam.open_total }} open total</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Stale / Expiring Evidence (CA-7)</div>
+    <div class="kpi-value">{{ summary.pillars.evidence.actionable_total }}</div>
+    <div class="muted">{{ summary.pillars.evidence.total_artifacts }} vault artifacts tracked</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">CP-9 Backup Restore Health</div>
+    <div class="kpi-value">{{ summary.pillars.backup_restore.failed_recent_runs }} failed</div>
+    <div class="muted">Latest: {{ summary.pillars.backup_restore.latest_status }} &middot; Schedule: {% if summary.pillars.backup_restore.schedule_enabled %}{{ summary.pillars.backup_restore.schedule_cadence }}{% else %}disabled{% endif %}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Open High / Critical Findings</div>
+    <div class="kpi-value">{{ summary.pillars.findings.open_total }}</div>
+    <div class="muted">{{ summary.pillars.findings.open_critical }} critical &middot; {{ summary.pillars.findings.open_high }} high</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Actionable ConMon Readiness Items ({{ items | length }})</h2>
+  <div class="row">
+    <form method="get" action="/compliance/conmon">
+      <label for="filter_pillar">Pillar</label>
+      <select id="filter_pillar" name="pillar">
+        <option value=""{% if not filter_pillar %} selected{% endif %}>All</option>
+        <option value="backup_restore"{% if filter_pillar == "backup_restore" %} selected{% endif %}>CP-9 Backup Restore Health</option>
+        <option value="evidence"{% if filter_pillar == "evidence" %} selected{% endif %}>Expiring / Stale Evidence</option>
+        <option value="findings"{% if filter_pillar == "findings" %} selected{% endif %}>Open High / Critical Findings</option>
+        <option value="poam"{% if filter_pillar == "poam" %} selected{% endif %}>Overdue POA&amp;Ms</option>
+      </select>
+      <label for="filter_severity">Severity</label>
+      <select id="filter_severity" name="severity">
+        <option value=""{% if not filter_severity %} selected{% endif %}>All</option>
+        <option value="critical"{% if filter_severity == "critical" %} selected{% endif %}>Critical</option>
+        <option value="high"{% if filter_severity == "high" %} selected{% endif %}>High</option>
+        <option value="low"{% if filter_severity == "low" %} selected{% endif %}>Low</option>
+        <option value="medium"{% if filter_severity == "medium" %} selected{% endif %}>Medium</option>
+      </select>
+      <label for="filter_stale_days">Stale Days</label>
+      <input id="filter_stale_days" type="number" name="stale_days" min="7" max="365" value="{{ filter_stale_days }}">
+      <label for="filter_q">Search</label>
+      <input id="filter_q" type="text" name="q" value="{{ filter_q }}" placeholder="Control, title, detail, source...">
+      <button type="submit" class="btn">Filter</button>
+    </form>
+    <a class="btn" href="/compliance/conmon/export.csv?pillar={{ filter_pillar }}&amp;severity={{ filter_severity }}&amp;stale_days={{ filter_stale_days }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn" href="/compliance/conmon/export.json?pillar={{ filter_pillar }}&amp;severity={{ filter_severity }}&amp;stale_days={{ filter_stale_days }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+    <a class="btn" href="/compliance/conmon/export.pdf?pillar={{ filter_pillar }}&amp;severity={{ filter_severity }}&amp;stale_days={{ filter_stale_days }}&amp;q={{ filter_q | urlencode }}">Export PDF</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Pillar</th>
+        <th scope="col">Control</th>
+        <th scope="col">Severity</th>
+        <th scope="col">Status</th>
+        <th scope="col">Title</th>
+        <th scope="col">Detail</th>
+        <th scope="col">Due / Observed</th>
+        <th scope="col">Source</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td>{{ pillar_labels.get(it.pillar, it.pillar) }}</td>
+        <td><code>{{ it.control }}</code></td>
+        <td>
+          {% if it.severity == "critical" %}
+          <span class="badge bad">Critical</span>
+          {% elif it.severity == "high" %}
+          <span class="badge warn">High</span>
+          {% else %}
+          <span class="badge">{{ it.severity | title }}</span>
+          {% endif %}
+        </td>
+        <td><code>{{ it.status }}</code></td>
+        <td>{{ it.title }}</td>
+        <td>{{ it.detail }}</td>
+        <td><code>{{ it.due_or_observed_at }}</code></td>
+        <td><code>{{ it.source_ref }}</code></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="muted">No ConMon readiness gaps detected for the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}ServiceNow{% endblock %}{% block body %}
 {% if msg %}<div class="card flash" role="status">{{msg}}</div>{% endif %}
-<div class="lv-head"><h1>ServiceNow <span class="pill yellow">Beta</span></h1>
+<div class="lv-head"><h1>ServiceNow <span class="pill yellow">Beta</span></h1> <a class="btn sm sec" href="/integrations/hub">Integrations Hub</a>
 {% if orgs|length > 1 %}<form method="get" class="row"><label>Customer <select name="org">{% for oid, name in orgs %}<option value="{{oid}}" {{'selected' if oid==org}}>{{name}}</option>{% endfor %}</select></label><button class="btn sm sec">Open</button></form>{% endif %}</div>
 <p class="muted">Optional and off by default. Opens ServiceNow incidents from urgent MMIT alerts and resolves them when the alert clears, files ServiceNow change requests for MMIT changes, and pushes MMIT assets to the ServiceNow CMDB after a dry run. Settings belong to the selected customer; only its tenant admins and global admins can change them. The password and client secret are encrypted and never shown again.</p>
 {% set c0 = c or {} %}

@@ -525,3 +525,431 @@ def test_pan_multi_vsys_zone_protection_and_log_forwarding_mixed_fails():
     assert any("vsys2/dmz" in ln for ln in res_bad["PAN-19"].lines)
     assert res_bad["PAN-20"].result == "MISMATCH"
     assert any("vsys2/dmz-to-web" in ln for ln in res_bad["PAN-20"].lines)
+
+
+# ---------------------------------------------------------------------------
+# Juniper Junos per-block checks (JUN-21, JUN-22, JUN-23)
+# ---------------------------------------------------------------------------
+
+def test_junos_per_zone_host_inbound_traffic_mixed_fails():
+    """One hardened zone must NOT mask cleartext host-inbound-traffic on another zone or interface."""
+    all_good = """# MMIT_SOURCE mode=full_cli
+set security zones security-zone trust host-inbound-traffic system-services [ ssh https ping ]
+set security zones security-zone untrust host-inbound-traffic system-services ike
+set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services ike
+set security zones security-zone dmz host-inbound-traffic system-services telnet
+deactivate security zones security-zone dmz
+"""
+    assert _ev("junos", all_good)["JUN-21"].result == "MATCH"
+
+    mixed_bad = all_good + """
+set security zones security-zone partner host-inbound-traffic system-services [ ssh telnet ]
+set security zones security-zone untrust interfaces ge-0/0/1.0 host-inbound-traffic system-services http
+"""
+    res = _ev("junos", mixed_bad)["JUN-21"]
+    assert res.result == "MISMATCH"
+    assert any("zone/partner" in ln and "telnet" in ln for ln in res.lines), res.lines
+    assert any("zone/untrust/ge-0/0/1.0" in ln and "http" in ln for ln in res.lines), res.lines
+
+    # `system-services all` without excepting cleartext services must also fail
+    all_exposed = """# MMIT_SOURCE mode=full_cli
+set security zones security-zone trust host-inbound-traffic system-services all
+"""
+    res_all = _ev("junos", all_exposed)["JUN-21"]
+    assert res_all.result == "MISMATCH"
+    assert any("all" in ln and "ftp" in ln for ln in res_all.lines), res_all.lines
+
+
+def test_junos_per_policy_logging_mixed_fails_and_curly_brace():
+    """One logged security policy must NOT mask an unlogged zone-pair or global policy."""
+    all_good = """# MMIT_SOURCE mode=full_cli
+set security policies from-zone trust to-zone untrust policy allow-web match source-address any
+set security policies from-zone trust to-zone untrust policy allow-web then permit
+set security policies from-zone trust to-zone untrust policy allow-web then log session-init
+set security policies global policy default-deny match source-address any
+set security policies global policy default-deny then deny
+set security policies global policy default-deny then log session-init
+set security policies from-zone trust to-zone dmz policy inactive-pol then permit
+deactivate security policies from-zone trust to-zone dmz policy inactive-pol
+"""
+    assert _ev("junos", all_good)["JUN-22"].result == "MATCH"
+
+    mixed_bad = all_good + """
+set security policies from-zone untrust to-zone dmz policy allow-partner then permit
+set security policies global policy global-unlogged then reject
+"""
+    res = _ev("junos", mixed_bad)["JUN-22"]
+    assert res.result == "MISMATCH"
+    assert any("untrust->dmz/allow-partner" in ln for ln in res.lines), res.lines
+    assert any("global/global-unlogged" in ln for ln in res.lines), res.lines
+
+    # Curly-brace Junos config support
+    curly = """# MMIT_SOURCE mode=full_cli
+security {
+    policies {
+        from-zone trust to-zone untrust {
+            policy logged-ok {
+                then {
+                    permit;
+                    log {
+                        session-close;
+                    }
+                }
+            }
+            policy missing-log {
+                then {
+                    permit;
+                }
+            }
+        }
+    }
+}
+"""
+    res_curly = _ev("juniper", curly)["JUN-22"]
+    assert res_curly.result == "MISMATCH"
+    assert any("trust->untrust/missing-log" in ln for ln in res_curly.lines), res_curly.lines
+
+
+def test_junos_per_gateway_ike_ipsec_proposals_mixed_fails():
+    """One strong IKE gateway/IPsec VPN must NOT mask a weak gateway, proposal-set, or PFS group."""
+    all_good = """# MMIT_SOURCE mode=full_cli
+set security ike proposal IKE-STRONG authentication-algorithm sha-256
+set security ike proposal IKE-STRONG encryption-algorithm aes-256-cbc
+set security ike proposal IKE-STRONG dh-group group19
+set security ike policy IKE-POL-STRONG proposals IKE-STRONG
+set security ike gateway GW-PRIMARY ike-policy IKE-POL-STRONG
+set security ike gateway GW-PRIMARY version v2-only
+set security ipsec proposal IPSEC-STRONG authentication-algorithm hmac-sha-256-128
+set security ipsec proposal IPSEC-STRONG encryption-algorithm aes-256-gcm
+set security ipsec policy IPSEC-POL-STRONG perfect-forward-secrecy keys group19
+set security ipsec policy IPSEC-POL-STRONG proposals IPSEC-STRONG
+set security ipsec vpn VPN-PRIMARY ike gateway GW-PRIMARY
+set security ipsec vpn VPN-PRIMARY ike ipsec-policy IPSEC-POL-STRONG
+"""
+    assert _ev("junos", all_good)["JUN-23"].result == "MATCH"
+
+    mixed_bad = all_good + """
+set security ike proposal IKE-WEAK authentication-algorithm sha1
+set security ike proposal IKE-WEAK encryption-algorithm 3des-cbc
+set security ike proposal IKE-WEAK dh-group group2
+set security ike policy IKE-POL-WEAK proposals IKE-WEAK
+set security ike gateway GW-LEGACY ike-policy IKE-POL-WEAK
+set security ike gateway GW-LEGACY version v1-only
+set security ipsec proposal IPSEC-WEAK authentication-algorithm hmac-sha1-96
+set security ipsec proposal IPSEC-WEAK encryption-algorithm 3des-cbc
+set security ipsec policy IPSEC-POL-WEAK perfect-forward-secrecy keys group2
+set security ipsec policy IPSEC-POL-WEAK proposals IPSEC-WEAK
+set security ipsec vpn VPN-LEGACY ike gateway GW-LEGACY
+set security ipsec vpn VPN-LEGACY ike ipsec-policy IPSEC-POL-WEAK
+"""
+    res = _ev("junos", mixed_bad)["JUN-23"]
+    assert res.result == "MISMATCH"
+    assert any("ike-gateway GW-LEGACY" in ln and "v1-only" in ln and "sha1" in ln for ln in res.lines), res.lines
+    assert any("ipsec-vpn VPN-LEGACY" in ln and "group2" in ln and "hmac-sha1-96" in ln for ln in res.lines), res.lines
+
+
+# ---------------------------------------------------------------------------
+# pfSense per-interface (PFS-11) & per-rulebase (PFS-12, PFS-13) tests
+# ---------------------------------------------------------------------------
+
+def _pfsense_xml(interfaces_xml: str, filter_xml: str) -> str:
+    return f"""# MMIT_SOURCE mode=full_cli
+<?xml version="1.0"?>
+<pfsense>
+<system>
+  <hostname>edge-pf</hostname>
+  <timeservers>192.0.2.123</timeservers>
+  <webgui><protocol>https</protocol><session_timeout>10</session_timeout></webgui>
+  <ssh><enable>enabled</enable><sshdkeyonly>enabled</sshdkeyonly></ssh>
+  <user><name>admin</name><uid>0</uid><disabled/></user>
+</system>
+<syslog><enable/><remoteserver>192.0.2.50</remoteserver></syslog>
+<snmpd/>
+<interfaces>
+{interfaces_xml}
+</interfaces>
+<filter>
+{filter_xml}
+</filter>
+</pfsense>
+"""
+
+
+def test_pfsense_per_interface_wan_blockpriv_blockbogons_mixed_fails():
+    """Hardened primary WAN must NOT mask a secondary WAN missing blockpriv or blockbogons."""
+    good_if = """
+  <wan><if>vtnet0</if><descr>WAN</descr><enable/><blockpriv/><blockbogons/></wan>
+  <opt1><if>vtnet2</if><descr>WAN2</descr><enable/><gateway>WAN2GW</gateway><blockpriv/><blockbogons/></opt1>
+  <lan><if>vtnet1</if><descr>LAN</descr><enable/></lan>
+"""
+    good_rules = """
+  <rule><tracker>1</tracker><type>pass</type><interface>wan</interface><source><address>MGMT</address></source><destination><network>wanip</network><port>443</port></destination><log/><descr>mgmt-https</descr></rule>
+"""
+    res_ok = _ev("pfsense", _pfsense_xml(good_if, good_rules))
+    assert res_ok["PFS-11"].result == "MATCH"
+
+    bad_if = """
+  <wan><if>vtnet0</if><descr>WAN</descr><enable/><blockpriv/><blockbogons/></wan>
+  <opt1><if>vtnet2</if><descr>WAN2</descr><enable/><gateway>WAN2GW</gateway><blockpriv/></opt1>
+  <lan><if>vtnet1</if><descr>LAN</descr><enable/></lan>
+"""
+    res_bad = _ev("pfsense", _pfsense_xml(bad_if, good_rules))["PFS-11"]
+    assert res_bad.result == "MISMATCH"
+    assert any("opt1" in ln and "blockbogons" in ln for ln in res_bad.lines), res_bad.lines
+
+
+def test_pfsense_per_rulebase_permissive_and_logging_mixed_fails():
+    """Scoped logged WAN rule must NOT mask an unrestricted any->any WAN rule or unlogged active rule."""
+    ifaces = "<wan><if>vtnet0</if><descr>WAN</descr><enable/><blockpriv/><blockbogons/></wan><lan><if>vtnet1</if><enable/></lan>"
+    all_good_rules = """
+  <rule><tracker>10</tracker><type>pass</type><interface>wan</interface><source><address>MGMT</address></source><destination><network>wanip</network><port>443</port></destination><log/><descr>mgmt-https</descr></rule>
+  <rule><tracker>11</tracker><type>pass</type><interface>wan</interface><source><any/></source><destination><any/></destination><disabled/><descr>disabled-any</descr></rule>
+"""
+    res_ok = _ev("pfsense", _pfsense_xml(ifaces, all_good_rules))
+    assert res_ok["PFS-12"].result == "MATCH"
+    assert res_ok["PFS-13"].result == "MATCH"
+
+    mixed_bad_rules = all_good_rules + """
+  <rule><tracker>12</tracker><type>pass</type><interface>wan</interface><source><any/></source><destination><network>wanip</network><port>22</port></destination><log/><descr>open-ssh</descr></rule>
+  <rule><tracker>13</tracker><type>pass</type><interface>lan</interface><source><network>lan</network></source><destination><any/></destination><descr>unlogged-lan</descr></rule>
+"""
+    res_bad = _ev("pfsense", _pfsense_xml(ifaces, mixed_bad_rules))
+    assert res_bad["PFS-12"].result == "MISMATCH"
+    assert any("open-ssh" in ln and "22" in ln for ln in res_bad["PFS-12"].lines), res_bad["PFS-12"].lines
+    assert res_bad["PFS-13"].result == "MISMATCH"
+    assert any("unlogged-lan" in ln for ln in res_bad["PFS-13"].lines), res_bad["PFS-13"].lines
+
+
+# ---------------------------------------------------------------------------
+# Cisco FTD per-interface (FTD-10) & per-rulebase (FTD-09, FTD-11) tests
+# ---------------------------------------------------------------------------
+
+_FTD_BASE = """# MMIT_SOURCE mode=full_api
+# MMIT_FTD_FDM export (read-only REST)
+hostname[0].hostname = edge-ftd
+ntp[0].enabled = true
+timezone[0].timeZoneObject.name = America/Chicago
+logsettings[0].syslogServerLogFilter.dataLogging.syslogServers[0].name = log1
+httpaccess[0].networkObjects[0].name = mgmt-net
+sshaccess[0].networkObjects[0].name = mgmt-net
+snmp[0].community = null
+accesspolicy[0].defaultAction.action = DENY
+"""
+
+
+def test_ftd_per_interface_posture_mixed_fails():
+    """Hardened outside interface must NOT mask an enabled data interface lacking securityZone or antiSpoofing."""
+    all_good = _FTD_BASE + """
+interfaces[0].name = outside
+interfaces[0].hardwareName = GigabitEthernet0/0
+interfaces[0].enabled = true
+interfaces[0].managementOnly = false
+interfaces[0].securityZone.name = outside_zone
+interfaces[0].antiSpoofing = true
+interfaces[1].name = null
+interfaces[1].hardwareName = GigabitEthernet0/2
+interfaces[1].enabled = false
+interfaces[1].managementOnly = false
+interfaces[1].securityZone = null
+accesspolicy[0].rule[0].name = allow-web
+accesspolicy[0].rule[0].enabled = true
+accesspolicy[0].rule[0].ruleAction = PERMIT
+accesspolicy[0].rule[0].eventLogAction = LOG_FLOW_END
+"""
+    assert _ev("ftd", all_good)["FTD-10"].result == "MATCH"
+
+    mixed_bad = all_good + """
+interfaces[2].name = dmz
+interfaces[2].hardwareName = GigabitEthernet0/1
+interfaces[2].enabled = true
+interfaces[2].managementOnly = false
+interfaces[2].securityZone = null
+interfaces[2].antiSpoofing = false
+"""
+    res = _ev("ftd", mixed_bad)["FTD-10"]
+    assert res.result == "MISMATCH"
+    assert any("dmz" in ln and "unassigned securityZone" in ln and "antiSpoofing=false" in ln for ln in res.lines), res.lines
+
+
+def test_ftd_per_rulebase_logging_and_permissive_mixed_fails():
+    """Logged scoped FTD rule must NOT mask an active LOG_NONE, TRUST, or PERMIT any->any rule; disabled rules skipped."""
+    all_good = _FTD_BASE + """
+accesspolicy[0].rule[0].name = allow-web
+accesspolicy[0].rule[0].enabled = true
+accesspolicy[0].rule[0].ruleAction = PERMIT
+accesspolicy[0].rule[0].eventLogAction = LOG_FLOW_END
+accesspolicy[0].rule[0].sourceNetworks[0].name = corp-net
+accesspolicy[0].rule[0].destinationNetworks[0].name = web-srv
+accesspolicy[0].rule[0].destinationPorts[0].name = HTTPS
+accesspolicy[0].rule[1].name = disabled-legacy
+accesspolicy[0].rule[1].enabled = false
+accesspolicy[0].rule[1].ruleAction = TRUST
+accesspolicy[0].rule[1].eventLogAction = LOG_NONE
+accesspolicy[0].rule[1].sourceNetworks[0].name = any-ipv4
+accesspolicy[0].rule[1].destinationNetworks[0].name = any-ipv4
+"""
+    res_ok = _ev("ftd", all_good)
+    assert res_ok["FTD-09"].result == "MATCH"
+    assert res_ok["FTD-11"].result == "MATCH"
+
+    mixed_bad = all_good + """
+accesspolicy[0].rule[2].name = wide-open
+accesspolicy[0].rule[2].enabled = true
+accesspolicy[0].rule[2].ruleAction = PERMIT
+accesspolicy[0].rule[2].eventLogAction = LOG_NONE
+accesspolicy[0].rule[2].sourceNetworks[0].name = any-ipv4
+accesspolicy[0].rule[2].destinationNetworks[0].name = any-ipv4
+accesspolicy[0].rule[3].name = bypass-ips
+accesspolicy[0].rule[3].enabled = true
+accesspolicy[0].rule[3].ruleAction = TRUST
+accesspolicy[0].rule[3].eventLogAction = LOG_BOTH
+"""
+    res_bad = _ev("ftd", mixed_bad)
+    assert res_bad["FTD-09"].result == "MISMATCH"
+    assert any("wide-open" in ln and "LOG_NONE" in ln for ln in res_bad["FTD-09"].lines), res_bad["FTD-09"].lines
+    assert res_bad["FTD-11"].result == "MISMATCH"
+    assert any("wide-open" in ln and "any -> any" in ln for ln in res_bad["FTD-11"].lines), res_bad["FTD-11"].lines
+    assert any("bypass-ips" in ln and "TRUST" in ln for ln in res_bad["FTD-11"].lines), res_bad["FTD-11"].lines
+
+
+# ---------------------------------------------------------------------------
+# MikroTik RouterOS per-block checks (/ip service, /ip firewall filter, /ip ssh)
+# ---------------------------------------------------------------------------
+
+_ROS_BASE = """# MMIT_SOURCE mode=full_cli
+/ip service set telnet available-from="" disabled=yes port=23
+/ip service set ftp available-from="" disabled=yes port=21
+/ip service set www available-from="" disabled=yes port=80
+/ip service set api available-from="" disabled=yes port=8728
+/ip service set ssh available-from=192.0.2.0/24 disabled=no port=22
+/ip ssh set strong-crypto=yes always-allow-password-login=no
+/ip firewall filter add chain=input action=accept src-address-list=MGMT dst-port=22 protocol=tcp comment="mgmt-ssh"
+/ip firewall filter add chain=input action=drop in-interface=ether1 comment="drop-rest"
+/system ntp client set enabled=yes servers=192.0.2.123
+/system logging action set 3 name=remote remote=192.0.2.50 target=remote
+/snmp set enabled=no
+/tool mac-server set allowed-interface-list=none
+/tool bandwidth-server set enabled=no
+/system note set note="Authorized use only" show-at-login=yes
+/user settings set minimum-password-length=15
+/user add group=full name=ops
+"""
+
+
+def test_mikrotik_ip_service_and_ssh_mixed_good_bad_fails():
+    """Restricted ssh must NOT mask unrestricted winbox or reordered disabled=no; strong-crypto must NOT mask always-allow-password-login=yes."""
+    ok = _ev("mikrotik", _ROS_BASE)
+    assert ok["ROS-01"].result == "MATCH"
+    assert ok["ROS-05"].result == "MATCH"
+    assert ok["ROS-14"].result == "MATCH"
+
+    # Reordered attributes (disabled=no before available-from) + wildcard winbox + weak SSH flag
+    mixed_bad = _ROS_BASE + """
+/ip service set winbox disabled=no available-from=0.0.0.0/0 port=8291
+/ip service set telnet disabled=no port=23 available-from=192.0.2.0/24
+/ip ssh set strong-crypto=yes always-allow-password-login=yes
+"""
+    bad = _ev("mikrotik", mixed_bad)
+    assert bad["ROS-01"].result == "MISMATCH"
+    assert bad["ROS-05"].result == "MISMATCH"
+    assert any("winbox" in ln and "0.0.0.0/0" in ln for ln in bad["ROS-05"].lines), bad["ROS-05"].lines
+    assert bad["ROS-14"].result == "MISMATCH"
+    assert any("always-allow-password-login=yes" in ln for ln in bad["ROS-14"].lines), bad["ROS-14"].lines
+
+
+def test_mikrotik_firewall_filter_mixed_good_bad_fails():
+    """Scoped mgmt-ssh rule must NOT mask an unrestricted input accept rule; disabled bad rule is skipped."""
+    ok_with_disabled = _ROS_BASE + """
+/ip firewall filter add chain=input action=accept dst-port=8291 protocol=tcp disabled=yes comment="disabled-winbox"
+"""
+    ok = _ev("mikrotik", ok_with_disabled)
+    assert ok["ROS-16"].result == "MATCH"
+    assert ok["ROS-17"].result == "MATCH"
+
+    mixed_bad = _ROS_BASE + """
+/ip firewall filter add chain=input action=accept dst-port=8291 protocol=tcp comment="open-winbox"
+/ip firewall filter add chain=input action=accept comment="open-all"
+"""
+    bad = _ev("mikrotik", mixed_bad)["ROS-17"]
+    assert bad.result == "MISMATCH"
+    assert any("open-winbox" in ln and "8291" in ln for ln in bad.lines), bad.lines
+    assert any("open-all" in ln for ln in bad.lines), bad.lines
+
+
+# ---------------------------------------------------------------------------
+# VyOS per-block checks (set service ssh, set firewall, set service ntp/syslog)
+# ---------------------------------------------------------------------------
+
+_VYOS_BASE = """# MMIT_SOURCE mode=full_cli
+set firewall ipv4 input filter default-action 'drop'
+set firewall ipv4 input filter rule 10 action 'accept'
+set firewall ipv4 input filter rule 10 destination port '22'
+set firewall ipv4 input filter rule 10 protocol 'tcp'
+set firewall ipv4 input filter rule 10 source group address-group 'MGMT'
+set service ntp server 192.0.2.123
+set service ssh listen-address '198.51.100.2'
+set service ssh disable-password-authentication
+set service ssh ciphers 'aes256-gcm@openssh.com'
+set system host-name 'edge-rtr1'
+set system login banner pre-login 'Authorized use only'
+set system login user ops authentication public-keys k type 'ssh-ed25519'
+set system syslog remote 192.0.2.50 facility all level 'info'
+"""
+
+
+def test_vyos_ssh_listen_and_ciphers_mixed_good_bad_fails():
+    """Specific SSH listen-address and strong cipher must NOT mask a second wildcard listen-address or weak cipher."""
+    ok = _ev("vyos", _VYOS_BASE)
+    assert ok["VYOS-06"].result == "MATCH"
+    assert ok["VYOS-07"].result == "MATCH"
+
+    mixed_bad = _VYOS_BASE + """
+set service ssh listen-address '0.0.0.0'
+set service ssh ciphers 'aes128-cbc'
+"""
+    bad = _ev("vyos", mixed_bad)
+    assert bad["VYOS-06"].result == "MISMATCH"
+    assert any("0.0.0.0" in ln for ln in bad["VYOS-06"].lines), bad["VYOS-06"].lines
+    assert bad["VYOS-07"].result == "MISMATCH"
+    assert any("aes128-cbc" in ln for ln in bad["VYOS-07"].lines), bad["VYOS-07"].lines
+
+
+def test_vyos_firewall_ipv4_ipv6_and_rules_mixed_good_bad_fails():
+    """IPv4 input default-action drop must NOT mask IPv6 input accept, and scoped rule 10 must NOT mask open rule 20."""
+    ok_with_disabled = _VYOS_BASE + """
+set firewall ipv6 input filter default-action 'drop'
+set firewall ipv4 input filter rule 30 action 'accept'
+set firewall ipv4 input filter rule 30 disable
+"""
+    ok = _ev("vyos", ok_with_disabled)
+    assert ok["VYOS-09"].result == "MATCH"
+    assert ok["VYOS-11"].result == "MATCH"
+
+    mixed_bad = _VYOS_BASE + """
+set firewall ipv6 input filter default-action 'accept'
+set firewall ipv4 input filter rule 20 action 'accept'
+set firewall ipv4 input filter rule 20 destination port '22'
+set firewall ipv4 input filter rule 20 protocol 'tcp'
+"""
+    bad = _ev("vyos", mixed_bad)
+    assert bad["VYOS-09"].result == "MISMATCH"
+    assert any("ipv6/input" in ln and "accept" in ln for ln in bad["VYOS-09"].lines), bad["VYOS-09"].lines
+    assert bad["VYOS-11"].result == "MISMATCH"
+    assert any("rule[20]" in ln and "22" in ln for ln in bad["VYOS-11"].lines), bad["VYOS-11"].lines
+
+
+def test_vyos_ntp_and_syslog_mixed_good_bad_fails():
+    """Valid NTP server and remote syslog must NOT mask wildcard NTP allow-client or loopback syslog target."""
+    ok = _ev("vyos", _VYOS_BASE)
+    assert ok["VYOS-03"].result == "MATCH"
+    assert ok["VYOS-04"].result == "MATCH"
+
+    mixed_bad = _VYOS_BASE + """
+set service ntp allow-client address '0.0.0.0/0'
+set system syslog host 127.0.0.1 facility all level 'info'
+"""
+    bad = _ev("vyos", mixed_bad)
+    assert bad["VYOS-03"].result == "MISMATCH"
+    assert any("127.0.0.1" in ln for ln in bad["VYOS-03"].lines), bad["VYOS-03"].lines
+    assert bad["VYOS-04"].result == "MISMATCH"
+    assert any("0.0.0.0/0" in ln for ln in bad["VYOS-04"].lines), bad["VYOS-04"].lines

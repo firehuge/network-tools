@@ -578,6 +578,28 @@ async def api_change_patch(cid: int, request: Request):
         elif new_status == "Cancelled":
             ev = "change.cancelled"
     ten.emit(ev, {"id": cid, "status": new_status, "old_status": old["status"], "close_code": new_cc}, org_id=oid)
+    if old["status"] != new_status and new_status == "Completed":
+        try:
+            from . import auto_evidence
+            auto_evidence.emit_operational_evidence(
+                org_id=int(oid or 1),
+                event_type="change_completed",
+                source_id=f"change:{cid}",
+                title=f"Approved Change #{cid} Completed: {old.get('title') or ''}",
+                summary=f"Change #{cid} ({old.get('change_type') or 'Normal'}) completed via API with close code {new_cc or 'Successful'}",
+                actor=who,
+                controls=("CM-3",),
+                payload={
+                    "change_id": int(cid),
+                    "change_key": old.get("change_key") or "",
+                    "change_type": old.get("change_type") or "",
+                    "risk": old.get("risk") or "",
+                    "close_code": new_cc or "Successful",
+                    "status": new_status,
+                },
+            )
+        except Exception:
+            pass
     return JSONResponse(updated, 200, headers={"ETag": change_etag(updated)})
 
 

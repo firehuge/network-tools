@@ -175,7 +175,7 @@ def rule_collection_ok(vendor: str, rule_id: str, header: dict, text: str) -> tu
             return True, "full_api"
         return False, "needs the FDM REST settings export collected by MMIT (MMIT_SOURCE mode=full_api)"
 
-    if vendor in ("cisco", "f5", "vyos", "mikrotik", "pfsense"):
+    if vendor in ("cisco", "f5", "vyos", "mikrotik", "pfsense", "juniper", "junos"):
         # Scored only from a complete running config collected by MMIT (backup connection / SSH show run), marked full_cli.
         if mode == "full_cli":
             return True, "full_cli"

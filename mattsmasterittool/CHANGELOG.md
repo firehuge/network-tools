@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.55.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Unified Integrations Hub (`/integrations/hub`, `GET /api/v1/integrations/health`):** Single health and configuration status surface unifying status, last success/error, scope, owner, and 1-click connectivity testing across all 12 connectors (ServiceNow, Jira, PagerDuty, Slack/Teams, Okta, Meraki, Splunk, SMTP, CrowdStrike, Ansible, Cloud, and Itential — all off by default). Promoted Jira Cloud Free and PagerDuty Developer REST API v2 to **Live** in `docs/TESTING-MATRIX.md` after live sandbox verification.
+- **Scheduled CP-9 Backup Restore Verification & Automatic SHA-256 Compliance Evidence Pipeline (`/compliance/auto-evidence`, `GET /api/v1/compliance/auto-evidence`):** Org-scoped weekly/monthly scheduled non-destructive backup restore verification (disabled by default) wired into MMIT's periodic scheduler with failure alerts and CP-9 Evidence Vault emission; automatic SHA-256 canonical compliance evidence emission (`CM-3` / `SI-2`) into `evidence_vault_artifacts` + `evidence_vault_links` on approved change completion, host firewall pushes, service restarts, and Ansible runs, with formula-safe CSV/JSON exports.
+- **FedRAMP / NIST CA-7 Continuous Monitoring (ConMon) Readiness (`/compliance/conmon`, `GET /api/v1/compliance/conmon`):** Deterministic org-scoped monthly ConMon readiness rollup and score across overdue POA&Ms, expiring/stale evidence artifacts, scheduled CP-9 backup restore health, and open High/Critical compliance/cloud findings, with formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+- **Per-Block Network STIG Parsing Across All 8 Network/Firewall Vendors (N-05, N-06):** Extended `app/compliance/block_parser.py` to Juniper Junos (`JUN-21`–`JUN-23` per-zone `host-inbound-traffic`, per-policy logging, per-gateway IKE/IPsec strength), pfSense (`PFS-11`–`PFS-13` per-interface WAN bogon/private blocking and per-rulebase checks), Cisco FTD (`FTD-09`–`FTD-11` per-rule logging, per-interface posture, per-rulebase `TRUST`/unrestricted `PERMIT`), MikroTik RouterOS (`ROS-01`–`ROS-05`, `ROS-14`, `ROS-16`, `ROS-17`), and VyOS (`VYOS-03`, `VYOS-04`, `VYOS-06`, `VYOS-07`, `VYOS-09`, `VYOS-11`).
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.54.0-beta.1 - 2026-12-20 (Public Beta)
 
 - **Enterprise Connectors — CrowdStrike Falcon, Ansible Runner & Multi-Cloud Inventory (B-38):** Added `/integrations/enterprise` and `/api/v1/connectors/*` (all off by default): read-only CrowdStrike Falcon inventory (commercial & GovCloud allowlist, SSRF-hardened, paginated devices + Spotlight summary), double-gated opt-in Ansible runner (`MMIT_ANSIBLE_ENABLED=1` + per-org toggle, `--check` default, canonicalized playbook root, `shell=False`, secret masking), and opt-in AWS/Azure/GCP live inventory hooks with graceful optional-SDK fallback (simulated / automated tests).

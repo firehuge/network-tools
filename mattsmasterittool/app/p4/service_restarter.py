@@ -408,6 +408,33 @@ async def api_agent_restart_report(request: Request, x_agent_token: str = Header
         {"username": f"agent:{aid}"},
         f"service-restarter result #{job_id}: service={job['service_name']} status={final_status} pre={pre_state} post={post_state} exit={exit_code}",
     )
+    try:
+        from . import auto_evidence
+        _arow = ten.q_raw("SELECT org_id FROM assets WHERE id=?", (int(aid),))
+        _oid = int(job.get("org_id") or (_arow[0]["org_id"] if _arow and _arow[0].get("org_id") else 1))
+        auto_evidence.emit_operational_evidence(
+            org_id=_oid,
+            event_type="service_restart",
+            source_id=f"service-restart:{job_id}",
+            title=f"Service Restart #{job_id}: {job['service_name']} ({final_status})",
+            summary=f"Asset #{aid} service={job['service_name']} pre={pre_state} post={post_state} exit={exit_code}",
+            actor=f"agent:{aid}",
+            controls=("CM-3", "SI-2"),
+            payload={
+                "job_id": int(job_id),
+                "asset_id": int(aid),
+                "service_name": job["service_name"],
+                "status": final_status,
+                "pre_state": pre_state,
+                "post_state": post_state,
+                "exit_code": exit_code,
+                "ticket_ref": job.get("ticket_ref") or "",
+                "requested_by": job.get("requested_by") or "",
+                "approved_by": job.get("approved_by") or "",
+            },
+        )
+    except Exception:
+        pass
     return JSONResponse({"ok": True, "job_id": job_id, "status": final_status})
 
 

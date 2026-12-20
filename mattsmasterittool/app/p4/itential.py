@@ -576,7 +576,7 @@ def itential_page(request: Request, u=Depends(user)):
         (oid,),
     )
     new_sec = request.session.pop("itential_new_secrets", None)
-    return render(request, "itential.html", cfg=cfg, runs=runs, new_secrets=new_sec, org_id=oid)
+    return render(request, "itential.html", u, cfg=cfg, runs=runs, new_secrets=new_sec, org_id=oid)
 
 
 @router.post("/integrations/itential/save")

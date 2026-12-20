@@ -274,6 +274,30 @@ def after_transition(c, new, who, close_code="", close_notes=""):
         if pir_needed(merged) and not c.get("pir_ts"): sets["pir_status"] = "Required"
     if sets:
         ex("UPDATE changes SET " + ", ".join(f"{k}=?" for k in sets) + " WHERE id=?", (*sets.values(), cid))
+    if new == "Completed":
+        try:
+            from . import auto_evidence
+            _code = close_code or c.get("close_code") or "Successful"
+            auto_evidence.emit_operational_evidence(
+                org_id=int(c.get("org_id") or 1),
+                event_type="change_completed",
+                source_id=f"change:{cid}",
+                title=f"Approved Change #{cid} Completed: {c.get('title') or ''}",
+                summary=f"Change #{cid} ({c.get('change_type') or 'Normal'}) completed with close code {_code}",
+                actor=str(who or "system"),
+                controls=("CM-3",),
+                payload={
+                    "change_id": int(cid),
+                    "change_key": c.get("change_key") or "",
+                    "change_type": c.get("change_type") or "",
+                    "risk": c.get("risk") or "",
+                    "close_code": _code,
+                    "close_notes": close_notes or "",
+                    "status": new,
+                },
+            )
+        except Exception:
+            pass
 
 def on_decided(cid, decision, who):
     c = q("SELECT * FROM changes WHERE id=?", (cid,), one=True)

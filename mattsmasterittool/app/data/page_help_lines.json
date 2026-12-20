@@ -447,6 +447,10 @@
     "label": "Enterprise connectors",
     "help": "Configure opt-in enterprise connectors for CrowdStrike Falcon inventory, Ansible playbooks, and cloud resource discovery."
   },
+  "/integrations/hub": {
+    "label": "Integrations hub",
+    "help": "View unified status, health, ownership, and run one-click connection tests across all MMIT integrations."
+  },
   "/integrations/itential": {
     "label": "Itential automation",
     "help": "Configure opt-in Itential outbound webhook triggers and HMAC-verified inbound execution callbacks."

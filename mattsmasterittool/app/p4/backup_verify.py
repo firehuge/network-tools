@@ -10,6 +10,8 @@ Vault.
 from __future__ import annotations
 
 import csv
+import datetime as dt
+import fnmatch
 import gzip
 import hashlib
 import io
@@ -27,7 +29,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from .. import db, db_backend
+from .. import alerts, db, db_backend
 from ..db import now
 from ..main import audit, render, user
 from ..main_p2 import go
@@ -59,10 +61,26 @@ CREATE TABLE IF NOT EXISTS backup_restore_tests(
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_backup_restore_tests_org ON backup_restore_tests(org_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS backup_restore_schedules(
+    org_id INTEGER PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    cadence TEXT NOT NULL DEFAULT 'disabled',
+    backup_selector TEXT NOT NULL DEFAULT 'latest',
+    alert_on_failure INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT NOT NULL DEFAULT '',
+    next_run_at TEXT NOT NULL DEFAULT '',
+    last_status TEXT NOT NULL DEFAULT '',
+    last_run_id INTEGER,
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+);
 """
 
 READ_ROLES = frozenset({"ISSO", "Auditor", "Server"})
 VALID_STATUSES = ("pass", "fail")
+VALID_CADENCES = ("disabled", "weekly", "monthly")
+_SAFE_SELECTOR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._*? -]{0,119}$")
 CRITICAL_TABLES = ("users", "orgs", "settings")
 CORE_PARITY_TABLES = (
     "users",
@@ -772,6 +790,24 @@ def run_restore_verification(
         "UPDATE backup_restore_tests SET evidence_artifact_id=?, evidence_sha256=? WHERE id=? AND org_id=?",
         (artifact_id, evidence_sha, int(run_id), oid),
     )
+    try:
+        from . import auto_evidence
+        auto_evidence.register_existing_evidence_event(
+            org_id=oid,
+            event_type="backup_restore_verify",
+            source_id=f"restore-test:{int(run_id)}",
+            title=f"Backup Restore Verification Run #{int(run_id)} ({safe_name})",
+            summary=(
+                f"Status={overall_status} integrity_ok={integrity_ok} "
+                f"parity={parity_status} audit_chain={audit_chain_status}"
+            ),
+            sha256=evidence_sha,
+            evidence_artifact_id=artifact_id,
+            actor=actor,
+            controls=("CP-9", "CP-9(1)"),
+        )
+    except Exception:
+        pass
 
     return {
         "id": int(run_id),
@@ -795,6 +831,274 @@ def run_restore_verification(
         "actor": actor,
         "created_at": ts,
     }
+
+
+# ---------------------------------------------------------------- Scheduled CP-9 Restore Verification
+
+def _utc_now(now_dt: Optional[dt.datetime] = None) -> dt.datetime:
+    if now_dt is None:
+        return dt.datetime.now(dt.timezone.utc)
+    if now_dt.tzinfo is None:
+        return now_dt.replace(tzinfo=dt.timezone.utc)
+    return now_dt.astimezone(dt.timezone.utc)
+
+
+def _iso_utc(ts: dt.datetime) -> str:
+    return _utc_now(ts).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def compute_next_run(cadence: str, now_dt: Optional[dt.datetime] = None) -> str:
+    cad = (cadence or "disabled").strip().lower()
+    if cad not in VALID_CADENCES or cad == "disabled":
+        return ""
+    base = _utc_now(now_dt)
+    delta = dt.timedelta(days=7) if cad == "weekly" else dt.timedelta(days=30)
+    return _iso_utc(base + delta)
+
+
+def _validate_selector(selector: str) -> str:
+    sel = (selector or "latest").strip()
+    if not sel or sel.lower() == "latest":
+        return "latest"
+    if "/" in sel or "\\" in sel or ".." in sel or "\x00" in sel:
+        raise ValueError("Invalid backup selector")
+    if not _SAFE_SELECTOR_RE.match(sel):
+        raise ValueError("Backup selector must be 'latest' or a safe filename/glob pattern")
+    return sel
+
+
+def get_restore_schedule(org_id: int) -> dict[str, Any]:
+    oid = int(org_id)
+    row = db.q(
+        "SELECT org_id, enabled, cadence, backup_selector, alert_on_failure, "
+        "last_run_at, next_run_at, last_status, last_run_id, updated_by, updated_at "
+        "FROM backup_restore_schedules WHERE org_id=?",
+        (oid,),
+        one=True,
+    )
+    if row:
+        d = dict(row)
+        d["enabled"] = int(d.get("enabled") or 0)
+        d["alert_on_failure"] = int(d.get("alert_on_failure") or 0)
+        return d
+    return {
+        "org_id": oid,
+        "enabled": 0,
+        "cadence": "disabled",
+        "backup_selector": "latest",
+        "alert_on_failure": 1,
+        "last_run_at": "",
+        "next_run_at": "",
+        "last_status": "",
+        "last_run_id": None,
+        "updated_by": "",
+        "updated_at": "",
+    }
+
+
+def save_restore_schedule(
+    org_id: int,
+    *,
+    cadence: str,
+    backup_selector: str = "latest",
+    alert_on_failure: bool = True,
+    actor: str = "system",
+    now_dt: Optional[dt.datetime] = None,
+) -> dict[str, Any]:
+    oid = int(org_id)
+    cad = (cadence or "disabled").strip().lower()
+    if cad not in VALID_CADENCES:
+        raise ValueError(f"cadence must be one of: {', '.join(VALID_CADENCES)}")
+    sel = _validate_selector(backup_selector)
+    enabled = 0 if cad == "disabled" else 1
+    alert_flag = 1 if alert_on_failure else 0
+    ts_dt = _utc_now(now_dt)
+    ts_iso = _iso_utc(ts_dt)
+    nxt = compute_next_run(cad, now_dt=ts_dt) if enabled else ""
+
+    existing = db.q(
+        "SELECT last_run_at, last_status, last_run_id FROM backup_restore_schedules WHERE org_id=?",
+        (oid,),
+        one=True,
+    )
+    last_run_at = str(existing["last_run_at"] or "") if existing else ""
+    last_status = str(existing["last_status"] or "") if existing else ""
+    last_run_id = existing["last_run_id"] if existing else None
+
+    db.ex(
+        "INSERT INTO backup_restore_schedules("
+        "org_id, enabled, cadence, backup_selector, alert_on_failure, "
+        "last_run_at, next_run_at, last_status, last_run_id, updated_by, updated_at"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(org_id) DO UPDATE SET "
+        "enabled=excluded.enabled, cadence=excluded.cadence, backup_selector=excluded.backup_selector, "
+        "alert_on_failure=excluded.alert_on_failure, next_run_at=excluded.next_run_at, "
+        "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+        (oid, enabled, cad, sel, alert_flag, last_run_at, nxt, last_status, last_run_id, str(actor or "system"), ts_iso),
+    )
+    return get_restore_schedule(oid)
+
+
+def _select_backup_for_schedule(
+    backup_selector: str,
+    backup_dir: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    backups = list_available_backups(backup_dir=backup_dir)
+    if not backups:
+        return None
+    backups.sort(key=lambda b: (b.get("mtime") or "", b.get("name") or ""), reverse=True)
+    sel = (backup_selector or "latest").strip()
+    if not sel or sel.lower() == "latest":
+        return backups[0]
+    if any(ch in sel for ch in ("*", "?")):
+        for b in backups:
+            if fnmatch.fnmatch(b["name"], sel):
+                return b
+        return None
+    for b in backups:
+        if b["name"] == sel:
+            return b
+    low = sel.lower()
+    for b in backups:
+        if low in b["name"].lower():
+            return b
+    return None
+
+
+def _emit_schedule_failure_alert(
+    org_id: int,
+    backup_name: str,
+    detail: str,
+    *,
+    run_id: Optional[int] = None,
+) -> None:
+    safe_detail = str(detail or "verification failed")[:300]
+    msg = (
+        f"Scheduled CP-9 backup restore test FAILED for org {int(org_id)} "
+        f"(backup={backup_name or 'none'}, run={run_id or 'n/a'}): {safe_detail}"
+    )
+    dkey = f"cp9-sched-{int(org_id)}-{run_id or 'nobackup'}"
+    alerts.fire(
+        "BACKUP_RESTORE_TEST_FAILED",
+        "critical",
+        msg,
+        org_id=int(org_id),
+        dedupe_key=dkey,
+    )
+    try:
+        audit(
+            {"username": "scheduler:cp9", "org_id": int(org_id)},
+            msg,
+        )
+    except Exception:
+        pass
+
+
+def run_due_restore_schedules(
+    db_path: Optional[str] = None,
+    *,
+    now_dt: Optional[dt.datetime] = None,
+    backup_dir: Optional[str] = None,
+    passphrase: str = "",
+) -> list[dict[str, Any]]:
+    """Execute all due org-scoped CP-9 restore verification schedules.
+
+    Accepts an optional `now_dt` for deterministic testing and optional
+    `db_path`/`backup_dir` overrides. Never runs when disabled (off by default).
+    """
+    prev_db = os.environ.get("ITOPS_DB")
+    if db_path:
+        os.environ["ITOPS_DB"] = str(db_path)
+    try:
+        cur_dt = _utc_now(now_dt)
+        cur_iso = _iso_utc(cur_dt)
+        due_rows = db.q(
+            "SELECT org_id, enabled, cadence, backup_selector, alert_on_failure, "
+            "last_run_at, next_run_at, last_status, last_run_id "
+            "FROM backup_restore_schedules "
+            "WHERE enabled=1 AND cadence IN ('weekly','monthly') AND next_run_at != '' AND next_run_at <= ? "
+            "ORDER BY org_id",
+            (cur_iso,),
+        )
+        results: list[dict[str, Any]] = []
+        for sched in due_rows:
+            oid = int(sched["org_id"])
+            cad = str(sched["cadence"])
+            sel = str(sched["backup_selector"] or "latest")
+            want_alert = bool(int(sched.get("alert_on_failure") or 0))
+            nxt_iso = compute_next_run(cad, now_dt=cur_dt)
+
+            chosen = _select_backup_for_schedule(sel, backup_dir=backup_dir)
+            if not chosen:
+                db.ex(
+                    "UPDATE backup_restore_schedules SET last_run_at=?, next_run_at=?, last_status='fail', updated_at=? "
+                    "WHERE org_id=?",
+                    (cur_iso, nxt_iso, cur_iso, oid),
+                )
+                if want_alert:
+                    _emit_schedule_failure_alert(
+                        oid,
+                        sel,
+                        f"No eligible backup matched selector {sel!r}",
+                        run_id=None,
+                    )
+                results.append({
+                    "org_id": oid,
+                    "status": "fail",
+                    "run_id": None,
+                    "backup_name": "",
+                    "reason": f"No eligible backup matched selector {sel!r}",
+                    "alerted": want_alert,
+                    "next_run_at": nxt_iso,
+                })
+                continue
+
+            res = run_restore_verification(
+                oid,
+                chosen["name"],
+                passphrase=passphrase,
+                actor="scheduler:cp9",
+                backup_dir=backup_dir,
+            )
+            db.ex(
+                "UPDATE backup_restore_schedules SET last_run_at=?, next_run_at=?, last_status=?, last_run_id=?, updated_at=? "
+                "WHERE org_id=?",
+                (cur_iso, nxt_iso, res["status"], int(res["id"]), cur_iso, oid),
+            )
+            alerted = False
+            if res["status"] == "fail" and want_alert:
+                _emit_schedule_failure_alert(
+                    oid,
+                    res["backup_name"],
+                    res.get("integrity_detail") or f"parity={res.get('parity_status')} chain={res.get('audit_chain_status')}",
+                    run_id=int(res["id"]),
+                )
+                alerted = True
+            results.append({
+                "org_id": oid,
+                "status": res["status"],
+                "run_id": int(res["id"]),
+                "backup_name": res["backup_name"],
+                "evidence_artifact_id": res.get("evidence_artifact_id"),
+                "evidence_sha256": res.get("evidence_sha256"),
+                "alerted": alerted,
+                "next_run_at": nxt_iso,
+            })
+        return results
+    finally:
+        if db_path:
+            if prev_db is None:
+                os.environ.pop("ITOPS_DB", None)
+            else:
+                os.environ["ITOPS_DB"] = prev_db
+
+
+def tick() -> None:
+    """Periodic Phase-4 scheduler hook for due CP-9 backup restore verification schedules."""
+    try:
+        run_due_restore_schedules()
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------- Query & Summary Rollup
@@ -913,6 +1217,7 @@ def ui_backup_restore_tests(
     q_clean = q.strip()[:120]
     rows, summary = list_restore_tests(org_id, status=st_clean, q_text=q_clean)
     backups = list_available_backups()
+    schedule = get_restore_schedule(org_id)
     return render(
         request,
         "backup_restore_tests.html",
@@ -920,6 +1225,7 @@ def ui_backup_restore_tests(
         summary=summary,
         runs=rows,
         backups=backups,
+        schedule=schedule,
         can_write=_can_write(u, org_id),
         filter_status=st_clean,
         filter_q=q_clean,
@@ -957,6 +1263,39 @@ def ui_backup_restore_tests_run(
         "/backups/restore-tests",
         f"Restore test #{res['id']} ({res['backup_name']}): {res['status'].upper()}",
     )
+
+@router.post("/backups/restore-tests/schedule")
+def ui_backup_restore_tests_schedule(
+    cadence: str = Form("disabled"),
+    backup_selector: str = Form("latest"),
+    alert_on_failure: str = Form(""),
+    u=Depends(user),
+):
+    org_id = _require_write(u)
+    actor = str(u.get("username") or "unknown")
+    want_alert = str(alert_on_failure or "").strip().lower() in ("1", "true", "on", "yes")
+    try:
+        sched = save_restore_schedule(
+            org_id,
+            cadence=cadence,
+            backup_selector=backup_selector,
+            alert_on_failure=want_alert,
+            actor=actor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    audit(
+        u,
+        f"Updated scheduled backup restore verification org={org_id} "
+        f"cadence={sched['cadence']} selector={sched['backup_selector']} "
+        f"alert_on_failure={sched['alert_on_failure']}",
+    )
+    return go(
+        "/backups/restore-tests",
+        f"Restore verification schedule updated: {sched['cadence'].title()}",
+    )
+
 
 
 @router.get("/backups/restore-tests/export.csv")

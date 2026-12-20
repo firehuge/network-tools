@@ -76,6 +76,8 @@ def classify_payload(vendor: str, text: str) -> Tuple[str, str]:
         return "usable_cli", "cisco-like"
     if vendor == "f5" and ("sys global-settings" in s or re.search(r"(?m)^(ltm|net|sys) \S", s)):
         return "usable_cli", "f5 tmsh config"
+    if vendor in ("juniper", "junos") and (re.search(r"(?m)^set (system|security|interfaces|protocols) ", s) or "security {" in s):
+        return "usable_cli", "junos config"
     return "unknown", "unrecognized payload shape"
 
 def _cli_set_lines(obj: dict, indent=4) -> list:

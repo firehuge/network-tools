@@ -1,4 +1,7 @@
-"""Per-block structured config parsers for Cisco IOS-XE and F5 BIG-IP TMOS.
+"""Per-block structured config parsers for network & firewall STIG compliance.
+
+Covers all MMIT network & firewall vendors: Cisco IOS-XE, F5 BIG-IP TMOS,
+FortiGate, PAN-OS, Juniper Junos, pfSense, Cisco FTD, MikroTik RouterOS, and VyOS.
 
 Eliminates whole-config regex false passes where one compliant stanza masks a
 non-compliant stanza elsewhere in the config:
@@ -16,8 +19,29 @@ Pure module: no DB writes, no network calls, no licensed STIG/CIS prose.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import ipaddress
 import re
 from typing import Optional
+import xml.etree.ElementTree as _ET
+
+_UNSPEC_V4 = str(ipaddress.IPv4Address(0))
+
+
+def _safe_parse_xml(xml_text: str):
+    """Parse XML safely with stdlib XMLPullParser after rejecting DTD/ENTITY declarations."""
+    if not xml_text or "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
+        return None
+    parser = _ET.XMLPullParser(events=("start", "end"))
+    try:
+        parser.feed(xml_text)
+        root = None
+        for ev, elem in parser.read_events():
+            if ev == "start" and root is None:
+                root = elem
+        parser.close()
+        return root
+    except _ET.ParseError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -965,7 +989,6 @@ def eval_fgt_block_rules(cfg: str, results: list) -> list:
 
 def eval_pan_block_rules(cfg: str, results: list) -> list:
     """Evaluate per-vsys/per-zone Zone Protection Profile (PAN-19) and Log Forwarding (PAN-20)."""
-    import xml.etree.ElementTree as ET
     from .evaluate import Result
 
     if not results or all(r.result == "INSUFFICIENT" for r in results):
@@ -985,9 +1008,8 @@ def eval_pan_block_rules(cfg: str, results: list) -> list:
         return results
     xml_text = xml_text[start:]
 
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError:
+    root = _safe_parse_xml(xml_text)
+    if root is None:
         return results
 
     vsys_entries = root.findall(".//vsys/entry")
@@ -1046,6 +1068,1446 @@ def eval_pan_block_rules(cfg: str, results: list) -> list:
             expected="every active security rule configures <log-setting>",
             lines=tuple(lf_bad or lf_good),
             stig_rx=r"log forwarding|audit.*central|syslog",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Juniper Junos per-block parser (JUN-21, JUN-22, JUN-23)
+# ---------------------------------------------------------------------------
+
+JUNOS_INSECURE_INBOUND = frozenset({
+    "telnet", "http", "ftp", "tftp", "rlogin", "finger", "xnm-clear-text",
+})
+JUNOS_WEAK_IKE_AUTH = frozenset({"md5", "sha1", "sha-1"})
+JUNOS_WEAK_IKE_ENC = frozenset({"des-cbc", "3des-cbc"})
+JUNOS_WEAK_DH_GROUPS = frozenset({"group1", "group2", "group5"})
+JUNOS_WEAK_IPSEC_AUTH = frozenset({"hmac-md5-96", "hmac-sha1-96"})
+JUNOS_WEAK_IPSEC_ENC = frozenset({"des-cbc", "3des-cbc"})
+JUNOS_WEAK_PROPOSAL_SETS = frozenset({"basic", "compatible", "standard"})
+
+
+def _junos_active_paths(cfg: str) -> list[str]:
+    """Return active Junos `set`-style paths (without leading `set `).
+
+    Supports both `show configuration | display set` (honoring `deactivate`
+    directives) and curly-brace Junos configs (via `cfgfacts.junos_stmts`).
+    """
+    raw_lines = [
+        ln.strip()
+        for ln in (cfg or "").replace("\r\n", "\n").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    has_set = any(ln.startswith("set ") for ln in raw_lines)
+    if has_set:
+        off = [ln[len("deactivate "):].strip() for ln in raw_lines if ln.startswith("deactivate ")]
+        out: list[str] = []
+        for ln in raw_lines:
+            if not ln.startswith("set "):
+                continue
+            path = ln[4:].strip()
+            if any(path == d or path.startswith(d + " ") for d in off):
+                continue
+            out.append(path)
+        return out
+    # Fallback: curly-brace Junos config
+    if any("{" in ln for ln in raw_lines):
+        try:
+            from .cfgfacts import junos_stmts
+            return [stmt for stmt, _ln_no in junos_stmts(raw_lines) if isinstance(stmt, str) and stmt]
+        except Exception:
+            return []
+    return []
+
+
+def _junos_toks(path: str) -> list[str]:
+    return [t.strip('"') for t in re.findall(r'"[^"]*"|\S+', path)]
+
+
+def _expand_junos_list(tokens: list[str]) -> list[str]:
+    return [t.lower() for t in tokens if t not in ("[", "]")]
+
+
+@dataclass(frozen=True)
+class JunosZoneInbound:
+    zone: str
+    interface: Optional[str]  # None for zone-level, iface name for interface-level
+    services: tuple[str, ...]
+    excepted: tuple[str, ...]
+
+
+def parse_junos_zones(cfg: str) -> list[JunosZoneInbound]:
+    """Parse per-zone and per-interface `host-inbound-traffic system-services`."""
+    paths = _junos_active_paths(cfg)
+    # key: (zone, iface_or_None) -> {"svcs": set, "exc": set}
+    acc: dict[tuple[str, Optional[str]], dict[str, set[str]]] = {}
+
+    def _ensure(zone: str, iface: Optional[str]) -> dict[str, set[str]]:
+        return acc.setdefault((zone, iface), {"svcs": set(), "exc": set()})
+
+    for p in paths:
+        toks = _junos_toks(p)
+        # security zones security-zone <z> ...
+        if len(toks) < 4 or toks[:3] != ["security", "zones", "security-zone"]:
+            continue
+        zone = toks[3]
+        rest = toks[4:]
+        _ensure(zone, None)
+        if len(rest) >= 3 and rest[0] == "host-inbound-traffic" and rest[1] == "system-services":
+            vals = _expand_junos_list(rest[2:])
+            if vals and vals[-1] == "except":
+                for v in vals[:-1]:
+                    _ensure(zone, None)["exc"].add(v)
+            else:
+                for v in vals:
+                    _ensure(zone, None)["svcs"].add(v)
+        elif (
+            len(rest) >= 5
+            and rest[0] == "interfaces"
+            and rest[2] == "host-inbound-traffic"
+            and rest[3] == "system-services"
+        ):
+            iface = rest[1]
+            vals = _expand_junos_list(rest[4:])
+            if vals and vals[-1] == "except":
+                for v in vals[:-1]:
+                    _ensure(zone, iface)["exc"].add(v)
+            else:
+                for v in vals:
+                    _ensure(zone, iface)["svcs"].add(v)
+
+    return [
+        JunosZoneInbound(
+            zone=z,
+            interface=iface,
+            services=tuple(sorted(data["svcs"])),
+            excepted=tuple(sorted(data["exc"])),
+        )
+        for (z, iface), data in sorted(acc.items(), key=lambda kv: (kv[0][0], kv[0][1] or ""))
+    ]
+
+
+@dataclass(frozen=True)
+class JunosPolicyBlock:
+    scope: str        # e.g. "trust->untrust" or "global"
+    name: str
+    action: str       # permit | deny | reject | ""
+    has_log: bool
+
+
+def parse_junos_policies(cfg: str) -> list[JunosPolicyBlock]:
+    """Parse every active zone-pair and global Junos security policy."""
+    paths = _junos_active_paths(cfg)
+    acc: dict[tuple[str, str], dict[str, object]] = {}
+
+    for p in paths:
+        toks = _junos_toks(p)
+        if len(toks) < 5 or toks[:2] != ["security", "policies"]:
+            continue
+        scope: Optional[str] = None
+        pname: Optional[str] = None
+        rest: list[str] = []
+        if len(toks) >= 8 and toks[2] == "from-zone" and toks[4] == "to-zone" and toks[6] == "policy":
+            scope = f"{toks[3]}->{toks[5]}"
+            pname = toks[7]
+            rest = toks[8:]
+        elif len(toks) >= 5 and toks[2] == "global" and toks[3] == "policy":
+            scope = "global"
+            pname = toks[4]
+            rest = toks[5:]
+        if not scope or not pname:
+            continue
+        rec = acc.setdefault((scope, pname), {"action": "", "has_log": False})
+        if rest and rest[0] == "then":
+            sub = rest[1:]
+            if sub and sub[0] in ("permit", "deny", "reject"):
+                rec["action"] = sub[0]
+            if sub and sub[0] == "log":
+                rec["has_log"] = True
+
+    return [
+        JunosPolicyBlock(
+            scope=scope,
+            name=name,
+            action=str(rec["action"]),
+            has_log=bool(rec["has_log"]),
+        )
+        for (scope, name), rec in sorted(acc.items())
+    ]
+
+
+@dataclass(frozen=True)
+class JunosVpnCryptoSummary:
+    ike_proposals: dict[str, dict[str, str]]
+    ike_policies: dict[str, dict[str, object]]
+    ike_gateways: dict[str, dict[str, str]]
+    ipsec_proposals: dict[str, dict[str, str]]
+    ipsec_policies: dict[str, dict[str, object]]
+    ipsec_vpns: dict[str, dict[str, str]]
+
+
+def parse_junos_vpn_crypto(cfg: str) -> JunosVpnCryptoSummary:
+    """Parse Junos IKE/IPsec proposals, policies, gateways, and VPNs."""
+    paths = _junos_active_paths(cfg)
+    ike_props: dict[str, dict[str, str]] = {}
+    ike_pols: dict[str, dict[str, object]] = {}
+    ike_gws: dict[str, dict[str, str]] = {}
+    ipsec_props: dict[str, dict[str, str]] = {}
+    ipsec_pols: dict[str, dict[str, object]] = {}
+    ipsec_vpns: dict[str, dict[str, str]] = {}
+
+    for p in paths:
+        toks = _junos_toks(p)
+        if len(toks) < 4 or toks[0] != "security":
+            continue
+        if toks[1] == "ike":
+            kind, name, rest = toks[2], toks[3], toks[4:]
+            if kind == "proposal":
+                rec = ike_props.setdefault(name, {})
+                if len(rest) >= 2 and rest[0] in ("authentication-algorithm", "encryption-algorithm", "dh-group"):
+                    rec[rest[0]] = rest[1].lower()
+            elif kind == "policy":
+                rec = ike_pols.setdefault(name, {"proposals": [], "proposal-set": ""})
+                if len(rest) >= 2 and rest[0] == "proposals":
+                    rec["proposals"] = list(rec["proposals"]) + _expand_junos_list(rest[1:])
+                elif len(rest) >= 2 and rest[0] == "proposal-set":
+                    rec["proposal-set"] = rest[1].lower()
+            elif kind == "gateway":
+                rec = ike_gws.setdefault(name, {})
+                if len(rest) >= 2 and rest[0] in ("ike-policy", "version"):
+                    rec[rest[0]] = rest[1]
+        elif toks[1] == "ipsec":
+            kind, name, rest = toks[2], toks[3], toks[4:]
+            if kind == "proposal":
+                rec = ipsec_props.setdefault(name, {})
+                if len(rest) >= 2 and rest[0] in ("authentication-algorithm", "encryption-algorithm"):
+                    rec[rest[0]] = rest[1].lower()
+            elif kind == "policy":
+                rec = ipsec_pols.setdefault(name, {"proposals": [], "proposal-set": "", "pfs": ""})
+                if len(rest) >= 2 and rest[0] == "proposals":
+                    rec["proposals"] = list(rec["proposals"]) + _expand_junos_list(rest[1:])
+                elif len(rest) >= 2 and rest[0] == "proposal-set":
+                    rec["proposal-set"] = rest[1].lower()
+                elif len(rest) >= 3 and rest[0] == "perfect-forward-secrecy" and rest[1] == "keys":
+                    rec["pfs"] = rest[2].lower()
+            elif kind == "vpn":
+                rec = ipsec_vpns.setdefault(name, {})
+                if len(rest) >= 3 and rest[0] == "ike" and rest[1] in ("gateway", "ipsec-policy"):
+                    rec[rest[1]] = rest[2]
+
+    return JunosVpnCryptoSummary(
+        ike_proposals=ike_props,
+        ike_policies=ike_pols,
+        ike_gateways=ike_gws,
+        ipsec_proposals=ipsec_props,
+        ipsec_policies=ipsec_pols,
+        ipsec_vpns=ipsec_vpns,
+    )
+
+
+def _junos_ike_prop_weak_reasons(prop_name: str, prop: dict[str, str]) -> list[str]:
+    bad: list[str] = []
+    if prop.get("authentication-algorithm") in JUNOS_WEAK_IKE_AUTH:
+        bad.append(f"IKE proposal {prop_name} auth={prop['authentication-algorithm']}")
+    if prop.get("encryption-algorithm") in JUNOS_WEAK_IKE_ENC:
+        bad.append(f"IKE proposal {prop_name} enc={prop['encryption-algorithm']}")
+    if prop.get("dh-group") in JUNOS_WEAK_DH_GROUPS:
+        bad.append(f"IKE proposal {prop_name} dh={prop['dh-group']}")
+    return bad
+
+
+def _junos_ipsec_prop_weak_reasons(prop_name: str, prop: dict[str, str]) -> list[str]:
+    bad: list[str] = []
+    if prop.get("authentication-algorithm") in JUNOS_WEAK_IPSEC_AUTH:
+        bad.append(f"IPsec proposal {prop_name} auth={prop['authentication-algorithm']}")
+    if prop.get("encryption-algorithm") in JUNOS_WEAK_IPSEC_ENC:
+        bad.append(f"IPsec proposal {prop_name} enc={prop['encryption-algorithm']}")
+    return bad
+
+
+def eval_junos_block_rules(cfg: str, results: list) -> list:
+    """Evaluate Juniper Junos per-block checks:
+      - JUN-21: per-zone / per-interface host-inbound-traffic cleartext services
+      - JUN-22: per-policy session logging (zone-pair + global)
+      - JUN-23: per-gateway / per-VPN IKE & IPsec proposal strength
+    """
+    from .evaluate import Result
+
+    if results and all(r.result == "INSUFFICIENT" for r in results):
+        return results
+
+    base_kw: dict[str, object] = {}
+    for r in results:
+        if r.result != "INSUFFICIENT":
+            base_kw = dict(payload_kind=r.payload_kind, collection_source=r.collection_source)
+            break
+
+    out = list(results)
+
+    # JUN-21: per-zone / per-interface host-inbound-traffic
+    zones = parse_junos_zones(cfg)
+    z_bad: list[str] = []
+    z_good: list[str] = []
+    for zb in zones:
+        label = f"zone/{zb.zone}/{zb.interface}" if zb.interface else f"zone/{zb.zone}"
+        svcs = set(zb.services)
+        exc = set(zb.excepted)
+        exposed: list[str] = []
+        if "all" in svcs:
+            # `system-services all` exposes every insecure service not explicitly excepted
+            rem = sorted(JUNOS_INSECURE_INBOUND - exc)
+            if rem:
+                exposed.append(f"all (exposes {', '.join(rem)})")
+        else:
+            for s in sorted(svcs & JUNOS_INSECURE_INBOUND - exc):
+                exposed.append(s)
+        if exposed:
+            z_bad.append(f"{label}: host-inbound-traffic exposes {', '.join(exposed)}")
+        else:
+            z_good.append(f"{label}: host-inbound-traffic ok")
+
+    if z_bad or z_good:
+        out.append(Result(
+            id="JUN-21",
+            title="No security zone or interface exposes cleartext host-inbound-traffic services",
+            severity="CAT I",
+            result="MISMATCH" if z_bad else "MATCH",
+            expected="no zone/interface host-inbound-traffic allows telnet, http, ftp, tftp, rlogin, finger, xnm-clear-text, or unrestricted all",
+            lines=tuple(z_bad or z_good[:8]),
+            stig_rx=r"nonsecure|unencrypted|telnet|host-inbound-traffic",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    # JUN-22: per-policy logging (every active zone-pair & global policy)
+    pols = parse_junos_policies(cfg)
+    p_bad: list[str] = []
+    p_good: list[str] = []
+    for pb in pols:
+        label = f"{pb.scope}/{pb.name}"
+        if pb.has_log:
+            p_good.append(f"{label}: logging enabled")
+        else:
+            p_bad.append(f"{label} ({pb.action or 'policy'}): missing session logging (then log session-init/session-close)")
+
+    if p_bad or p_good:
+        out.append(Result(
+            id="JUN-22",
+            title="Every active security policy logs sessions",
+            severity="CAT II",
+            result="MISMATCH" if p_bad else "MATCH",
+            expected="every active zone-pair and global security policy configures `then log`",
+            lines=tuple(p_bad or p_good[:8]),
+            stig_rx=r"log.*session|audit.*traffic|policy.*log",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    # JUN-23: per-gateway / per-VPN IKE & IPsec proposal strength
+    vpn = parse_junos_vpn_crypto(cfg)
+    v_bad: list[str] = []
+    v_good: list[str] = []
+
+    ike_props_ci = {k.lower(): (k, v) for k, v in vpn.ike_proposals.items()}
+    ike_pols_ci = {k.lower(): (k, v) for k, v in vpn.ike_policies.items()}
+    ipsec_props_ci = {k.lower(): (k, v) for k, v in vpn.ipsec_proposals.items()}
+    ipsec_pols_ci = {k.lower(): (k, v) for k, v in vpn.ipsec_policies.items()}
+
+    for gw_name, gw in sorted(vpn.ike_gateways.items()):
+        gw_issues: list[str] = []
+        if (gw.get("version") or "").lower() == "v1-only":
+            gw_issues.append("version=v1-only (deprecated IKEv1)")
+        pol_ref = gw.get("ike-policy") or ""
+        pol_entry = ike_pols_ci.get(pol_ref.lower()) if pol_ref else None
+        if pol_entry:
+            pol_name, pol = pol_entry
+            pset = str(pol.get("proposal-set") or "").lower()
+            if pset in JUNOS_WEAK_PROPOSAL_SETS:
+                gw_issues.append(f"ike-policy {pol_name} uses weak proposal-set={pset}")
+            for pref in pol.get("proposals") or []:
+                pe = ike_props_ci.get(pref.lower())
+                if pe:
+                    gw_issues.extend(_junos_ike_prop_weak_reasons(pe[0], pe[1]))
+        if gw_issues:
+            v_bad.append(f"ike-gateway {gw_name}: {'; '.join(gw_issues)}")
+        else:
+            v_good.append(f"ike-gateway {gw_name}: strong IKE crypto")
+
+    for vpn_name, vc in sorted(vpn.ipsec_vpns.items()):
+        vpn_issues: list[str] = []
+        pol_ref = vc.get("ipsec-policy") or ""
+        pol_entry = ipsec_pols_ci.get(pol_ref.lower()) if pol_ref else None
+        if pol_entry:
+            pol_name, pol = pol_entry
+            pset = str(pol.get("proposal-set") or "").lower()
+            if pset in JUNOS_WEAK_PROPOSAL_SETS:
+                vpn_issues.append(f"ipsec-policy {pol_name} uses weak proposal-set={pset}")
+            pfs = str(pol.get("pfs") or "").lower()
+            if pfs in JUNOS_WEAK_DH_GROUPS:
+                vpn_issues.append(f"ipsec-policy {pol_name} weak pfs={pfs}")
+            for pref in pol.get("proposals") or []:
+                pe = ipsec_props_ci.get(pref.lower())
+                if pe:
+                    vpn_issues.extend(_junos_ipsec_prop_weak_reasons(pe[0], pe[1]))
+        if vpn_issues:
+            v_bad.append(f"ipsec-vpn {vpn_name}: {'; '.join(vpn_issues)}")
+        else:
+            v_good.append(f"ipsec-vpn {vpn_name}: strong IPsec crypto")
+
+    # If proposals exist without gateways/VPNs wired yet, evaluate standalone proposals too
+    if not vpn.ike_gateways and vpn.ike_proposals:
+        for pname, prop in sorted(vpn.ike_proposals.items()):
+            issues = _junos_ike_prop_weak_reasons(pname, prop)
+            if issues:
+                v_bad.extend(issues)
+            else:
+                v_good.append(f"IKE proposal {pname}: strong")
+    if not vpn.ipsec_vpns and vpn.ipsec_proposals:
+        for pname, prop in sorted(vpn.ipsec_proposals.items()):
+            issues = _junos_ipsec_prop_weak_reasons(pname, prop)
+            if issues:
+                v_bad.extend(issues)
+            else:
+                v_good.append(f"IPsec proposal {pname}: strong")
+
+    if v_bad or v_good:
+        out.append(Result(
+            id="JUN-23",
+            title="Every IKE gateway and IPsec VPN uses strong cryptographic proposals",
+            severity="CAT II",
+            result="MISMATCH" if v_bad else "MATCH",
+            expected="no IKE gateway or IPsec VPN uses MD5/SHA-1, DES/3DES, DH group 1/2/5, weak proposal-set, or IKEv1-only",
+            lines=tuple(v_bad or v_good[:8]),
+            stig_rx=r"IKE|IPsec|cryptographic|FIPS",
+            fips="FIPS-04",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# pfSense XML per-interface & per-rulebase parser (PFS-11, PFS-12, PFS-13)
+# ---------------------------------------------------------------------------
+
+PFSENSE_MGMT_PORTS = frozenset({"22", "23", "80", "443", "8443", "161", "3389", "ssh", "telnet", "http", "https"})
+
+
+@dataclass(frozen=True)
+class PfsenseInterfaceBlock:
+    key: str           # e.g. "wan", "lan", "opt1"
+    descr: str
+    if_name: str
+    enabled: bool
+    is_wan: bool
+    blockpriv: bool
+    blockbogons: bool
+
+
+@dataclass(frozen=True)
+class PfsenseRuleBlock:
+    tracker: str
+    rule_type: str     # pass | block | reject
+    interfaces: tuple[str, ...]
+    floating: bool
+    disabled: bool
+    logged: bool
+    src_any: bool
+    dst_any: bool
+    dst_port: str
+    descr: str
+
+
+def _parse_pfsense_root(cfg: str):
+    xml_lines = [ln for ln in (cfg or "").splitlines() if not ln.startswith("# MMIT_")]
+    xml_text = "\n".join(xml_lines).strip()
+    start = xml_text.find("<")
+    if start < 0:
+        return None
+    return _safe_parse_xml(xml_text[start:])
+
+
+def parse_pfsense_interfaces(cfg: str) -> list[PfsenseInterfaceBlock]:
+    """Parse every `<interfaces>/<key>` block from pfSense `config.xml`."""
+    root = _parse_pfsense_root(cfg)
+    if root is None:
+        return []
+    ifaces_el = root.find("./interfaces")
+    if ifaces_el is None:
+        return []
+    out: list[PfsenseInterfaceBlock] = []
+    for child in list(ifaces_el):
+        key = child.tag.lower()
+        descr = (child.findtext("./descr") or key).strip()
+        if_name = (child.findtext("./if") or "").strip()
+        has_enable = child.find("./enable") is not None
+        has_disable = child.find("./disabled") is not None
+        enabled = (has_enable or key in ("wan", "lan")) and not has_disable
+        has_gw = bool((child.findtext("./gateway") or "").strip())
+        is_wan = (
+            key == "wan"
+            or has_gw
+            or any(tok in descr.lower() for tok in ("wan", "untrust", "outside", "external", "internet"))
+        )
+        out.append(PfsenseInterfaceBlock(
+            key=key,
+            descr=descr,
+            if_name=if_name,
+            enabled=enabled,
+            is_wan=is_wan,
+            blockpriv=child.find("./blockpriv") is not None,
+            blockbogons=child.find("./blockbogons") is not None,
+        ))
+    return out
+
+
+def parse_pfsense_rules(cfg: str) -> list[PfsenseRuleBlock]:
+    """Parse every `<filter>/<rule>` block from pfSense `config.xml`."""
+    root = _parse_pfsense_root(cfg)
+    if root is None:
+        return []
+    flt = root.find("./filter")
+    if flt is None:
+        return []
+    out: list[PfsenseRuleBlock] = []
+    for idx, rel in enumerate(flt.findall("./rule")):
+        tracker = (rel.findtext("./tracker") or str(idx)).strip()
+        rtype = (rel.findtext("./type") or "pass").strip().lower()
+        raw_if = (rel.findtext("./interface") or "").strip().lower()
+        ifaces = tuple(i.strip() for i in raw_if.split(",") if i.strip())
+        floating = rel.find("./floating") is not None and (rel.findtext("./floating") or "yes").strip().lower() != "no"
+        disabled = rel.find("./disabled") is not None
+        logged = rel.find("./log") is not None
+        src_el = rel.find("./source")
+        dst_el = rel.find("./destination")
+        src_any = src_el is not None and src_el.find("./any") is not None
+        dst_any = dst_el is not None and dst_el.find("./any") is not None
+        dst_port = (dst_el.findtext("./port") or "").strip().lower() if dst_el is not None else ""
+        descr = (rel.findtext("./descr") or f"rule-{tracker}").strip()
+        out.append(PfsenseRuleBlock(
+            tracker=tracker,
+            rule_type=rtype,
+            interfaces=ifaces,
+            floating=floating,
+            disabled=disabled,
+            logged=logged,
+            src_any=src_any,
+            dst_any=dst_any,
+            dst_port=dst_port,
+            descr=descr,
+        ))
+    return out
+
+
+def eval_pfsense_block_rules(cfg: str, results: list) -> list:
+    """Evaluate pfSense per-interface (PFS-11) and per-rulebase (PFS-12, PFS-13) checks."""
+    from .evaluate import Result
+
+    if not results or all(r.result == "INSUFFICIENT" for r in results):
+        return results
+
+    base_kw: dict[str, object] = {}
+    for r in results:
+        if r.result != "INSUFFICIENT":
+            base_kw = dict(payload_kind=r.payload_kind, collection_source=r.collection_source)
+            break
+
+    out = list(results)
+    ifaces = parse_pfsense_interfaces(cfg)
+    wan_keys = {ib.key for ib in ifaces if ib.is_wan} | {"wan"}
+
+    # PFS-11: Every enabled WAN / external interface enables blockpriv & blockbogons
+    wan_bad: list[str] = []
+    wan_good: list[str] = []
+    for ib in ifaces:
+        if not ib.enabled or not ib.is_wan:
+            continue
+        missing = []
+        if not ib.blockpriv:
+            missing.append("blockpriv")
+        if not ib.blockbogons:
+            missing.append("blockbogons")
+        label = f"{ib.key} ({ib.descr})" if ib.descr.lower() != ib.key else ib.key
+        if missing:
+            wan_bad.append(f"interface {label}: missing {', '.join(missing)}")
+        else:
+            wan_good.append(f"interface {label}: blockpriv + blockbogons enabled")
+
+    if wan_bad or wan_good:
+        out.append(Result(
+            id="PFS-11",
+            title="Every enabled WAN/external interface blocks RFC1918 private and bogon networks",
+            severity="CAT II",
+            result="MISMATCH" if wan_bad else "MATCH",
+            expected="every enabled WAN/external interface sets both <blockpriv/> and <blockbogons/>",
+            lines=tuple(wan_bad or wan_good[:8]),
+            stig_rx=r"spoof|bogon|private.*address|egress|ingress",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    # PFS-12: No active WAN/floating pass rule allows unrestricted any->any or unrestricted mgmt ports
+    rules = parse_pfsense_rules(cfg)
+    r_bad: list[str] = []
+    r_good: list[str] = []
+    for rb in rules:
+        if rb.disabled or rb.rule_type != "pass":
+            continue
+        on_wan = rb.floating or any(i in wan_keys for i in rb.interfaces)
+        if not on_wan:
+            continue
+        scope = "floating" if rb.floating else ",".join(rb.interfaces)
+        label = f"{scope}/rule[{rb.tracker}] ({rb.descr})"
+        if rb.src_any and rb.dst_any and not rb.dst_port:
+            r_bad.append(f"{label}: unrestricted pass any -> any")
+        elif rb.src_any and rb.dst_port in PFSENSE_MGMT_PORTS:
+            r_bad.append(f"{label}: unrestricted source any -> management port {rb.dst_port}")
+        else:
+            r_good.append(f"{label}: scoped pass rule")
+
+    if r_bad or r_good:
+        out.append(Result(
+            id="PFS-12",
+            title="No active WAN/floating pass rule permits unrestricted any-to-any or management access",
+            severity="CAT I",
+            result="MISMATCH" if r_bad else "MATCH",
+            expected="active WAN/floating pass rules restrict source/destination and never expose management ports to any",
+            lines=tuple(r_bad or r_good[:8]),
+            stig_rx=r"deny.*by default|restrict.*management|overly permissive",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    # PFS-13: Every active firewall rule logs traffic (evaluated on full configs carrying <interfaces>)
+    if ifaces and rules:
+        l_bad: list[str] = []
+        l_good: list[str] = []
+        for rb in rules:
+            if rb.disabled:
+                continue
+            scope = "floating" if rb.floating else (",".join(rb.interfaces) or "unscoped")
+            label = f"{scope}/rule[{rb.tracker}] ({rb.descr})"
+            if rb.logged:
+                l_good.append(f"{label}: logging enabled")
+            else:
+                l_bad.append(f"{label}: missing <log/> on active {rb.rule_type} rule")
+        if l_bad or l_good:
+            out.append(Result(
+                id="PFS-13",
+                title="Every active pfSense firewall rule logs matched traffic",
+                severity="CAT II",
+                result="MISMATCH" if l_bad else "MATCH",
+                expected="every active <filter><rule> enables <log/>",
+                lines=tuple(l_bad or l_good[:8]),
+                stig_rx=r"log.*traffic|audit.*firewall|syslog",
+                source="NET_RULES",
+                **base_kw,
+            ))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Cisco FTD (FDM flattened REST export) per-interface & per-rulebase parser
+# (upgrades FTD-09; adds FTD-10, FTD-11)
+# ---------------------------------------------------------------------------
+
+FTD_ANY_TOKENS = frozenset({"any", "any-ipv4", "any-ipv6"})
+
+
+@dataclass(frozen=True)
+class FtdInterfaceBlock:
+    index: int
+    name: str
+    hardware_name: str
+    enabled: bool
+    management_only: bool
+    has_zone_field: bool
+    security_zone: Optional[str]
+    anti_spoofing: Optional[bool]
+
+
+@dataclass(frozen=True)
+class FtdAccessRuleBlock:
+    policy_index: int
+    rule_index: int
+    name: str
+    enabled: bool
+    rule_action: str
+    event_log_action: str
+    source_networks: tuple[str, ...]
+    destination_networks: tuple[str, ...]
+    destination_ports: tuple[str, ...]
+    has_network_fields: bool
+
+
+def parse_ftd_interfaces(cfg: str) -> list[FtdInterfaceBlock]:
+    """Parse `interfaces[i].*` blocks from flattened FDM REST export."""
+    acc: dict[int, dict[str, str]] = {}
+    for raw in (cfg or "").splitlines():
+        m = re.match(r"^interfaces\[(\d+)\]\.([^\s=]+)\s*=\s*(.*)$", raw.strip())
+        if not m:
+            continue
+        idx = int(m.group(1))
+        acc.setdefault(idx, {})[m.group(2)] = m.group(3).strip()
+
+    out: list[FtdInterfaceBlock] = []
+    for idx in sorted(acc):
+        d = acc[idx]
+        name = "" if d.get("name", "null") == "null" else d.get("name", "")
+        hw = "" if d.get("hardwareName", "null") == "null" else d.get("hardwareName", "")
+        enabled = d.get("enabled", "true").lower() == "true"
+        mgmt_only = d.get("managementOnly", "false").lower() == "true"
+        has_zone = any(k == "securityZone" or k.startswith("securityZone.") for k in d)
+        zone: Optional[str] = None
+        if "securityZone.name" in d and d["securityZone.name"] not in ("", "null"):
+            zone = d["securityZone.name"]
+        elif "securityZone" in d and d["securityZone"] not in ("", "null"):
+            zone = d["securityZone"]
+        anti_spoof: Optional[bool] = None
+        if "antiSpoofing" in d and d["antiSpoofing"].lower() in ("true", "false"):
+            anti_spoof = d["antiSpoofing"].lower() == "true"
+        out.append(FtdInterfaceBlock(
+            index=idx,
+            name=name,
+            hardware_name=hw,
+            enabled=enabled,
+            management_only=mgmt_only,
+            has_zone_field=has_zone,
+            security_zone=zone,
+            anti_spoofing=anti_spoof,
+        ))
+    return out
+
+
+def parse_ftd_access_rules(cfg: str) -> list[FtdAccessRuleBlock]:
+    """Parse `accesspolicy[p].rule[r].*` blocks from flattened FDM REST export."""
+    acc: dict[tuple[int, int], dict[str, str]] = {}
+    for raw in (cfg or "").splitlines():
+        m = re.match(r"^accesspolicy\[(\d+)\]\.rule\[(\d+)\]\.([^\s=]+)\s*=\s*(.*)$", raw.strip())
+        if not m:
+            continue
+        key = (int(m.group(1)), int(m.group(2)))
+        acc.setdefault(key, {})[m.group(3)] = m.group(4).strip()
+
+    out: list[FtdAccessRuleBlock] = []
+    for (pidx, ridx) in sorted(acc):
+        d = acc[(pidx, ridx)]
+        name = "" if d.get("name", "null") == "null" else d.get("name", f"rule[{ridx}]")
+        enabled = d.get("enabled", "true").lower() != "false"
+        action = (d.get("ruleAction") or "").upper()
+        log_act = (d.get("eventLogAction") or "").upper()
+        src_nets = tuple(
+            v.lower()
+            for k, v in sorted(d.items())
+            if re.match(r"^sourceNetworks\[\d+\]\.name$", k) and v not in ("", "null")
+        )
+        dst_nets = tuple(
+            v.lower()
+            for k, v in sorted(d.items())
+            if re.match(r"^destinationNetworks\[\d+\]\.name$", k) and v not in ("", "null")
+        )
+        dst_ports = tuple(
+            v.lower()
+            for k, v in sorted(d.items())
+            if re.match(r"^destinationPorts\[\d+\]\.name$", k) and v not in ("", "null")
+        )
+        has_net_fields = any(
+            k.startswith("sourceNetworks") or k.startswith("destinationNetworks")
+            for k in d
+        )
+        out.append(FtdAccessRuleBlock(
+            policy_index=pidx,
+            rule_index=ridx,
+            name=name,
+            enabled=enabled,
+            rule_action=action,
+            event_log_action=log_act,
+            source_networks=src_nets,
+            destination_networks=dst_nets,
+            destination_ports=dst_ports,
+            has_network_fields=has_net_fields,
+        ))
+    return out
+
+
+def eval_ftd_block_rules(cfg: str, results: list) -> list:
+    """Apply per-block evaluation for Cisco FTD (FDM REST export):
+      - FTD-09: upgraded to per-rule logging check (skipping disabled rules)
+      - FTD-10: per-interface check (logical name, securityZone, antiSpoofing)
+      - FTD-11: per-rulebase overly permissive PERMIT any->any / TRUST check
+    """
+    from .evaluate import Result
+
+    if not results or all(r.result == "INSUFFICIENT" for r in results):
+        return results
+
+    base_kw: dict[str, object] = {}
+    for r in results:
+        if r.result != "INSUFFICIENT":
+            base_kw = dict(payload_kind=r.payload_kind, collection_source=r.collection_source)
+            break
+
+    rules = parse_ftd_access_rules(cfg)
+    ifaces = parse_ftd_interfaces(cfg)
+
+    out = []
+    for r in results:
+        if r.id == "FTD-09" and r.result != "INSUFFICIENT" and rules:
+            bad: list[str] = []
+            good: list[str] = []
+            for rb in rules:
+                if not rb.enabled:
+                    continue
+                label = f"accesspolicy[{rb.policy_index}].rule[{rb.rule_index}] ({rb.name})"
+                if not rb.event_log_action or rb.event_log_action == "LOG_NONE":
+                    bad.append(f"{label}: eventLogAction={rb.event_log_action or 'MISSING'}")
+                else:
+                    good.append(f"{label}: eventLogAction={rb.event_log_action}")
+            out.append(replace(
+                r,
+                result="MISMATCH" if bad else "MATCH",
+                expected="every active access rule configures eventLogAction other than LOG_NONE",
+                lines=tuple(bad or good[:8]),
+            ))
+            continue
+        out.append(r)
+
+    # FTD-10: Per-interface posture (emitted when interfaces[i] items exist)
+    if ifaces:
+        i_bad: list[str] = []
+        i_good: list[str] = []
+        for ib in ifaces:
+            if not ib.enabled or ib.management_only:
+                continue
+            label = f"interfaces[{ib.index}] ({ib.name or ib.hardware_name or 'unnamed'})"
+            issues: list[str] = []
+            if not ib.name:
+                issues.append("missing logical name")
+            if ib.has_zone_field and not ib.security_zone:
+                issues.append("unassigned securityZone")
+            if ib.anti_spoofing is False:
+                issues.append("antiSpoofing=false")
+            if issues:
+                i_bad.append(f"{label}: {', '.join(issues)}")
+            else:
+                i_good.append(f"{label}: ok")
+        if i_bad or i_good:
+            out.append(Result(
+                id="FTD-10",
+                title="Every enabled FTD data interface has a logical name, security zone, and anti-spoofing",
+                severity="CAT II",
+                result="MISMATCH" if i_bad else "MATCH",
+                expected="every enabled non-management interface configures a logical name, securityZone, and antiSpoofing",
+                lines=tuple(i_bad or i_good[:8]),
+                stig_rx=r"interface|security zone|anti-spoofing|uRPF",
+                source="NET_RULES",
+                **base_kw,
+            ))
+
+    # FTD-11: Per-rulebase overly permissive PERMIT any->any or TRUST (emitted when rules carry network/TRUST fields)
+    has_scope_data = any(rb.has_network_fields or rb.rule_action == "TRUST" for rb in rules)
+    if rules and has_scope_data:
+        p_bad: list[str] = []
+        p_good: list[str] = []
+        for rb in rules:
+            if not rb.enabled:
+                continue
+            label = f"accesspolicy[{rb.policy_index}].rule[{rb.rule_index}] ({rb.name})"
+            if rb.rule_action == "TRUST":
+                p_bad.append(f"{label}: ruleAction=TRUST bypasses inspection")
+                continue
+            if rb.rule_action == "PERMIT":
+                src_any = (not rb.source_networks) or any(n in FTD_ANY_TOKENS for n in rb.source_networks)
+                dst_any = (not rb.destination_networks) or any(n in FTD_ANY_TOKENS for n in rb.destination_networks)
+                if src_any and dst_any and not rb.destination_ports:
+                    p_bad.append(f"{label}: unrestricted PERMIT any -> any (no port restriction)")
+                    continue
+            p_good.append(f"{label}: {rb.rule_action or 'RULE'} ok")
+        if p_bad or p_good:
+            out.append(Result(
+                id="FTD-11",
+                title="No active FTD access rule uses TRUST or unrestricted PERMIT any-to-any",
+                severity="CAT I",
+                result="MISMATCH" if p_bad else "MATCH",
+                expected="active access rules do not use TRUST or unrestricted PERMIT any -> any without port scoping",
+                lines=tuple(p_bad or p_good[:8]),
+                stig_rx=r"overly permissive|inspect|deny.*by default",
+                source="NET_RULES",
+                **base_kw,
+            ))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# MikroTik RouterOS per-block parser (/ip service, /ip firewall filter, /ip ssh)
+# (upgrades ROS-01..05, ROS-14, ROS-16; adds ROS-17)
+# ---------------------------------------------------------------------------
+
+ROS_MGMT_SERVICES = ("ssh", "winbox", "www-ssl", "api-ssl", "reverse-proxy")
+ROS_MGMT_PORTS = frozenset({"22", "23", "80", "443", "8291", "8728", "8729"})
+ROS_WILDCARD_NETS = frozenset({f"{_UNSPEC_V4}/0", "::/0", _UNSPEC_V4, "::"})
+
+
+def _parse_ros_kv(text: str) -> dict[str, str]:
+    """Parse RouterOS `key=value` / `key="quoted value"` pairs."""
+    out: dict[str, str] = {}
+    for m in re.finditer(r'([a-zA-Z0-9_-]+)=("[^"]*"|\S+)', text):
+        out[m.group(1).lower()] = m.group(2).strip('"')
+    return out
+
+
+@dataclass(frozen=True)
+class RosServiceBlock:
+    name: str
+    disabled: bool
+    available_from: tuple[str, ...]
+    port: str
+
+
+def parse_ros_services(cfg: str) -> list[RosServiceBlock]:
+    """Parse `/ip service set <name> ...` entries from RouterOS terse export."""
+    by_name: dict[str, RosServiceBlock] = {}
+    for raw in (cfg or "").splitlines():
+        s = raw.strip()
+        if not s.startswith("/ip service set "):
+            continue
+        rest = s[len("/ip service set "):].strip()
+        m_find = re.match(r"^\[\s*find\s+[^\]]*name=([^\s\]]+)[^\]]*\]\s*(.*)$", rest, re.I)
+        if m_find:
+            name = m_find.group(1).strip('"').lower()
+            kv = _parse_ros_kv(m_find.group(2))
+        else:
+            parts = rest.split(None, 1)
+            if not parts:
+                continue
+            name = parts[0].strip('"').lower()
+            kv = _parse_ros_kv(parts[1] if len(parts) > 1 else "")
+        disabled = kv.get("disabled", "no").lower() == "yes"
+        af_raw = kv.get("available-from", "").strip()
+        af = tuple(x.strip() for x in af_raw.split(",") if x.strip()) if af_raw else ()
+        by_name[name] = RosServiceBlock(
+            name=name,
+            disabled=disabled,
+            available_from=af,
+            port=kv.get("port", ""),
+        )
+    return [by_name[k] for k in sorted(by_name)]
+
+
+@dataclass(frozen=True)
+class RosFilterRule:
+    index: int
+    chain: str
+    action: str
+    disabled: bool
+    comment: str
+    has_source_scope: bool
+    dst_ports: tuple[str, ...]
+
+
+def parse_ros_firewall_rules(cfg: str) -> list[RosFilterRule]:
+    """Parse `/ip firewall filter add ...` rules from RouterOS terse export."""
+    out: list[RosFilterRule] = []
+    idx = 0
+    for raw in (cfg or "").splitlines():
+        s = raw.strip()
+        if not s.startswith("/ip firewall filter add "):
+            continue
+        idx += 1
+        kv = _parse_ros_kv(s[len("/ip firewall filter add "):])
+        chain = kv.get("chain", "").lower()
+        action = kv.get("action", "accept").lower()
+        disabled = kv.get("disabled", "no").lower() == "yes"
+        comment = kv.get("comment", "") or f"rule-{idx}"
+        src_scope = any(
+            bool(kv.get(k))
+            for k in (
+                "src-address",
+                "src-address-list",
+                "in-interface",
+                "in-interface-list",
+                "ipsec-policy",
+                "connection-state",
+            )
+        )
+        dp_raw = kv.get("dst-port", "")
+        dst_ports = tuple(p.strip() for p in dp_raw.split(",") if p.strip()) if dp_raw else ()
+        out.append(RosFilterRule(
+            index=idx,
+            chain=chain,
+            action=action,
+            disabled=disabled,
+            comment=comment,
+            has_source_scope=src_scope,
+            dst_ports=dst_ports,
+        ))
+    return out
+
+
+def parse_ros_ssh(cfg: str) -> dict[str, str]:
+    """Merge `/ip ssh set ...` attributes from RouterOS terse export."""
+    merged: dict[str, str] = {}
+    for raw in (cfg or "").splitlines():
+        s = raw.strip()
+        if s.startswith("/ip ssh set "):
+            merged.update(_parse_ros_kv(s[len("/ip ssh set "):]))
+    return merged
+
+
+def eval_mikrotik_block_rules(cfg: str, results: list) -> list:
+    """Apply per-block evaluation for MikroTik RouterOS:
+      - ROS-01..04: per-service cleartext disabled check (order-independent)
+      - ROS-05: per-service `available-from` restriction across all enabled mgmt services
+      - ROS-14: `/ip ssh` strong-crypto & password/forwarding posture
+      - ROS-16: active `chain=input` drop/reject rule check (order-independent)
+      - ROS-17: per-rule `chain=input` overly permissive accept check
+    """
+    from .evaluate import Result
+
+    if not results or all(r.result == "INSUFFICIENT" for r in results):
+        return results
+
+    base_kw: dict[str, object] = {}
+    for r in results:
+        if r.result != "INSUFFICIENT":
+            base_kw = dict(payload_kind=r.payload_kind, collection_source=r.collection_source)
+            break
+
+    svcs = parse_ros_services(cfg)
+    svc_map = {sb.name: sb for sb in svcs}
+    rules = parse_ros_firewall_rules(cfg)
+    ssh_kv = parse_ros_ssh(cfg)
+
+    cleartext_map = {
+        "ROS-01": "telnet",
+        "ROS-02": "ftp",
+        "ROS-03": "www",
+        "ROS-04": "api",
+    }
+
+    out = []
+    for r in results:
+        if r.result == "INSUFFICIENT":
+            out.append(r)
+            continue
+
+        if r.id in cleartext_map and svcs:
+            sname = cleartext_map[r.id]
+            sb = svc_map.get(sname)
+            if sb is not None:
+                if not sb.disabled:
+                    out.append(replace(
+                        r,
+                        result="MISMATCH",
+                        expected=f"/ip service {sname} must set disabled=yes",
+                        lines=(f"/ip service {sname}: enabled (disabled=no)",),
+                    ))
+                else:
+                    out.append(replace(
+                        r,
+                        result="MATCH",
+                        expected=f"/ip service {sname} must set disabled=yes",
+                        lines=(f"/ip service {sname}: disabled=yes",),
+                    ))
+                continue
+
+        if r.id == "ROS-05" and svcs:
+            bad5: list[str] = []
+            good5: list[str] = []
+            for sname in ROS_MGMT_SERVICES:
+                sb = svc_map.get(sname)
+                if sb is None or sb.disabled:
+                    continue
+                if not sb.available_from:
+                    bad5.append(f"/ip service {sname}: enabled with empty available-from")
+                elif any(net in ROS_WILDCARD_NETS for net in sb.available_from):
+                    bad5.append(f"/ip service {sname}: wildcard available-from={','.join(sb.available_from)}")
+                else:
+                    good5.append(f"/ip service {sname}: restricted to {','.join(sb.available_from)}")
+            if bad5 or good5:
+                out.append(replace(
+                    r,
+                    result="MISMATCH" if bad5 else "MATCH",
+                    expected="every enabled management service sets a non-wildcard available-from restriction",
+                    lines=tuple(bad5 or good5),
+                ))
+                continue
+
+        if r.id == "ROS-14" and ssh_kv:
+            bad14: list[str] = []
+            if ssh_kv.get("strong-crypto", "no").lower() != "yes":
+                bad14.append(f"/ip ssh: strong-crypto={ssh_kv.get('strong-crypto', 'no')} (expected yes)")
+            if ssh_kv.get("always-allow-password-login", "no").lower() == "yes":
+                bad14.append("/ip ssh: always-allow-password-login=yes")
+            if ssh_kv.get("forwarding-enabled", "no").lower() in ("both", "remote"):
+                bad14.append(f"/ip ssh: forwarding-enabled={ssh_kv.get('forwarding-enabled')}")
+            out.append(replace(
+                r,
+                result="MISMATCH" if bad14 else "MATCH",
+                expected="/ip ssh sets strong-crypto=yes without always-allow-password-login=yes or remote forwarding",
+                lines=tuple(bad14 or ("/ip ssh: strong-crypto=yes",)),
+            ))
+            continue
+
+        if r.id == "ROS-16" and rules:
+            drops = [
+                f"filter[{rb.index}] ({rb.comment}): chain=input action={rb.action}"
+                for rb in rules
+                if not rb.disabled and rb.chain == "input" and rb.action in ("drop", "reject")
+            ]
+            out.append(replace(
+                r,
+                result="MATCH" if drops else "MISMATCH",
+                expected="at least one active /ip firewall filter rule in chain=input has action=drop or reject",
+                lines=tuple(drops or ("no active drop/reject rule in chain=input",)),
+            ))
+            continue
+
+        out.append(r)
+
+    # ROS-17: Per-rule /ip firewall filter input-chain permissive accept check
+    input_rules = [rb for rb in rules if not rb.disabled and rb.chain == "input"]
+    if input_rules:
+        bad17: list[str] = []
+        good17: list[str] = []
+        for rb in input_rules:
+            if rb.action != "accept":
+                good17.append(f"filter[{rb.index}] ({rb.comment}): action={rb.action}")
+                continue
+            if not rb.has_source_scope and not rb.dst_ports:
+                bad17.append(f"filter[{rb.index}] ({rb.comment}): unrestricted input accept (no source or port scope)")
+            elif not rb.has_source_scope and any(p in ROS_MGMT_PORTS for p in rb.dst_ports):
+                exposed = [p for p in rb.dst_ports if p in ROS_MGMT_PORTS]
+                bad17.append(f"filter[{rb.index}] ({rb.comment}): unrestricted input accept to mgmt port(s) {','.join(exposed)}")
+            else:
+                good17.append(f"filter[{rb.index}] ({rb.comment}): scoped input accept")
+        out.append(Result(
+            id="ROS-17",
+            title="No active RouterOS input firewall rule permits unrestricted any or management access",
+            severity="CAT I",
+            result="MISMATCH" if bad17 else "MATCH",
+            expected="active chain=input accept rules restrict source/interface and never expose management ports to any",
+            lines=tuple(bad17 or good17[:8]),
+            stig_rx=r"deny.*by default|restrict.*management|overly permissive",
+            source="NET_RULES",
+            **base_kw,
+        ))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# VyOS per-block parser (set service ssh, set firewall, set system ntp/syslog)
+# (upgrades VYOS-03, VYOS-04, VYOS-06, VYOS-07, VYOS-09; adds VYOS-11)
+# ---------------------------------------------------------------------------
+
+VYOS_WEAK_SSH_CIPHERS = frozenset({
+    "3des-cbc", "aes128-cbc", "aes192-cbc", "aes256-cbc",
+    "arcfour", "arcfour128", "arcfour256", "blowfish-cbc", "cast128-cbc",
+})
+VYOS_WEAK_SSH_MACS = frozenset({"hmac-md5", "hmac-md5-96", "hmac-sha1", "hmac-sha1-96", "umac-64@openssh.com"})
+VYOS_WEAK_SSH_KEX = frozenset({
+    "diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1",
+})
+VYOS_MGMT_PORTS = frozenset({"22", "23", "80", "443", "161"})
+VYOS_WILDCARDS = frozenset({_UNSPEC_V4, f"{_UNSPEC_V4}/0", "::", "::/0"})
+
+
+def _vyos_toks(line: str) -> list[str]:
+    return [t.strip("'").strip('"') for t in re.findall(r"'[^']*'|\"[^\"]*\"|\S+", line)]
+
+
+@dataclass(frozen=True)
+class VyosSshConfig:
+    enabled: bool
+    listen_addresses: tuple[str, ...]
+    disable_password_auth: bool
+    ciphers: tuple[str, ...]
+    macs: tuple[str, ...]
+    kex: tuple[str, ...]
+
+
+def parse_vyos_ssh(cfg: str) -> VyosSshConfig:
+    """Parse all `set service ssh ...` lines from VyOS `show configuration commands`."""
+    enabled = False
+    listen: list[str] = []
+    no_pw = False
+    ciphers: list[str] = []
+    macs: list[str] = []
+    kex: list[str] = []
+    for raw in (cfg or "").splitlines():
+        s = raw.strip()
+        if not s.startswith("set service ssh"):
+            continue
+        enabled = True
+        toks = _vyos_toks(s)[3:]
+        if not toks:
+            continue
+        if toks[0] == "listen-address" and len(toks) >= 2:
+            listen.append(toks[1])
+        elif toks[0] == "disable-password-authentication":
+            no_pw = True
+        elif toks[0] == "ciphers" and len(toks) >= 2:
+            ciphers.append(toks[1].lower())
+        elif toks[0] == "mac" and len(toks) >= 2:
+            macs.append(toks[1].lower())
+        elif toks[0] == "key-exchange" and len(toks) >= 2:
+            kex.append(toks[1].lower())
+    return VyosSshConfig(
+        enabled=enabled,
+        listen_addresses=tuple(listen),
+        disable_password_auth=no_pw,
+        ciphers=tuple(ciphers),
+        macs=tuple(macs),
+        kex=tuple(kex),
+    )
+
+
+@dataclass(frozen=True)
+class VyosFirewallRule:
+    chain: str        # e.g. "ipv4/input" or "name/WAN-LOCAL"
+    is_input: bool
+    rule_id: str
+    action: str
+    disabled: bool
+    has_source_scope: bool
+    dst_ports: tuple[str, ...]
+
+
+def parse_vyos_firewall(cfg: str) -> tuple[dict[str, str], list[VyosFirewallRule]]:
+    """Parse VyOS firewall chains' default-actions and per-rule blocks (1.3 & 1.4+ syntax)."""
+    defaults: dict[str, str] = {}
+    rules_acc: dict[tuple[str, str], dict[str, object]] = {}
+
+    for raw in (cfg or "").splitlines():
+        s = raw.strip()
+        if not s.startswith("set firewall "):
+            continue
+        toks = _vyos_toks(s)[2:]
+        chain: Optional[str] = None
+        is_input = False
+        rest: list[str] = []
+
+        # VyOS 1.4+: set firewall ipv4|ipv6 <input|forward|output|name <n>> filter ...
+        if len(toks) >= 4 and toks[0] in ("ipv4", "ipv6") and toks[2] == "filter":
+            chain = f"{toks[0]}/{toks[1]}"
+            is_input = toks[1].lower() == "input"
+            rest = toks[3:]
+        elif len(toks) >= 4 and toks[0] in ("ipv4", "ipv6") and toks[1] == "name":
+            chain = f"{toks[0]}/name/{toks[2]}"
+            is_input = "local" in toks[2].lower() or "input" in toks[2].lower()
+            rest = toks[3:]
+        elif len(toks) >= 3 and toks[0] == "name":
+            chain = f"name/{toks[1]}"
+            is_input = "local" in toks[1].lower() or "input" in toks[1].lower()
+            rest = toks[2:]
+
+        if not chain or not rest:
+            continue
+        if rest[0] == "default-action" and len(rest) >= 2:
+            defaults[chain] = rest[1].lower()
+        elif rest[0] == "rule" and len(rest) >= 3:
+            rid = rest[1]
+            sub = rest[2:]
+            rec = rules_acc.setdefault(
+                (chain, rid),
+                {"is_input": is_input, "action": "", "disabled": False, "src_scope": False, "dst_ports": []},
+            )
+            if sub[0] == "action" and len(sub) >= 2:
+                rec["action"] = sub[1].lower()
+            elif sub[0] == "disable":
+                rec["disabled"] = True
+            elif sub[0] in ("source", "inbound-interface", "state"):
+                rec["src_scope"] = True
+            elif sub[0] == "destination" and len(sub) >= 3 and sub[1] == "port":
+                rec["dst_ports"] = list(rec["dst_ports"]) + [p.strip().lower() for p in sub[2].split(",") if p.strip()]
+
+    rules = [
+        VyosFirewallRule(
+            chain=chain,
+            is_input=bool(rec["is_input"]),
+            rule_id=rid,
+            action=str(rec["action"]),
+            disabled=bool(rec["disabled"]),
+            has_source_scope=bool(rec["src_scope"]),
+            dst_ports=tuple(rec["dst_ports"]),
+        )
+        for (chain, rid), rec in sorted(rules_acc.items(), key=lambda kv: (kv[0][0], int(kv[0][1]) if kv[0][1].isdigit() else 0, kv[0][1]))
+    ]
+    return defaults, rules
+
+
+def parse_vyos_ntp_syslog(cfg: str) -> tuple[list[str], list[str], dict[str, list[str]]]:
+    """Parse VyOS NTP servers, NTP allow-client networks, and remote syslog targets."""
+    ntp_servers: list[str] = []
+    ntp_allow_clients: list[str] = []
+    syslog_targets: dict[str, list[str]] = {}
+
+    for raw in (cfg or "").splitlines():
+        s = raw.strip()
+        if s.startswith("set service ntp "):
+            toks = _vyos_toks(s)[3:]
+            if len(toks) >= 2 and toks[0] == "server":
+                if toks[1] not in ntp_servers:
+                    ntp_servers.append(toks[1])
+            elif len(toks) >= 3 and toks[0] == "allow-client" and toks[1] == "address":
+                ntp_allow_clients.append(toks[2])
+        elif s.startswith("set system syslog "):
+            toks = _vyos_toks(s)[3:]
+            if len(toks) >= 2 and toks[0] in ("host", "remote"):
+                target = toks[1]
+                fac = " ".join(toks[2:]) if len(toks) > 2 else ""
+                syslog_targets.setdefault(target, []).append(fac)
+
+    return ntp_servers, ntp_allow_clients, syslog_targets
+
+
+def eval_vyos_block_rules(cfg: str, results: list) -> list:
+    """Apply per-block evaluation for VyOS:
+      - VYOS-03: per-target remote syslog host validation (rejects 0.0.0.0 / 127.0.0.1 / ::1)
+      - VYOS-04: NTP server presence + rejects open wildcard allow-client 0.0.0.0/0 or ::/0
+      - VYOS-06: SSH listen-address checks every configured listen-address (rejects 0.0.0.0 / ::)
+      - VYOS-07: SSH password-auth disabled + checks every configured cipher/MAC/KEX
+      - VYOS-09: checks every configured input filter chain default-action (IPv4 & IPv6)
+      - VYOS-11: per-rule firewall input overly permissive accept check
+    """
+    from .evaluate import Result
+
+    if not results or all(r.result == "INSUFFICIENT" for r in results):
+        return results
+
+    base_kw: dict[str, object] = {}
+    for r in results:
+        if r.result != "INSUFFICIENT":
+            base_kw = dict(payload_kind=r.payload_kind, collection_source=r.collection_source)
+            break
+
+    ssh = parse_vyos_ssh(cfg)
+    fw_defaults, fw_rules = parse_vyos_firewall(cfg)
+    ntp_servers, ntp_allow_clients, syslog_targets = parse_vyos_ntp_syslog(cfg)
+
+    out = []
+    for r in results:
+        if r.result == "INSUFFICIENT":
+            out.append(r)
+            continue
+
+        if r.id == "VYOS-03" and syslog_targets:
+            bad3 = [
+                f"syslog target {t}: loopback/wildcard address is not a remote syslog server"
+                for t in sorted(syslog_targets)
+                if t in (_UNSPEC_V4, "127.0.0.1", "::", "::1", "localhost")
+            ]
+            good3 = [f"syslog target {t}: remote ok" for t in sorted(syslog_targets) if t not in (_UNSPEC_V4, "127.0.0.1", "::", "::1", "localhost")]
+            out.append(replace(
+                r,
+                result="MISMATCH" if bad3 else "MATCH",
+                expected="every remote syslog target is a valid non-loopback, non-wildcard host",
+                lines=tuple(bad3 or good3),
+            ))
+            continue
+
+        if r.id == "VYOS-04" and (ntp_servers or ntp_allow_clients):
+            bad4: list[str] = []
+            if not ntp_servers:
+                bad4.append("no NTP server configured")
+            for net in ntp_allow_clients:
+                if net in VYOS_WILDCARDS:
+                    bad4.append(f"ntp allow-client {net}: wildcard open NTP exposure")
+            out.append(replace(
+                r,
+                result="MISMATCH" if bad4 else "MATCH",
+                expected="NTP servers configured without wildcard allow-client 0.0.0.0/0 or ::/0",
+                lines=tuple(bad4 or [f"ntp server {s}" for s in ntp_servers[:5]]),
+            ))
+            continue
+
+        if r.id == "VYOS-06" and ssh.enabled:
+            bad6: list[str] = []
+            if not ssh.listen_addresses:
+                bad6.append("service ssh: no listen-address configured (binds all interfaces)")
+            for addr in ssh.listen_addresses:
+                if addr in VYOS_WILDCARDS:
+                    bad6.append(f"service ssh: wildcard listen-address {addr}")
+            out.append(replace(
+                r,
+                result="MISMATCH" if bad6 else "MATCH",
+                expected="every SSH listen-address binds a specific non-wildcard management IP",
+                lines=tuple(bad6 or [f"ssh listen-address {a}" for a in ssh.listen_addresses]),
+            ))
+            continue
+
+        if r.id == "VYOS-07" and ssh.enabled:
+            bad7: list[str] = []
+            if not ssh.disable_password_auth:
+                bad7.append("service ssh: disable-password-authentication not set")
+            weak_c = [c for c in ssh.ciphers if c in VYOS_WEAK_SSH_CIPHERS]
+            weak_m = [m for m in ssh.macs if m in VYOS_WEAK_SSH_MACS]
+            weak_k = [k for k in ssh.kex if k in VYOS_WEAK_SSH_KEX]
+            if weak_c:
+                bad7.append(f"service ssh: weak cipher(s) {', '.join(weak_c)}")
+            if weak_m:
+                bad7.append(f"service ssh: weak MAC(s) {', '.join(weak_m)}")
+            if weak_k:
+                bad7.append(f"service ssh: weak key-exchange {', '.join(weak_k)}")
+            out.append(replace(
+                r,
+                result="MISMATCH" if bad7 else "MATCH",
+                expected="SSH disables password authentication and permits only strong ciphers, MACs, and key-exchange",
+                lines=tuple(bad7 or ("service ssh: password-auth disabled and crypto clean",)),
+            ))
+            continue
+
+        if r.id == "VYOS-09" and fw_defaults:
+            input_chains = {k: v for k, v in fw_defaults.items() if k.endswith("/input")}
+            if input_chains:
+                bad9 = [
+                    f"{ch}: default-action={act} (expected drop or reject)"
+                    for ch, act in sorted(input_chains.items())
+                    if act not in ("drop", "reject")
+                ]
+                good9 = [f"{ch}: default-action={act}" for ch, act in sorted(input_chains.items())]
+                out.append(replace(
+                    r,
+                    result="MISMATCH" if bad9 else "MATCH",
+                    expected="every input firewall filter chain sets default-action drop or reject",
+                    lines=tuple(bad9 or good9),
+                ))
+                continue
+
+        out.append(r)
+
+    # VYOS-11: Per-rule firewall input overly permissive accept check
+    active_input = [rb for rb in fw_rules if rb.is_input and not rb.disabled]
+    if active_input:
+        bad11: list[str] = []
+        good11: list[str] = []
+        for rb in active_input:
+            label = f"{rb.chain}/rule[{rb.rule_id}]"
+            if rb.action != "accept":
+                good11.append(f"{label}: action={rb.action or 'none'}")
+                continue
+            if not rb.has_source_scope and not rb.dst_ports:
+                bad11.append(f"{label}: unrestricted input accept (no source or port scope)")
+            elif not rb.has_source_scope and any(p in VYOS_MGMT_PORTS for p in rb.dst_ports):
+                exposed = [p for p in rb.dst_ports if p in VYOS_MGMT_PORTS]
+                bad11.append(f"{label}: unrestricted input accept to mgmt port(s) {','.join(exposed)}")
+            else:
+                good11.append(f"{label}: scoped input accept")
+        out.append(Result(
+            id="VYOS-11",
+            title="No active VyOS input firewall rule permits unrestricted any or management access",
+            severity="CAT I",
+            result="MISMATCH" if bad11 else "MATCH",
+            expected="active input accept rules restrict source/interface and never expose management ports to any",
+            lines=tuple(bad11 or good11[:8]),
+            stig_rx=r"deny.*by default|restrict.*management|overly permissive",
             source="NET_RULES",
             **base_kw,
         ))

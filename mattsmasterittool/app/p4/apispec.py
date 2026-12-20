@@ -42,7 +42,7 @@ from . import propcontent as PCL
 from . import pricing as PRC
 from . import aieval as AIE
 from . import enterprise_connectors as EC
-from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER
+from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER, auto_evidence as AUTOEV, integrations_hub as IHUB, conmon as CONMON
 from . import itential as IT
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
@@ -206,10 +206,16 @@ PUBLIC = {
                                                  desc="Returns organization-scoped non-destructive backup restore verification runs (PRAGMA integrity_check, table/row parity, audit hash-chain verification, scratch cleanup, and CP-9 Evidence Vault SHA-256 digest) plus a summary rollup. Supports optional status (pass|fail), org_id, and q query parameters."),
     ("GET", "/api/v1/compliance/cloud-posture"): _P("listComplianceCloudPosture", "List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory", "compliance:read", "Compliance", CLDPOST.COLS_CLOUD_POSTURE,
                                                     desc="Returns organization-scoped deterministic posture findings evaluated offline from cloud_inv_resources across IAM & MFA, Audit Logging, Encryption at Rest, and Public Exposure, plus a summary rollup and SHA-256 evidence hashes. Supports optional provider (aws|azure|gcp), domain (iam_mfa|audit_logging|encryption_at_rest|public_exposure), status (pass|fail|not_applicable), severity (critical|high|medium|low), org_id, and q query parameters."),
+    ("GET", "/api/v1/compliance/auto-evidence"): _P("listComplianceAutoEvidence", "List automated SHA-256 compliance evidence events (CM-3, SI-2, CP-9)", "compliance:read", "Compliance", AUTOEV.COLS_AUTO_EVIDENCE,
+                                                    desc="Returns organization-scoped SHA-256-sealed compliance evidence events automatically emitted when approved changes, host firewall pushes, service restarts, Ansible playbook runs, or backup restore verification runs complete, plus a summary rollup by workflow and control. Supports optional event_type, control, org_id, and q query parameters."),
+    ("GET", "/api/v1/compliance/conmon"): _P("getComplianceConmonReadiness", "Get FedRAMP / NIST CA-7 Continuous Monitoring (ConMon) readiness rollup", "compliance:read", "Compliance", CONMON.COLS_CONMON,
+                                             desc="Returns organization-scoped FedRAMP / NIST SP 800-53 CA-7 monthly continuous monitoring readiness score, status, pillar summary, and actionable items across overdue POA&Ms, expiring/stale evidence artifacts, CP-9 backup restore verification health, and open High/Critical findings. Supports optional pillar, severity, stale_days, org_id, and q query parameters."),
     ("GET", "/api/v1/compliance/checklists/imported/{cid}"): _I("getImportedComplianceChecklist", "Get one imported agency checklist with items and rollup", "compliance:read", "Compliance", AGCHK.COLS_CHECKLIST_DETAIL,
                                                                 desc="Returns checklist metadata, rollup counts, and all imported items with status, severity, NIST 800-53 crosswalks, and assessor notes."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
+    ("GET", "/api/v1/integrations/health"): _P("listIntegrationsHealth", "List unified health, status, ownership, and latest check results across all 12 MMIT connectors", "alerts:read", "Integrations", IHUB.COLS_INTEGRATION_HEALTH,
+                                               desc="Returns organization-scoped health status for all 12 connectors in alphabetical order (all off by default) plus a summary rollup. Supports optional state (healthy|degraded|error|unconfigured), connector, org_id, and q query parameters."),
     ("GET", "/api/v1/integrations/jira-pagerduty"): _P("listJiraPagerDutyConnections", "List Jira Cloud and PagerDuty connector status (no secrets)", "alerts:read", "Integrations", jirapd.COLS_CONN),
     ("GET", "/api/v1/integrations/jira-pagerduty/items"): _P("listJiraPagerDutyItems", "List synced Jira Cloud issues and PagerDuty incidents", "alerts:read", "Integrations", jirapd.COLS_ITEM),
     ("GET", "/api/v1/integrations/chatops-itsm/targets"): _P("listChatopsItsmTargets", "List ChatOps (Slack/Teams) and ITSM (Jira/PagerDuty) targets (no secrets)", "alerts:read", "Integrations", CIT.COLS_TARGET),
@@ -437,8 +443,11 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/compliance/itil-iso20k"): {"items": {c[0]: True for c in ITIL20K.COLS_ITIL_ISO20K}, "summary": True, **_ENV},
     ("GET", "/api/v1/backups/restore-tests"): {"items": {c[0]: True for c in BKVER.COLS_BACKUP_RESTORE_TESTS}, "summary": True, **_ENV},
     ("GET", "/api/v1/compliance/cloud-posture"): {"items": {c[0]: True for c in CLDPOST.COLS_CLOUD_POSTURE}, "summary": True, **_ENV},
+    ("GET", "/api/v1/compliance/auto-evidence"): {"items": {c[0]: True for c in AUTOEV.COLS_AUTO_EVIDENCE}, "summary": True, **_ENV},
+    ("GET", "/api/v1/compliance/conmon"): {"items": {c[0]: True for c in CONMON.COLS_CONMON}, "readiness_score": True, "readiness_status": True, "summary": True, **_ENV},
     ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
     ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
+    ("GET", "/api/v1/integrations/health"): {"items": {c[0]: True for c in IHUB.COLS_INTEGRATION_HEALTH}, "summary": True, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty"): {"items": {c[0]: True for c in jirapd.COLS_CONN}, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty/items"): {"items": {c[0]: True for c in jirapd.COLS_ITEM}, **_ENV},
     ("GET", "/api/v1/integrations/chatops-itsm/targets"): {"items": {c[0]: True for c in CIT.COLS_TARGET}, **_ENV},
